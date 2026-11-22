@@ -211,6 +211,34 @@ function chunkHash(chunk, globalHash, streams, hashFile) {
   return sha1(JSON.stringify([globalHash, chunk.frames, chunk.start.toFixed(6), parts]));
 }
 
+/**
+ * The cache folder after a restart. The chunk list lives in memory, so a
+ * server restart (nodemon, a crash) forgot every chunk on disk: they were
+ * rendered again, and the old files and half-drawn frame folders piled up.
+ * A chunk's file name carries its fingerprint (chunk-<index>-<hash>.mp4), so
+ * a file that still matches the plan is simply taken back; every other chunk
+ * file, and every frame folder but this pass's own, is deleted.
+ */
+function adoptAndSweep(job, chunks, keepFramesDir) {
+  let entries = [];
+  try { entries = fs.readdirSync(job.dir); } catch { return; }
+  const wanted = new Map(chunks.map((c) => [`chunk-${String(c.index).padStart(4, '0')}-${c.hash.slice(0, 10)}.mp4`, c]));
+  const kept = new Set([...job.chunks.values()].map((c) => path.basename(c.file)));
+  for (const name of entries) {
+    const full = path.join(job.dir, name);
+    if (/^chunk-\d{4}-[0-9a-f]{10}\.mp4$/.test(name)) {
+      const c = wanted.get(name);
+      if (c && !job.chunks.get(c.index)) {
+        job.chunks.set(c.index, { hash: c.hash, file: full });
+        kept.add(name);
+      }
+      if (!kept.has(name) && !wanted.has(name)) fs.rm(full, { force: true }, () => {});
+    } else if (/^frames-\d+$/.test(name) && full !== keepFramesDir) {
+      fs.rm(full, { recursive: true, force: true }, () => {});
+    }
+  }
+}
+
 /** One pass: draw the frames, fingerprint every chunk, render the changed ones. */
 async function runPass(job, want) {
   const cancelled = () => job.want?.key !== want.key;
@@ -231,6 +259,7 @@ async function runPass(job, want) {
     const globalHash = sha1(globalPart(source, compositeOpts, want.exportSize, hashFile));
     const chunks = planChunks(compositeOpts.duration, fps).map((c) => ({ ...c, hash: chunkHash(c, globalHash, streams, hashFile) }));
     job.plan = { exportSize: want.exportSize, chunks, audio: compositeOpts.audio, hasSourceAudio: compositeOpts.hasSourceAudio, duration: compositeOpts.duration };
+    adoptAndSweep(job, chunks, framesDir);
     const stale = chunks.filter((c) => {
       const have = job.chunks.get(c.index);
       return !(have && have.hash === c.hash && fs.existsSync(have.file));

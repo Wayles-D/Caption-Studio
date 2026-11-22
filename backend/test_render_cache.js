@@ -102,6 +102,19 @@ const changed = after.filter((f) => !before.includes(f));
 console.log(`  chunks re-rendered: ${changed.join(', ') || 'none'} of ${after.length}`);
 check(changed.length === 1 && changed[0] === after[after.length - 1], 'only the last chunk re-rendered');
 
+// 3b. After a server restart (a new job, same folder — what a restart looks
+// like): every chunk on disk that still matches is taken back, nothing is
+// rendered, and the stale files are swept.
+const beforeRestart = chunkFiles(dir);
+t0 = Date.now();
+const restarted = path.join(work, 'restarted.mp4');
+check(await renderFromChunks('job_cachetest_restarted', { videoPath: cut, words: edited, styles, exportSize, dir, outputPath: restarted }) === true, 'after a restart: export from the chunks on disk');
+await new Promise((r) => setTimeout(r, 500));
+const afterRestart = chunkFiles(dir);
+console.log(`  after a restart: ${((Date.now() - t0) / 1000).toFixed(1)}s, ${afterRestart.length} chunk files (was ${beforeRestart.length})`);
+check(afterRestart.every((f) => beforeRestart.includes(f)), 'after a restart: nothing rendered again');
+check(afterRestart.length === after.length && fs.readdirSync(dir).filter((f) => /^frames-/.test(f)).length <= 1, 'after a restart: one file per chunk, no stale frame folders');
+
 // 4. A richer project: the video zooms and turns on keyframes across every
 // chunk edge, a text overlay crosses an edge, and the video's own sound is
 // turned down (so the sound is MIXED, not copied). Chunked must match one pass

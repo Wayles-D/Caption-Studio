@@ -331,3 +331,48 @@ test('pick him on the video from the layer panel; stretch the layer and only the
 
   expect(errs, `page errors: ${errs.join(' | ')}`).toEqual([]);
 });
+
+// A click on a person whose head a THIN object crosses (a curtain rail, a mic
+// stand): the thin object's small box contains the click, so it is the box
+// picked — but the click meant the person. The follow tries each box under the
+// click on that frame, prompted with the box AND the click, and keeps the one
+// whose mask covers the clicked pixel and fills its own box (the person).
+// Reported: text "behind me" was hidden behind a curtain rail instead.
+test('a click on him inside a thin object\'s box (a rail across his head) still puts the layer behind HIM', async ({ page }) => {
+  const errs = [];
+  page.on('pageerror', (e) => errs.push(e.message));
+  await open(page);
+  await seek(page, T0);
+  await openTool(page, 'Objects');
+  await page.waitForFunction((t) => window.__objects.getDetectionsAt(t)?.detections.length > 0, T0, { timeout: 60000 });
+
+  const person = truth('olive', T0, 'segment');
+  const head = { x: person.x + person.width * 0.5, y: person.y + person.height * 0.12 };
+  const rail = { x: Math.max(0, head.x - 0.06), y: head.y - 0.015, width: Math.min(0.5, 1 - Math.max(0, head.x - 0.06)), height: 0.03 };
+  const barId = await page.evaluate(([t0, span]) => {
+    const s = window.__shapeLayers.addShapeLayer('rectangle', { start: t0 });
+    window.__shapeLayers.patchShapeLayer(s.id, 'transform', { x: 50, y: 42, width: 100, height: 16 });
+    window.__shapeLayers.patchShapeLayer(s.id, 'fill', { enabled: true, color: '#FF00FF' });
+    window.__shapeLayers.updateShapeLayer(s.id, { start: t0, end: t0 + span });
+    return s.id;
+  }, [T0, SPAN]);
+  await page.evaluate(([t0, railBox, personBox, point]) => {
+    window.__objects.selectObject(
+      { id: 'rail', class: 'sports ball', label: 'Curtain rail', confidence: 0.9, time: t0, box: railBox },
+      { point, alternatives: [{ box: personBox, label: 'olive', class: 'person' }] }
+    );
+  }, [T0, rail, person, head]);
+  const result = await page.evaluate((id) => window.__tamSegmentation.followSelectionBehindLayer(id), barId);
+  expect(result.ok, JSON.stringify(result)).toBe(true);
+  const label = await page.evaluate((id) => window.__occlusion.getOcclusions().find((r) => r.layerIds.includes(id))?.label, barId);
+  expect(label, 'named after who it is behind').toBe('olive');
+
+  for (const dt of [0.3, 0.9]) {
+    const t = T0 + dt;
+    await seek(page, t);
+    await page.waitForTimeout(300);
+    expect(isBar(await previewPixelAt(page, onPerson(t))), `${t.toFixed(2)}s: hidden where HE is`).toBe(false);
+    expect(isBar(await previewPixelAt(page, besidePerson)), `${t.toFixed(2)}s: and still there beside him`).toBe(true);
+  }
+  expect(errs, `page errors: ${errs.join(' | ')}`).toEqual([]);
+});

@@ -240,7 +240,7 @@ function exclusive(job) {
  * The model's memory has no sense of direction, so a reversed feed propagates
  * just as well — the box can be drawn at any moment, not only the first.
  */
-async function runSpan(video, { box, start, end, boxTime, fps, grid, margin, onFrame }) {
+async function runSpan(video, { box, point = null, start, end, boxTime, fps, grid, margin, onFrame }) {
   const scratch = document.createElement('canvas');
   scratch.width = INPUT;
   scratch.height = INPUT;
@@ -274,7 +274,7 @@ async function runSpan(video, { box, start, end, boxTime, fps, grid, margin, onF
       const frameStart = performance.now();
       const reply = await ask(
         i === 0
-          ? { op: 'prompt', models: modelUrls(), pixels, box, margin, gridWidth: grid.width, gridHeight: grid.height }
+          ? { op: 'prompt', models: modelUrls(), pixels, box, point, margin, gridWidth: grid.width, gridHeight: grid.height }
           : { op: 'track', pixels, margin, gridWidth: grid.width, gridHeight: grid.height },
         [pixels.buffer]
       );
@@ -395,7 +395,7 @@ async function storeRows(rows, { detection, cacheKey, grid, segConfig, fps, t0 }
  * @param {function} [opts.onProgress] ({done, total, secondsLeft})
  * @returns {Promise<{trackKey, track, record}|null>} null when cancelled or nothing was found.
  */
-export function tamSegmentSpan({ box, start, end, boxTime = start, fps = FOLLOW_FPS, label = 'Subject', onProgress = null }) {
+export function tamSegmentSpan({ box, point = null, alternatives = [], start, end, boxTime = start, fps = FOLLOW_FPS, label = 'Subject', onProgress = null }) {
   if (running) return running;
   const source = getDetectionSource();
   const cacheKey = getCacheKey();
@@ -405,13 +405,58 @@ export function tamSegmentSpan({ box, start, end, boxTime = start, fps = FOLLOW_
     // One grid for the whole record, shaped by the object at its start —
     // exactly how the still-image engine chooses it.
     const segConfig = getSegmentationConfig();
-    const grid = gridFor(box, source.width, source.height, segConfig.gridLongSide);
     const at = Math.max(start, Math.min(boxTime, Math.min(end, video.duration)));
-    const rows = await runSpan(video, { box, start, end, boxTime: at, fps, grid, margin: segConfig.margin, onFrame: onProgress });
+    // WHICH object the click meant: of the boxes under it (the picked one
+    // first), the first whose mask on this very frame covers the clicked
+    // pixel. A curtain rail's thin box can contain a click on a head; its
+    // mask does not.
+    const chosen = point ? await pickUnderPoint(video, { box, label }, alternatives, point, at, segConfig.margin) : { box, label };
+    const grid = gridFor(chosen.box, source.width, source.height, segConfig.gridLongSide);
+    const rows = await runSpan(video, { box: chosen.box, point, start, end, boxTime: at, fps, grid, margin: segConfig.margin, onFrame: onProgress });
     if (!rows) return null;
-    const detection = { id: `tam_${Date.now().toString(36)}`, class: MANUAL_CLASS, label, time: at };
+    const detection = { id: `tam_${Date.now().toString(36)}`, class: MANUAL_CLASS, label: chosen.label, time: at };
     return storeRows(rows, { detection, cacheKey, grid, segConfig, fps, t0 });
   });
+}
+
+/** Intersection over union of two 0-1 boxes. */
+function boxIoU(a, b) {
+  const x0 = Math.max(a.x, b.x), y0 = Math.max(a.y, b.y);
+  const x1 = Math.min(a.x + a.width, b.x + b.width), y1 = Math.min(a.y + a.height, b.y + b.height);
+  const inter = Math.max(0, x1 - x0) * Math.max(0, y1 - y0);
+  const union = a.width * a.height + b.width * b.height - inter;
+  return union > 0 ? inter / union : 0;
+}
+
+/**
+ * WHICH object a click meant, when several detected boxes lie under it (the
+ * picked one — the smallest — first). Each is tried on the clicked frame,
+ * prompted with its box AND the click. The one meant is the one whose mask
+ * covers the clicked pixel AND fills its own box: a person's box gives the
+ * person; a curtain rail's thin box, steered by a click on the head beside
+ * it, gives a scrap of head that fills almost none of the rail's box. The
+ * picked one when nothing qualifies (the click still steers it).
+ */
+async function pickUnderPoint(video, picked, alternatives, point, at, margin) {
+  const candidates = [picked, ...(alternatives || [])].slice(0, 4);
+  if (candidates.length === 1) return picked;
+  const scratch = document.createElement('canvas');
+  scratch.width = INPUT;
+  scratch.height = INPUT;
+  await seek(video, at);
+  let best = null;
+  for (const candidate of candidates) {
+    if (cancelled) break;
+    const pixels = framePixels(video, scratch);
+    await ask({ op: 'reset' });
+    const reply = await ask({ op: 'prompt', models: modelUrls(), pixels, box: candidate.box, point, margin, gridWidth: 16, gridHeight: 16 }, [pixels.buffer]);
+    if (!reply.pointInside || !reply.box) continue;
+    const fit = boxIoU(reply.box, candidate.box);
+    if (!best || fit > best.fit) best = { candidate, fit };
+  }
+  await ask({ op: 'reset' });
+  if (best && best.candidate !== picked) console.info('[Occlusion] The click meant', best.candidate.label, 'not', picked.label, `(fit ${best.fit.toFixed(2)})`);
+  return best && best.fit > 0.3 ? best.candidate : picked;
 }
 
 /**
@@ -487,7 +532,7 @@ export function tamMaskAt(trackKey, time) {
 export function followableSelection() {
   const sel = getSelectedObject();
   if (!sel?.box || !Number.isFinite(sel.timestamp)) return null;
-  return { box: sel.box, time: sel.timestamp, label: sel.label || 'Subject' };
+  return { box: sel.box, time: sel.timestamp, label: sel.label || 'Subject', point: sel.point || null, alternatives: sel.alternatives || [] };
 }
 
 /** A layer's time on screen, or null. */
@@ -532,6 +577,8 @@ export async function followSelectionBehindLayer(layerId, { fps = FOLLOW_FPS, on
   try {
     const result = await tamSegmentSpan({
       box: selection.box,
+      point: selection.point,
+      alternatives: selection.alternatives,
       boxTime: selection.time,
       start: span.start,
       end: span.end,
@@ -573,8 +620,17 @@ export function startPickingBehind(layerId) {
   const before = getSelectedObject()?.detectionId ?? null;
   const video = document.getElementById('preview-video');
   video?.pause();
+  // The person is picked on a frame where this layer is ON SCREEN — what is
+  // clicked is what is followed, from that very frame (the way Resolve's
+  // Magic Mask tracks out from the frame it was drawn on). Picked anywhere
+  // else, the box from that moment was laid on the layer's first frame,
+  // where it could sit on something else entirely.
+  const span = layerSpan(layerId);
+  const seekIn = video && span && (video.currentTime < span.start || video.currentTime > span.end)
+    ? seek(video, Math.min(span.end, span.start + Math.min(0.5, (span.end - span.start) / 2)))
+    : Promise.resolve();
   setObjectsMode(true);
-  detectCurrentFrame().catch(() => {});
+  seekIn.then(() => detectCurrentFrame()).catch(() => {});
   store.setPicking({ layerId });
   const off = subscribe('selectedObject', () => {
     const now = getSelectedObject();
