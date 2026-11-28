@@ -22,10 +22,13 @@ import { initObjectDetection } from './objectDetection.js';
 import { initObjectOverlay } from './objectOverlay.js';
 import { syncObjectEffectsCanvas } from './objectEffects.js';
 import { initAudioEngine } from './audioEngine.js';
+import { initCutPlayback } from '../cutPlayback.js';
+import { initVideoEditing } from './videoEditing.js';
 import { initKeyboardShortcuts } from './keyboardShortcuts.js';
 import { getCanvasContentRect } from '../utils/canvasGeometry.js';
 import { normalizeOcclusionList, occludedLayersAt, stackWithSubjects } from '../../../shared/objects/occlusion.js';
 import { paintSubjectRun, canOcclude } from './occlusion.js';
+import { getTimelineTime, getTimelineDuration, seekTimeline, sourceTimeAt, isBlankAt } from '../timelineClock.js';
 
 // Self-hosted local font loader: fonts are bundled with the project (see
 // backend/fonts/ + shared/fontRegistry.js) and served statically by the
@@ -590,12 +593,15 @@ export function initPreviewWorkspace() {
   // safety net during playback.
   function updatePreviewFrame() {
     syncVideoSubtitles();
-    if (videoSeekBar && previewVideo.duration) {
-      const percent = (previewVideo.currentTime / previewVideo.duration) * 100;
+    // The timeline's own time and length (src/js/timelineClock.js) — the
+    // edited video's, which is the original's until something is cut.
+    const timelineLength = getTimelineDuration();
+    if (videoSeekBar && timelineLength) {
+      const percent = (getTimelineTime() / timelineLength) * 100;
       videoSeekBar.value = percent;
     }
     if (timeDisplayCurrent) {
-      timeDisplayCurrent.textContent = formatTime(previewVideo.currentTime);
+      timeDisplayCurrent.textContent = formatTime(getTimelineTime());
     }
   }
 
@@ -636,10 +642,12 @@ export function initPreviewWorkspace() {
     previewVideo.addEventListener('pause', stopPreviewLoop);
 
     previewVideo.addEventListener('loadedmetadata', () => {
+      // videoDuration is the TIMELINE's length (the edited video's); the
+      // original's own length is the clock's getSourceDuration.
       if (timeDisplayDuration) {
-        timeDisplayDuration.textContent = formatTime(previewVideo.duration);
+        timeDisplayDuration.textContent = formatTime(getTimelineDuration());
       }
-      appState.videoDuration = previewVideo.duration;
+      appState.videoDuration = getTimelineDuration();
     });
 
     previewVideo.addEventListener('ended', () => {
@@ -669,9 +677,9 @@ export function initPreviewWorkspace() {
   // Seek Bar Dragging
   if (videoSeekBar && previewVideo) {
     videoSeekBar.addEventListener('input', (e) => {
-      if (previewVideo.duration) {
-        const newTime = (e.target.value / 100) * previewVideo.duration;
-        previewVideo.currentTime = newTime;
+      const timelineLength = getTimelineDuration();
+      if (timelineLength) {
+        seekTimeline((e.target.value / 100) * timelineLength);
       }
     });
   }
@@ -696,6 +704,8 @@ export function initPreviewWorkspace() {
   // audio timeline stays in lockstep with the captions and keyframes rather
   // than running on a clock of its own.
   initAudioEngine();
+  initCutPlayback();
+  initVideoEditing();
 
   applyCSSPreviewStyles();
   syncVideoSubtitles();
@@ -822,7 +832,13 @@ export function syncVideoSubtitles() {
   // leaves it hidden instead of showing a stale box over unrelated content.
   hideCanvasTransformOverlay();
 
-  const currentTime = previewVideo.currentTime;
+  // TWO clocks from here (V2.5.0, src/js/timelineClock.js): the timeline's,
+  // for everything placed on it (text, images, shapes, effects), and the
+  // original's — SOURCE time — for the captions, which belong to the speech
+  // and follow it through every cut. Identical until something is cut.
+  const timelineTime = getTimelineTime();
+  // In a deleted piece left as a gap, no caption: its speech was deleted.
+  const currentTime = isBlankAt(timelineTime) ? -1 : sourceTimeAt(timelineTime);
 
   // The video's OWN transform (see shared/videoTransform.js /
   // src/js/components/videoTransform.js) has its OWN continuous refresh loop
@@ -839,10 +855,10 @@ export function syncVideoSubtitles() {
   // early-return (demo fallback, Word Mode, Rolling Stack, no active phrase)
   // — text elements are independent of whether a transcript caption happens
   // to be on screen, so their own pass must not be downstream of any of that.
-  syncTextElementsCanvas(currentTime, baseStyleParams);
+  syncTextElementsCanvas(timelineTime, baseStyleParams);
   // Object-aware effects (objectEffects.js): their own canvas, on the video,
   // beneath every layer — independent of captions like the pass above.
-  syncObjectEffectsCanvas(currentTime);
+  syncObjectEffectsCanvas(timelineTime);
 
   const activeHighlight = baseCssConfig.highlightColor || '#FEF08A';
   const inactiveColor = baseCssConfig.inactiveColor || '#FFFFFF';

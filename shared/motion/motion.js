@@ -178,7 +178,11 @@ export function motionActiveSpans(motions, own, container = own) {
  *    is said, so a long duration is a slow entrance, not a cut-off one.
  */
 export function resolveMotionWindow(motion, own, container = own) {
-  const start = motion?.anchor === 'container' && container?.start != null ? container.start : own.start;
+  // An object's clock starts at its timeOrigin when it has one (the later
+  // half of a split, which continues its original's entrance rather than
+  // replaying it) — otherwise at its start, as it always has.
+  const originOf = (o) => (Number.isFinite(o?.timeOrigin) ? o.timeOrigin : o?.start);
+  const start = motion?.anchor === 'container' && container?.start != null ? originOf(container) : originOf(own);
   const end = Math.max(start, container?.end ?? own.end ?? start);
   return { start, end };
 }

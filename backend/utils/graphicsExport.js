@@ -16,7 +16,7 @@
 import fs from 'fs';
 import path from 'path';
 import { canGenerateGraphicsFrames, buildFullTimelineSegments } from './graphicsFrameGenerator.js';
-import { compositeGraphicsCaptionTrack, getVideoInfo } from './graphicsCompositor.js';
+import { compositeGraphicsCaptionTrack, getVideoInfo, frameRateValue } from './graphicsCompositor.js';
 import { probeVideo, makeExportSource, PROXY_LONG_SIDE } from './proxyVideo.js';
 import { normalizeImageLayerList } from '../../shared/imageLayer.js';
 import { normalizeShapeLayerList } from '../../shared/shapeLayer.js';
@@ -36,6 +36,8 @@ function imageAssetsNeeded(params) {
   return [...layers, ...backgrounds];
 }
 import { normalizeObjectEffectList } from '../../shared/objects/effects.js';
+import { migrateProjectDocument } from '../../shared/projectMigration.js';
+import { normalizeVideoEdits, snapEditsToFrames, isIdentityEdits, resolveSegments } from '../../shared/timelineMap.js';
 
 /** Whether a project has anything only this pipeline can draw: text elements, image layers, shapes or object effects. */
 function hasVisualObjects(params) {
@@ -90,13 +92,26 @@ export function getLastGraphicsFailure() {
  *
  * @returns {Promise<boolean>} true when there were text elements and they are now in outputPath; false (and outputPath untouched) when there were none.
  */
-export async function compositeTextElementsOnto(videoPath, styles, outputPath, framesDir) {
+/**
+ * The project's edit list as an export renders it (V2.5.0): snapped to the
+ * file's own frame grid, with each piece's place on the timeline — or null
+ * for an uncut video. The one definition the graphics export and the ASS
+ * fallback (editedFallback.js) both use, so they cannot disagree.
+ */
+export function exportVideoSegments(params, sourceDuration, frameRate) {
+  const edits = snapEditsToFrames(normalizeVideoEdits(params?.videoEdits, sourceDuration), frameRateValue(frameRate), sourceDuration);
+  return edits && !isIdentityEdits(edits, sourceDuration) ? resolveSegments(edits, sourceDuration) : null;
+}
+
+// The edit option (V2.5.0): the fallback burned onto the EDITED video (editedFallback.js),
+// so the effects that follow a tracked object read its masks through the edit list.
+export async function compositeTextElementsOnto(videoPath, styles, outputPath, framesDir, { edit = null } = {}) {
   const params = styles || {};
   if (!hasVisualObjects(params)) return false;
   try {
     const { width, height, duration, frameRate } = await getVideoInfo(videoPath);
     const imageSources = await loadImageSources(imageAssetsNeeded(params));
-    const { captions, runs, objectEffects } = await buildFullTimelineSegments([], params, width, height, duration, framesDir, { frameRate, imageSources });
+    const { captions, runs, objectEffects } = await buildFullTimelineSegments([], params, width, height, duration, framesDir, { frameRate, imageSources, edit });
     await compositeGraphicsCaptionTrack(videoPath, captions, outputPath, {
       frameRate,
       duration,
@@ -193,7 +208,10 @@ export async function tryRenderCaptionsWithGraphics(videoPath, words, styles, ou
  * otherwise.
  */
 export async function prepareGraphicsRender(videoPath, words, styles, framesDir, { exportSize = 'original', hdSourcePath = null } = {}) {
-  const params = styles || {};
+  // The same migration a project gets when it opens (shared/projectMigration.js):
+  // caption edits keyed to their captions' ids, keyframes checked — so an old
+  // payload, or damaged data, renders exactly as the editor shows it.
+  const params = migrateProjectDocument(styles || {}).doc;
   if (!canGenerateGraphicsFrames(params)) {
     return recordFailure('unsupported-scope', `Preset/mode outside the graphics renderer's scope (captionMode='${params.captionMode}', preset='${params.preset || params.currentPreset}').`);
   }
@@ -247,7 +265,14 @@ export async function prepareGraphicsRender(videoPath, words, styles, framesDir,
         }
       }
     }
-    const { width: sourceWidth, height: sourceHeight, duration, hasAudio, frameRate } = await getVideoInfo(source);
+    const { width: sourceWidth, height: sourceHeight, duration: sourceDuration, hasAudio, frameRate } = await getVideoInfo(source);
+    // THE EDIT LIST (V2.5.0, shared/timelineMap.js). Snapped to the file's own
+    // frame grid, so every kept piece is whole frames. From here on `duration`
+    // is the EDITED video's length — the timeline every layer is drawn on —
+    // and the compositor plays the original's pieces end to end
+    // (backend/utils/editedSource.js). No edits: exactly as before.
+    const videoSegments = exportVideoSegments(params, sourceDuration, frameRate);
+    const duration = videoSegments ? videoSegments[videoSegments.length - 1].timelineEnd : sourceDuration;
     // THE COMPOSITION (shared/composition.js): everything below renders at the
     // CANVAS's size, which is the source's own unless the project reshaped it.
     // The video is placed into it, with its decoration, by the compositor's
@@ -278,7 +303,10 @@ export async function prepareGraphicsRender(videoPath, words, styles, framesDir,
         imageSources,
         // Where the video rests on the canvas: object effects place their
         // tracked regions through it, as the preview does.
-        videoBox: { boxWidth: composition.boxWidth, boxHeight: composition.boxHeight }
+        videoBox: { boxWidth: composition.boxWidth, boxHeight: composition.boxHeight },
+        // The transcript's captions live in SOURCE time: drawn over the
+        // original's length, then laid onto the edited timeline.
+        edit: videoSegments ? { segments: videoSegments, sourceDuration } : null
       });
     // The VIDEO's own keyframed transform (see shared/videoTransform.js) —
     // passed through so the exported file reproduces the same zoom/pan/
@@ -320,7 +348,9 @@ export async function prepareGraphicsRender(videoPath, words, styles, framesDir,
       // above is, so the exported file's audio is resolved from the exact
       // data the live preview schedules its playback from.
       audio: params.audio,
-      hasSourceAudio: hasAudio
+      hasSourceAudio: hasAudio,
+      // The kept pieces, on the timeline (null: the video is uncut).
+      videoSegments
     };
     const summary = (`[GraphicsExport] Rendered ${segments.length} caption segments${manualCaptionSegments.length ? ` + ${manualCaptionSegments.length} manual-caption segments` : ''}${textSegments.length ? ` + ${textSegments.length} text-overlay segments` : ''} via the graphics pipeline (preset: ${params.preset || 'default'}).`);
     return { source, segments, compositeOpts, summary };

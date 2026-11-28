@@ -12,6 +12,8 @@
  */
 import { useEffect, useRef, useState } from 'react';
 import { useWorkspaceStore } from '../store/workspaceStore.js';
+import { appState } from '../js/state.js';
+import { normalizeVideoEdits, timelineDuration } from '../../shared/timelineMap.js';
 
 // HOW BIG THE FILE WILL BE. Measured on real exports from this app: a 4K
 // portrait phone video came out at ~3.4 MB per second (a 3½-minute export was
@@ -50,7 +52,9 @@ function prerenderLine(prerender, value) {
 }
 
 function choicesFor(source) {
-  const seconds = source?.duration || 0;
+  // The EDITED video's length (V2.5.0): a cut shortens the file, and its size with it.
+  const sourceSeconds = source?.duration || 0;
+  const seconds = sourceSeconds ? timelineDuration(normalizeVideoEdits(appState.videoEdits, sourceSeconds), sourceSeconds) : 0;
   const known = source?.width > 0 && source?.height > 0;
   const hdPixels = known ? Math.min(source.width * source.height, HD_PIXELS) : HD_PIXELS;
   return [

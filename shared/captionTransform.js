@@ -19,12 +19,68 @@
 import { resolveAnimatableField, evaluatePropertyAtTime, isSteppedProperty } from './keyframes.js';
 
 /**
- * A stable per-phrase key. Rounds to hundredths of a second so float noise
- * in phrase.start (e.g. from JSON round-tripping) can't split one logical
- * phrase into two different map keys between preview and export.
+ * THE KEY A CAPTION'S OWN OVERRIDE (and its keyframes) LIVES UNDER in
+ * captionTransforms: its caption event's stable id — `event:<id>` — whenever
+ * the phrase came from a caption event (resolveCaptionPhrases stamps
+ * `captionEventId`), so the override stays with its caption however the
+ * caption is moved, trimmed, split or merged.
+ *
+ * It used to be the phrase's start in hundredths of a second. That key
+ * detached every edit and keyframe the moment a caption was moved, and a new
+ * caption that happened to start at the same instant as a deleted one
+ * inherited its edits. It is still the key for a phrase with no event (a
+ * transcript that predates caption events), and migrateCaptionTransformKeys
+ * moves old entries over to their events' ids.
  */
 export function getPhraseTransformKey(phrase) {
-  return String(Math.round((phrase?.start || 0) * 100));
+  return phrase?.captionEventId ? captionOverrideKey(phrase.captionEventId) : legacyPhraseTransformKey(phrase?.start);
+}
+
+/** A caption event's override key. The prefix keeps it apart from word keys ('w<n>') and old time keys (digits). */
+export function captionOverrideKey(eventId) {
+  return `event:${eventId}`;
+}
+
+/** Whether a captionTransforms key is a caption event's (see captionOverrideKey). */
+export function isCaptionOverrideKey(key) {
+  return typeof key === 'string' && key.startsWith('event:');
+}
+
+/** The caption event id inside an override key, or null. */
+export function captionIdOfOverrideKey(key) {
+  return isCaptionOverrideKey(key) ? key.slice('event:'.length) : null;
+}
+
+/**
+ * The OLD key: start in hundredths of a second (rounded so float noise from a
+ * JSON round trip cannot split one phrase into two keys).
+ */
+export function legacyPhraseTransformKey(start) {
+  return String(Math.round((start || 0) * 100));
+}
+
+/**
+ * MIGRATION: every caption event whose override still sits under its old
+ * start-time key gets it moved to its id key (unless it already has one).
+ * Pure; returns the SAME map when there is nothing to move, so a project
+ * already migrated is never touched. Old keys no event claims are left as
+ * they are: nothing reads them any more, and they are not deleted — they
+ * might be someone's data.
+ */
+export function migrateCaptionTransformKeys(transforms, events) {
+  if (!transforms || typeof transforms !== 'object' || !Array.isArray(events) || !events.length) return transforms;
+  let next = null;
+  events.forEach((event) => {
+    if (!event?.id) return;
+    const idKey = captionOverrideKey(event.id);
+    const oldKey = legacyPhraseTransformKey(event.start);
+    const map = next || transforms;
+    if (map[idKey] || !map[oldKey]) return;
+    next = next || { ...transforms };
+    next[idKey] = next[oldKey];
+    delete next[oldKey];
+  });
+  return next || transforms;
 }
 
 /**

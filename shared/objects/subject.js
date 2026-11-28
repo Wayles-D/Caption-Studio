@@ -277,7 +277,8 @@ export function resolveSubjects(resolvedEffects, maskAt, time, placement, canvas
   const out = [];
   for (const r of resolvedEffects) {
     if (r.effect.type !== 'background') continue;
-    const mask = maskAt(r.effect, time);
+    // The mask in the original's time (resolveObjectEffects' sourceTime, V2.5.0).
+    const mask = maskAt(r.effect, r.sourceTime ?? time);
     if (!mask) continue;
     // How wide this mask's frame is on the canvas, for the edge settings.
     const a = videoToComposition({ x: mask.frame.x, y: mask.frame.y }, placement);

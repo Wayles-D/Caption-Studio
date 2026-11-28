@@ -27,6 +27,7 @@ import { resolveVideoTransformAtTime } from '../../../shared/videoTransform.js';
 import { appState, updateState } from '../state.js';
 import { getCanvasContentRect } from '../utils/canvasGeometry.js';
 import { getVideoBoxFraction } from './compositionView.js';
+import { getTimelineTime } from '../timelineClock.js';
 
 let overlayEl, boxEl, hitAreaEl, rotateHandleEl;
 let drag = null; // { kind: 'move'|'resize'|'rotate', startClientX, startClientY, start*, moved }
@@ -259,7 +260,7 @@ export function initVideoCanvasControls() {
   // caption-driven tick.
   const tick = () => {
     const video = document.getElementById('preview-video');
-    const currentTime = video?.currentTime || 0;
+    const currentTime = video ? getTimelineTime() : 0;
     applyVideoTransformToElement(currentTime);
     updateVideoTransformOverlay(currentTime);
     rafId = requestAnimationFrame(tick);

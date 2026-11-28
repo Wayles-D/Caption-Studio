@@ -11,12 +11,14 @@ import { appState, updateState } from '../state.js';
 import { createShapeLayer, normalizeShapeLayer, SHAPE_KINDS } from '../../../shared/shapeLayer.js';
 import { getPlayheadTime } from './textElements.js';
 import { placeAboveInLayerOrder } from './layerStack.js';
+import { getTimelineDuration } from '../timelineClock.js';
 
 const MIN_DURATION = 0.1;
 
 function videoDuration() {
-  const d = document.getElementById('preview-video')?.duration;
-  return Number.isFinite(d) && d > 0 ? d : (appState.videoDuration || 0);
+  // The TIMELINE's length (the edited video's — src/js/timelineClock.js).
+  const d = getTimelineDuration();
+  return d > 0 ? d : (appState.videoDuration || 0);
 }
 
 function clampToTimeline(time) {
@@ -81,7 +83,9 @@ export function moveShapeLayer(id, start, options) {
   const d = videoDuration();
   const maxStart = d > 0 ? Math.max(0, d - length) : Number.MAX_SAFE_INTEGER;
   const nextStart = Math.max(0, Math.min(maxStart, start));
-  return updateShapeLayer(id, { start: nextStart, end: nextStart + length }, options);
+  // Its animation origin (a split's later half) moves with it.
+  const origin = Number.isFinite(shape.timeOrigin) ? { timeOrigin: shape.timeOrigin + (nextStart - shape.start) } : {};
+  return updateShapeLayer(id, { start: nextStart, end: nextStart + length, ...origin }, options);
 }
 
 export function trimShapeLayer(id, edge, time, options) {

@@ -131,6 +131,10 @@ export function PreviewStage({
         {/* Video Preview View */}
         <div className={`view-state${viewState === 'video' ? ' active' : ''}`} id="state-video">
           <video id="preview-video" src={videoSrc} playsInline preload="metadata" loop />
+          {/* The stand-in that covers each cut while #preview-video jumps to the
+              next piece (src/js/cutPlayback.js). Given a source only once the
+              video has a cut; hidden except for those few frames. */}
+          <video id="preview-video-standby" playsInline preload="auto" aria-hidden="true" tabIndex={-1} />
           {previewNotice && (
             <div className="preview-notice" id="preview-notice" role="status" aria-live="polite">
               <span className="preview-notice-spinner" aria-hidden="true" />

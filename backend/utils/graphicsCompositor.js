@@ -13,6 +13,8 @@ import os from 'os';
 import ffmpegPath from 'ffmpeg-static';
 import { buildVideoTransformFilterChain } from './videoTransformFilter.js';
 import { buildAudioMixGraph } from './audioMixFilter.js';
+import { sourcePiecesForRange } from '../../shared/timelineMap.js';
+import { pieceInputArgs, soundInputArgs, videoJoinStages, audioJoinStages } from './editedSource.js';
 
 /**
  * Reads a video's DISPLAY-orientation pixel dimensions and duration from
@@ -533,8 +535,30 @@ export function compositeGraphicsCaptionTrack(inputVideoPath, segments, outputPa
       pushLayer(textElementSegments, 'normal', 'tt', 'texttrack');
     }
 
+    // AN EDITED VIDEO (V2.5.0, shared/timelineMap.js): the picture is the
+    // original's kept pieces end to end — for a window, just the pieces its
+    // stretch of the timeline is made of. Input 0 is the first piece, seeked
+    // to where it starts; the others are added after every layer
+    // (backend/utils/editedSource.js), and joined into [vedit] — which then
+    // stands where [0:v] stands for an uncut video. Every layer is already
+    // in timeline time, so nothing else changes.
+    const editSegments = Array.isArray(videoTransformOpts.videoSegments) && videoTransformOpts.videoSegments.length
+      ? videoTransformOpts.videoSegments
+      : null;
+    const pieces = editSegments
+      ? sourcePiecesForRange(
+        editSegments,
+        renderWindow ? renderWindow.start : 0,
+        renderWindow ? renderWindow.start + windowSeconds : (videoTransformOpts.duration || editSegments[editSegments.length - 1].timelineEnd)
+      )
+      : null;
+    if (pieces && !pieces.length) return reject(new Error('compositeGraphicsCaptionTrack: the edit list leaves nothing of the video to render.'));
+
     const concatListPath = writeConcatManifest(orderedSegments);
-    const inputArgs = ['-y', ...(renderWindow ? ['-ss', renderWindow.start.toFixed(6)] : []), '-i', inputVideoPath, '-f', 'concat', '-safe', '0', '-i', concatListPath];
+    const videoInput = pieces
+      ? pieceInputArgs(inputVideoPath, pieces[0])
+      : [...(renderWindow ? ['-ss', renderWindow.start.toFixed(6)] : []), '-i', inputVideoPath];
+    const inputArgs = ['-y', ...videoInput, '-f', 'concat', '-safe', '0', '-i', concatListPath];
     extraLayers.forEach((layer, idx) => {
       // Input 0 is the video, 1 the caption track, so extra layers start at 2.
       layer.inputIndex = idx + 2;
@@ -598,6 +622,11 @@ export function compositeGraphicsCaptionTrack(inputVideoPath, segments, outputPa
     // image rather than once per output frame (fps= then repeats the already
     // converted frame). Built further down, once the passes are known — see
     // trackStage / overlayFormatFor.
+    const pieceInputs = pieces
+      ? [0, ...pieces.slice(1).map((piece) => { inputArgs.push(...pieceInputArgs(inputVideoPath, piece)); return nextInputIndex++; })]
+      : null;
+    const editStages = pieces ? videoJoinStages(pieces, pieceInputs, '[vedit]', frameRateValue(videoTransformOpts.frameRate)) : [];
+
     const trackStage = (inputIndex, total, label, format) => (
       `[${inputIndex}:v]format=${format},fps=${COMPOSITOR_FPS},${trimTo(total)},setpts=PTS-STARTPTS[${label}]`
     );
@@ -610,9 +639,9 @@ export function compositeGraphicsCaptionTrack(inputVideoPath, segments, outputPa
     // zero change to every existing export.
     const { videoTransform, duration, canvasWidth, canvasHeight, textBlendMode } = videoTransformOpts;
     const videoTransformChain = (duration && canvasWidth && canvasHeight)
-      ? buildVideoTransformFilterChain(videoTransform, duration, canvasWidth, canvasHeight, composition ? { ...composition, inputs: decorationInputs } : null, { absoluteFrom: renderWindow ? renderWindow.start : null, frameRate: frameRateValue(COMPOSITOR_FPS) })
+      ? buildVideoTransformFilterChain(videoTransform, duration, canvasWidth, canvasHeight, composition ? { ...composition, inputs: decorationInputs } : null, { absoluteFrom: renderWindow ? renderWindow.start : null, frameRate: frameRateValue(COMPOSITOR_FPS), sourceLabel: pieces ? '[vedit]' : null })
       : null;
-    const baseVideoLabel = videoTransformChain ? videoTransformChain.outputLabel : '[0:v]';
+    const baseVideoLabel = videoTransformChain ? videoTransformChain.outputLabel : (pieces ? '[vedit]' : '[0:v]');
 
     // Text Blend Mode: 'normal'/unset (the default, and every export before
     // this feature existed) keeps the single plain `overlay` line below,
@@ -745,19 +774,35 @@ export function compositeGraphicsCaptionTrack(inputVideoPath, segments, outputPa
     // with no audio edits is byte-identical to one from before this feature
     // existed, including still being a stream copy rather than a re-encode.
     const { audio, hasSourceAudio } = videoTransformOpts;
+    // An edited video's own sound: its pieces cut from one more, un-seeked
+    // input of the file and joined, faded at each cut — only when something
+    // reads it (a filter output nothing reads is an error).
+    const soundIndex = pieces && !renderWindow && hasSourceAudio !== false ? nextInputIndex : null;
     const audioMix = (audio && duration && !renderWindow)
-      ? buildAudioMixGraph(audio, { duration, hasSourceAudio: hasSourceAudio !== false, firstInputIndex: nextInputIndex })
+      ? buildAudioMixGraph(audio, { duration, hasSourceAudio: hasSourceAudio !== false, firstInputIndex: nextInputIndex + (soundIndex != null ? 1 : 0), sourceLabel: pieces ? '[aedit]' : '[0:a]' })
       : null;
+    const editAudio = soundIndex != null && (audioMix ? audioMix.usesSourceAudio : true);
+    if (soundIndex != null) {
+      // Added either way, so the mix's input numbers above stay right; unread when muted.
+      inputArgs.push(...soundInputArgs(inputVideoPath));
+      nextInputIndex += 1;
+    }
+    if (editAudio) editStages.push(...audioJoinStages(pieces, soundIndex, '[aedit]'));
     if (audioMix) inputArgs.push(...audioMix.inputArgs);
 
     const filterComplex = [
+      ...editStages,
       ...(videoTransformChain ? [videoTransformChain.filterComplex] : []),
       captionTrackStage,
       ...extraTrackStages,
       ...compositeStages,
       ...(audioMix ? audioMix.filterStages : []),
       // A window comes out at exactly the fixed rate, frame for frame.
-      ...(renderWindow ? [`[outv]fps=${COMPOSITOR_FPS}[outwin]`] : [])
+      // eof_action=pass: an edited video's window ENDS where its last piece
+      // does, and at the end of its input fps drops a last frame whose
+      // length it cannot see — one frame short per chunk, the joined export
+      // drifting a frame each chunk. -frames:v caps the count either way.
+      ...(renderWindow ? [`[outv]fps=${COMPOSITOR_FPS}:eof_action=pass[outwin]`] : [])
     ].join(';');
 
     // The filter graph is written to a FILE and passed via
@@ -792,7 +837,9 @@ export function compositeGraphicsCaptionTrack(inputVideoPath, segments, outputPa
       // an MP4 and is well above transparent for speech plus effects.
       ...(renderWindow ? [] : audioMix
         ? ['-map', audioMix.outputLabel, '-c:a', 'aac', '-b:a', '192k', '-ar', '48000', '-ac', '2']
-        : ['-map', '0:a?', '-c:a', 'copy']),
+        : pieces
+          ? (editAudio ? ['-map', '[aedit]', '-c:a', 'aac', '-b:a', '192k', '-ar', '48000', '-ac', '2'] : [])
+          : ['-map', '0:a?', '-c:a', 'copy']),
       ...encoderArgs,
       outputPath
     ];

@@ -18,7 +18,7 @@ import { appState, updateState, getStyleParams } from '../state.js';
 import { resolveCaptionPhrases, normalizeCaptionEvent } from '../../../shared/captionEvent.js';
 import { breakWordOutOfCaption } from './captionEvents.js';
 import { createSoundEvent } from '../../../shared/audioTimeline.js';
-import { getPhraseTransformKey, getWordTransformKey } from '../../../shared/captionTransform.js';
+import { getWordTransformKey, captionOverrideKey, migrateCaptionTransformKeys } from '../../../shared/captionTransform.js';
 import {
   createTextElement,
   createInterlude,
@@ -28,7 +28,8 @@ import {
   INTERLUDE_DEFAULT_STYLE,
   MIN_TEXT_ELEMENT_DURATION,
   DEFAULT_TEXT_ELEMENT_DURATION,
-  DEFAULT_INTERLUDE_DURATION
+  DEFAULT_INTERLUDE_DURATION,
+  shiftTextElementAnimation
 } from '../../../shared/textElement.js';
 import {
   KEYFRAME_PROPERTIES,
@@ -43,6 +44,7 @@ import {
   evaluatePropertyAtTime
 } from '../../../shared/keyframes.js';
 import { transform3dPatch, keyframeSnapshot3d } from './transform3dEdit.js';
+import { getTimelineTime, getTimelineDuration } from '../timelineClock.js';
 
 // Property -> the element style field holding its STATIC (un-keyframed)
 // value. Identical to a caption phrase's mapping, which is the point: an
@@ -56,12 +58,13 @@ const KEYFRAME_PROPERTY_DEFAULTS = { positionX: 50, positionY: 50, rotation: 0, 
 
 /** The playhead — the same `#preview-video` every other part of the editor treats as the single source of time. */
 export function getPlayheadTime() {
-  return document.getElementById('preview-video')?.currentTime ?? 0;
+  return getTimelineTime();
 }
 
 function getVideoDuration() {
-  const d = document.getElementById('preview-video')?.duration;
-  return Number.isFinite(d) && d > 0 ? d : (appState.videoDuration || 0);
+  // The TIMELINE's length (the edited video's — src/js/timelineClock.js).
+  const d = getTimelineDuration();
+  return d > 0 ? d : (appState.videoDuration || 0);
 }
 
 /** Keeps a clip from being dragged off either end of the timeline. */
@@ -183,8 +186,10 @@ export function convertCaptionToTextElement(captionEventId, kind = 'interlude', 
   const event = events.find((e) => e.id === captionEventId);
   if (!event) return null;
   const words = appState.words || [];
-  const transformKey = getPhraseTransformKey({ start: event.start });
-  const transforms = appState.captionTransforms || {};
+  // The caption's own edits, under its id (shared/captionTransform.js) — an
+  // old start-time key is moved over first, so an old project converts too.
+  const transformKey = captionOverrideKey(event.id);
+  const transforms = migrateCaptionTransformKeys(appState.captionTransforms || {}, events);
   const transform = transforms[transformKey] || null;
 
   const element = textElementFromCaption({ kind, event, words, transform });
@@ -259,7 +264,7 @@ export function restoreCaptionFromTextElement(id) {
   const words = appState.words || [];
   const nextEvents = [...(appState.captionEvents || []).filter((e) => e.id !== event.id), event].sort((a, b) => a.start - b.start);
   const nextTransforms = { ...(appState.captionTransforms || {}) };
-  if (source.transform) nextTransforms[getPhraseTransformKey({ start: event.start })] = source.transform;
+  if (source.transform) nextTransforms[captionOverrideKey(event.id)] = source.transform;
   updateState({
     captionEvents: nextEvents,
     phrases: resolveCaptionPhrases(words, nextEvents),
@@ -328,14 +333,17 @@ export function moveTextElement(id, start, options) {
   const nextStart = Math.min(maxStart, clampToTimeline(start));
   const delta = nextStart - element.start;
   const linked = new Set(element.soundIds || []);
-  if (!linked.size || !delta) return updateTextElement(id, { start: nextStart, end: nextStart + duration }, options);
+  // Its animation moves with it — its keyframes, its words' keyframes and its
+  // animation origin (shared/textElement.js's shiftTextElementAnimation).
+  const animation = shiftTextElementAnimation(element, delta);
+  if (!linked.size || !delta) return updateTextElement(id, { start: nextStart, end: nextStart + duration, ...animation }, options);
 
   // Linked sounds ride along by the same amount — in the SAME write as the
   // element, so a drag is one undo step and no frame renders a card whose
   // hit is still at the old time.
   const idx = getTextElements().findIndex((el) => el.id === id);
   const nextElements = getTextElements().slice();
-  nextElements[idx] = normalizeTextElement({ ...element, start: nextStart, end: nextStart + duration });
+  nextElements[idx] = normalizeTextElement({ ...element, start: nextStart, end: nextStart + duration, ...animation });
   const soundEvents = (appState.soundEvents || []).map((e) => (linked.has(e.id)
     ? { ...e, startTime: Math.max(0, videoDuration > 0 ? Math.min(videoDuration, e.startTime + delta) : e.startTime + delta), userModified: e.source === 'ai' ? true : e.userModified }
     : e)).sort((a, b) => a.startTime - b.startTime);

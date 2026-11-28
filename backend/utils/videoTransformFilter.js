@@ -299,7 +299,7 @@ function buildCompositionLayerStages(inLabel, outLabel, comp) {
  * @returns {{filterComplex: string, outputLabel: string}|null} null when the transform is the plain identity
  *   and the composition adds nothing (no filter needed — `[0:v]` should be used as-is).
  */
-export function buildVideoTransformFilterChain(videoTransform, duration, canvasWidth, canvasHeight, composition = null, { absoluteFrom = null, frameRate = null } = {}) {
+export function buildVideoTransformFilterChain(videoTransform, duration, canvasWidth, canvasHeight, composition = null, { absoluteFrom = null, frameRate = null, sourceLabel = null } = {}) {
   // A composition that is just the source frame, undecorated, renders exactly
   // as before it existed — every pre-V1.5 project takes this path.
   const comp = composition && !composition.passthrough ? composition : null;
@@ -470,8 +470,13 @@ export function buildVideoTransformFilterChain(videoTransform, duration, canvasW
   // window's start), and the result is re-based to start at 0 at the end.
   const windowed = absoluteFrom != null;
   const sourceUses = (trimStart > EPS ? 1 : 0) + 1 + (trimEnd < duration - EPS ? 1 : 0);
-  const sources = windowed ? Array.from({ length: sourceUses }, (_, i) => `[vt_in${i}]`) : Array(sourceUses).fill('[0:v]');
-  const windowStages = windowed ? [`[0:v]setpts=PTS+${formatNum(absoluteFrom)}/TB,split=${sourceUses}${sources.join('')}`] : [];
+  // An EDITED video (V2.5.0) arrives as a filter's output (`sourceLabel`, the
+  // kept pieces joined end to end), which — unlike the raw [0:v] — can be
+  // read only once: it is split here, as a window's is.
+  const splitSource = windowed || !!sourceLabel;
+  const input = sourceLabel || '[0:v]';
+  const sources = splitSource ? Array.from({ length: sourceUses }, (_, i) => `[vt_in${i}]`) : Array(sourceUses).fill('[0:v]');
+  const windowStages = splitSource ? [`${input}${windowed ? `setpts=PTS+${formatNum(absoluteFrom)}/TB,` : ''}split=${sourceUses}${sources.join('')}`] : [];
   const preSource = trimStart > EPS ? sources[0] : null;
   const activeSource = sources[trimStart > EPS ? 1 : 0];
   const postSource = sources[sources.length - 1];

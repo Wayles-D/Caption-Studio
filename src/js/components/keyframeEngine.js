@@ -64,6 +64,7 @@ import {
   deleteTextElementKeyframeAt,
   moveTextElementKeyframeAt
 } from './textElements.js';
+import { getTimelineTime, getSourceTime } from '../timelineClock.js';
 
 const CAPTION_KIND_LABELS = { word: 'Word', keyword: 'Keyword', caption: 'Caption', group: 'Group' };
 
@@ -123,7 +124,8 @@ export function toggleKeyframeAtPlayhead() {
     addOrUpdateKeyframeAtPlayhead();
     return;
   }
-  const t = document.getElementById('preview-video')?.currentTime ?? 0;
+  // The video's and a text element's keyframes are in timeline time; a caption's in source time.
+  const t = isVideoTargetSelected() || isTextTargetSelected() ? getTimelineTime() : getSourceTime();
   const entries = getKeyframeEntries();
   const nearest = entries.reduce((best, k) => (best == null || Math.abs(k.t - t) < Math.abs(best.t - t) ? k : best), null);
   if (nearest) deleteKeyframeAt(nearest.t);

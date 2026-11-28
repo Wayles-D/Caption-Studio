@@ -104,6 +104,13 @@ function run(args, onSpawn) {
 }
 
 const AUDIO = ['-c:a', 'aac', '-b:a', '128k'];
+/**
+ * A keyframe every 30 frames (V2.5.0). The encoders' own default spaces them
+ * seconds apart, and a seek has to decode from the keyframe before it — so
+ * jumping the preview across a cut (src/js/cutPlayback.js) or scrubbing could
+ * decode several seconds of video to show one frame. A second at most now.
+ */
+const SHORT_GOP = ['-g', '30'];
 const CONTAINER = ['-movflags', '+faststart'];
 
 /** All on the Intel GPU. Throws when Quick Sync is unavailable — the caller falls back. */
@@ -120,7 +127,7 @@ function proxyOnGpu(input, output, info, onSpawn) {
     '-hwaccel', 'qsv', '-hwaccel_output_format', 'qsv',
     '-i', input,
     '-vf', vpp,
-    '-c:v', 'h264_qsv', '-global_quality', '25',
+    '-c:v', 'h264_qsv', '-global_quality', '25', ...SHORT_GOP,
     ...(info.hasAudio ? AUDIO : ['-an']),
     ...CONTAINER, output
   ], onSpawn);
@@ -133,7 +140,7 @@ function proxyOnCpu(input, output, info, onSpawn) {
     '-hide_banner', '-loglevel', 'error', '-y',
     '-i', input,
     '-vf', `scale='if(gt(iw,ih),min(${long},iw),-2)':'if(gt(iw,ih),-2,min(${long},ih))'`,
-    '-c:v', 'libx264', '-preset', 'veryfast', '-crf', '23', '-pix_fmt', 'yuv420p',
+    '-c:v', 'libx264', '-preset', 'veryfast', '-crf', '23', '-pix_fmt', 'yuv420p', ...SHORT_GOP,
     ...(info.hasAudio ? AUDIO : ['-an']),
     ...CONTAINER, output
   ], onSpawn);
@@ -150,7 +157,7 @@ export async function makeExportSource(input, output, info) {
   const t0 = Date.now();
   const audio = info.hasAudio ? ['-c:a', 'aac', '-b:a', '192k'] : ['-an'];
   const { w, h } = storedTargetSize(info);
-  if (!gpuUnavailable) {
+  if (gpuWorthTrying()) {
     try {
       const transpose = qsvTranspose(info.rotation);
       await run([
@@ -164,8 +171,8 @@ export async function makeExportSource(input, output, info) {
       ]);
       return { engine: 'gpu', seconds: +((Date.now() - t0) / 1000).toFixed(1) };
     } catch (err) {
-      gpuUnavailable = true;
-      console.warn(`[Export] GPU unavailable for the 1080p source, using software: ${String(err.message).split('\n')[0]}`);
+      gpuFailedAt = Date.now();
+      console.warn(`[Export] GPU failed for the 1080p source, using software for the next ${GPU_RETRY_MINUTES} minutes: ${String(err.message).split('\n')[0]}`);
       try { fs.unlinkSync(output); } catch { /* nothing written */ }
     }
   }
@@ -180,8 +187,18 @@ export async function makeExportSource(input, output, info) {
   return { engine: 'cpu', seconds: +((Date.now() - t0) / 1000).toFixed(1) };
 }
 
-/** Whether the GPU path has failed on this server — remembered, so it is not retried on every upload. */
-let gpuUnavailable = process.env.BHYND_PROXY_GPU === '0';
+/**
+ * When the GPU path last failed. Remembered so a machine without Quick Sync
+ * does not pay a failed attempt on every upload, but only for a while: one
+ * failure under load (other encodes holding the GPU) used to switch this
+ * server to software for good — a 3.5-minute 4K clip then took 13 minutes
+ * instead of about 2, and every export after it was slower too.
+ * BHYND_PROXY_GPU=0 switches the GPU off for good.
+ */
+const GPU_RETRY_MINUTES = 10;
+const gpuDisabled = process.env.BHYND_PROXY_GPU === '0';
+let gpuFailedAt = 0;
+const gpuWorthTrying = () => !gpuDisabled && Date.now() - gpuFailedAt > GPU_RETRY_MINUTES * 60 * 1000;
 
 /**
  * Makes the proxy. Resolves to { engine: 'gpu'|'cpu', seconds }.
@@ -189,13 +206,13 @@ let gpuUnavailable = process.env.BHYND_PROXY_GPU === '0';
  */
 export async function makeProxy(input, output, info, { onSpawn } = {}) {
   const t0 = Date.now();
-  if (!gpuUnavailable) {
+  if (gpuWorthTrying()) {
     try {
       await proxyOnGpu(input, output, info, onSpawn);
       return { engine: 'gpu', seconds: +((Date.now() - t0) / 1000).toFixed(1) };
     } catch (err) {
-      gpuUnavailable = true;
-      console.warn(`[Proxy] GPU encoder unavailable, using software from now on: ${String(err.message).split('\n')[0]}`);
+      gpuFailedAt = Date.now();
+      console.warn(`[Proxy] GPU encoder failed, using software for the next ${GPU_RETRY_MINUTES} minutes: ${String(err.message).split('\n')[0]}`);
       try { fs.unlinkSync(output); } catch { /* nothing written */ }
     }
   }

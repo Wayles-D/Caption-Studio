@@ -26,6 +26,8 @@ import {
   mergeCaptionEvents,
   MIN_CAPTION_EVENT_DURATION
 } from '../../../shared/captionEvent.js';
+import { captionOverrideKey, captionIdOfOverrideKey, migrateCaptionTransformKeys, getWordTransformKey } from '../../../shared/captionTransform.js';
+import { shiftKeyframeTimes } from '../../../shared/keyframes.js';
 
 export function getCaptionEvents() {
   return appState.captionEvents || [];
@@ -55,13 +57,71 @@ export function getCaptionEvent(id) {
 }
 
 /**
+ * A CAPTION'S OWN EDITS FOLLOW THE CAPTION (captionTransforms, keyed by the
+ * caption event's id — shared/captionTransform.js's getPhraseTransformKey).
+ * Worked out in the same write as the caption list itself, so it is one
+ * undo step and no frame ever renders captions without their edits:
+ *  - anything still under an old start-time key moves to its caption's id;
+ *  - `shift` ({ eventId, delta, wordIndices }): a MOVED caption's keyframes,
+ *    and its words' keyframes, move with it (keyframe times are absolute);
+ *  - `inherit` ([{ from, to }]): a caption made by splitting another starts
+ *    with a copy of that caption's edits, so a split changes nothing on
+ *    screen;
+ *  - a caption that no longer exists (deleted, merged away, turned into a
+ *    text element) takes its edits with it, so a later caption can never
+ *    inherit them. Undo brings both back: the caption list and its edits are
+ *    restored together.
+ * Word edits ('w<index>') belong to the transcript's words, not to a caption,
+ * and are never removed here.
+ */
+function reconcileCaptionTransforms(prevEvents, nextEvents, { inherit = null, shift = null } = {}) {
+  const original = appState.captionTransforms || {};
+  // Old keys first, against the captions as they were (a move changes the
+  // start the old key was made from); a first capture has no "before".
+  let map = migrateCaptionTransformKeys(original, prevEvents.length ? prevEvents : nextEvents);
+  const write = () => { if (map === original) map = { ...original }; };
+
+  if (shift && shift.delta) {
+    const key = captionOverrideKey(shift.eventId);
+    if (map[key]?.keyframes?.length) {
+      write();
+      map[key] = { ...map[key], keyframes: shiftKeyframeTimes(map[key].keyframes, shift.delta) };
+    }
+    (shift.wordIndices || []).forEach((index) => {
+      const wordKey = getWordTransformKey(index);
+      if (!map[wordKey]?.keyframes?.length) return;
+      write();
+      map[wordKey] = { ...map[wordKey], keyframes: shiftKeyframeTimes(map[wordKey].keyframes, shift.delta) };
+    });
+  }
+
+  (inherit || []).forEach(({ from, to }) => {
+    const source = map[captionOverrideKey(from)];
+    if (!source || map[captionOverrideKey(to)]) return;
+    write();
+    map[captionOverrideKey(to)] = JSON.parse(JSON.stringify(source));
+  });
+
+  const alive = new Set(nextEvents.map((e) => e.id));
+  Object.keys(map).forEach((key) => {
+    const id = captionIdOfOverrideKey(key);
+    if (id == null || alive.has(id)) return;
+    write();
+    delete map[key];
+  });
+  return map;
+}
+
+/**
  * The one write path. `wordPatches` lets a move carry its words along in the
  * SAME state update — two updateState calls would be two undo steps and would
  * leave a frame rendered from half-moved data in between.
  */
-function writeCaptionEvents(next, { recordHistory = true, wordPatches = null } = {}) {
+function writeCaptionEvents(next, { recordHistory = true, wordPatches = null, inherit = null, shift = null } = {}) {
   const sorted = next.slice().sort((a, b) => a.start - b.start);
   const updates = { captionEvents: sorted };
+  const transforms = reconcileCaptionTransforms(getCaptionEvents(), sorted, { inherit, shift });
+  if (transforms !== appState.captionTransforms) updates.captionTransforms = transforms;
 
   if (wordPatches && wordPatches.length) {
     const words = (appState.words || []).slice();
@@ -152,7 +212,8 @@ export function moveCaptionEventTo(id, nextStart, { recordHistory = true } = {})
   if (idx === -1) return null;
   const next = events.slice();
   next[idx] = moved;
-  writeCaptionEvents(next, { recordHistory, wordPatches });
+  // Its keyframes, and its words', move with it (see reconcileCaptionTransforms).
+  writeCaptionEvents(next, { recordHistory, wordPatches, shift: { eventId: id, delta: moved.start - event.start, wordIndices: event.wordIndices } });
   return moved;
 }
 
@@ -176,7 +237,8 @@ export function splitCaptionEventAt(id, afterPosition) {
   const idx = events.findIndex((e) => e.id === id);
   const next = events.slice();
   next.splice(idx, 1, ...halves);
-  writeCaptionEvents(next);
+  // The left half is the caption (same id); the right half starts with a copy of its edits.
+  writeCaptionEvents(next, { inherit: halves.filter((h) => h.id !== id).map((h) => ({ from: id, to: h.id })) });
   return halves;
 }
 
@@ -211,7 +273,9 @@ export function breakWordOutOfCaption(wordIndex, options) {
   if (!parts || parts.length < 2) return null;
   const next = events.slice();
   next.splice(index, 1, ...parts);
-  writeCaptionEvents(next, options);
+  // The first part keeps the caption's id; the others start with a copy of its edits.
+  const fromId = events[index].id;
+  writeCaptionEvents(next, { ...options, inherit: parts.filter((part) => part.id !== fromId).map((part) => ({ from: fromId, to: part.id })) });
   return parts;
 }
 

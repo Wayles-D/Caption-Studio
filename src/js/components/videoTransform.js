@@ -24,12 +24,13 @@ import {
 } from '../../../shared/keyframes.js';
 import { applyVideoPlacement } from './compositionView.js';
 import { transform3dPatch, keyframeSnapshot3d, current3d } from './transform3dEdit.js';
+import { getTimelineTime } from '../timelineClock.js';
 
 const STATIC_FIELD_BY_PROPERTY = { positionX: 'offsetXPct', positionY: 'offsetYPct', scale: 'scale', rotation: 'rotation', opacity: 'opacity' };
 const PROPERTY_DEFAULTS = { positionX: 0, positionY: 0, scale: 1, rotation: 0, opacity: 100 };
 
 function getPlayheadTime() {
-  return document.getElementById('preview-video')?.currentTime ?? 0;
+  return getTimelineTime();
 }
 
 function getOverride() {

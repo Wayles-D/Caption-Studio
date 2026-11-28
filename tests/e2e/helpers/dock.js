@@ -7,7 +7,7 @@ export const TOOL_SECTIONS = {
   Keywords: 'Words', Highlight: 'Words', Word: 'Words',
   Overlay: 'Add', Image: 'Add', Shape: 'Add', Audio: 'Add',
   Layers: 'Scene', Objects: 'Scene', Canvas: 'Scene',
-  Video: 'Project', Transcript: 'Project'
+  Video: 'Project', Transcript: 'Project', Pauses: 'Project', Speed: 'Project'
 };
 
 /** The dock button for a tool, with its section showing. */

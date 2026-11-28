@@ -10,6 +10,7 @@ import * as rhythm from '../js/components/rhythm.js';
 import * as textElements from '../js/components/textElements.js';
 import * as shapeLayers from '../js/components/shapeLayers.js';
 import { promptForImageFile } from '../js/components/imageLayers.js';
+import { getTimelineTime, seekTimeline } from '../js/timelineClock.js';
 
 const CARD = 'bg-[var(--bg-card)] border border-[var(--border-color)] rounded-[var(--radius-md)] p-4 flex flex-col gap-3';
 const SECTION_TITLE = 'text-[13px] font-semibold tracking-[-0.01em] text-[var(--text-primary)]';
@@ -41,14 +42,14 @@ export function RhythmCard() {
   // "Add at next beat": the next beat after the playhead, never an edit of
   // anything already there.
   const nextBeatTime = () => {
-    const t = document.getElementById('preview-video')?.currentTime ?? 0;
+    const t = getTimelineTime();
     return rhythm.nextBeatAfter(t)?.time ?? null;
   };
   const addAt = (make) => {
     const at = nextBeatTime();
     if (at == null) return;
     const video = document.getElementById('preview-video');
-    if (video) video.currentTime = at;
+    if (video) seekTimeline(at);
     make(at);
   };
 

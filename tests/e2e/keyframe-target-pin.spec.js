@@ -76,7 +76,9 @@ test('caption keyframe target stays pinned after scrubbing to a different captio
 
   const transforms = await page.evaluate(() => window.__appState.captionTransforms);
   const keyA = pinAfterSelect.explicitCaptionSelectionKey;
-  const keyB = String(Math.round(phraseBStart * 100));
+  // A caption's edits live under its caption event's id (shared/captionTransform.js).
+  const keyB = await page.evaluate((start) => `event:${window.__appState.captionEvents.find((e) => Math.abs(e.start - start) < 1e-6).id}`, phraseBStart);
+  expect(keyA).toMatch(/^event:/);
 
   expect(transforms[keyB]).toBeFalsy();
   expect(transforms[keyA]?.keyframes?.length).toBe(2);

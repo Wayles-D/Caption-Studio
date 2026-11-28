@@ -54,6 +54,21 @@ import { normalizeVideoStyle } from '../../shared/composition.js';
 import { normalizeTrack } from '../../shared/objects/tracking.js';
 import { videoToComposition } from '../../shared/objects/coordinates.js';
 import { resolveVideoTransformAtTime } from '../../shared/videoTransform.js';
+import { remapSourceTrack, timelineToSource } from '../../shared/timelineMap.js';
+
+/**
+ * An edited video (V2.5.0): what a layer placed on the TIMELINE needs from
+ * an object tracked in the ORIGINAL. The source moment a timeline moment
+ * shows (null inside a deleted piece left as a gap: no object on screen),
+ * and the cuts, where that moment jumps — a slice must never straddle one.
+ */
+function editTimes(edit) {
+  if (!edit) return { sourceAt: (t) => t, cuts: [] };
+  return {
+    sourceAt: (t) => { const at = timelineToSource(edit.segments, t); return at.segment?.blank ? null : at.source; },
+    cuts: edit.segments.slice(1).map((seg) => seg.timelineStart)
+  };
+}
 
 /**
  * Whether a job with this style should render via the graphics pipeline
@@ -540,7 +555,8 @@ async function generateBlankFrame(canvasWidth, canvasHeight, outDir) {
  * Blank wherever the relationship is off or the segmentation has no mask
  * there, which leaves those layers fully visible: the V2.1 rule, kept.
  */
-async function buildSubjectMatteSegments(entry, params, readers, tracks, canvasWidth, canvasHeight, videoDuration, outDir, blankFile, videoBox) {
+async function buildSubjectMatteSegments(entry, params, readers, tracks, canvasWidth, canvasHeight, videoDuration, outDir, blankFile, videoBox, edit = null) {
+  const { sourceAt, cuts: editCuts } = editTimes(edit);
   const relation = normalizeOcclusionList(params.occlusions).find((r) => r.id === entry.relationId);
   const reader = readers.get(entry.trackKey);
   const track = tracks.get(entry.trackKey);
@@ -557,6 +573,7 @@ async function buildSubjectMatteSegments(entry, params, readers, tracks, canvasW
   if (!(to > from)) return [];
   const cuts = new Set([0, videoDuration, from, to]);
   animationSampleTimes(from, to).forEach((t) => { if (t > 0 && t < videoDuration) cuts.add(t); });
+  editCuts.forEach((t) => { if (t > from && t < to) cuts.add(t); });
   const boundaries = Array.from(cuts).filter((t) => t >= 0 && t <= videoDuration).sort((a, b) => a - b);
   const offscreen = (w, h) => createCanvas(w, h);
   const unit = effectUnit(canvasWidth, canvasHeight);
@@ -565,8 +582,9 @@ async function buildSubjectMatteSegments(entry, params, readers, tracks, canvasW
     const start = boundaries[i];
     const end = boundaries[i + 1];
     if (end - start < 0.001) continue;
-    const mask = isOcclusionActive(relation, start)
-      ? getMaskAtTime(reader, (t) => getTrackAtTime(track, t), start)
+    const sourceStart = sourceAt(start);
+    const mask = isOcclusionActive(relation, start) && sourceStart != null
+      ? getMaskAtTime(reader, (t) => getTrackAtTime(track, t), sourceStart)
       : null;
     if (!mask) { segments.push({ start, end, file: blankFile }); continue; }
     const place = placementAt(start);
@@ -817,7 +835,8 @@ function buildMaskReaders(params, field = 'objectSegmentations') {
   return out;
 }
 
-async function buildObjectEffectSegments(params, canvasWidth, canvasHeight, videoDuration, outDir, blankFile, videoBox, imageSources) {
+async function buildObjectEffectSegments(params, canvasWidth, canvasHeight, videoDuration, outDir, blankFile, videoBox, imageSources, edit = null) {
+  const { sourceAt, cuts: editCuts } = editTimes(edit);
   const none = { overlay: [], masks: [], background: [], subjectMask: [] };
   const effects = normalizeObjectEffectList(params.objectEffects).filter((e) => e.enabled !== false && e.start < videoDuration);
   if (!effects.length) return none;
@@ -844,6 +863,7 @@ async function buildObjectEffectSegments(params, canvasWidth, canvasHeight, vide
   const cuts = new Set([0, videoDuration]);
   const addCut = (t) => { if (t > 0 && t < videoDuration) cuts.add(t); };
   objectEffectBoundaryTimes(usable).forEach(addCut);
+  editCuts.forEach(addCut);
   usable.forEach((e) => {
     addCut(e.start);
     animationSampleTimes(e.start, Math.min(e.end, videoDuration)).forEach(addCut);
@@ -876,7 +896,9 @@ async function buildObjectEffectSegments(params, canvasWidth, canvasHeight, vide
     const start = boundaries[i];
     const end = boundaries[i + 1];
     if (end - start < 0.001) continue;
-    const resolved = resolveObjectEffects(usable, tracks, start, placementAt, canvasWidth, canvasHeight, undefined, maskAt);
+    // On the timeline, following an object tracked in the original (V2.5.0).
+    const sourceStart = sourceAt(start);
+    const resolved = sourceStart == null ? [] : resolveObjectEffects(usable, tracks, start, placementAt, canvasWidth, canvasHeight, undefined, maskAt, sourceStart);
     const drawn = resolved.filter((r) => r.effect.type !== 'blur');
     if (drawn.length) {
       const canvas = await frames.canvas(canvasWidth, canvasHeight);
@@ -970,13 +992,13 @@ export function buildFullTimelineSegments(...args) {
   return run;
 }
 
-async function buildOnce(phrases, params, canvasWidth, canvasHeight, videoDuration, outDir, { frameRate = null, imageSources = null, videoBox = null } = {}) {
+async function buildOnce(phrases, params, canvasWidth, canvasHeight, videoDuration, outDir, { frameRate = null, imageSources = null, videoBox = null, edit = null } = {}) {
   sampleFps = parseFrameRate(frameRate);
   frames = createFrameWriter();
   let result;
   let failed = null;
   try {
-    result = await buildFullTimelineSegmentsOnGrid(phrases, params, canvasWidth, canvasHeight, videoDuration, outDir, imageSources, videoBox);
+    result = await buildFullTimelineSegmentsOnGrid(phrases, params, canvasWidth, canvasHeight, videoDuration, outDir, imageSources, videoBox, edit);
   } catch (err) {
     failed = err;
   }
@@ -994,7 +1016,7 @@ async function buildOnce(phrases, params, canvasWidth, canvasHeight, videoDurati
   return result;
 }
 
-async function buildFullTimelineSegmentsOnGrid(phrases, params, canvasWidth, canvasHeight, videoDuration, outDir, imageSources, videoBox) {
+async function buildFullTimelineSegmentsOnGrid(phrases, params, canvasWidth, canvasHeight, videoDuration, outDir, imageSources, videoBox, edit = null) {
   const blankFile = await generateBlankFrame(canvasWidth, canvasHeight, outDir);
   const pushGap = (segments, start, end) => {
     if (end - start >= 0.001) segments.push({ start, end, file: blankFile });
@@ -1026,8 +1048,15 @@ async function buildFullTimelineSegmentsOnGrid(phrases, params, canvasWidth, can
       track.push(...await generatePhraseFrames(phrase, trackParams, canvasWidth, canvasHeight, dir));
       at = phrase.end;
     }
-    gap(at, videoDuration);
-    return track;
+    // An edited video (V2.5.0): the captions are drawn in SOURCE time, over
+    // the original's whole length — their words, timings and keyframes all
+    // live there — and the finished slices are then laid onto the timeline
+    // (shared/timelineMap.js's remapSourceTrack). The frames are untouched;
+    // only their times move, so a caption cut in two shows each half exactly
+    // as it looked before the cut.
+    gap(at, edit ? edit.sourceDuration : videoDuration);
+    // A deleted piece left as a gap shows no caption (its speech was deleted).
+    return edit ? remapSourceTrack(track, edit.segments, blank) : track;
   };
   let keywordCaptions = [];
   let segments;
@@ -1080,7 +1109,7 @@ async function buildFullTimelineSegmentsOnGrid(phrases, params, canvasWidth, can
   const runs = [];
   for (const run of layerRuns(stackWithOcclusion).filter((r) => r.kind !== 'captions')) {
     const segments = run.kind === 'subject'
-      ? await buildSubjectMatteSegments(run.entries[0], params, occlusionReaders, occlusionTracks, canvasWidth, canvasHeight, videoDuration, outDir, blankFile, videoBox)
+      ? await buildSubjectMatteSegments(run.entries[0], params, occlusionReaders, occlusionTracks, canvasWidth, canvasHeight, videoDuration, outDir, blankFile, videoBox, edit)
       : await buildRunSegments(run.entries, params, canvasWidth, canvasHeight, videoDuration, outDir, blankFile, { imageSources, filePrefix: `run${run.index}` });
     if (segments.length) runs.push({ kind: run.kind, beneathCaptions: run.beneathCaptions, segments });
   }
@@ -1093,7 +1122,7 @@ async function buildFullTimelineSegmentsOnGrid(phrases, params, canvasWidth, can
   // buildObjectEffectSegments). Empty for a project without them.
   let objectEffects = { overlay: [], masks: [], background: [], subjectMask: [] };
   try {
-    objectEffects = await buildObjectEffectSegments(params, canvasWidth, canvasHeight, videoDuration, outDir, blankFile, videoBox, imageSources);
+    objectEffects = await buildObjectEffectSegments(params, canvasWidth, canvasHeight, videoDuration, outDir, blankFile, videoBox, imageSources, edit);
   } catch (err) {
     // An effect that cannot be drawn costs the effects, never the export.
     console.error(`[GraphicsExport] Object effects skipped: ${err.message}`, err.stack);

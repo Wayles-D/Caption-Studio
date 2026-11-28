@@ -115,6 +115,23 @@ console.log(`  after a restart: ${((Date.now() - t0) / 1000).toFixed(1)}s, ${aft
 check(afterRestart.every((f) => beforeRestart.includes(f)), 'after a restart: nothing rendered again');
 check(afterRestart.length === after.length && fs.readdirSync(dir).filter((f) => /^frames-/.test(f)).length <= 1, 'after a restart: one file per chunk, no stale frame folders');
 
+// 3c. The cleanup daemon sweeps the folder of a project left idle (it removes
+// output folders older than 30 minutes, knowing nothing of the cache in
+// memory). The status must stop saying 'ready', the same project sent again
+// must render again, and the export must come from chunks, not fall back.
+{
+  chunkFiles(dir).forEach((f) => fs.rmSync(path.join(dir, f), { force: true }));
+  const swept = prerenderStatus('job_cachetest_restarted');
+  console.log(`  after the sweep: ${JSON.stringify(swept)}`);
+  check(swept && !swept.upToDate && swept.ready === 0, 'after a sweep: no longer reported ready');
+  requestPrerender('job_cachetest_restarted', { videoPath: cut, words: edited, styles, exportSize, dir });
+  await new Promise((res) => { const iv = setInterval(() => { const s = prerenderStatus('job_cachetest_restarted'); if (s && s.upToDate && !s.rendering) { clearInterval(iv); res(); } }, 200); });
+  check(chunkFiles(dir).length === after.length, 'after a sweep: the same project renders its chunks again');
+  const resweptOut = path.join(work, 'reswept.mp4');
+  chunkFiles(dir).forEach((f) => fs.rmSync(path.join(dir, f), { force: true }));
+  check(await renderFromChunks('job_cachetest_restarted', { videoPath: cut, words: edited, styles, exportSize, dir, outputPath: resweptOut }) === true, 'after a sweep: Export renders the missing chunks and joins them');
+}
+
 // 4. A richer project: the video zooms and turns on keyframes across every
 // chunk edge, a text overlay crosses an edge, and the video's own sound is
 // turned down (so the sound is MIXED, not copied). Chunked must match one pass

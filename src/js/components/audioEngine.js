@@ -30,6 +30,7 @@
 import { appState, subscribe } from '../state.js';
 import { resolveSoundUrl } from '../../../shared/soundRegistry.js';
 import { getAudioTrackDuration } from '../../../shared/audioTimeline.js';
+import { getTimelineTime, isCrossingCut, isBlankAt, getTimelineRate } from '../timelineClock.js';
 
 // Where sound assets are fetched from. Local (`/sounds`) by default; point
 // VITE_SOUNDS_BASE_URL at object storage/a CDN to serve them from elsewhere
@@ -263,8 +264,12 @@ function reschedule() {
     return;
   }
 
-  const rate = video.playbackRate || 1;
-  const videoTime = video.currentTime;
+  // The TIMELINE's rate: the picture on screen (across a cut, the stand-in's,
+  // cutPlayback.js) over its piece's own speed — a piece at 2× plays its
+  // player twice as fast, the timeline (and its sounds) at their own pace.
+  const rate = getTimelineRate();
+  // Timeline time: it runs on smoothly across a cut while the source jumps.
+  const videoTime = getTimelineTime();
   const contextNow = context.currentTime;
   /**
    * True while the video is still where this schedule's mapping says it
@@ -275,7 +280,7 @@ function reschedule() {
    */
   const mappingHolds = (v) => {
     const expected = videoTime + (context.currentTime - contextNow) * rate;
-    return Math.abs(v.currentTime - expected) < 0.25;
+    return Math.abs(getTimelineTime() - expected) < 0.25;
   };
   /** A buffer arrived for this schedule: play it if the mapping still holds, otherwise rebuild from where the video is now (it's cached, so that's instant). */
   const ready = (buffer) => {
@@ -373,29 +378,73 @@ function reschedule() {
 //   audio depend on the AudioContext being running, which is why it is created
 //   lazily — only if and when the user actually asks for a boost, never
 //   speculatively.
-let videoGainNode = null;
-let videoSourceNode = null;
+//
+//   An EDITED video (V2.5.0) is routed too, once it plays with its context
+//   running: crossing a cut hands the sound from one player to the other
+//   (src/js/cutPlayback.js), and only Web Audio can fade that over 10ms —
+//   the export's fade (backend/utils/editedSource.js). An element's own
+//   `volume` changes once per painted frame: ~50ms at best, a click at worst.
+//
+// Each player routed has its own FADE gain (the crossing's), and both feed one
+// LEVEL gain (the user's volume, boost and mute):
+//   #preview-video          -> fade -+
+//   #preview-video-standby  -> fade -+-> level -> speakers
+let videoGainNode = null; // the level
+const videoRoutes = new WeakMap(); // element -> { source, fade }
 let videoSourceFailed = false;
 
-function ensureVideoGain(video) {
-  if (videoGainNode) return videoGainNode;
-  if (videoSourceFailed) return null;
+function routeVideo(element) {
+  if (videoRoutes.has(element)) return videoRoutes.get(element);
+  if (videoSourceFailed || !element) return null;
   const context = getContext();
   if (!context) return null;
   try {
-    videoSourceNode = context.createMediaElementSource(video);
-    videoGainNode = context.createGain();
-    videoSourceNode.connect(videoGainNode);
-    videoGainNode.connect(context.destination);
-    return videoGainNode;
+    if (!videoGainNode) {
+      videoGainNode = context.createGain();
+      videoGainNode.connect(context.destination);
+    }
+    const source = context.createMediaElementSource(element);
+    const fade = context.createGain();
+    source.connect(fade);
+    fade.connect(videoGainNode);
+    const route = { source, fade };
+    videoRoutes.set(element, route);
+    return route;
   } catch (err) {
     // Most likely a cross-origin video the context isn't allowed to read, or
-    // an element already routed elsewhere. Boost is simply unavailable then —
-    // the native path below still gives full 0-100% control.
+    // an element already routed elsewhere. Boost (and the 10ms cut fade) is
+    // simply unavailable then — the native path below still gives full
+    // 0-100% control.
     console.warn(`[AudioEngine] Cannot route the video through Web Audio (boost above 100% unavailable): ${err.message}`);
     videoSourceFailed = true;
     return null;
   }
+}
+
+/**
+ * A fader for one player's own sound, for crossing a cut — or null when it
+ * cannot have one (no running AudioContext: routing then would silence the
+ * video; or the browser refused). `fade(to, seconds)` ramps from wherever
+ * the sound is now, sample-accurately. Routing a player for the first time
+ * carries the user's level over onto the level gain.
+ */
+export function videoFader(element) {
+  if (!element) return null;
+  let route = videoRoutes.get(element);
+  if (!route) {
+    if (!ctx || ctx.state !== 'running') return null;
+    route = routeVideo(element);
+    if (!route) return null;
+    applyVideoAudio();
+  }
+  return (to, seconds = 0) => {
+    const gain = route.fade.gain;
+    const now = ctx.currentTime;
+    gain.cancelScheduledValues(now);
+    gain.setValueAtTime(gain.value, now);
+    if (seconds > 0) gain.linearRampToValueAtTime(to, now + seconds);
+    else gain.setValueAtTime(to, now);
+  };
 }
 
 /**
@@ -407,30 +456,23 @@ export function applyVideoAudio() {
   const video = getVideo();
   if (!video) return;
 
-  const muted = appState.videoMuted === true;
+  // Inside a deleted piece left as a gap the video is silent (V2.5.0) — its
+  // picture is black, its sound was deleted with it.
+  const muted = appState.videoMuted === true || isBlankAt(getTimelineTime());
   const volume = Math.min(2, Math.max(0, appState.videoVolume ?? 1));
 
   video.muted = muted;
 
-  if (volume > 1) {
-    const gain = ensureVideoGain(video);
-    if (gain) {
-      // The element runs at unity and the gain node carries the whole level,
-      // so the two never multiply together into something unexpected.
-      video.volume = 1;
-      gain.gain.value = muted ? 0 : volume;
-      return;
-    }
-    // No Web Audio route available — clamp rather than pretend to boost.
+  if (videoRoutes.has(video) || (volume > 1 && routeVideo(video))) {
+    // The element runs at unity and the level gain carries the whole level,
+    // so the two never multiply together into something unexpected — and the
+    // stand-in, feeding the same gain, is heard at the same level.
     video.volume = 1;
+    videoGainNode.gain.value = muted ? 0 : volume;
     return;
   }
-
-  video.volume = volume;
-  // If a gain node was created earlier by a boost the user has since dialled
-  // back, it is still in the signal path and must be returned to unity or it
-  // would keep applying the old boost on top of the element's own volume.
-  if (videoGainNode) videoGainNode.gain.value = muted ? 0 : 1;
+  // No Web Audio route — clamp a boost rather than pretend to apply it.
+  video.volume = Math.min(1, volume);
 }
 
 /**
@@ -456,6 +498,15 @@ function queueReschedule() {
     rescheduleQueued = false;
     reschedule();
   });
+}
+
+/**
+ * Lines the sound effects and music up with the clock again — after the
+ * preview held still across a cut (src/js/cutPlayback.js), which this engine
+ * cannot see: #preview-video's events are ignored while a crossing is on.
+ */
+export function resyncTimelineAudio() {
+  queueReschedule();
 }
 
 /**
@@ -527,11 +578,14 @@ export function initAudioEngine() {
     video.dataset.audioEngineBound = 'true';
     applyVideoAudio();
     // Every event that can invalidate the video-time <-> audio-time mapping.
+    // Crossing a cut, #preview-video seeks (and may wait) while the stand-in
+    // plays on: the timeline clock never stops, so neither does the schedule.
     ['play', 'playing', 'seeked', 'ratechange'].forEach((name) => {
-      video.addEventListener(name, queueReschedule);
+      // (#preview-video also changes speed, hidden, to catch the stand-in up: not the timeline's rate.)
+      video.addEventListener(name, (e) => { if (!(isCrossingCut() && (e.type === 'seeked' || e.type === 'playing' || e.type === 'ratechange'))) queueReschedule(); });
     });
     ['pause', 'ended', 'emptied', 'waiting'].forEach((name) => {
-      video.addEventListener(name, halt);
+      video.addEventListener(name, (e) => { if (!(isCrossingCut() && e.type === 'waiting')) halt(); });
     });
   };
 

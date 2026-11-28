@@ -105,6 +105,10 @@ export function normalizeShapeLayer(raw) {
       }
     },
     motions: normalizeMotionList(raw.motions),
+    // Where its own animation clock starts (its entrance), when that is not
+    // its start: the later half of a split keeps the original's, so it
+    // continues the entrance instead of replaying it (splitClip.js).
+    ...(Number.isFinite(raw.timeOrigin) ? { timeOrigin: raw.timeOrigin } : {}),
     // V2.4.0: its place in simulated 3D space (shared/transform3d.js) — absent
     // on a shape that never used it, so older projects keep their shape.
     ...transform3dField(raw.transform3d)

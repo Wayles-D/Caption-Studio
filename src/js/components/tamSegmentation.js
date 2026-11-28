@@ -49,6 +49,7 @@ import { getCacheKey, getDetectionSource, getSelectedObject, setObjectsMode, det
 import { setLayerBehind, getOcclusions, updateOcclusion } from './occlusion.js';
 import { getLayerStack } from './layerStack.js';
 import { useFollowStore } from '../../store/followStore.js';
+import { getTimelineTime, sourceTimeAt } from '../timelineClock.js';
 
 /** The encoder's input square (tamWorker.js resizes every frame to this). */
 const INPUT = 1024;
@@ -626,8 +627,10 @@ export function startPickingBehind(layerId) {
   // else, the box from that moment was laid on the layer's first frame,
   // where it could sit on something else entirely.
   const span = layerSpan(layerId);
-  const seekIn = video && span && (video.currentTime < span.start || video.currentTime > span.end)
-    ? seek(video, Math.min(span.end, span.start + Math.min(0.5, (span.end - span.start) / 2)))
+  // The layer's span is in TIMELINE time; the player seeks to its SOURCE moment (timelineClock.js).
+  const now = getTimelineTime();
+  const seekIn = video && span && (now < span.start || now > span.end)
+    ? seek(video, sourceTimeAt(Math.min(span.end, span.start + Math.min(0.5, (span.end - span.start) / 2))))
     : Promise.resolve();
   setObjectsMode(true);
   seekIn.then(() => detectCurrentFrame()).catch(() => {});

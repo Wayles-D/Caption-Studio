@@ -33,6 +33,8 @@ import { SplashScreen, shouldShowSplash } from './components/SplashScreen.jsx';
 import { PreviewStage } from './components/PreviewStage.jsx';
 import { RightInspector } from './components/RightInspector.jsx';
 import { AudioInspector } from './components/AudioInspector.jsx';
+import { SilencePanel } from './components/SilencePanel.jsx';
+import { SpeedPanel } from './components/SpeedPanel.jsx';
 import { WordToolPanel } from './components/WordInspector.jsx';
 import { ToolDock } from './components/ToolDock.jsx';
 import { ExportDialog } from './components/ExportDialog.jsx';
@@ -65,6 +67,8 @@ import { followProxy, swapVideoSourceKeepingPlace, cancelProxyWait } from './js/
 import { TimelinePanel, readStoredTimelineHeight } from './components/TimelinePanel.jsx';
 import { useClickOutside } from './hooks/useClickOutside.js';
 import { useMediaQuery } from './hooks/useMediaQuery.js';
+import { seekTimeline, timelineSpanAt } from './js/timelineClock.js';
+import * as timelineClockApi from './js/timelineClock.js';
 
 const API_BASE_URL = import.meta.env.VITE_API_URL || 'http://localhost:5000';
 
@@ -169,6 +173,17 @@ const MOBILE_TOOLS = [
     // uses — see DESKTOP_SIDE_PANEL_TOOL_KEYS.
     key: 'transcript', label: 'Transcript', group: 'video', section: 'Project', title: 'Transcript',
     icon: <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" className="w-5 h-5"><path d="M4 6h16M4 12h10M4 18h7" /></svg>
+  },
+  {
+    // V2.5.0 — silence detection: pauses found in the sound, proposed for
+    // removal, reviewed before anything is cut (SilencePanel.jsx).
+    key: 'silence', label: 'Pauses', group: 'silence', section: 'Project', title: 'Remove pauses',
+    icon: <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" className="w-5 h-5"><path d="M3 10v4M6.5 7v10M10 9v6" /><path d="M14 12h3" strokeDasharray="1 2" /><path d="M20.5 8v8" /></svg>
+  },
+  {
+    // V2.5.0 — the selected part of the video, faster or slower (SpeedPanel.jsx).
+    key: 'speed', label: 'Speed', group: 'speed', section: 'Project', title: 'Speed',
+    icon: <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" className="w-5 h-5"><path d="M4.5 17a8 8 0 1 1 15 0" /><path d="M12 13l4-4" /><circle cx="12" cy="13" r="1" /></svg>
   }
 ];
 
@@ -441,11 +456,16 @@ export function App() {
       const word = e.detail?.word;
       if (!word || !Number.isFinite(word.start)) return;
       const end = Number.isFinite(word.end) ? Math.max(word.end, word.start) : word.start;
-      const video = document.getElementById('preview-video');
-      if (video) video.currentTime = word.start + (end - word.start) / 2;
+      // A word's times are SOURCE times; sounds sit on the TIMELINE. After a
+      // cut, a removed pause, a speed change or a reorder the two differ, so
+      // the word is placed where it plays now (timelineSpanAt — its start
+      // may itself have been trimmed off with a pause). A word cut away
+      // entirely has no place: null falls back to the playhead.
+      const span = timelineSpanAt(word.start, end);
+      if (span) seekTimeline(span.start + (span.end - span.start) / 2);
       setSoundReplaceTargetId(null);
       setSoundAttachTargetId(null);
-      setSoundPlaceAt(word.start);
+      setSoundPlaceAt(span ? span.start : null);
       setSoundPlaceWord(word);
       setSoundLibraryOpen(true);
     };
@@ -456,8 +476,7 @@ export function App() {
   // (so what you hear while choosing is in context) and the ordinary library
   // opens; the pick lands at the interlude's start, LINKED to it.
   const openSoundLibraryAt = useCallback((time, attachToTextElementId = null) => {
-    const video = document.getElementById('preview-video');
-    if (video && Number.isFinite(time)) video.currentTime = time;
+    if (Number.isFinite(time)) seekTimeline(time);
     setSoundReplaceTargetId(null);
     setSoundAttachTargetId(attachToTextElementId);
     setSoundPlaceAt(null);
@@ -657,6 +676,9 @@ export function App() {
       window.__segmentation = segmentationApi;
       window.__tamSegmentation = tamSegmentationApi;
       window.__captionEvents = captionEventsApi;
+      // The timeline clock (V2.5.0): the editor's own instance, so a test reads
+      // the same playhead — stand-in included — the editor does.
+      window.__timelineClock = timelineClockApi;
     }
   }, []);
 
@@ -1096,6 +1118,8 @@ export function App() {
       case 'canvas': return <div className="p-4"><CanvasInspector /></div>;
       case 'objects': return <div className="p-4"><ObjectsInspector /></div>;
       case 'word': return <div className="p-4"><WordToolPanel /></div>;
+      case 'silence': return <div className="p-4"><SilencePanel onNotify={showToast} /></div>;
+      case 'speed': return <div className="p-4"><SpeedPanel /></div>;
       default: return <div className="p-4"><RightInspector sectionFilter={tool.key} onRegenerateCaptions={() => triggerRegeneration()} /></div>;
     }
   };

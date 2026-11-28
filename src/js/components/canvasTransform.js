@@ -88,10 +88,13 @@ import {
   routeFieldsThroughKeyframes as routeFieldsThroughKeyframesAtTime
 } from '../../../shared/keyframes.js';
 import { cssMatrix3d, invertHomography, projectPoint } from '../../../shared/transform3d.js';
+import { getSourceTime } from '../timelineClock.js';
 
 /** Current playhead position — the single source of "what time is it" every keyframe read/write in this module uses. */
+// Caption and caption-word keyframes are kept in SOURCE time (V2.5.0): they
+// belong to the speech, and follow it through every cut (src/js/timelineClock.js).
 function getPlayheadTime() {
-  return document.getElementById('preview-video')?.currentTime ?? 0;
+  return getSourceTime();
 }
 
 /** Thin wrapper supplying the current playhead time to the shared, target-agnostic auto-keying primitive (see shared/keyframes.js's routeFieldsThroughKeyframes — also used, independently, by src/js/components/videoTransform.js for the Video target). */

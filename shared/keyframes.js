@@ -31,7 +31,7 @@
  * evaluation logic — the "one canonical keyframe evaluation mechanism" both
  * live preview and server export call into (see resolveAnimatableField).
  */
-import { applyEasing, EASING_TYPES } from './motion/easing.js';
+import { applyEasing, isEasing, EASING_TYPES } from './motion/easing.js';
 // The 3D tilts (V2.4.0) interpolate like rotation; they are captured into a
 // keyframe only for a target whose 3D is switched on (see the targets' own
 // "add keyframe" — textElements.js, videoTransform.js).
@@ -228,7 +228,12 @@ export function routeFieldsThroughKeyframes(existing, fields, fieldToProperty, t
 export function getPropertyTrack(keyframeList, property) {
   if (!isValidList(keyframeList)) return [];
   return keyframeList
-    .filter((k) => k.values && k.values[property] != null)
+    // A malformed entry (no time, or a non-number where a number is
+    // interpolated) is skipped rather than turning the whole track into NaN —
+    // loading repairs these (normalizeKeyframeList); this guards anything
+    // that reaches the evaluator another way.
+    .filter((k) => k && Number.isFinite(k.t) && k.values && k.values[property] != null
+      && (isSteppedProperty(property) || Number.isFinite(k.values[property])))
     .map((k) => ({ t: k.t, v: k.values[property], e: k.easing }))
     .sort((a, b) => a.t - b.t);
 }
@@ -313,7 +318,7 @@ export function hasKeyframedProperty(override, property) {
 /** Whether a keyframe ENTRY (any properties) already exists at ~`time` — drives the toolbar diamond's filled/hollow state and the "update, don't duplicate" behavior. */
 export function findKeyframeEntryNear(keyframeList, time) {
   if (!isValidList(keyframeList)) return null;
-  return keyframeList.find((k) => Math.abs(k.t - time) <= TIME_EPSILON_SECONDS) || null;
+  return keyframeList.find((k) => k && Math.abs(k.t - time) <= TIME_EPSILON_SECONDS) || null;
 }
 
 /**
@@ -326,7 +331,7 @@ export function findKeyframeEntryNear(keyframeList, time) {
  */
 export function upsertKeyframeEntry(keyframeList, time, valuesPatch, easing = DEFAULT_KEYFRAME_EASING) {
   const list = Array.isArray(keyframeList) ? keyframeList : [];
-  const idx = list.findIndex((k) => Math.abs(k.t - time) <= TIME_EPSILON_SECONDS);
+  const idx = list.findIndex((k) => k && Math.abs(k.t - time) <= TIME_EPSILON_SECONDS);
   if (idx !== -1) {
     const next = [...list];
     next[idx] = { ...next[idx], easing: easing || next[idx].easing, values: { ...next[idx].values, ...valuesPatch } };
@@ -338,13 +343,13 @@ export function upsertKeyframeEntry(keyframeList, time, valuesPatch, easing = DE
 /** Removes the whole keyframe entry (every property it holds) at ~`time` — "delete this keyframe" on the timeline marker. */
 export function removeKeyframeEntry(keyframeList, time) {
   if (!isValidList(keyframeList)) return keyframeList;
-  return keyframeList.filter((k) => Math.abs(k.t - time) > TIME_EPSILON_SECONDS);
+  return keyframeList.filter((k) => k && Math.abs(k.t - time) > TIME_EPSILON_SECONDS);
 }
 
 /** Moves the whole keyframe entry nearest `oldTime` to `newTime` (timeline drag-to-retime), re-sorting. */
 export function moveKeyframeEntry(keyframeList, oldTime, newTime) {
   if (!isValidList(keyframeList)) return keyframeList;
-  const idx = keyframeList.findIndex((k) => Math.abs(k.t - oldTime) <= TIME_EPSILON_SECONDS);
+  const idx = keyframeList.findIndex((k) => k && Math.abs(k.t - oldTime) <= TIME_EPSILON_SECONDS);
   if (idx === -1) return keyframeList;
   const next = [...keyframeList];
   next[idx] = { ...next[idx], t: newTime };
@@ -374,7 +379,7 @@ export function getInterpolatedKeyframeTimeRange(override) {
   const list = override?.keyframes;
   if (!isValidList(list)) return null;
   const times = list
-    .filter((k) => Object.keys(k?.values || {}).some((property) => !isSteppedProperty(property)))
+    .filter((k) => Number.isFinite(k?.t) && Object.keys(k?.values || {}).some((property) => !isSteppedProperty(property)))
     .map((k) => k.t);
   if (!times.length) return null;
   return { min: Math.min(...times), max: Math.max(...times) };
@@ -389,7 +394,7 @@ export function getSteppedKeyframeTimes(override) {
   if (!isValidList(list)) return [];
   return [...new Set(
     list
-      .filter((k) => Object.keys(k?.values || {}).some(isSteppedProperty))
+      .filter((k) => Number.isFinite(k?.t) && Object.keys(k?.values || {}).some(isSteppedProperty))
       .map((k) => k.t)
   )].sort((a, b) => a - b);
 }
@@ -397,8 +402,76 @@ export function getSteppedKeyframeTimes(override) {
 export function getKeyframeTimeRange(override) {
   const list = override?.keyframes;
   if (!isValidList(list)) return null;
-  const times = list.map((k) => k.t);
+  const times = list.filter((k) => k && Number.isFinite(k.t)).map((k) => k.t);
+  if (!times.length) return null;
   return { min: Math.min(...times), max: Math.max(...times) };
+}
+
+/**
+ * Every keyframe moved by `delta` seconds — what an object's keyframes do when
+ * the object itself is moved along the timeline (keyframe times are absolute
+ * timeline seconds, so the animation would otherwise stay behind). Returns
+ * the SAME list when there is nothing to move.
+ */
+export function shiftKeyframeTimes(keyframeList, delta) {
+  if (!isValidList(keyframeList) || !delta || !Number.isFinite(delta)) return keyframeList;
+  return keyframeList.map((k) => (k && Number.isFinite(k.t) ? { ...k, t: k.t + delta } : k));
+}
+
+/**
+ * A keyframe list made safe to evaluate — run on everything a project loads
+ * and on everything an export receives. Valid data comes back as the SAME
+ * array, untouched; only what cannot be evaluated is repaired:
+ *  - an entry that is not an object, has no finite time, or has no values left: dropped;
+ *  - an interpolated property (position, scale, rotation, opacity, 3D tilt)
+ *    whose value is not a finite number: that value dropped;
+ *  - a stepped (style) property with a value that is not a string or a
+ *    number: that value dropped;
+ *  - an unknown easing name: the default easing;
+ *  - entries out of time order: sorted.
+ * Properties this version does not know are kept as they are (a newer
+ * project's data is not discarded; the evaluator simply holds them).
+ * @returns {{ list: Array, repaired: number }}
+ */
+export function normalizeKeyframeList(keyframeList) {
+  if (keyframeList == null) return { list: keyframeList, repaired: 0 };
+  if (!Array.isArray(keyframeList)) return { list: [], repaired: 1 };
+  let repaired = 0;
+  const out = [];
+  keyframeList.forEach((k) => {
+    if (!k || typeof k !== 'object' || !Number.isFinite(k.t) || !k.values || typeof k.values !== 'object' || Array.isArray(k.values)) {
+      repaired += 1;
+      return;
+    }
+    let entry = k;
+    let values = null;
+    Object.entries(k.values).forEach(([property, value]) => {
+      const ok = isSteppedProperty(property)
+        ? (typeof value === 'string' || Number.isFinite(value))
+        : Number.isFinite(value);
+      if (!ok) {
+        values = values || { ...k.values };
+        delete values[property];
+        repaired += 1;
+      }
+    });
+    if (values) entry = { ...entry, values };
+    if (!Object.keys(entry.values).length) {
+      repaired += 1;
+      return;
+    }
+    if (entry.easing != null && !isEasing(entry.easing)) {
+      entry = { ...entry, easing: DEFAULT_KEYFRAME_EASING };
+      repaired += 1;
+    }
+    out.push(entry);
+  });
+  const sorted = out.every((k, i) => i === 0 || out[i - 1].t <= k.t);
+  if (!sorted) {
+    out.sort((a, b) => a.t - b.t);
+    repaired += 1;
+  }
+  return { list: repaired ? out : keyframeList, repaired };
 }
 
 export { EASING_TYPES };
