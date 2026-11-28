@@ -1007,6 +1007,8 @@ export function syncVideoSubtitles() {
 
       const extraClasses = ['word-unit'];
       if (metadata.animation === 'pop') extraClasses.push('anim-pop-active');
+      // Typewriter (build-up): not shown until it is said, as for the other looks.
+      if (mode === 'typewriter' && !isWordActive && !isPastWord) extraClasses.push('anim-typewriter-hidden');
       wordElement.className = extraClasses.join(' ');
 
       // Global Text Opacity is already baked into activeHighlight/inactiveColor

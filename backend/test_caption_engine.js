@@ -107,7 +107,9 @@ const samplePhrase = {
   if (mode === 'pop') {
     assert.ok(line.includes('\\fscx'), 'Pop mode must include \\fscx tag');
   } else if (mode === 'typewriter') {
-    assert.ok(line.includes('\\alpha&H00&'), 'Typewriter mode must reveal words with \\alpha&H00&');
+    // A word not yet said is laid out transparent, then shown (test_caption_build_up.js).
+    const [first, last] = [line.split('\n')[0], line.split('\n').at(-1)];
+    assert.ok(first.includes('\\alpha&HFF&') && !last.includes('\\alpha&HFF&'), 'Typewriter mode must hide words until they are said');
   }
 });
 console.log('✓ All 4 Animation Modes verified for ASS output');

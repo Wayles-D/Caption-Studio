@@ -29,6 +29,7 @@ import { drawWithTransform3d } from '../../shared/transform3d.js';
 import { buildRollingStackWindowSlices } from '../../shared/rollingStack.js';
 import { resolvePhraseParams, resolveWordOverride, getPhraseTransformKey } from '../../shared/captionTransform.js';
 import { motionsFromParams, motionsFromWordOverride, motionActiveSpans } from '../../shared/motion/motion.js';
+import { textMotionActiveSpans } from '../../shared/motion/textMotion.js';
 import { getInterpolatedKeyframeTimeRange, getSteppedKeyframeTimes } from '../../shared/keyframes.js';
 import {
   normalizeTextElementList,
@@ -310,6 +311,11 @@ export async function generatePhraseCaptionFrames(phrase, params, canvasWidth, c
   // draw time is applied here too, so the number of subdivided slices always
   // matches how long the animation will actually run.
   motionActiveSpans(motionsFromParams(staticPhraseParams), phrase).forEach((span) => {
+    slices = subdivideSlicesForAnimation(slices, span.start, span.end);
+  });
+  // The Motion tool's style moving the words (V2.6.0): sampled densely while
+  // any word is moving, exactly where the painter moves it.
+  textMotionActiveSpans(staticPhraseParams.textMotion, phrase).forEach((span) => {
     slices = subdivideSlicesForAnimation(slices, span.start, span.end);
   });
   // Real timeline keyframes on the PHRASE itself (position/scale/rotation/

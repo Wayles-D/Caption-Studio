@@ -33,16 +33,19 @@ import { applyEasing, isEasing, DEFAULT_EASING } from './easing.js';
 export const MOTION_KINDS = ['entrance', 'exit', 'emphasis', 'loop'];
 
 /**
- * The kinds whose TIMING is implemented. Today that is the entrance alone:
- * anchored at its window's start, running for its duration, hidden before it
- * begins (motionProgress / evaluateMotion). An exit needs its window anchored
- * to the END, a loop needs a period, an emphasis its own placement in the
- * object's life — none of which exists yet. A motion of any other kind is
+ * The kinds whose TIMING is implemented:
+ *  - an entrance is anchored at its window's start, runs for its duration,
+ *    and is hidden before it begins (motionProgress / evaluateMotion);
+ *  - an emphasis (V2.6.0) runs the same way but on something already on
+ *    screen: at rest before it begins and after it ends — a word punching
+ *    as it is said, its window starting at the word's own start.
+ * An exit needs its window anchored to the END and a loop needs a period —
+ * neither exists yet. A motion of any other kind is
  * therefore INERT (evaluates to no change, is never sampled) rather than
  * silently run with entrance timing; implementing a kind means adding its
  * timing here, beside the entrance's.
  */
-const TIMED_KINDS = new Set(['entrance']);
+const TIMED_KINDS = new Set(['entrance', 'emphasis']);
 
 export function isMotionKindTimed(kind) {
   return TIMED_KINDS.has(kind);
@@ -225,6 +228,8 @@ export function motionProgress(motion, time, window) {
 export function evaluateMotion(motion, time, window) {
   if (!motion || !TIMED_KINDS.has(motion.kind)) return IDENTITY_DELTA;
   if (motion.kind === 'entrance' && time < window.start) return HIDDEN_DELTA;
+  // An emphasis plays on something already there: at rest until it begins.
+  if (motion.kind === 'emphasis' && time < window.start) return IDENTITY_DELTA;
   const progress = motionProgress(motion, time, window);
   if (progress >= 1) return IDENTITY_DELTA;
   return getMotionPreset(motion.preset).evaluate(Math.max(0, progress), motion.intensity);
@@ -245,12 +250,13 @@ export function combineMotionDeltas(a, b) {
     offsetY: a.offsetY + b.offsetY,
     rotation: a.rotation + b.rotation,
     rotateX: (a.rotateX || 0) + (b.rotateX || 0),
-    rotateY: (a.rotateY || 0) + (b.rotateY || 0)
+    rotateY: (a.rotateY || 0) + (b.rotateY || 0),
+    blur: (a.blur || 0) + (b.blur || 0)
   };
 }
 
 export function isIdentityDelta(d) {
-  return d === IDENTITY_DELTA || (d.opacity === 1 && d.scale === 1 && !d.offsetX && !d.offsetY && !d.rotation && !d.rotateX && !d.rotateY);
+  return d === IDENTITY_DELTA || (d.opacity === 1 && d.scale === 1 && !d.offsetX && !d.offsetY && !d.rotation && !d.rotateX && !d.rotateY && !d.blur);
 }
 
 /**

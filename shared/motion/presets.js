@@ -15,6 +15,8 @@
  *     rotation: degrees added to the base rotation      (0 = unchanged)
  *     rotateX:  3D tilt added about the X axis, degrees (0 = unchanged; V2.4.0)
  *     rotateY:  3D tilt added about the Y axis, degrees (0 = unchanged)
+ *     blur:     added blur, in OBJECT UNITS (0 = sharp; V2.6.0) — drawn by
+ *               the text renderer; others may ignore it, as with 3D
  *   }
  *
  * The 3D tilts are drawn by shared/transform3d.js; an object whose renderer
@@ -34,10 +36,10 @@
  */
 
 /** No change at all. Frozen and shared: returned whenever nothing moves. */
-export const IDENTITY_DELTA = Object.freeze({ opacity: 1, scale: 1, offsetX: 0, offsetY: 0, rotation: 0, rotateX: 0, rotateY: 0 });
+export const IDENTITY_DELTA = Object.freeze({ opacity: 1, scale: 1, offsetX: 0, offsetY: 0, rotation: 0, rotateX: 0, rotateY: 0, blur: 0 });
 
 /** Not drawn: an entrance that has not begun yet. */
-export const HIDDEN_DELTA = Object.freeze({ opacity: 0, scale: 1, offsetX: 0, offsetY: 0, rotation: 0, rotateX: 0, rotateY: 0 });
+export const HIDDEN_DELTA = Object.freeze({ opacity: 0, scale: 1, offsetX: 0, offsetY: 0, rotation: 0, rotateX: 0, rotateY: 0, blur: 0 });
 
 /** How far a slide travels, in object units (font sizes, for text), at intensity 1. */
 export const SLIDE_DISTANCE = 1;
@@ -64,7 +66,7 @@ export function registerMotionPreset(preset) {
     evaluate: (progress, intensity) => {
       const d = evaluate(progress, intensity);
       return d && d.opacity !== undefined && d.scale !== undefined && d.offsetX !== undefined && d.offsetY !== undefined && d.rotation !== undefined
-        && d.rotateX !== undefined && d.rotateY !== undefined
+        && d.rotateX !== undefined && d.rotateY !== undefined && d.blur !== undefined
         ? d
         : { ...IDENTITY_DELTA, ...d };
     }
@@ -77,7 +79,7 @@ export function getMotionPreset(id) {
 
 /** Preset ids of one kind, in registration order. */
 export function listMotionPresets(kind) {
-  return [...PRESETS.values()].filter((p) => !kind || p.kind === kind).map((p) => p.id);
+  return [...PRESETS.values()].filter((p) => (!kind || p.kind === kind) && !p.internal).map((p) => p.id);
 }
 
 const delta = (fields) => ({ ...IDENTITY_DELTA, ...fields });
@@ -164,4 +166,71 @@ registerMotionPreset({
     const k = Math.min(1, intensity) * (1 - p);
     return delta({ opacity: turnOpacity(p), rotateX: 35 * k, rotateY: 25 * k, scale: 1 + 0.08 * k });
   }
+});
+
+// ---------------------------------------------------------------------------
+// TEXT MOTION (V2.6.0) — the trending kinetic-type moves, as plain presets so
+// any object can use them (shared/motion/textMotion.js bundles them into the
+// caption styles). Their life comes as much from the EASING a style pairs
+// them with (back-out, spring: ./easing.js) as from the shape here.
+// ---------------------------------------------------------------------------
+
+registerMotionPreset({
+  id: 'pop-in', kind: 'entrance', label: 'Pop In',
+  // From small to full size; with back-out easing it overshoots and lands.
+  evaluate: (p, intensity) => {
+    const start = Math.max(0.05, 1 - 0.7 * intensity);
+    return delta({ opacity: Math.min(1, p / 0.25), scale: start + (1 - start) * p });
+  }
+});
+
+registerMotionPreset({
+  id: 'rise', kind: 'entrance', label: 'Rise',
+  // A short lift into place — half a slide, quieter.
+  evaluate: (p, intensity) => delta({ opacity: Math.min(1, p / 0.5), offsetY: 0.45 * intensity * (1 - p) })
+});
+
+registerMotionPreset({
+  id: 'drop-in', kind: 'entrance', label: 'Drop In',
+  // Falls in from above; with spring easing it bounces to rest.
+  evaluate: (p, intensity) => delta({ opacity: Math.min(1, p / 0.3), offsetY: -0.9 * intensity * (1 - p) })
+});
+
+registerMotionPreset({
+  id: 'blur-in', kind: 'entrance', label: 'Blur In',
+  // Comes into focus: blurred, a touch larger and faint, settling sharp.
+  evaluate: (p, intensity) => {
+    const k = 1 - p;
+    return delta({ opacity: Math.min(1, 0.15 + p), blur: 0.35 * intensity * k, scale: 1 + 0.12 * intensity * k });
+  }
+});
+
+/** How faint a word is while it waits to be said, in styles that show it early. */
+export const GHOST_OPACITY = 0.3;
+
+registerMotionPreset({
+  // Internal: only meaningful for a word already shown faint, so it is kept
+  // out of the Entrance menus (listMotionPresets).
+  id: 'brighten', kind: 'entrance', label: 'Brighten', internal: true,
+  // From waiting (faint) to lit, with a small swell — for words already on
+  // screen before they are said (textMotion.js's 'early').
+  evaluate: (p, intensity) => delta({ opacity: GHOST_OPACITY + (1 - GHOST_OPACITY) * p, scale: 1 + 0.1 * intensity * Math.sin(Math.PI * p) })
+});
+
+// EMPHASIS — plays while the object is ALREADY on screen and returns to rest:
+// identity before it begins and once it ends (./motion.js).
+
+registerMotionPreset({
+  id: 'punch', kind: 'emphasis', label: 'Punch',
+  // Grows and settles back — the word hits as it is said.
+  evaluate: (p, intensity) => delta({ scale: 1 + 0.3 * intensity * Math.sin(Math.PI * p) })
+});
+
+registerMotionPreset({
+  id: 'flash', kind: 'emphasis', label: 'Flash',
+  // Flickers twice and swells — "this is what I'm saying".
+  evaluate: (p, intensity) => delta({
+    opacity: 1 - 0.65 * Math.min(1, intensity) * Math.abs(Math.sin(2 * Math.PI * p)) * (1 - p),
+    scale: 1 + 0.18 * intensity * Math.sin(Math.PI * p)
+  })
 });

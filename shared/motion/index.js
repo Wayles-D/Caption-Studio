@@ -23,4 +23,5 @@
 export * from './easing.js';
 export * from './presets.js';
 export * from './motion.js';
+export * from './textMotion.js';
 export { evaluatePropertyAtTime, resolveAnimatableField, getKeyframeTimeRange, KEYFRAME_PROPERTIES } from '../keyframes.js';

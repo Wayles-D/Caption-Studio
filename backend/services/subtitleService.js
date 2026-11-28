@@ -167,7 +167,8 @@ export async function generateUnifiedShadowSubtitle(transcriptPath, shadowSubtit
     textCase: options.styles?.textCase || 'uppercase',
     posOverrideTag: resolvedStyle.posOverrideTag || null,
     enableKeywordHighlighting: resolvedStyle.enableKeywordHighlighting !== false,
-    keywordTextCase: resolvedStyle.keywordTextCase
+    keywordTextCase: resolvedStyle.keywordTextCase,
+    animationMode: resolvedStyle.animationMode
   };
   // Word Mode's unified shadow silhouettes one word at a time, and Rolling
   // Stack's silhouettes one two-line slice at a time (matching each mode's

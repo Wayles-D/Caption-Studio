@@ -23,8 +23,10 @@ export const ANIMATION_MODES = {
   },
   typewriter: {
     id: 'typewriter',
-    name: 'Typewriter Reveal',
-    description: 'Words reveal one by one as they are spoken; future words remain hidden.'
+    // Shown as "Build up" (kept as 'typewriter' in saved projects): whole
+    // sentences, each word appearing as it is said and staying (V2.5.1).
+    name: 'Build up',
+    description: 'Whole sentences build up word by word as they are spoken; each word stays until the caption ends.'
   }
 };
 

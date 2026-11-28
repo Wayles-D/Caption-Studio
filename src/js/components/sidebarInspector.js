@@ -5,6 +5,7 @@ import { appState, updateState, subscribe, getStyleParams } from '../state.js';
 import { getCSSPreviewFromConfig, resolveUnifiedShadowParams } from '../../../shared/captionConfig.js';
 import { initNumericControl } from './numericControl.js';
 import { getCurrentProfile } from '../utils/colorFallbacks.js';
+import { setCaptionAnimationMode } from './captionEvents.js';
 
 /**
  * Outline/shadow size sliders are null by default (meaning "use the active
@@ -250,7 +251,8 @@ export function initSidebarInspector() {
 
   animModeRadios.forEach(radio => {
     radio.addEventListener('change', (e) => {
-      updateState({ animationMode: e.target.value });
+      // Into or out of Build up also regroups the captions (one Undo).
+      setCaptionAnimationMode(e.target.value);
     });
   });
 

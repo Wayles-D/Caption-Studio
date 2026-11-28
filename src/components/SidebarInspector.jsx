@@ -55,6 +55,7 @@ import { ToggleSwitch } from './ToggleSwitch.jsx';
 import { HoverSelect } from './HoverSelect.jsx';
 import { CaptionProfiles } from './CaptionProfiles.jsx';
 import { previewState } from '../js/hoverPreview.js';
+import { setBuildUpLines } from '../js/components/captionEvents.js';
 
 const WEIGHT_CHOICES = [
   { value: '', label: 'Preset Default' },
@@ -300,6 +301,9 @@ export function SidebarInspector({ sectionFilter } = {}) {
   const currentPreset = useEditorStore((s) => s.currentPreset);
   const captionMode = useEditorStore((s) => s.captionMode);
   const scaleOverflow = useEditorStore((s) => s.scaleOverflow);
+  const textAlign = useEditorStore((s) => s.textAlign) || 'center';
+  const animationMode = useEditorStore((s) => s.animationMode);
+  const buildUpLines = useEditorStore((s) => s.buildUpLines) || 2;
   const fontWeight = useEditorStore((s) => s.fontWeight);
   const blendScope = useEditorStore((s) => s.blendScope);
   const shadowMode = useEditorStore((s) => s.shadowMode || 'individual');
@@ -687,10 +691,26 @@ export function SidebarInspector({ sectionFilter } = {}) {
               </label>
               <label className={RADIO_TAB}>
                 <input type="radio" name="anim-mode" value="typewriter" className={RADIO_TAB_INPUT} />
-                <span className={RADIO_TAB_SPAN}>Typewriter</span>
+                {/* Saved as "typewriter" (older projects); shown as what it does. */}
+                <span className={RADIO_TAB_SPAN} title="Whole sentences that build up word by word as you speak">Build up</span>
               </label>
             </div>
           </div>
+
+          {animationMode === 'typewriter' && (
+            <div className={SETTINGS_GROUP} id="build-up-lines">
+              <label className={GROUP_LABEL}>Lines</label>
+              <div className={RADIO_GRID}>
+                {[1, 2, 3].map((n) => (
+                  <label key={n} className={RADIO_TAB}>
+                    <input type="radio" name="build-up-lines" value={n} className={RADIO_TAB_INPUT} checked={buildUpLines === n} onChange={() => setBuildUpLines(n)} />
+                    <span className={RADIO_TAB_SPAN}>{n === 1 ? '1 line' : `${n} lines`}</span>
+                  </label>
+                ))}
+              </div>
+              <p className={FIELD_HINT}>The most lines a caption takes as it builds up. Fewer lines, fewer words on screen at once.</p>
+            </div>
+          )}
 
           <div className={SETTINGS_GROUP}>
             <div className={LABEL_JUSTIFY}>
@@ -772,6 +792,18 @@ export function SidebarInspector({ sectionFilter } = {}) {
               </label>
             </div>
             <p className={FIELD_HINT} id="manual-pos-hint" hidden>Drag the caption directly in the preview to reposition it.</p>
+          </div>
+
+          <div className={SETTINGS_GROUP}>
+            <label className={GROUP_LABEL}>Text Alignment</label>
+            <div className={RADIO_GRID}>
+              {[['left', 'Left'], ['center', 'Center'], ['right', 'Right'], ['justify', 'Justify']].map(([value, label]) => (
+                <label key={value} className={RADIO_TAB}>
+                  <input type="radio" name="caption-align" value={value} className={RADIO_TAB_INPUT} checked={textAlign === value} onChange={() => updateState({ textAlign: value })} />
+                  <span className={RADIO_TAB_SPAN}>{label}</span>
+                </label>
+              ))}
+            </div>
           </div>
 
           <div className={SETTINGS_GROUP}>

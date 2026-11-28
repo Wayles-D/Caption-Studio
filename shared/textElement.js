@@ -545,6 +545,11 @@ export function resolveTextElementParams(baseParams, element, currentTime) {
     // (The preview has always had a separate, unblended text canvas, so this
     // was a preview/export divergence: correct on screen, wrong in the file.)
     textBlendMode: 'normal',
+    // Likewise the captions' line alignment (V2.5.1): an overlay is centred
+    // unless it sets its own (an interlude's Layout → Alignment).
+    textAlign: 'center',
+    // …and the captions' text motion style (an overlay moves by its own).
+    textMotion: 'none',
     ...(element.style || {}),
     // The element's own per-word edits, and ONLY those. A caption's per-word
     // and per-caption edits (appState.captionTransforms) belong to the

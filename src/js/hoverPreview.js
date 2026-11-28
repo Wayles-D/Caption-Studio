@@ -155,6 +155,8 @@ const RADIO_KEYS = {
   'rolling-stack-alignment': { key: 'rollingStackAlignment' },
   'rolling-stack-layer-count': { key: 'rollingStackLayerCount', coerce: (v) => parseInt(v, 10) },
   'scale-overflow': { key: 'scaleOverflow' },
+  'caption-align': { key: 'textAlign' },
+  'text-motion': { key: 'textMotion' },
   'blend-scope': { key: 'blendScope' }
   // 'sub-pos' is left out on purpose: "Manual" has no position of its own to
   // show, and previewing Top/Center/Bottom would move a caption the user may
@@ -166,6 +168,10 @@ function previewFor(target) {
   if (preset) return presetPreviewPatch(preset.dataset.preset);
 
   const radio = target.closest?.('label')?.querySelector?.('input[type="radio"]');
+  // Build up regroups the captions when chosen (captionEvents.js's
+  // setCaptionAnimationMode); a hover cannot, so it would preview something
+  // you would not get — no preview for it.
+  if (radio?.name === 'anim-mode' && radio.value === 'typewriter') return null;
   const spec = radio && RADIO_KEYS[radio.name];
   if (spec) return { [spec.key]: spec.coerce ? spec.coerce(radio.value) : radio.value };
   return null;

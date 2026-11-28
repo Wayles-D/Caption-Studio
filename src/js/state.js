@@ -373,6 +373,10 @@ export function getStyleParams() {
     rollingStackAlignment: appState.rollingStackAlignment,
     textCase: appState.textCase,
     scaleOverflow: appState.scaleOverflow,
+    // Lines within the caption block: left / center / right / justify.
+    textAlign: appState.textAlign,
+    // The Motion tool's style for every caption word (shared/motion/textMotion.js).
+    textMotion: appState.textMotion,
     position: appState.position,
     customPosX: appState.customPosX,
     customPosY: appState.customPosY,

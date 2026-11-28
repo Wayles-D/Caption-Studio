@@ -35,6 +35,7 @@ import { RightInspector } from './components/RightInspector.jsx';
 import { AudioInspector } from './components/AudioInspector.jsx';
 import { SilencePanel } from './components/SilencePanel.jsx';
 import { SpeedPanel } from './components/SpeedPanel.jsx';
+import { MotionPanel } from './components/MotionPanel.jsx';
 import { WordToolPanel } from './components/WordInspector.jsx';
 import { ToolDock } from './components/ToolDock.jsx';
 import { ExportDialog } from './components/ExportDialog.jsx';
@@ -96,6 +97,11 @@ const MOBILE_TOOLS = [
   {
     key: 'animation-mode', label: 'Animate', group: 'caption', section: 'Captions', title: 'Word animation',
     icon: <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinejoin="round" className="w-5 h-5"><polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2" /></svg>
+  },
+  {
+    // V2.6.0 — text motion styles: words that move as they are said (MotionPanel.jsx).
+    key: 'text-motion', label: 'Motion', group: 'motion', section: 'Captions', title: 'Text motion',
+    icon: <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" className="w-5 h-5"><path d="M4 17c2.5 0 3-10 5.5-10S12 17 14.5 17 17 7 20 7" /><path d="M4 21h16" /></svg>
   },
   {
     key: 'caption-animation', label: 'Entrance', group: 'caption', section: 'Captions', title: 'Caption entrance',
@@ -1120,6 +1126,7 @@ export function App() {
       case 'word': return <div className="p-4"><WordToolPanel /></div>;
       case 'silence': return <div className="p-4"><SilencePanel onNotify={showToast} /></div>;
       case 'speed': return <div className="p-4"><SpeedPanel /></div>;
+      case 'motion': return <div className="p-4"><MotionPanel /></div>;
       default: return <div className="p-4"><RightInspector sectionFilter={tool.key} onRegenerateCaptions={() => triggerRegeneration()} /></div>;
     }
   };

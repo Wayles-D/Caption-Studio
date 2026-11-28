@@ -28,6 +28,7 @@ import {
 } from '../../../shared/captionEvent.js';
 import { captionOverrideKey, captionIdOfOverrideKey, migrateCaptionTransformKeys, getWordTransformKey } from '../../../shared/captionTransform.js';
 import { shiftKeyframeTimes } from '../../../shared/keyframes.js';
+import { groupWordsToPhrases } from '../../../shared/phraseGrouper.js';
 
 export function getCaptionEvents() {
   return appState.captionEvents || [];
@@ -117,9 +118,9 @@ function reconcileCaptionTransforms(prevEvents, nextEvents, { inherit = null, sh
  * SAME state update — two updateState calls would be two undo steps and would
  * leave a frame rendered from half-moved data in between.
  */
-function writeCaptionEvents(next, { recordHistory = true, wordPatches = null, inherit = null, shift = null } = {}) {
+function writeCaptionEvents(next, { recordHistory = true, wordPatches = null, inherit = null, shift = null, also = null } = {}) {
   const sorted = next.slice().sort((a, b) => a.start - b.start);
-  const updates = { captionEvents: sorted };
+  const updates = { ...also, captionEvents: sorted };
   const transforms = reconcileCaptionTransforms(getCaptionEvents(), sorted, { inherit, shift });
   if (transforms !== appState.captionTransforms) updates.captionTransforms = transforms;
 
@@ -149,7 +150,9 @@ function writeCaptionEvents(next, { recordHistory = true, wordPatches = null, in
  */
 export function captureCaptionEventsFromPhrases(phrases, { force = false } = {}) {
   if (!force && getCaptionEvents().length) return getCaptionEvents();
-  const events = captionEventsFromPhrases(phrases);
+  // A NEW transcript (force) while Build up is chosen arrives in its long
+  // captions; seeding an existing project keeps the captions it has.
+  const events = captionEventsFromPhrases(force && appState.animationMode === BUILD_UP ? regrouped(phrases, 'sentence', appState.buildUpLines) : phrases);
   // recordHistory:false — this is the transcript arriving, not an edit the
   // user made, and it must not become an undo step they can step back into
   // (which would leave them with no captions at all).
@@ -175,6 +178,61 @@ export function ensureCaptionEventsSeeded() {
   if (!phrases.length) return false;
   captureCaptionEventsFromPhrases(phrases);
   return true;
+}
+
+// --- Build up's caption length ---------------------------------------------------------
+
+/** Build up ("typewriter" in saved projects): each word appears as it is said and stays. */
+const BUILD_UP = 'typewriter';
+
+/**
+ * The live captions' words regrouped ('sentence' for Build up, 'short' for
+ * every other mode) with the same rules the server groups a new transcript
+ * by (shared/phraseGrouper.js). Only words in a caption that is still there
+ * are used, so a caption deleted stays deleted; their own times are kept.
+ */
+function regrouped(phrases, length, lines) {
+  const words = (phrases || []).flatMap((p) => p.words || [])
+    .filter((w) => Number.isInteger(w.wordIndex))
+    .sort((a, b) => a.wordIndex - b.wordIndex);
+  if (!words.length) return phrases || [];
+  return groupWordsToPhrases({ words: words.map((w) => ({ ...w, word: w.word ?? w.text })) }, { length, lines });
+}
+
+/**
+ * Sets the caption animation (the Animate tool). Build up needs long
+ * captions — a whole sentence growing word by word over 2–3 lines — and the
+ * others the short 3-word ones, so moving into or out of Build up regroups
+ * the captions too, in the SAME update: one Undo puts back both. Captions
+ * styled or moved one by one lose those changes when regrouped (they are
+ * new captions); everything else carries on.
+ */
+export function setCaptionAnimationMode(mode) {
+  const into = mode === BUILD_UP;
+  const changesLength = into !== (appState.animationMode === BUILD_UP);
+  const phrases = appState.phrases || [];
+  if (!changesLength || !getCaptionEvents().length || !phrases.length) {
+    updateState({ animationMode: mode });
+    return;
+  }
+  const events = captionEventsFromPhrases(regrouped(phrases, into ? 'sentence' : 'short', appState.buildUpLines));
+  writeCaptionEvents(events, { also: { animationMode: mode, selectedCaptionEventId: null } });
+}
+
+/**
+ * Build up → Lines: how many lines each caption may take (1–3). While Build
+ * up is on, the captions regroup to fit at once, in the same update (one
+ * Undo); otherwise it is simply remembered for when it is turned on.
+ */
+export function setBuildUpLines(lines) {
+  const n = [1, 2, 3].includes(Number(lines)) ? Number(lines) : 2;
+  const phrases = appState.phrases || [];
+  if (appState.animationMode !== BUILD_UP || !getCaptionEvents().length || !phrases.length) {
+    updateState({ buildUpLines: n });
+    return;
+  }
+  const events = captionEventsFromPhrases(regrouped(phrases, 'sentence', n));
+  writeCaptionEvents(events, { also: { buildUpLines: n, selectedCaptionEventId: null } });
 }
 
 /** Re-projects phrases from the current words — after a transcript text edit. */

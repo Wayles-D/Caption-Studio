@@ -289,7 +289,9 @@ export function drawImageLayer(ctx, layer, source, { canvasWidth, canvasHeight, 
     c.translate(g.centerX + motion.offsetX * unit, g.centerY + motion.offsetY * unit);
     if (rotation) c.rotate((rotation * Math.PI) / 180);
     if (motion.scale !== 1) c.scale(motion.scale, motion.scale);
-    c.globalAlpha *= alpha;
+    c.globalAlpha *= Math.min(1, alpha);
+    // A motion's blur (Blur In, V2.6.0), in the same object units as its offsets.
+    if (motion.blur > 0) c.filter = `blur(${(motion.blur * unit).toFixed(2)}px)`;
     if (castsShadow) {
       // Canvas shadows are applied in device space — not rotated or scaled by
       // the transform — which is the same in both canvases, so they agree.

@@ -170,7 +170,7 @@ export function RightInspector({ sectionFilter, active = true }) {
           <section className="flex flex-col gap-2">
             <span className="text-[12px] font-medium text-[var(--text-muted)]">Caption look</span>
             <div className="flex flex-wrap gap-1.5">
-              {[fontFamily, currentPreset, animationMode].filter(Boolean).map((tag) => (
+              {[fontFamily, currentPreset, animationMode === 'typewriter' ? 'build up' : animationMode].filter(Boolean).map((tag) => (
                 <span key={tag} className="text-[11.5px] font-medium bg-[var(--bg-card)] border border-[var(--border-color)] px-2 py-1 rounded-md text-[var(--text-secondary)] capitalize">
                   {String(tag).replace(/-/g, ' ')}
                 </span>

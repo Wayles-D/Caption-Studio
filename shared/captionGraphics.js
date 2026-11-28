@@ -55,7 +55,8 @@ import {
 } from './captionConfig.js';
 import { resolveFontFace } from './fontRegistry.js';
 import { chunkRawText } from './rollingStack.js';
-import { motionsFromParams, motionsFromWordOverride, evaluateMotions } from './motion/motion.js';
+import { motionsFromParams, motionsFromWordOverride, evaluateMotions, isIdentityDelta } from './motion/motion.js';
+import { evaluateTextMotion, textMotionShowsEarly } from './motion/textMotion.js';
 
 /**
  * Applies a motion delta (shared/motion) to `ctx`, around the object's own
@@ -379,7 +380,8 @@ function resolveGeometry(cssConfig, params, canvasWidth, canvasHeight, cssPixelW
   //   textMaxWidth  — wrap width, % of frame width
   //   lineHeight    — line box as a multiple of the font size
   //   letterSpacing — authored px between glyphs (scaled like every authored px)
-  //   textAlign     — 'left' | 'center' | 'right' within the block
+  //   textAlign     — 'left' | 'center' | 'right' | 'justify' within the block
+  //                   (captions: the Position tool's Alignment, V2.5.1)
   //
   // textMaxWidth is the TEXT's own width — the caption overlay's side padding
   // is not taken off it again. (It used to be, which left a "90%" card
@@ -394,7 +396,7 @@ function resolveGeometry(cssConfig, params, canvasWidth, canvasHeight, cssPixelW
     ? lineHeightMultiple
     : (parseFloat(profile.lineSpacing) || 1.25));
   const letterSpacingPx = (Number(params.letterSpacing) || 0) * pxScale;
-  const textAlign = params.textAlign === 'left' || params.textAlign === 'right' ? params.textAlign : 'center';
+  const textAlign = ['left', 'right', 'justify'].includes(params.textAlign) ? params.textAlign : 'center';
 
   const shadowMode = resolveShadowMode(params);
   const shadowParams = resolveShadowOutlineParams(params, profile, false);
@@ -560,7 +562,8 @@ function resolveWordDrawSpec(word, drawCtx) {
   let scale = 1;
 
   if (mode === 'typewriter') {
-    if (!isWordActive && !isPastWord) {
+    // A motion style may show a word early, faint (textMotion.js's 'early').
+    if (!isWordActive && !isPastWord && !textMotionShowsEarly(params.textMotion, word)) {
       visible = false;
     } else {
       color = isWordActive ? activeHighlight : inactiveColor;
@@ -741,7 +744,9 @@ function computeSentenceLines(ctx, { activePhrase, currentTime, cssConfig, param
       return applyWordStyleOverride({
         originalIndex: idx,
         text,
-        visible: true,
+        // Typewriter (build-up): a word shows from when it is said and stays
+        // — the same rule resolveWordDrawSpec applies to the other looks.
+        visible: !(mode === 'typewriter' && currentTime < w.start && !textMotionShowsEarly(params.textMotion, w)),
         color: applyOpacityToColor(metadata.colorHex, opacity),
         scale: 1,
         ownFontSizePx,
@@ -820,7 +825,11 @@ function computeSentenceLines(ctx, { activePhrase, currentTime, cssConfig, param
     // Lines are aligned WITHIN the block, and the block stays centred on the
     // anchor — so a left-aligned block still sits where it was placed, and its
     // box (and rotation pivot) is unchanged by the alignment.
-    let cursorX = textAlign === 'left' ? anchorX - blockWidth / 2
+    // Justify: every line but the last spreads its gaps to the block's full
+    // width (the last, like a paragraph's, sits on the left).
+    const justified = textAlign === 'justify' && lineIdx < lines.length - 1 && line.words.length > 1;
+    const gap = justified ? wordSpacingPx + (blockWidth - line.width) / (line.words.length - 1) : wordSpacingPx;
+    let cursorX = textAlign === 'left' || textAlign === 'justify' ? anchorX - blockWidth / 2
       : textAlign === 'right' ? anchorX + blockWidth / 2 - line.width
       : anchorX - line.width / 2;
     line.words.forEach((word) => {
@@ -830,7 +839,7 @@ function computeSentenceLines(ctx, { activePhrase, currentTime, cssConfig, param
       word.centerX = cursorX + word.width / 2;
       word.centerY = lineTop + lineHeightPx / 2;
       word.baselineY = baselineY;
-      cursorX += word.width + wordSpacingPx;
+      cursorX += word.width + gap;
     });
   });
 
@@ -932,6 +941,21 @@ function paintSentenceComposite(targetCtx, { lines, centerX, centerY, computed, 
         }
       }
 
+      // TEXT MOTION (V2.6.0, the Motion tool): the caption's style moves each
+      // word — timed by when it is said — unless the word has an animation of
+      // its own (set above, which wins). Around the word's own centre, after
+      // layout, so no other word ever moves; blur is in font sizes.
+      const styled = params.textMotion && params.textMotion !== 'none' && sourceWord && !(rawOverride?.animationType && rawOverride.animationType !== 'none');
+      const textMotion = styled ? evaluateTextMotion(params.textMotion, sourceWord, word.originalIndex, activePhrase, currentTime) : null;
+      const moving = textMotion && !isIdentityDelta(textMotion);
+      if (moving) {
+        if (textMotion.opacity <= 0) { if (override) targetCtx.restore(); return; }
+        targetCtx.save();
+        applyMotionTransform(targetCtx, textMotion, word.centerX, word.centerY, fontSizePx);
+        targetCtx.globalAlpha *= Math.min(1, textMotion.opacity);
+        if (textMotion.blur > 0) targetCtx.filter = `blur(${(textMotion.blur * fontSizePx).toFixed(2)}px)`;
+      }
+
       // A keyword-driven word carries its own outline/shadow/fontSize (see
       // computeSentenceLines's keywordDriven branch) whenever it opts into
       // the keyword tier's "soft emphasis" (shadowByDefault/outlineByDefault
@@ -963,6 +987,7 @@ function paintSentenceComposite(targetCtx, { lines, centerX, centerY, computed, 
         shadowColor: word.shadowColor ?? shadowColor
       });
 
+      if (moving) targetCtx.restore();
       if (override) targetCtx.restore();
     });
   });

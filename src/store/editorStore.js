@@ -70,6 +70,15 @@ export const STYLE_DEFAULTS = {
   // past the edge. Covers a keyword's scale and the whole caption's scale —
   // see computeSentenceLines in shared/captionGraphics.js.
   scaleOverflow: "stack",
+  // How a caption's lines sit within its block (Position tool → Alignment):
+  // 'center' (default), 'left', 'right' or 'justify' — shared/captionGraphics.js.
+  textAlign: "center",
+  // Build up's captions: how many lines each may take (1, 2 or 3) — see
+  // shared/phraseGrouper.js's groupSentences.
+  buildUpLines: 2,
+  // The Motion tool's text motion style for the captions (V2.6.0) — an id
+  // from shared/motion/textMotion.js; 'none' leaves them still.
+  textMotion: "none",
   position: "bottom",
   marginV: 300,
   customPosX: 50,
