@@ -301,6 +301,7 @@ export function SidebarInspector({ sectionFilter } = {}) {
   const currentPreset = useEditorStore((s) => s.currentPreset);
   const captionMode = useEditorStore((s) => s.captionMode);
   const scaleOverflow = useEditorStore((s) => s.scaleOverflow);
+  const keywordCase = useEditorStore((s) => s.keywordCase) || 'auto';
   const textAlign = useEditorStore((s) => s.textAlign) || 'center';
   const animationMode = useEditorStore((s) => s.animationMode);
   const buildUpLines = useEditorStore((s) => s.buildUpLines) || 2;
@@ -853,6 +854,20 @@ export function SidebarInspector({ sectionFilter } = {}) {
                 <SidebarColorField fieldKey="keywordColor" label="Keyword Color" openField={openColorField} setOpenField={setOpenColorField} />
               </div>
             </div>
+          </div>
+
+          {/* V2.6.7: keywords' case, in every look — over the look's own default. */}
+          <div className={SETTINGS_GROUP} id="keyword-case">
+            <label className={GROUP_LABEL}>Keyword Case</label>
+            <div className={RADIO_GRID}>
+              {[['auto', "Look's default"], ['uppercase', 'UPPERCASE'], ['lowercase', 'lowercase'], ['none', 'As typed'], ['match', 'Same as captions']].map(([value, label]) => (
+                <label key={value} className={RADIO_TAB}>
+                  <input type="radio" name="keyword-case" value={value} className={RADIO_TAB_INPUT} checked={keywordCase === value} onChange={() => updateState({ keywordCase: value })} />
+                  <span className={RADIO_TAB_SPAN}>{label}</span>
+                </label>
+              ))}
+            </div>
+            <p className={FIELD_HINT}>How keywords are written. Look's default keeps what the caption look chose (Poppins + Editorial writes them lowercase).</p>
           </div>
         </AccordionSection>}
 

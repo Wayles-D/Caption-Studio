@@ -1,8 +1,8 @@
 /**
  * The Shape panel — adding shapes and editing the selected SHAPE LAYER
  * (shared/shapeLayer.js): kind, timing, its place in the one layer stack,
- * resting geometry, fill, border, corners, shadow, and its entrance (the
- * shared motion presets and easings). The same controls as the Image panel
+ * resting geometry, fill, border, corners, shadow, and its motion
+ * (ObjectMotionGallery.jsx: entrance, exit, loop). The same controls as the Image panel
  * (LayerInspectorControls.jsx), writing through
  * src/js/components/shapeLayers.js.
  */
@@ -10,12 +10,12 @@ import { useEffect, useState } from 'react';
 import { appState, subscribe } from '../js/state.js';
 import * as shapeLayers from '../js/components/shapeLayers.js';
 import { SHAPE_KINDS, SHAPE_LABELS } from '../../shared/shapeLayer.js';
-import { isAnnotationKind, DRAW_DIRECTIONS, DRAW_DIRECTION_LABELS } from '../../shared/annotationStrokes.js';
-import { ANIMATION_TYPES, EASING_TYPES } from '../../shared/captionAnimation.js';
+import { isAnnotationKind, DRAW_DIRECTIONS, DRAW_DIRECTION_LABELS, LINE_STYLES, LINE_STYLE_LABELS } from '../../shared/annotationStrokes.js';
+import { ObjectMotionGallery } from './ObjectMotionGallery.jsx';
 import { LayerOrderControls } from './LayerControls.jsx';
 import { Transform3DCard } from './Transform3DCard.jsx';
 import { normalizeTransform3d } from '../../shared/transform3d.js';
-import { CARD, SECTION_TITLE, HINT, GROUP_LABEL, SELECT, SECONDARY_BTN, ROW_BASE, titleCase, Slider as SharedSlider, Toggle, ColorRow, TimeField } from './LayerInspectorControls.jsx';
+import { CARD, SECTION_TITLE, HINT, SELECT, SECONDARY_BTN, ROW_BASE, Slider as SharedSlider, Toggle, ColorRow, TimeField } from './LayerInspectorControls.jsx';
 
 const SHAPE_API = { get: shapeLayers.getShapeLayer, update: shapeLayers.updateShapeLayer };
 const Slider = (props) => <SharedSlider api={SHAPE_API} {...props} />;
@@ -25,13 +25,11 @@ function ShapeEditor({ shape }) {
   const id = shape.id;
   const t = shape.transform;
   const a = shape.appearance;
-  const entrance = (shape.motions || []).find((m) => m.kind === 'entrance') || null;
   const transform = (fields, opts) => shapeLayers.patchShapeLayer(id, 'transform', fields, opts);
   const setAppearance = (fields, opts) => shapeLayers.patchShapeLayer(id, 'appearance', fields, opts);
   const setFill = (fields, opts) => shapeLayers.patchShapeLayer(id, 'fill', fields, opts);
   const setBorder = (fields, opts) => shapeLayers.patchShapeLayer(id, 'border', fields, opts);
   const setShadow = (fields, opts) => shapeLayers.patchShapeLayer(id, 'shadow', fields, opts);
-  const setEntrance = (fields, opts) => shapeLayers.setShapeLayerEntrance(id, fields, opts);
   const pct = (v) => `${Math.round(v * 10) / 10}%`;
   const isLine = shape.kind === 'line' || shape.kind === 'arrow';
 
@@ -83,6 +81,16 @@ function ShapeEditor({ shape }) {
       {isAnnotationKind(shape.kind) && (
         <div className={CARD} id="shape-drawn">
           <span className={SECTION_TITLE}>Drawn on</span>
+          {/* Straight or hand-drawn (V2.6.6): a level line and a clean circle, or a marker's wobble. */}
+          <div className="flex gap-1" id="shape-line-style" role="group" aria-label="Line style">
+            {LINE_STYLES.map((style) => (
+              <button
+                type="button" key={style} id={`shape-line-style-${style}`} data-line-style={style} aria-pressed={a.lineStyle === style}
+                className={`h-7 flex-1 rounded-[3px] border text-[12px] font-bold cursor-pointer ${a.lineStyle === style ? 'border-[var(--accent-color)] text-[var(--accent-color)]' : 'border-[var(--border-color)] text-[var(--text-muted)]'}`}
+                onClick={() => setAppearance({ lineStyle: style })}
+              >{LINE_STYLE_LABELS[style]}</button>
+            ))}
+          </div>
           <Slider
             id="shape-draw-seconds" layerId={id} label="Time to draw" value={a.drawSeconds}
             min={0} max={3} step={0.05} format={(v) => `${v.toFixed(2)}s`}
@@ -137,27 +145,9 @@ function ShapeEditor({ shape }) {
         )}
       </div>
 
-      <div className={CARD}>
-        <span className={SECTION_TITLE}>Animation</span>
-        <div className="flex flex-col gap-1.5">
-          <label htmlFor="shape-entrance" className={GROUP_LABEL}>Entrance</label>
-          <select id="shape-entrance" className={SELECT} value={entrance?.preset || 'none'} onChange={(e) => setEntrance({ preset: e.target.value, duration: entrance?.duration ?? 0.4, easing: entrance?.easing ?? 'ease-out' })}>
-            {ANIMATION_TYPES.map((type) => <option key={type} value={type}>{type === 'none' ? 'None' : titleCase(type)}</option>)}
-          </select>
-        </div>
-        {entrance && (
-          <>
-            <Slider id="shape-entrance-duration" layerId={id} label="Duration" value={entrance.duration} min={0.1} max={2} step={0.05} format={(v) => `${v.toFixed(2)}s`} onLive={(v, o) => setEntrance({ duration: v }, o)} />
-            <div className="flex flex-col gap-1.5">
-              <label htmlFor="shape-entrance-easing" className={GROUP_LABEL}>Easing</label>
-              <select id="shape-entrance-easing" className={SELECT} value={entrance.easing} onChange={(e) => setEntrance({ easing: e.target.value })}>
-                {EASING_TYPES.map((easing) => <option key={easing} value={easing}>{titleCase(easing)}</option>)}
-              </select>
-            </div>
-          </>
-        )}
-        <p className={HINT}>Plays from the shape's own start on the timeline.</p>
-      </div>
+      {/* Motion (V2.6.3): arriving, leaving and moving while on screen, each
+          card playing on this shape itself (ObjectMotionGallery.jsx). */}
+      <ObjectMotionGallery object={shape} type="shape" idPrefix="shape" onSet={(motionKind, fields, opts) => shapeLayers.setShapeLayerMotion(id, motionKind, fields, opts)} Slider={Slider} />
     </>
   );
 }

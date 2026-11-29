@@ -550,6 +550,9 @@ export function resolveTextElementParams(baseParams, element, currentTime) {
     textAlign: 'center',
     // …and the captions' text motion style (an overlay moves by its own).
     textMotion: 'none',
+    textMotionExit: 'none',
+    textMotionLoop: 'none',
+    keywordMark: 'none',
     ...(element.style || {}),
     // The element's own per-word edits, and ONLY those. A caption's per-word
     // and per-caption edits (appState.captionTransforms) belong to the

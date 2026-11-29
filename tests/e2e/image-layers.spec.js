@@ -215,7 +215,7 @@ test('the Image panel: opacity, crop, corners, border, shadow and timing all rea
 test('an entrance runs from the picture\'s own start: invisible at its first frame, in motion, then at rest', async ({ page }) => {
   await openDemo(page);
   const img = await addImage(page, 3);
-  await page.locator('#img-entrance').selectOption('slide-up');
+  await page.locator('[data-object-motion-group="entrance"] [data-motion-preset="slide-up"]').click();
   const l = await layer(page, img.id);
   expect(l.motions).toEqual([{ kind: 'entrance', preset: 'slide-up', duration: 0.4, easing: 'ease-out', intensity: 1, anchor: 'self' }]);
   // Its resting place is unchanged by the motion.

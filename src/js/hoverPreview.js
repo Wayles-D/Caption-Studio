@@ -157,6 +157,10 @@ const RADIO_KEYS = {
   'scale-overflow': { key: 'scaleOverflow' },
   'caption-align': { key: 'textAlign' },
   'text-motion': { key: 'textMotion' },
+  'text-motion-exit': { key: 'textMotionExit' },
+  'text-motion-loop': { key: 'textMotionLoop' },
+  'keyword-mark': { key: 'keywordMark' },
+  'keyword-case': { key: 'keywordCase' },
   'blend-scope': { key: 'blendScope' }
   // 'sub-pos' is left out on purpose: "Manual" has no position of its own to
   // show, and previewing Top/Center/Bottom would move a caption the user may

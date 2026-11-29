@@ -29,6 +29,7 @@ import {
 import { captionOverrideKey, captionIdOfOverrideKey, migrateCaptionTransformKeys, getWordTransformKey } from '../../../shared/captionTransform.js';
 import { shiftKeyframeTimes } from '../../../shared/keyframes.js';
 import { groupWordsToPhrases } from '../../../shared/phraseGrouper.js';
+import { planAutoMotion } from '../../../shared/motion/autoMotion.js';
 
 export function getCaptionEvents() {
   return appState.captionEvents || [];
@@ -118,7 +119,7 @@ function reconcileCaptionTransforms(prevEvents, nextEvents, { inherit = null, sh
  * SAME state update — two updateState calls would be two undo steps and would
  * leave a frame rendered from half-moved data in between.
  */
-function writeCaptionEvents(next, { recordHistory = true, wordPatches = null, inherit = null, shift = null, also = null } = {}) {
+function writeCaptionEvents(next, { recordHistory = true, wordPatches = null, inherit = null, shift = null, also = null, autoMotion = null } = {}) {
   const sorted = next.slice().sort((a, b) => a.start - b.start);
   const updates = { ...also, captionEvents: sorted };
   const transforms = reconcileCaptionTransforms(getCaptionEvents(), sorted, { inherit, shift });
@@ -135,7 +136,26 @@ function writeCaptionEvents(next, { recordHistory = true, wordPatches = null, in
     updates.phrases = resolveCaptionPhrases(appState.words || [], sorted);
   }
 
+  // Regrouped captions are new captions: AUTO-MOTION (V2.6.5), when it was in
+  // use, is planned again for them in this same update (one Undo), rather
+  // than lost with the captions it was on.
+  if (autoMotion) {
+    const map = { ...(updates.captionTransforms || appState.captionTransforms || {}) };
+    const phrases = updates.phrases.filter((ph) => ph.captionEventId);
+    planAutoMotion(phrases, { energy: autoMotion }).forEach((motion, i) => {
+      const key = captionOverrideKey(phrases[i].captionEventId);
+      map[key] = { ...(map[key] || {}), ...motion, autoMotion };
+    });
+    updates.captionTransforms = map;
+  }
+
   updateState(updates, { recordHistory });
+}
+
+/** The energy auto-motion was last applied with, if any caption still carries it. */
+function autoMotionInUse() {
+  const flagged = Object.values(appState.captionTransforms || {}).find((o) => o && typeof o === 'object' && o.autoMotion);
+  return flagged ? flagged.autoMotion : null;
 }
 
 /**
@@ -216,7 +236,7 @@ export function setCaptionAnimationMode(mode) {
     return;
   }
   const events = captionEventsFromPhrases(regrouped(phrases, into ? 'sentence' : 'short', appState.buildUpLines));
-  writeCaptionEvents(events, { also: { animationMode: mode, selectedCaptionEventId: null } });
+  writeCaptionEvents(events, { also: { animationMode: mode, selectedCaptionEventId: null }, autoMotion: autoMotionInUse() });
 }
 
 /**
@@ -232,7 +252,7 @@ export function setBuildUpLines(lines) {
     return;
   }
   const events = captionEventsFromPhrases(regrouped(phrases, 'sentence', n));
-  writeCaptionEvents(events, { also: { buildUpLines: n, selectedCaptionEventId: null } });
+  writeCaptionEvents(events, { also: { buildUpLines: n, selectedCaptionEventId: null }, autoMotion: autoMotionInUse() });
 }
 
 /** Re-projects phrases from the current words — after a transcript text edit. */

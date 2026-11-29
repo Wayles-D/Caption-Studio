@@ -55,8 +55,9 @@ import {
 } from './captionConfig.js';
 import { resolveFontFace } from './fontRegistry.js';
 import { chunkRawText } from './rollingStack.js';
-import { motionsFromParams, motionsFromWordOverride, evaluateMotions, isIdentityDelta } from './motion/motion.js';
-import { evaluateTextMotion, textMotionShowsEarly } from './motion/textMotion.js';
+import { motionsFromParams, motionsFromWordOverride, evaluateMotions, isIdentityDelta, combineMotionDeltas } from './motion/motion.js';
+import { evaluateTextMotion, textMotionShowsEarly, textMotionHasLetters, evaluateTextMotionLetters, hasTextMotion, evaluateTextMotionExtras } from './motion/textMotion.js';
+import { hasKeywordMark, keywordMarkIsBehind, keywordMarkProgress, drawKeywordMark } from './motion/keywordMarks.js';
 
 /**
  * Applies a motion delta (shared/motion) to `ctx`, around the object's own
@@ -945,8 +946,14 @@ function paintSentenceComposite(targetCtx, { lines, centerX, centerY, computed, 
       // word — timed by when it is said — unless the word has an animation of
       // its own (set above, which wins). Around the word's own centre, after
       // layout, so no other word ever moves; blur is in font sizes.
-      const styled = params.textMotion && params.textMotion !== 'none' && sourceWord && !(rawOverride?.animationType && rawOverride.animationType !== 'none');
-      const textMotion = styled ? evaluateTextMotion(params.textMotion, sourceWord, word.originalIndex, activePhrase, currentTime) : null;
+      // Its exit and loop (V2.6.2) combine with whatever entrance style it has.
+      const styled = hasTextMotion(params) && sourceWord && !(rawOverride?.animationType && rawOverride.animationType !== 'none');
+      const textMotion = styled
+        ? combineMotionDeltas(
+          evaluateTextMotion(params.textMotion, sourceWord, word.originalIndex, activePhrase, currentTime),
+          evaluateTextMotionExtras(params.textMotionExit, params.textMotionLoop, sourceWord, word.originalIndex, activePhrase, currentTime)
+        )
+        : null;
       const moving = textMotion && !isIdentityDelta(textMotion);
       if (moving) {
         if (textMotion.opacity <= 0) { if (override) targetCtx.restore(); return; }
@@ -965,7 +972,7 @@ function paintSentenceComposite(targetCtx, { lines, centerX, centerY, computed, 
       // Centred text with letter spacing is drawn with a trailing gap after
       // its last glyph; shifting by half of it centres the visible glyphs on
       // the word's own centre (a no-op without letter spacing).
-      paintText(targetCtx, word.text, word.centerX + (letterSpacingPx * (word.scale || 1)) / 2, word.baselineY, {
+      const textStyle = {
         font: word.font,
         color: word.color,
         scale: word.scale,
@@ -985,7 +992,24 @@ function paintSentenceComposite(targetCtx, { lines, centerX, centerY, computed, 
         shadowOffsetXPx: word.shadowOffsetXPx ?? shadowOffsetXPx,
         shadowOffsetYPx: word.shadowOffsetYPx ?? shadowOffsetYPx,
         shadowColor: word.shadowColor ?? shadowColor
-      });
+      };
+
+      // LETTER BY LETTER (V2.6.1): while a letter style is moving this word,
+      // each letter is drawn on its own, at exactly the place it has in the
+      // whole word, with its own motion; at rest the word is drawn whole.
+      const letters = styled && (word.scale || 1) === 1 && textMotionHasLetters(params.textMotion)
+        ? evaluateTextMotionLetters(params.textMotion, sourceWord, word.originalIndex, activePhrase, currentTime, word.text)
+        : null;
+      // KEYWORD MARKS (V2.6.4): a keyword's underline / circle / box / arrow
+      // draws itself on as the word is said — inside the word's own transform,
+      // so it moves with it; a highlighter goes behind the text, the rest over.
+      const mark = hasKeywordMark(params) && sourceWord?.isKeyword
+        ? { box: { x: word.x, y: word.y, width: word.width, height: word.height }, baselineY: word.baselineY, fontSizePx: word.ownFontSizePx ?? fontSizePx, seed: `mark-${sourceWord.wordIndex}`, progress: keywordMarkProgress(sourceWord, currentTime) }
+        : null;
+      if (mark && keywordMarkIsBehind(params)) drawKeywordMark(targetCtx, params, mark);
+      if (letters?.active) paintLetters(targetCtx, word, letters.letters, textStyle, fontSizePx);
+      else paintText(targetCtx, word.text, word.centerX + (letterSpacingPx * (word.scale || 1)) / 2, word.baselineY, textStyle);
+      if (mark && !keywordMarkIsBehind(params)) drawKeywordMark(targetCtx, params, mark);
 
       if (moving) targetCtx.restore();
       if (override) targetCtx.restore();
@@ -993,6 +1017,35 @@ function paintSentenceComposite(targetCtx, { lines, centerX, centerY, computed, 
   });
 
   targetCtx.restore();
+}
+
+/**
+ * A word drawn letter by letter (V2.6.1, letter text motion styles). Each
+ * letter sits where it does in the whole word — its left edge is the width
+ * of the word up to it, measured with the word's own font and letter
+ * spacing, so kerning and spacing match the word drawn whole — and moves by
+ * its own delta about its own centre (offsets and blur in font sizes). A
+ * letter may be drawn as another glyph (Decode's scrambling).
+ */
+function paintLetters(ctx, word, letters, textStyle, unitPx) {
+  const chars = Array.from(word.text);
+  ctx.save();
+  setCanvasFont(ctx, word.font);
+  const lefts = chars.map((_, i) => word.x + ctx.measureText(chars.slice(0, i).join('')).width);
+  ctx.restore();
+  chars.forEach((char, i) => {
+    const { delta, glyph } = letters[i] || {};
+    if (!delta || delta.opacity <= 0 || !char.trim()) return;
+    const left = lefts[i];
+    const right = i + 1 < chars.length ? lefts[i + 1] : word.x + word.width;
+    const pivotX = (left + right) / 2;
+    ctx.save();
+    applyMotionTransform(ctx, delta, pivotX, word.centerY, unitPx);
+    ctx.globalAlpha *= Math.min(1, delta.opacity);
+    if (delta.blur > 0) ctx.filter = `blur(${(delta.blur * unitPx).toFixed(2)}px)`;
+    paintText(ctx, glyph ?? char, left, word.baselineY, { ...textStyle, textAlign: 'left', underline: false });
+    ctx.restore();
+  });
 }
 
 function renderResolvedFrame(ctx, { canvasWidth, canvasHeight, activePhrase, currentTime, cssConfig, params, geometry, createOffscreenCanvas, clearCanvas = true }) {

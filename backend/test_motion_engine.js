@@ -153,8 +153,22 @@ console.log('\n[Test 6] Object-agnostic and extensible without touching the engi
   assert.ok(!ANIMATION_TYPES.includes('test-spin'), 'the editor menu lists entrances only');
   // An emphasis (timed since V2.6.0) plays on something already there: at
   // rest before it begins, moving while it runs, sampled where it moves.
-  // A kind still without timing (an exit) stays inert.
-  assert.ok(isMotionKindTimed('emphasis') && isMotionKindTimed('entrance') && !isMotionKindTimed('exit'));
+  // Every kind has its timing now (exits and loops: V2.6.2).
+  assert.ok(['entrance', 'emphasis', 'exit', 'loop'].every(isMotionKindTimed));
+  // An exit: at rest until its last moments, leaving, gone at the end.
+  const out = normalizeMotion({ preset: 'fade-out', duration: 0.5, easing: 'linear' });
+  assert.strictEqual(out.kind, 'exit');
+  assert.strictEqual(evaluateMotion(out, 1.2, { start: 0, end: 2 }), IDENTITY_DELTA, 'exit: at rest before its last moments');
+  close(evaluateMotion(out, 1.75, { start: 0, end: 2 }).opacity, 0.5, 'exit: half gone half way');
+  assert.strictEqual(evaluateMotion(out, 2, { start: 0, end: 2 }).opacity, 0, 'exit: gone at the end');
+  assert.deepStrictEqual(motionActiveSpan(out, { start: 0, end: 2 }), { start: 1.5, end: 2 });
+  // A loop: repeats over the whole window, from rest, offset by its phase.
+  const bob = normalizeMotion({ preset: 'float', duration: 1 });
+  assert.strictEqual(bob.kind, 'loop');
+  close(evaluateMotion(bob, 0, { start: 0, end: 3 }).offsetY, 0, 'loop: starts at rest');
+  close(evaluateMotion(bob, 0.25, { start: 0, end: 3 }).offsetY, evaluateMotion(bob, 1.25, { start: 0, end: 3 }).offsetY, 'loop: repeats');
+  close(evaluateMotion(normalizeMotion({ preset: 'float', duration: 1, phase: 0.25 }), 0, { start: 0, end: 3 }).offsetY, evaluateMotion(bob, 0.25, { start: 0, end: 3 }).offsetY, 'loop: phase shifts it');
+  assert.deepStrictEqual(motionActiveSpan(bob, { start: 0, end: 3 }), { start: 0, end: 3 }, 'loop: sampled for as long as it is up');
   assert.strictEqual(evaluateMotion(spin, 0.3, { start: 0.5, end: 2 }), IDENTITY_DELTA, 'an emphasis before it begins: at rest, not hidden');
   close(evaluateMotion(spin, 0.6, { start: 0, end: 2 }).rotation, 0, 'test-step: done after half');
   close(evaluateMotion(spin, 0.3, { start: 0, end: 2 }).rotation, 360, 'and moving before');

@@ -234,3 +234,65 @@ registerMotionPreset({
     scale: 1 + 0.18 * intensity * Math.sin(Math.PI * p)
   })
 });
+
+// ---------------------------------------------------------------------------
+// EXITS (V2.6.2) — how an object LEAVES, over its last moments on screen.
+// Progress runs 0 (still at rest) → 1 (gone): the mirror of an entrance.
+// ---------------------------------------------------------------------------
+
+registerMotionPreset({ id: 'fade-out', kind: 'exit', label: 'Fade Out', evaluate: (p) => delta({ opacity: 1 - p }) });
+
+registerMotionPreset({
+  id: 'sink', kind: 'exit', label: 'Sink',
+  // Drops a little and fades — the quiet way out.
+  evaluate: (p, intensity) => delta({ opacity: 1 - p, offsetY: 0.45 * intensity * p })
+});
+
+registerMotionPreset({
+  id: 'fly-up', kind: 'exit', label: 'Fly Up',
+  // Lifts away upwards, gathering speed.
+  evaluate: (p, intensity) => delta({ opacity: 1 - p * p, offsetY: -0.9 * intensity * p * p })
+});
+
+registerMotionPreset({
+  id: 'shrink', kind: 'exit', label: 'Shrink',
+  evaluate: (p, intensity) => delta({ opacity: 1 - p, scale: 1 - 0.6 * Math.min(1, intensity) * p })
+});
+
+registerMotionPreset({
+  id: 'blur-out', kind: 'exit', label: 'Blur Out',
+  // Goes soft and dissolves — the reverse of Blur In.
+  evaluate: (p, intensity) => delta({ opacity: 1 - p, blur: 0.35 * intensity * p, scale: 1 + 0.1 * intensity * p })
+});
+
+// ---------------------------------------------------------------------------
+// LOOPS (V2.6.2) — gentle motion that repeats while the object is on screen.
+// `cycle` runs 0 → 1 once per repeat; every loop is back at rest at 0 and 1,
+// so it starts and repeats without a jump.
+// ---------------------------------------------------------------------------
+
+const wave = (cycle) => Math.sin(2 * Math.PI * cycle);
+
+registerMotionPreset({
+  id: 'float', kind: 'loop', label: 'Float',
+  evaluate: (cycle, intensity) => delta({ offsetY: -0.07 * intensity * wave(cycle) })
+});
+
+registerMotionPreset({
+  id: 'pulse', kind: 'loop', label: 'Pulse',
+  evaluate: (cycle, intensity) => delta({ scale: 1 + 0.05 * intensity * (1 - Math.cos(2 * Math.PI * cycle)) / 2 })
+});
+
+registerMotionPreset({
+  id: 'sway', kind: 'loop', label: 'Sway',
+  evaluate: (cycle, intensity) => delta({ rotation: 3 * intensity * wave(cycle) })
+});
+
+registerMotionPreset({
+  id: 'shake', kind: 'loop', label: 'Shake',
+  // A nervous jitter: a few fast, uneven shakes per cycle.
+  evaluate: (cycle, intensity) => delta({
+    offsetX: 0.035 * intensity * Math.sin(2 * Math.PI * cycle * 5) * Math.sin(2 * Math.PI * cycle * 2),
+    rotation: 1.5 * intensity * Math.sin(2 * Math.PI * cycle * 3)
+  })
+});

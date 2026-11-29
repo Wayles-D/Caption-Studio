@@ -79,12 +79,27 @@ export const STYLE_DEFAULTS = {
   // The Motion tool's text motion style for the captions (V2.6.0) — an id
   // from shared/motion/textMotion.js; 'none' leaves them still.
   textMotion: "none",
+  // …and how they leave as each caption ends, and move while on screen (V2.6.2).
+  textMotionExit: "none",
+  textMotionLoop: "none",
+  // Keyword marks (V2.6.4): an underline, circle, highlighter, box or arrow that
+  // draws itself on each keyword as it is said (shared/motion/keywordMarks.js).
+  keywordMark: "none",
+  keywordMarkColor: "#FFD43B",
+  // …straight or hand-drawn, and how thick (V2.6.6).
+  keywordMarkStyle: "straight",
+  keywordMarkThickness: "medium",
+  // Auto-motion's last energy (V2.6.5): 'calm' | 'balanced' | 'energetic'.
+  autoMotionEnergy: "balanced",
   position: "bottom",
   marginV: 300,
   customPosX: 50,
   customPosY: 85,
   enableKeywordHighlighting: true,
   keywordColor: "#EF4444",
+  // Keywords' letter case, in every look (V2.6.7): 'auto' lets the look
+  // decide; 'uppercase' | 'lowercase' | 'none' (as typed) | 'match' (the caption's).
+  keywordCase: "auto",
   keywordFont: null,
   keywordScale: null,
   keywordWeight: null,

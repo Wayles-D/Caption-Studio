@@ -15,6 +15,7 @@
 import { appState, updateState } from '../state.js';
 import { getComposition } from './compositionView.js';
 import { createImageLayer, normalizeImageLayer, IMAGE_ACCEPT } from '../../../shared/imageLayer.js';
+import { setMotionInList } from '../../../shared/motion/motion.js';
 import { rememberImageFile, getSavedImageFile } from '../projectPersistence.js';
 import { getPlayheadTime } from './textElements.js';
 import { placeAboveInLayerOrder } from './layerStack.js';
@@ -175,15 +176,20 @@ export function patchImageLayer(id, group, fields, options) {
   return updateImageLayer(id, { [group]: { ...layer[group], ...fields } }, options);
 }
 
-/** Its entrance: a preset id (or 'none'), duration and easing — the motion list's entrance slot (shared/motion). */
-export function setImageLayerEntrance(id, fields, options) {
+/**
+ * One of its motions — `kind` 'entrance', 'exit' or 'loop' (V2.6.3): a preset
+ * id (or 'none'), duration and easing, in the motion list's slot for that
+ * kind (shared/motion's setMotionInList).
+ */
+export function setImageLayerMotion(id, kind, fields, options) {
   const layer = getImageLayer(id);
   if (!layer) return null;
-  const current = (layer.motions || []).find((m) => m.kind === 'entrance') || {};
-  const others = (layer.motions || []).filter((m) => m.kind !== 'entrance');
-  const entrance = { ...current, ...fields };
-  const motions = entrance.preset && entrance.preset !== 'none' ? [...others, entrance] : others;
-  return updateImageLayer(id, { motions }, options);
+  return updateImageLayer(id, { motions: setMotionInList(layer.motions, kind, fields) }, options);
+}
+
+/** Its entrance — setImageLayerMotion's entrance slot. */
+export function setImageLayerEntrance(id, fields, options) {
+  return setImageLayerMotion(id, 'entrance', fields, options);
 }
 
 /** Moves the whole clip, keeping its length. */

@@ -43,7 +43,12 @@ test('the Motion tool: a gallery of styles; hover previews, a pick applies (one 
   await setup(page);
   await showTool(page, 'Motion');
   await expect(page.locator('#motion-panel')).toBeVisible();
-  await expect(page.locator('[data-motion-style]')).toHaveCount(9);
+  await expect(page.locator('[data-motion-style]')).toHaveCount(32);
+  await expect(page.locator('[data-motion-group="mark"] [data-motion-style]')).toHaveCount(6);
+  await expect(page.locator('[data-motion-group="exit"] [data-motion-style]')).toHaveCount(6);
+  await expect(page.locator('[data-motion-group="loop"] [data-motion-style]')).toHaveCount(5);
+  await expect(page.locator('[data-motion-group="word"] [data-motion-style]')).toHaveCount(9);
+  await expect(page.locator('[data-motion-group="letter"] [data-motion-style]')).toHaveCount(6);
   await expect(page.locator('input[name="text-motion"][value="none"]')).toBeChecked();
 
   // Every card PLAYS its style (a live sample in the caption look), without
@@ -53,7 +58,7 @@ test('the Motion tool: a gallery of styles; hover previews, a pick applies (one 
   const seen = [];
   for (let k = 0; k < 8; k++) { seen.push(await snap()); await page.waitForTimeout(140); }
   const ids = Object.keys(seen[0]);
-  expect(ids).toHaveLength(9);
+  expect(ids).toHaveLength(29); // 32 cards; the four None cards share one sample
   for (const id of ids) {
     const distinct = new Set(seen.map((f) => f[id])).size;
     if (id !== 'none') expect(distinct, `${id}: its card is playing`).toBeGreaterThan(2);
@@ -90,7 +95,42 @@ test('the Motion tool: a gallery of styles; hover previews, a pick applies (one 
   expect(popBefore.count).toBeLessThan(still.count * 0.85);
   expect(Math.abs((await inkAt(page, 2.5)).count - (await inkAt(page, 2.5)).count)).toBe(0);
 
-  // Undo: back to no motion.
+  // An exit and a loop combine with it: three separate choices.
+  await page.locator('[data-motion-group="exit"] [data-motion-style="sink"]').click();
+  await page.locator('[data-motion-group="loop"] [data-motion-style="float"]').click();
+  expect(await page.evaluate(() => [window.__appState.textMotion, window.__appState.textMotionExit, window.__appState.textMotionLoop])).toEqual(['pop', 'sink', 'float']);
+  await expect(page.locator('input[name="text-motion-exit"][value="sink"]')).toBeChecked();
+  // As the caption ends, its words are sinking away.
+  const ending = await inkAt(page, 2.55);
+  const settledInk = await page.evaluate(() => window.__updateState({ textMotionExit: 'none' }, { recordHistory: false })).then(() => inkAt(page, 2.55));
+  await page.evaluate(() => window.__updateState({ textMotionExit: 'sink' }, { recordHistory: false }));
+  expect(ending.alpha, 'sink: fading as the caption ends').toBeLessThan(settledInk.alpha * 0.9);
+
+  // A keyword mark, and its colour: swatches appear once a mark is chosen.
+  await expect(page.locator('#keyword-mark-colours')).toHaveCount(0);
+  await page.locator('[data-motion-group="mark"] [data-motion-style="circle"]').click();
+  await expect(page.locator('#keyword-mark-colours')).toBeVisible();
+  await page.locator('[data-mark-colour="#FF4D4F"]').click();
+  expect(await page.evaluate(() => [window.__appState.keywordMark, window.__appState.keywordMarkColor])).toEqual(['circle', '#FF4D4F']);
+  await expect(page.locator('[data-mark-colour="#FF4D4F"]')).toHaveAttribute('aria-pressed', 'true');
+  // Its line: straight by default, hand-drawn on request; and its thickness (one Undo each).
+  await expect(page.locator('#keyword-mark-style [data-mark-option="straight"]')).toHaveAttribute('aria-pressed', 'true');
+  await page.locator('#keyword-mark-style [data-mark-option="hand"]').click();
+  await page.locator('#keyword-mark-thickness [data-mark-option="bold"]').click();
+  expect(await page.evaluate(() => [window.__appState.keywordMarkStyle, window.__appState.keywordMarkThickness])).toEqual(['hand', 'bold']);
+  await page.keyboard.press('Control+z');
+  await page.keyboard.press('Control+z');
+  await expect.poll(() => page.evaluate(() => [window.__appState.keywordMarkStyle, window.__appState.keywordMarkThickness])).toEqual(['straight', 'medium']);
+  await page.keyboard.press('Control+z');
+  await expect.poll(() => page.evaluate(() => window.__appState.keywordMarkColor)).toBe('#FFD43B');
+  await page.keyboard.press('Control+z');
+  await expect.poll(() => page.evaluate(() => window.__appState.keywordMark)).toBe('none');
+
+  // Undo, one choice at a time, back to no motion.
+  await page.keyboard.press('Control+z');
+  await expect.poll(() => page.evaluate(() => window.__appState.textMotionLoop)).toBe('none');
+  await page.keyboard.press('Control+z');
+  await expect.poll(() => page.evaluate(() => window.__appState.textMotionExit)).toBe('none');
   await page.keyboard.press('Control+z');
   await expect.poll(() => page.evaluate(() => window.__appState.textMotion)).toBe('none');
   expect(errors).toEqual([]);

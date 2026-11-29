@@ -9,6 +9,7 @@
  */
 import { appState, updateState } from '../state.js';
 import { createShapeLayer, normalizeShapeLayer, SHAPE_KINDS } from '../../../shared/shapeLayer.js';
+import { setMotionInList } from '../../../shared/motion/motion.js';
 import { getPlayheadTime } from './textElements.js';
 import { placeAboveInLayerOrder } from './layerStack.js';
 import { getTimelineDuration } from '../timelineClock.js';
@@ -66,14 +67,16 @@ export function patchShapeLayer(id, group, fields, options) {
   return updateShapeLayer(id, { [group]: { ...shape[group], ...fields } }, options);
 }
 
-/** Its entrance — the motion list's entrance slot (shared/motion), exactly as an image's. */
-export function setShapeLayerEntrance(id, fields, options) {
+/** One of its motions — exactly as an image's (imageLayers.js's setImageLayerMotion). */
+export function setShapeLayerMotion(id, kind, fields, options) {
   const shape = getShapeLayer(id);
   if (!shape) return null;
-  const current = (shape.motions || []).find((m) => m.kind === 'entrance') || {};
-  const others = (shape.motions || []).filter((m) => m.kind !== 'entrance');
-  const entrance = { ...current, ...fields };
-  return updateShapeLayer(id, { motions: entrance.preset && entrance.preset !== 'none' ? [...others, entrance] : others }, options);
+  return updateShapeLayer(id, { motions: setMotionInList(shape.motions, kind, fields) }, options);
+}
+
+/** Its entrance — setShapeLayerMotion's entrance slot. */
+export function setShapeLayerEntrance(id, fields, options) {
+  return setShapeLayerMotion(id, 'entrance', fields, options);
 }
 
 export function moveShapeLayer(id, start, options) {

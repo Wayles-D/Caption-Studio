@@ -142,6 +142,13 @@ export function resolvePhraseParams(baseParams, phrase, currentTime) {
   if (override.animationEasing != null) merged.captionAnimationEasing = override.animationEasing;
   if (override.animationIntensity != null) merged.captionAnimationIntensity = override.animationIntensity;
 
+  // THIS caption's text motion (V2.6.5 — set by auto-motion or by the Motion
+  // tool scoped to one caption): its entrance style, exit, loop and keyword
+  // mark, each replacing the project-wide choice for this caption alone.
+  ['textMotion', 'textMotionExit', 'textMotionLoop', 'keywordMark'].forEach((field) => {
+    if (override[field] != null) merged[field] = override[field];
+  });
+
   return merged;
 }
 

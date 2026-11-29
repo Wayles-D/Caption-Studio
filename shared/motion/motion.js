@@ -38,14 +38,17 @@ export const MOTION_KINDS = ['entrance', 'exit', 'emphasis', 'loop'];
  *    and is hidden before it begins (motionProgress / evaluateMotion);
  *  - an emphasis (V2.6.0) runs the same way but on something already on
  *    screen: at rest before it begins and after it ends — a word punching
- *    as it is said, its window starting at the word's own start.
- * An exit needs its window anchored to the END and a loop needs a period —
- * neither exists yet. A motion of any other kind is
+ *    as it is said, its window starting at the word's own start;
+ *  - an exit (V2.6.2) is anchored to the window's END: at rest until its
+ *    last `duration` seconds, then leaving, gone once the window ends;
+ *  - a loop (V2.6.2) repeats every `duration` seconds for the whole window,
+ *    offset by its `phase` (0–1) so several objects can move as a wave.
+ * A motion of any other kind is
  * therefore INERT (evaluates to no change, is never sampled) rather than
  * silently run with entrance timing; implementing a kind means adding its
  * timing here, beside the entrance's.
  */
-const TIMED_KINDS = new Set(['entrance', 'emphasis']);
+const TIMED_KINDS = new Set(['entrance', 'emphasis', 'exit', 'loop']);
 
 export function isMotionKindTimed(kind) {
   return TIMED_KINDS.has(kind);
@@ -69,7 +72,9 @@ export function normalizeMotion(raw) {
     duration: Number.isFinite(duration) && duration > 0 ? duration : DEFAULT_MOTION_DURATION,
     easing: isEasing(raw.easing) ? raw.easing : DEFAULT_EASING,
     intensity: Number.isFinite(intensity) && intensity > 0 ? intensity : 1,
-    anchor: raw.anchor === 'container' ? 'container' : 'self'
+    anchor: raw.anchor === 'container' ? 'container' : 'self',
+    // A loop's offset within its cycle (V2.6.2) — only loops carry one.
+    ...(preset.kind === 'loop' ? { phase: Number.isFinite(parseFloat(raw.phase)) ? ((parseFloat(raw.phase) % 1) + 1) % 1 : 0 } : {})
   };
 }
 
@@ -132,6 +137,19 @@ export function normalizeMotionList(list) {
     if (motion) byKind.set(motion.kind, motion);
   });
   return MOTION_KINDS.filter((k) => byKind.has(k)).map((k) => byKind.get(k));
+}
+
+/**
+ * An object's motion list with its `kind` slot set (V2.6.3): `fields` merge
+ * into the motion already there (a new duration keeps its preset); a preset
+ * of 'none' empties the slot. The one way any object's motions are edited.
+ */
+export function setMotionInList(list, kind, fields) {
+  const motions = Array.isArray(list) ? list : [];
+  const current = motions.find((m) => m.kind === kind) || {};
+  const others = motions.filter((m) => m.kind !== kind);
+  const next = { ...current, ...fields, kind };
+  return next.preset && next.preset !== 'none' ? [...others, next] : others;
 }
 
 const NO_MOTIONS = Object.freeze([]);
@@ -197,6 +215,9 @@ export function resolveMotionWindow(motion, own, container = own) {
  */
 export function motionActiveSpan(motion, window) {
   if (!motion || !TIMED_KINDS.has(motion.kind)) return null;
+  // A loop moves for as long as its object is there; an exit over its last moments.
+  if (motion.kind === 'loop') return { start: window.start, end: window.end };
+  if (motion.kind === 'exit') return { start: Math.max(window.start, window.end - motion.duration), end: window.end };
   const end = window.start + Math.min(motion.duration, window.end - window.start);
   return { start: window.start, end };
 }
@@ -230,6 +251,21 @@ export function evaluateMotion(motion, time, window) {
   if (motion.kind === 'entrance' && time < window.start) return HIDDEN_DELTA;
   // An emphasis plays on something already there: at rest until it begins.
   if (motion.kind === 'emphasis' && time < window.start) return IDENTITY_DELTA;
+  // An exit: at rest until its last moments, then leaving (progress 0 → 1),
+  // gone at the end. Its preset's progress 1 is "gone", not "at rest".
+  if (motion.kind === 'exit') {
+    const length = Math.min(motion.duration, Math.max(0, window.end - window.start));
+    const from = window.end - length;
+    if (time < from) return IDENTITY_DELTA;
+    if (time >= window.end || length <= 0) return HIDDEN_DELTA;
+    return getMotionPreset(motion.preset).evaluate(applyEasing((time - from) / length, motion.easing), motion.intensity);
+  }
+  // A loop: its cycle's position (0 → 1, repeating), from the window's start.
+  if (motion.kind === 'loop') {
+    if (time < window.start) return IDENTITY_DELTA;
+    const cycle = ((time - window.start) / motion.duration + (motion.phase || 0)) % 1;
+    return getMotionPreset(motion.preset).evaluate(cycle, motion.intensity);
+  }
   const progress = motionProgress(motion, time, window);
   if (progress >= 1) return IDENTITY_DELTA;
   return getMotionPreset(motion.preset).evaluate(Math.max(0, progress), motion.intensity);
