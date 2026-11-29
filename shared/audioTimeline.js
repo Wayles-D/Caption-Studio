@@ -131,7 +131,10 @@ export function normalizeSoundEvent(raw) {
     trimStart: Math.max(0, finiteOr(raw.trimStart, 0)),
     duration,
     enabled: raw.enabled !== false,
-    source: raw.source === 'ai' ? 'ai' : 'manual',
+    // 'motion' (V2.6.9): placed by Sounds with motion with the captions'
+    // motion (shared/motion/motionSounds.js) — replaced when auto-motion is
+    // re-run or cleared, unless the creator has edited it.
+    source: raw.source === 'ai' || raw.source === 'motion' ? raw.source : 'manual',
     eventType: typeof raw.eventType === 'string' ? raw.eventType : null,
     eventKey: typeof raw.eventKey === 'string' && raw.eventKey ? raw.eventKey : null,
     userModified: raw.userModified === true,

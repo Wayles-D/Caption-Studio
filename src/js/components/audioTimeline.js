@@ -116,7 +116,7 @@ export function updateSoundEvent(id, patch, { recordHistory = true } = {}) {
   next[idx] = normalizeSoundEvent({
     ...current,
     ...patch,
-    userModified: current.userModified || (current.source === 'ai' && touchesValue)
+    userModified: current.userModified || ((current.source === 'ai' || current.source === 'motion') && touchesValue)
   });
   writeSoundEvents(next, recordHistory);
   return next[idx];

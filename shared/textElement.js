@@ -553,6 +553,7 @@ export function resolveTextElementParams(baseParams, element, currentTime) {
     textMotionExit: 'none',
     textMotionLoop: 'none',
     keywordMark: 'none',
+    captionLayout: 'flow',
     ...(element.style || {}),
     // The element's own per-word edits, and ONLY those. A caption's per-word
     // and per-caption edits (appState.captionTransforms) belong to the

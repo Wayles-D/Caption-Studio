@@ -303,6 +303,9 @@ export function SidebarInspector({ sectionFilter } = {}) {
   const scaleOverflow = useEditorStore((s) => s.scaleOverflow);
   const keywordCase = useEditorStore((s) => s.keywordCase) || 'auto';
   const textAlign = useEditorStore((s) => s.textAlign) || 'center';
+  const captionLayout = useEditorStore((s) => s.captionLayout) || 'flow';
+  const emphasisSize = useEditorStore((s) => s.emphasisSize) || 'medium';
+  const emphasisGrow = useEditorStore((s) => s.emphasisGrow) !== false;
   const animationMode = useEditorStore((s) => s.animationMode);
   const buildUpLines = useEditorStore((s) => s.buildUpLines) || 2;
   const fontWeight = useEditorStore((s) => s.fontWeight);
@@ -794,6 +797,38 @@ export function SidebarInspector({ sectionFilter } = {}) {
             </div>
             <p className={FIELD_HINT} id="manual-pos-hint" hidden>Drag the caption directly in the preview to reposition it.</p>
           </div>
+
+          {/* V2.6.8: Emphasis layout — each keyword on its own bigger line. */}
+          <div className={SETTINGS_GROUP} id="caption-layout">
+            <label className={GROUP_LABEL}>Layout</label>
+            <div className={RADIO_GRID}>
+              {[['flow', 'Flow'], ['emphasis', 'Emphasis']].map(([value, label]) => (
+                <label key={value} className={RADIO_TAB}>
+                  <input type="radio" name="caption-layout" value={value} className={RADIO_TAB_INPUT} checked={captionLayout === value} onChange={() => updateState({ captionLayout: value })} />
+                  <span className={RADIO_TAB_SPAN}>{label}</span>
+                </label>
+              ))}
+            </div>
+            <p className={FIELD_HINT}>Emphasis puts each keyword on a line of its own, bigger, with the other words stacked neatly around it.</p>
+          </div>
+          {captionLayout === 'emphasis' && (
+            <div className={SETTINGS_GROUP} id="emphasis-options">
+              <label className={GROUP_LABEL}>Keyword size</label>
+              <div className={RADIO_GRID}>
+                {[['medium', 'Medium'], ['large', 'Large']].map(([value, label]) => (
+                  <label key={value} className={RADIO_TAB}>
+                    <input type="radio" name="emphasis-size" value={value} className={RADIO_TAB_INPUT} checked={emphasisSize === value} onChange={() => updateState({ emphasisSize: value })} />
+                    <span className={RADIO_TAB_SPAN}>{label}</span>
+                  </label>
+                ))}
+              </div>
+              <div className={LABEL_JUSTIFY}>
+                <span className={GROUP_LABEL}>Grow when said</span>
+                <ToggleSwitch id="toggle-emphasis-grow" checked={emphasisGrow} onChange={(e) => updateState({ emphasisGrow: e.target.checked })} title="Keywords grow onto their own line as they are said" />
+              </div>
+              <p className={FIELD_HINT}>On: each keyword starts in line and grows onto its own line as it is said, the other words making room. Off: keywords are on their own line from the start.</p>
+            </div>
+          )}
 
           <div className={SETTINGS_GROUP}>
             <label className={GROUP_LABEL}>Text Alignment</label>

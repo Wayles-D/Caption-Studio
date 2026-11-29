@@ -110,3 +110,56 @@ test('auto motion: one click animates every caption to fit it; "This caption" ch
   await expect.poll(async () => Object.keys(await own(page)).length).toBe(captions.length);
   expect(errors).toEqual([]);
 });
+
+test('sounds with motion: gentle sounds land on the keywords with auto motion; your own sounds untouched; choose, turn off, clear', async ({ page }) => {
+  const errors = [];
+  page.on('pageerror', (e) => errors.push(e.message));
+  await setup(page);
+  // A sound the creator placed themselves, before anything automatic.
+  await page.evaluate(async () => {
+    const { createSoundEvent } = await import('/shared/audioTimeline.js');
+    window.__updateState({ soundEvents: [createSoundEvent('chime-soft', 0.2)] }, { recordHistory: false });
+  });
+  const sounds = () => page.evaluate(() => window.__appState.soundEvents.map((e) => ({ id: e.soundId, t: +e.startTime.toFixed(2), source: e.source })));
+  const motionSounds = async () => (await sounds()).filter((s) => s.source === 'motion');
+
+  await showTool(page, 'Motion');
+  await expect(page.locator('#toggle-motion-sounds')).toBeChecked(); // on by default
+  await page.locator('#auto-motion-apply').click();
+  const placed = await motionSounds();
+  const keywordStarts = await page.evaluate(() => window.__appState.phrases.flatMap((p) => p.words).filter((w) => w.isKeyword).map((w) => +w.start.toFixed(2)));
+  console.log('motion sounds:', JSON.stringify(placed), ' keywords at', JSON.stringify(keywordStarts));
+  expect(placed.length).toBeGreaterThanOrEqual(keywordStarts.length);
+  keywordStarts.forEach((t) => expect(placed.some((s) => Math.abs(s.t - t) < 0.01), `a sound at the keyword said at ${t}s`).toBe(true));
+  expect(placed.every((s) => s.id === 'micro-tick-sharp'), 'Sharp Tick by default').toBe(true);
+  expect((await sounds()).find((s) => s.source === 'manual')).toEqual({ id: 'chime-soft', t: 0.2, source: 'manual' });
+  await expect(page.locator('#motion-sounds')).toContainText(`${placed.length} on the timeline`);
+
+  // One Undo takes the motion AND its sounds back together.
+  await page.keyboard.press('Control+z');
+  await expect.poll(async () => (await motionSounds()).length).toBe(0);
+  await page.keyboard.press('Control+y');
+  await expect.poll(async () => (await motionSounds()).length).toBe(placed.length);
+
+  // Choose another gentle sound: the sounds are placed again, rotating the set.
+  await page.locator('#motion-sounds-choose').click();
+  await expect(page.locator('#motion-sounds-list [data-gentle-sound]')).toHaveCount(await page.evaluate(async () => (await import('/shared/motion/motionSounds.js')).GENTLE_SOUNDS.length));
+  await page.locator('[data-gentle-sound="pop-soft"] input[type="checkbox"]').check();
+  expect(await page.evaluate(() => window.__appState.gentleSounds)).toEqual(['micro-tick-sharp', 'pop-soft']);
+  const rotated = await motionSounds();
+  expect(new Set(rotated.map((s) => s.id))).toEqual(new Set(['micro-tick-sharp', 'pop-soft']));
+  expect((await sounds()).filter((s) => s.source === 'manual')).toHaveLength(1);
+
+  // Off: the motion sounds go (yours stay); on again: they come back.
+  await page.locator('label:has(#toggle-motion-sounds)').click();
+  await expect.poll(async () => (await motionSounds()).length).toBe(0);
+  expect((await sounds()).filter((s) => s.source === 'manual')).toHaveLength(1);
+  await page.locator('label:has(#toggle-motion-sounds)').click();
+  await expect.poll(async () => (await motionSounds()).length).toBe(rotated.length);
+
+  // Clear auto motion clears its sounds too.
+  await page.locator('#auto-motion-clear').click();
+  await expect.poll(async () => (await motionSounds()).length).toBe(0);
+  expect((await sounds()).filter((s) => s.source === 'manual')).toHaveLength(1);
+  expect(errors).toEqual([]);
+});

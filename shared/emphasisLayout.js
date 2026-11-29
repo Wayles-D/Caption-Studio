@@ -1,0 +1,70 @@
+/**
+ * EMPHASIS LAYOUT (V2.6.8) — the hierarchy layout editors build by hand: each
+ * KEYWORD on a line of its own, bigger, with the caption's other words
+ * stacked in tidy lines above and below it, so the eye lands on the word that
+ * matters and nothing overlaps or runs off the frame.
+ *
+ * With "Grow when said" a keyword starts in line at the caption's size and,
+ * as it is spoken, grows onto its own line while the other words slide to
+ * their new places — the renderer (captionGraphics.js) lays the caption out
+ * both ways and moves each word between the two, in the preview and the
+ * export alike.
+ *
+ * This module holds the rules both read: the sizes, the grow timing, which
+ * keywords have grown at a moment, and where the exporter must sample.
+ */
+import { applyEasing } from './motion/easing.js';
+
+/** How much bigger a keyword is on its own line. */
+export const EMPHASIS_SIZES = [
+  { id: 'medium', label: 'Medium', scale: 1.5 },
+  { id: 'large', label: 'Large', scale: 1.8 }
+];
+
+/** How long a keyword takes to grow onto its line once it is said. */
+export const EMPHASIS_GROW_SECONDS = 0.3;
+
+/** Whether these params lay captions out with emphasis (keywords must be on). */
+export function isEmphasisLayout(params) {
+  const keywordsOn = !!params?.enableKeywordHighlighting && params.enableKeywordHighlighting !== 'false';
+  return params?.captionLayout === 'emphasis' && keywordsOn;
+}
+
+export function emphasisScale(params) {
+  return (EMPHASIS_SIZES.find((s) => s.id === params?.emphasisSize) || EMPHASIS_SIZES[0]).scale;
+}
+
+const growsWhenSaid = (params) => params?.emphasisGrow !== false;
+
+/**
+ * Which of a caption's keywords are on their own line at `time`
+ * (`grown`: their indexes in the caption), and the one still growing, if any
+ * (`growing`: { index, progress } with eased progress 0 → 1).
+ */
+export function emphasisState(params, phrase, time) {
+  const grown = new Set();
+  let growing = null;
+  (phrase?.words || []).forEach((w, index) => {
+    if (!w.isKeyword) return;
+    if (!growsWhenSaid(params)) { grown.add(index); return; }
+    if (time < w.start) return;
+    grown.add(index);
+    const raw = (time - w.start) / EMPHASIS_GROW_SECONDS;
+    if (raw < 1 && (!growing || w.start > phrase.words[growing.index].start)) growing = { index, progress: applyEasing(raw, 'ease-out') };
+  });
+  return { grown, growing };
+}
+
+/** Where keywords are growing in a caption — what the exporter samples densely. */
+export function emphasisSpans(params, phrase) {
+  if (!isEmphasisLayout(params) || !growsWhenSaid(params) || !phrase?.words?.length) return [];
+  return phrase.words
+    .filter((w) => w.isKeyword)
+    .map((w) => ({ start: w.start, end: Math.min(phrase.end, w.start + EMPHASIS_GROW_SECONDS) }))
+    .filter((s) => s.end > s.start);
+}
+
+/** A canvas font string at `k` times its size ("italic 700 32px 'Poppins'" → 48px at 1.5). */
+export function scaleFontString(font, k) {
+  return String(font).replace(/(\d+(?:\.\d+)?)px/, (_, px) => `${(parseFloat(px) * k).toFixed(2)}px`);
+}

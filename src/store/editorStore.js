@@ -73,6 +73,12 @@ export const STYLE_DEFAULTS = {
   // How a caption's lines sit within its block (Position tool → Alignment):
   // 'center' (default), 'left', 'right' or 'justify' — shared/captionGraphics.js.
   textAlign: "center",
+  // Emphasis layout (V2.6.8, shared/emphasisLayout.js): 'flow' (words in
+  // lines) or 'emphasis' (each keyword on its own bigger line); its size, and
+  // whether a keyword grows onto its line as it is said.
+  captionLayout: "flow",
+  emphasisSize: "medium",
+  emphasisGrow: true,
   // Build up's captions: how many lines each may take (1, 2 or 3) — see
   // shared/phraseGrouper.js's groupSentences.
   buildUpLines: 2,
@@ -91,6 +97,10 @@ export const STYLE_DEFAULTS = {
   keywordMarkThickness: "medium",
   // Auto-motion's last energy (V2.6.5): 'calm' | 'balanced' | 'energetic'.
   autoMotionEnergy: "balanced",
+  // Sounds with motion (V2.6.9): gentle sounds placed where auto-motion
+  // lands, from the creator's chosen set (shared/motion/motionSounds.js).
+  soundsWithMotion: true,
+  gentleSounds: ["micro-tick-sharp"],
   position: "bottom",
   marginV: 300,
   customPosX: 50,

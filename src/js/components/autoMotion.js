@@ -9,10 +9,42 @@
  *   clearAutoMotion()           every caption back to the project-wide choice
  *   setCaptionMotion(id, f, v)  one caption's entrance / exit / loop / mark
  *   captionMotion(id)           what a caption actually uses, field by field
+ *
+ * SOUNDS WITH MOTION (V2.6.9): with it on, auto-motion also places gentle
+ * sounds from the creator's chosen set where the motion lands
+ * (shared/motion/motionSounds.js), in the same update — one Undo. They are
+ * tagged source 'motion': re-running or clearing auto-motion replaces them,
+ * unless the creator has edited one (then it is theirs); sounds the creator
+ * placed are never touched.
  */
 import { appState, updateState } from '../state.js';
 import { captionOverrideKey } from '../../../shared/captionTransform.js';
 import { planAutoMotion, AUTO_MOTION_FIELDS } from '../../../shared/motion/autoMotion.js';
+import { planMotionSounds, MOTION_SOUND_LEVEL } from '../../../shared/motion/motionSounds.js';
+import { createSoundEvent } from '../../../shared/audioTimeline.js';
+import { getSoundDefinition } from '../../../shared/soundRegistry.js';
+import { timelineTimeAt } from '../timelineClock.js';
+
+/** The sound effects without the motion sounds auto-motion placed (an edited one stays). */
+const withoutMotionSounds = (events) => (events || []).filter((e) => e.source !== 'motion' || e.userModified);
+
+/**
+ * Motion sounds for these captions (each with its motion), on the timeline
+ * — a moment whose word has been cut away gets none.
+ */
+function motionSoundEvents(phrases, motions, chosen = appState.gentleSounds) {
+  return planMotionSounds(phrases, motions, chosen).map(({ soundId, sourceTime, eventKey }) => {
+    const at = timelineTimeAt(sourceTime);
+    if (at == null) return null;
+    return createSoundEvent(soundId, at, {
+      source: 'motion',
+      eventKey,
+      volume: getSoundDefinition(soundId).defaultVolume * MOTION_SOUND_LEVEL
+    });
+  }).filter(Boolean);
+}
+
+const byTime = (events) => events.slice().sort((a, b) => a.startTime - b.startTime);
 
 /** Removes keys whose override would be empty, so a caption with nothing of its own has no entry. */
 function tidy(map) {
@@ -32,7 +64,11 @@ export function applyAutoMotion(energy = 'balanced') {
     const key = captionOverrideKey(phrase.captionEventId);
     map[key] = { ...(map[key] || {}), ...plan[i], autoMotion: energy };
   });
-  updateState({ captionTransforms: map, autoMotionEnergy: energy });
+  const updates = { captionTransforms: map, autoMotionEnergy: energy };
+  if (appState.soundsWithMotion !== false) {
+    updates.soundEvents = byTime([...withoutMotionSounds(appState.soundEvents), ...motionSoundEvents(phrases, plan)]);
+  }
+  updateState(updates);
   return phrases.length;
 }
 
@@ -48,7 +84,39 @@ export function clearAutoMotion() {
     delete rest.autoMotion;
     map[key] = rest;
   });
-  updateState({ captionTransforms: tidy(map) });
+  const updates = { captionTransforms: tidy(map) };
+  const kept = withoutMotionSounds(appState.soundEvents);
+  if (kept.length !== (appState.soundEvents || []).length) updates.soundEvents = kept;
+  updateState(updates);
+}
+
+/** Whether auto-motion is on any caption (its sounds follow it). */
+function autoMotionInUse() {
+  return Object.values(appState.captionTransforms || {}).some((o) => o && typeof o === 'object' && o.autoMotion);
+}
+
+/**
+ * Sounds with motion turned on/off, or the gentle set changed: the motion
+ * sounds are placed again from the captions' current motion — or removed,
+ * when off or when no caption has auto-motion. One Undo, with the setting.
+ */
+export function setMotionSounds(patch) {
+  const next = { ...appState, ...patch };
+  const updates = { ...patch };
+  const kept = withoutMotionSounds(appState.soundEvents);
+  if (next.soundsWithMotion !== false && autoMotionInUse()) {
+    const phrases = (appState.phrases || []).filter((p) => p.captionEventId);
+    const motions = phrases.map((p) => captionMotion(p.captionEventId));
+    updates.soundEvents = byTime([...kept, ...motionSoundEvents(phrases, motions, next.gentleSounds)]);
+  } else if (kept.length !== (appState.soundEvents || []).length) {
+    updates.soundEvents = kept;
+  }
+  updateState(updates);
+}
+
+/** How many motion sounds are on the timeline. */
+export function motionSoundCount() {
+  return (appState.soundEvents || []).filter((e) => e.source === 'motion').length;
 }
 
 /** How many captions have motion of their own (from auto-motion or set one by one). */

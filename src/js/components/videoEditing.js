@@ -102,7 +102,7 @@ function rippleItem(item, ripple) {
  * sound the user placed is never dropped.
  */
 function rippleSound(item, ripple) {
-  if (item.source === 'ai' && !Number.isFinite(ripple.scale) && ripple.delta < 0 && item.startTime > ripple.at + 1e-6 && item.startTime < ripple.at - ripple.delta - 1e-6) return null;
+  if ((item.source === 'ai' || item.source === 'motion') && !Number.isFinite(ripple.scale) && ripple.delta < 0 && item.startTime > ripple.at + 1e-6 && item.startTime < ripple.at - ripple.delta - 1e-6) return null;
   const startTime = rippleTime(item.startTime, ripple);
   return Math.abs(startTime - item.startTime) < 1e-9 ? item : { ...item, startTime };
 }
@@ -260,7 +260,8 @@ function automaticSoundsFollow(sounds, before, nextEdits, d) {
   const wasAt = new Map((appState.soundEvents || []).map((e) => [e.id, e.startTime]));
   const after = resolveSegments(nextEdits, d);
   const placed = sounds.map((e) => {
-    if (e.source !== 'ai' || !wasAt.has(e.id)) return e;
+    // Motion sounds (V2.6.9) belong to their words too.
+    if ((e.source !== 'ai' && e.source !== 'motion') || !wasAt.has(e.id)) return e;
     const { segment, source } = timelineToSource(before, wasAt.get(e.id));
     const seg = segment && after.find((x) => x.id === segment.id);
     if (!seg) return e;

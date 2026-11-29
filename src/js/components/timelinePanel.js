@@ -2051,12 +2051,12 @@ function buildSoundClip(event, duration, isSelected) {
   if (!event.enabled) el.classList.add('disabled');
   // An automatically-placed effect is marked so the user can tell at a glance
   // what came from the transcript analysis and what they placed themselves.
-  if (event.source === 'ai') el.classList.add('auto');
+  if (event.source === 'ai' || event.source === 'motion') el.classList.add('auto');
   el.style.left = `${timeToPercent(event.startTime, duration)}%`;
   el.dataset.clipId = event.id;
 
   const definition = getSoundDefinition(event.soundId);
-  el.title = `${definition.label} @ ${event.startTime.toFixed(2)}s${event.source === 'ai' ? ' (auto)' : ''} — drag to retime, click to jump, Delete to remove`;
+  el.title = `${definition.label} @ ${event.startTime.toFixed(2)}s${event.source === 'ai' ? ' (auto)' : event.source === 'motion' ? ' (motion)' : ''} — drag to retime, click to jump, Delete to remove`;
   el.tabIndex = 0;
 
   const dot = document.createElement('span');

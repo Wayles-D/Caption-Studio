@@ -375,6 +375,9 @@ export function getStyleParams() {
     scaleOverflow: appState.scaleOverflow,
     // Lines within the caption block: left / center / right / justify.
     textAlign: appState.textAlign,
+    captionLayout: appState.captionLayout,
+    emphasisSize: appState.emphasisSize,
+    emphasisGrow: appState.emphasisGrow,
     // The Motion tool's style for every caption word (shared/motion/textMotion.js).
     textMotion: appState.textMotion,
     textMotionExit: appState.textMotionExit,

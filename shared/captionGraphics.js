@@ -58,6 +58,7 @@ import { chunkRawText } from './rollingStack.js';
 import { motionsFromParams, motionsFromWordOverride, evaluateMotions, isIdentityDelta, combineMotionDeltas } from './motion/motion.js';
 import { evaluateTextMotion, textMotionShowsEarly, textMotionHasLetters, evaluateTextMotionLetters, hasTextMotion, evaluateTextMotionExtras } from './motion/textMotion.js';
 import { hasKeywordMark, keywordMarkIsBehind, keywordMarkProgress, drawKeywordMark } from './motion/keywordMarks.js';
+import { isEmphasisLayout, emphasisScale, emphasisState, scaleFontString } from './emphasisLayout.js';
 
 /**
  * Applies a motion delta (shared/motion) to `ctx`, around the object's own
@@ -807,44 +808,103 @@ function computeSentenceLines(ctx, { activePhrase, currentTime, cssConfig, param
   ctx.textBaseline = 'alphabetic';
   ctx.lineJoin = 'round';
   applyLetterSpacing(ctx, letterSpacingPx);
-  const lines = layoutLines(ctx, wordUnits, { maxWidthPx: wrapWidthPx, wordSpacingPx, breakAfterIndices, letterSpacingPx });
-  if (!lines.length) return null;
 
-  const totalHeight = lines.length * lineHeightPx;
-  const blockTop = yEdge === 'top' ? anchorY : yEdge === 'center' ? anchorY - totalHeight / 2 : anchorY - totalHeight;
-  const blockWidth = Math.max(...lines.map((l) => l.width));
+  // Lays `units` out into lines with these manual breaks and places every
+  // word — its rect, centre and baseline. `tallOf(word)`: how many times the
+  // usual line height a word needs (an emphasised keyword's line is as tall
+  // as the keyword is); a line takes its tallest word's.
+  const place = (units, breaks, tallOf = () => 1) => {
+    const lines = layoutLines(ctx, units, { maxWidthPx: wrapWidthPx, wordSpacingPx, breakAfterIndices: breaks, letterSpacingPx });
+    if (!lines.length) return null;
+    const heights = lines.map((line) => lineHeightPx * Math.max(1, ...line.words.map((w) => tallOf(w))));
+    const totalHeight = heights.reduce((sum, h) => sum + h, 0);
+    const blockTop = yEdge === 'top' ? anchorY : yEdge === 'center' ? anchorY - totalHeight / 2 : anchorY - totalHeight;
+    const blockWidth = Math.max(...lines.map((l) => l.width));
 
-  // Resolve each word's own top-left rect + baseline within the block, in
-  // the SAME pre-rotation local coordinate space the block's own box is
-  // reported in (see measureSentenceFrame) — this is the one place that walk
-  // is done; renderResolvedFrame's paint loop and measureSentenceFrame's
-  // per-word hit-test rects both read it back off `line.words[i]` instead of
-  // recomputing the cursor walk a second time.
-  lines.forEach((line, lineIdx) => {
-    const lineTop = blockTop + lineIdx * lineHeightPx;
-    const baselineY = lineTop + lineHeightPx * 0.8;
-    // Lines are aligned WITHIN the block, and the block stays centred on the
-    // anchor — so a left-aligned block still sits where it was placed, and its
-    // box (and rotation pivot) is unchanged by the alignment.
-    // Justify: every line but the last spreads its gaps to the block's full
-    // width (the last, like a paragraph's, sits on the left).
-    const justified = textAlign === 'justify' && lineIdx < lines.length - 1 && line.words.length > 1;
-    const gap = justified ? wordSpacingPx + (blockWidth - line.width) / (line.words.length - 1) : wordSpacingPx;
-    let cursorX = textAlign === 'left' || textAlign === 'justify' ? anchorX - blockWidth / 2
-      : textAlign === 'right' ? anchorX + blockWidth / 2 - line.width
-      : anchorX - line.width / 2;
-    line.words.forEach((word) => {
-      word.x = cursorX;
-      word.y = lineTop;
-      word.height = lineHeightPx;
-      word.centerX = cursorX + word.width / 2;
-      word.centerY = lineTop + lineHeightPx / 2;
-      word.baselineY = baselineY;
-      cursorX += word.width + gap;
+    // Resolve each word's own top-left rect + baseline within the block, in
+    // the SAME pre-rotation local coordinate space the block's own box is
+    // reported in (see measureSentenceFrame) — this is the one place that walk
+    // is done; renderResolvedFrame's paint loop and measureSentenceFrame's
+    // per-word hit-test rects both read it back off `line.words[i]` instead of
+    // recomputing the cursor walk a second time.
+    let lineTop = blockTop;
+    lines.forEach((line, lineIdx) => {
+      const height = heights[lineIdx];
+      const baselineY = lineTop + height * 0.8;
+      // Lines are aligned WITHIN the block, and the block stays centred on the
+      // anchor — so a left-aligned block still sits where it was placed, and its
+      // box (and rotation pivot) is unchanged by the alignment.
+      // Justify: every line but the last spreads its gaps to the block's full
+      // width (the last, like a paragraph's, sits on the left).
+      const justified = textAlign === 'justify' && lineIdx < lines.length - 1 && line.words.length > 1;
+      const gap = justified ? wordSpacingPx + (blockWidth - line.width) / (line.words.length - 1) : wordSpacingPx;
+      let cursorX = textAlign === 'left' || textAlign === 'justify' ? anchorX - blockWidth / 2
+        : textAlign === 'right' ? anchorX + blockWidth / 2 - line.width
+        : anchorX - line.width / 2;
+      line.words.forEach((word) => {
+        word.x = cursorX;
+        word.y = lineTop;
+        word.height = height;
+        word.centerX = cursorX + word.width / 2;
+        word.centerY = lineTop + height / 2;
+        word.baselineY = baselineY;
+        cursorX += word.width + gap;
+      });
+      lineTop += height;
     });
-  });
 
-  return { lines, lineHeightPx, totalHeight, blockTop, blockWidth, centerX: anchorX, centerY: blockTop + totalHeight / 2 };
+    return { lines, lineHeightPx, totalHeight, blockTop, blockWidth, centerX: anchorX, centerY: blockTop + totalHeight / 2 };
+  };
+
+  if (!isEmphasisLayout(params) || !activePhrase.words.some((w) => w.isKeyword)) return place(wordUnits, breakAfterIndices);
+
+  // EMPHASIS LAYOUT (V2.6.8, shared/emphasisLayout.js): each keyword that has
+  // grown sits on its own line, bigger — but never wider than the frame — and
+  // the other words stack in lines above and below. While a keyword grows
+  // (Grow when said), the caption is laid out both before and after it, and
+  // every word moves between the two; the keyword itself scales up from its
+  // in-line size (reflowScale, applied around its centre when painted).
+  const size = emphasisScale(params);
+  const scaleOf = new Map();
+  wordUnits.forEach((unit, idx) => {
+    if (!activePhrase.words[idx]?.isKeyword) return;
+    setCanvasFont(ctx, unit.font);
+    const width = (ctx.measureText(unit.text).width - letterSpacingPx) * (unit.layoutScale || 1);
+    scaleOf.set(idx, Math.max(1, Math.min(size, (wrapWidthPx * 0.98) / Math.max(1, width))));
+  });
+  const layoutWith = (grownSet) => {
+    const breaks = new Set(breakAfterIndices);
+    const units = wordUnits.map((unit, idx) => {
+      if (!grownSet.has(idx)) return { ...unit };
+      const k = scaleOf.get(idx);
+      if (idx > 0) breaks.add(idx - 1);
+      breaks.add(idx);
+      return { ...unit, font: scaleFontString(unit.font, k), ownFontSizePx: (unit.ownFontSizePx ?? fontSizePx) * k, emphasisScale: k };
+    });
+    return place(units, breaks, (w) => w.emphasisScale || 1);
+  };
+  const { grown, growing } = emphasisState(params, activePhrase, currentTime);
+  const current = layoutWith(grown);
+  if (!current || !growing) return current;
+  const before = new Set(grown);
+  before.delete(growing.index);
+  const previous = layoutWith(before);
+  if (!previous) return current;
+  const was = new Map(previous.lines.flatMap((l) => l.words).map((w) => [w.originalIndex, w]));
+  const t = growing.progress;
+  current.lines.forEach((line) => line.words.forEach((word) => {
+    const from = was.get(word.originalIndex);
+    if (!from) return;
+    const dx = (from.centerX - word.centerX) * (1 - t);
+    const dy = (from.centerY - word.centerY) * (1 - t);
+    word.x += dx;
+    word.centerX += dx;
+    word.y += dy;
+    word.centerY += dy;
+    word.baselineY += dy;
+    if (word.originalIndex === growing.index) word.reflowScale = 1 / word.emphasisScale + (1 - 1 / word.emphasisScale) * t;
+  }));
+  return current;
 }
 
 /**
@@ -963,6 +1023,16 @@ function paintSentenceComposite(targetCtx, { lines, centerX, centerY, computed, 
         if (textMotion.blur > 0) targetCtx.filter = `blur(${(textMotion.blur * fontSizePx).toFixed(2)}px)`;
       }
 
+      // A keyword growing onto its own line (Emphasis layout) is drawn at its
+      // final size, scaled about its centre from its in-line size.
+      const reflowing = word.reflowScale && word.reflowScale !== 1;
+      if (reflowing) {
+        targetCtx.save();
+        targetCtx.translate(word.centerX, word.centerY);
+        targetCtx.scale(word.reflowScale, word.reflowScale);
+        targetCtx.translate(-word.centerX, -word.centerY);
+      }
+
       // A keyword-driven word carries its own outline/shadow/fontSize (see
       // computeSentenceLines's keywordDriven branch) whenever it opts into
       // the keyword tier's "soft emphasis" (shadowByDefault/outlineByDefault
@@ -1011,6 +1081,7 @@ function paintSentenceComposite(targetCtx, { lines, centerX, centerY, computed, 
       else paintText(targetCtx, word.text, word.centerX + (letterSpacingPx * (word.scale || 1)) / 2, word.baselineY, textStyle);
       if (mark && !keywordMarkIsBehind(params)) drawKeywordMark(targetCtx, params, mark);
 
+      if (reflowing) targetCtx.restore();
       if (moving) targetCtx.restore();
       if (override) targetCtx.restore();
     });

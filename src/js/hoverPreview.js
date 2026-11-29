@@ -156,6 +156,8 @@ const RADIO_KEYS = {
   'rolling-stack-layer-count': { key: 'rollingStackLayerCount', coerce: (v) => parseInt(v, 10) },
   'scale-overflow': { key: 'scaleOverflow' },
   'caption-align': { key: 'textAlign' },
+  'caption-layout': { key: 'captionLayout' },
+  'emphasis-size': { key: 'emphasisSize' },
   'text-motion': { key: 'textMotion' },
   'text-motion-exit': { key: 'textMotionExit' },
   'text-motion-loop': { key: 'textMotionLoop' },
