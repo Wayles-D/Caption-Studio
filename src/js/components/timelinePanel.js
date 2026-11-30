@@ -759,6 +759,30 @@ function buildDom(container, options) {
   rulerRow.className = 'timeline-ruler-row';
   const rulerGutter = document.createElement('div');
   rulerGutter.className = 'timeline-ruler-gutter';
+  // PHONES (V2.8.8): the lane names fold away to their icons so the clips get
+  // the width; this corner button opens them again (remembered). Shown on
+  // phone widths only (style.css); wider screens always show the names.
+  const labelsBtn = document.createElement('button');
+  labelsBtn.type = 'button';
+  labelsBtn.className = 'timeline-labels-toggle';
+  labelsBtn.id = 'timeline-labels-toggle';
+  labelsBtn.innerHTML = '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="16" rx="2" /><path d="M9 4v16" /><path class="timeline-labels-chevron" d="m14 10 2 2-2 2" /></svg>';
+  const showLabels = (open) => {
+    container.classList.toggle('lanes-labelled', open);
+    labelsBtn.setAttribute('aria-pressed', String(open));
+    const name = open ? 'Show lane icons only' : 'Show lane names';
+    labelsBtn.setAttribute('aria-label', name);
+    labelsBtn.title = name;
+  };
+  showLabels(readLabelsOpen());
+  labelsBtn.addEventListener('click', () => {
+    const open = !container.classList.contains('lanes-labelled');
+    writeLabelsOpen(open);
+    showLabels(open);
+    // The name column changed width: the rows are sized from it.
+    requestAnimationFrame(() => applyTimelineZoom(timelineZoom));
+  });
+  rulerGutter.appendChild(labelsBtn);
   const ruler = document.createElement('div');
   ruler.className = 'timeline-ruler';
   ruler.id = 'timeline-ruler';
@@ -1584,6 +1608,10 @@ let lastTextSignature = null;
 let dragClip = null; // { id, kind, mode: 'move'|'trim-start'|'trim-end', startClientX, moved, grabOffsetSeconds }
 
 const CLIP_DRAG_THRESHOLD_PX = 3;
+// A FINGER on a clip (V2.8.8): a press selects it; holding still this long
+// picks it up to drag; moving more than the slop first is a scroll instead.
+const LONG_PRESS_MS = 350;
+const LONG_PRESS_SLOP_PX = 10;
 
 /** Removes every clip from a lane track, leaving its in-strip "+" button in place. */
 function clearClips(track) {
@@ -1668,6 +1696,18 @@ function sizeLaneForRows(track, rows) {
   track.style.minHeight = `${height}px`;
   const lane = track.closest('.timeline-lane');
   if (lane) lane.style.minHeight = `${height}px`;
+  // How many rows, beside the lane's icon when the names are folded away (phones).
+  const label = lane?.querySelector('.timeline-lane-label');
+  if (label) { if (rows > 1) label.dataset.rows = String(rows); else delete label.dataset.rows; }
+}
+
+// Whether a phone shows the lane names (true) or only their icons (the default).
+const LABELS_KEY = 'bhynd-timeline-lane-names';
+function readLabelsOpen() {
+  try { return localStorage.getItem(LABELS_KEY) === 'open'; } catch { return false; }
+}
+function writeLabelsOpen(open) {
+  try { localStorage.setItem(LABELS_KEY, open ? 'open' : 'icons'); } catch { /* not remembered */ }
 }
 
 /** Seconds -> percentage across a lane track, clamped so a clip can't render outside its own lane. */
@@ -1685,9 +1725,12 @@ function timeToPercent(time, duration) {
  * keyframes feel like the same timeline rather than two different ones.
  */
 function attachClipPointerHandlers(el, clip, kind, mode) {
-  el.addEventListener('pointerdown', (e) => {
-    e.stopPropagation();
-    el.setPointerCapture(e.pointerId);
+  // On a phone a finger drag on the timeline is a SCROLL; a clip is moved
+  // only after a long press picks it up. Without this, the clip moved AND the
+  // timeline scrolled under it, so it slid the opposite way to the finger.
+  const byFinger = (e) => e.pointerType === 'touch' && mode === 'move';
+  // Selecting this clip (a mouse: on press; a finger: on a tap or once picked up, so a swipe across the timeline selects nothing).
+  const selectThis = () => {
     // Pressing a clip moves on from any selected keyframe: Delete now means the clip.
     setSelectedKeyframe(null);
     // Each clip family owns its own selection key, so selecting a text clip
@@ -1713,6 +1756,11 @@ function attachClipPointerHandlers(el, clip, kind, mode) {
       textElements.selectTextElement(null);
       captionEvents.selectCaptionEvent(null);
     }
+  };
+  el.addEventListener('pointerdown', (e) => {
+    e.stopPropagation();
+    if (!byFinger(e)) el.setPointerCapture(e.pointerId);
+    if (!byFinger(e)) selectThis();
     const rect = el.parentElement.getBoundingClientRect();
     const duration = (getVideo() ? getTimelineDuration() : 0);
     const pointerTime = xToTime(e.clientX - rect.left, rect.width, duration);
@@ -1744,10 +1792,40 @@ function attachClipPointerHandlers(el, clip, kind, mode) {
         ? { captionEvents: appState.captionEvents, words: appState.words, captionTransforms: appState.captionTransforms }
         : null
     };
+    if (byFinger(e)) {
+      const press = dragClip;
+      press.pending = true;
+      press.startClientY = e.clientY;
+      press.timer = setTimeout(() => {
+        if (dragClip !== press || !press.pending) return;
+        // Picked up: it lifts, the phone ticks, and from here the finger moves the clip, not the timeline.
+        press.pending = false;
+        selectThis();
+        el.classList.add('is-lifted');
+        try { el.setPointerCapture(e.pointerId); } catch { /* the finger already left */ }
+        try { navigator.vibrate?.(12); } catch { /* no vibration here */ }
+      }, LONG_PRESS_MS);
+    }
   });
+
+  // Once a clip is picked up, the finger must not also scroll the timeline
+  // (or the page): the one place a touch's scrolling can still be stopped.
+  el.addEventListener('touchmove', (e) => {
+    if (dragClip && dragClip.id === clip.id && dragClip.timer && !dragClip.pending) e.preventDefault();
+  }, { passive: false });
+  // A long press is a pick-up, never the phone's own press-and-hold menu.
+  el.addEventListener('contextmenu', (e) => { if (dragClip?.id === clip.id) e.preventDefault(); });
 
   el.addEventListener('pointermove', (e) => {
     if (!dragClip || dragClip.id !== clip.id) return;
+    if (dragClip.pending) {
+      // Moved before the long press: a scroll. Let the timeline have it.
+      if (Math.abs(e.clientX - dragClip.startClientX) > LONG_PRESS_SLOP_PX || Math.abs(e.clientY - dragClip.startClientY) > LONG_PRESS_SLOP_PX) {
+        clearTimeout(dragClip.timer);
+        dragClip = null;
+      }
+      return;
+    }
     if (!dragClip.moved && Math.abs(e.clientX - dragClip.startClientX) < CLIP_DRAG_THRESHOLD_PX) return;
     dragClip.moved = true;
     el.classList.add('is-dragging');
@@ -1757,6 +1835,10 @@ function attachClipPointerHandlers(el, clip, kind, mode) {
 
   const endDrag = (e) => {
     if (!dragClip || dragClip.id !== clip.id) return;
+    clearTimeout(dragClip.timer);
+    el.classList.remove('is-lifted');
+    // A finger's tap (let go before the long press): select it now.
+    if (dragClip.pending && e.type === 'pointerup') selectThis();
     // The final position is committed as ONE history entry; every intermediate
     // move during the drag was recorded with recordHistory:false, so undo
     // steps back over the whole gesture rather than one pointermove of it.

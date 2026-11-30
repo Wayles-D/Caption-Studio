@@ -32,6 +32,7 @@
  * a no-op if IndexedDB is unavailable (a private window, a blocked origin) —
  * the editor works exactly as it did before, it just doesn't remember.
  */
+import { getSessionUser } from './auth.js';
 import { appState, subscribe, getProjectSnapshot, restoreProjectSnapshot } from './state.js';
 
 const DB_NAME = 'bhynd';
@@ -176,9 +177,14 @@ function getFile(key) {
  * by a closed tab is purged on the next visit (`purgeTrashed`, the first list).
  */
 export async function listProjects({ purgeTrashed = false } = {}) {
+  const me = getSessionUser()?.id ?? null;
   const cards = (await run(PROJECT_STORE, 'readonly', (store) => store.getAll())) || [];
-  if (purgeTrashed) for (const card of cards.filter((c) => c.deletedAt)) await purgeProject(card.id);
-  return cards.filter((c) => !c.deletedAt).sort((a, b) => (b.updatedAt || 0) - (a.updatedAt || 0));
+  // ACCOUNTS (V2.8.8): each project is its account's. Projects saved before
+  // accounts existed belong to the first account signed in on this device.
+  if (me) for (const card of cards.filter((c) => !c.ownerId)) { card.ownerId = me; await patchCard(card.id, { ownerId: me }); }
+  const mine = cards.filter((c) => c.ownerId === me);
+  if (purgeTrashed) for (const card of mine.filter((c) => c.deletedAt)) await purgeProject(card.id);
+  return mine.filter((c) => !c.deletedAt).sort((a, b) => (b.updatedAt || 0) - (a.updatedAt || 0));
 }
 
 export function getProjectCard(id) {
@@ -248,7 +254,8 @@ export async function startProjectWithVideo(baseName, file, { name, demo = false
   const id = newProjectId();
   const now = Date.now();
   await run(PROJECT_STORE, 'readwrite', (store) => store.put({
-    id, name: (name || nameFromFile(file?.name)).slice(0, NAME_MAX), createdAt: now, updatedAt: now, duration: null, demo, thumbnail: null
+    id, name: (name || nameFromFile(file?.name)).slice(0, NAME_MAX), createdAt: now, updatedAt: now, duration: null, demo, thumbnail: null,
+    ownerId: getSessionUser()?.id ?? null
   }, id));
   currentId = id;
   discarded = false;
@@ -429,6 +436,9 @@ export function startProjectAutosave() {
 export async function openSavedProject(id, { demoVideoUrl }) {
   const [card, doc] = await Promise.all([getProjectCard(id), run(DOC_STORE, 'readonly', (store) => store.get(id))]);
   if (!card || card.deletedAt || !doc || !doc.baseName) return null;
+  // Another account's project does not open (a link copied between accounts on one device).
+  const me = getSessionUser()?.id ?? null;
+  if (card.ownerId && card.ownerId !== me) return null;
   currentId = id;
   discarded = false;
   lastThumbAt = card.thumbnail ? Date.now() : 0;

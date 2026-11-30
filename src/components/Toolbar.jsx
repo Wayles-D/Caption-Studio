@@ -173,9 +173,10 @@ export function Toolbar({ onExportVideo }) {
 
         <span className="h-5 w-px bg-[var(--border-color)] mx-1.5" aria-hidden="true" />
 
-        <button type="button" id="btn-toolbar-export" onClick={() => onExportVideo?.()} className={PRIMARY}>
+        {/* Phones: the download arrow alone (V2.8.8) — it says what it does; the word comes back from 768px. */}
+        <button type="button" id="btn-toolbar-export" onClick={() => onExportVideo?.()} className={`${PRIMARY} max-md:px-2.5`} aria-label="Export video">
           <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M21 15v4a2 2 0 01-2 2H5a2 2 0 01-2-2v-4" /><polyline points="7 10 12 15 17 10" /><line x1="12" y1="15" x2="12" y2="3" /></svg>
-          Export
+          <span className="max-md:hidden">Export</span>
         </button>
       </div>
     </>

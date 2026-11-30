@@ -15,6 +15,9 @@ export default defineConfig({
   use: {
     baseURL: 'http://localhost:5202',
     trace: 'retain-on-failure',
+    // Signed in as the built-in test account (@wayles, src/js/auth.js): the app
+    // asks for an account first (V2.8.8). tests/e2e/auth.spec.js starts signed out.
+    storageState: 'tests/e2e/auth-state/signed-in.json',
   },
   webServer: {
     command: 'npx vite --port 5202 --strictPort',

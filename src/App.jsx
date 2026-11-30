@@ -28,6 +28,8 @@ import { startProjectAutosave, openSavedProject, startProjectWithVideo, ensureSe
 import { projectIdFromUrl, showProjectInUrl, clearProjectFromUrl, reloadOnBackForward } from './js/projectRoute.js';
 import { useProjectsStore } from './store/projectsStore.js';
 import { AppHome } from './components/home/AppHome.jsx';
+import { AuthScreen } from './components/auth/AuthScreen.jsx';
+import { useAuthStore } from './store/authStore.js';
 import { PwaPrompts } from './components/PwaPrompts.jsx';
 import { applyCaptionTemplate } from './js/components/captionTemplates.js';
 import * as captionEventsApi from './js/components/captionEvents.js';
@@ -311,6 +313,9 @@ export function App() {
 
   const toggleMobilePanel = useCallback((key) => {
     setMobileActivePanel((current) => (current === key ? null : key));
+    // One sheet at a time: a tool's panel replaces the selection's options.
+    // eslint-disable-next-line no-use-before-define
+    setMobileOptionsOpen(false);
   }, []);
 
   const closeMobilePanel = useCallback(() => setMobileActivePanel(null), []);
@@ -404,9 +409,24 @@ export function App() {
   }, []);
 
   const selectionOptionsHostRef = useRef(null);
+  // PHONES (V2.8.8): the same options, in a bottom sheet opened from an
+  // "Options" button — never floating over the video, where they covered the
+  // very caption being edited and fought the finger for it.
+  const mobileOptionsHostRef = useRef(null);
+  const [mobileOptionsOpen, setMobileOptionsOpen] = useState(false);
   const [selectionOptionsActive, setSelectionOptionsActive] = useState(false);
   useEffect(() => {
-    if (!isDesktop) return undefined;
+    if (!isDesktop) {
+      setSelectionOptionsHost(mobileOptionsHostRef.current);
+      const sync = () => {
+        const active = selectionNeedsOptionsPanel();
+        setSelectionOptionsActive(active);
+        if (!active) setMobileOptionsOpen(false);
+      };
+      sync();
+      const stop = onSelectionChange(sync);
+      return () => { stop(); setSelectionOptionsHost(null); setSelectionOptionsActive(false); setMobileOptionsOpen(false); };
+    }
     setSelectionOptionsHost(selectionOptionsHostRef.current);
     const sync = () => setSelectionOptionsActive(selectionNeedsOptionsPanel());
     sync();
@@ -744,9 +764,18 @@ export function App() {
     reloadOnBackForward();
     // The export renders in the background as the edits settle (V2.3.2).
     startBackgroundRender(API_BASE_URL);
+  }, []);
+
+  // SIGNED IN (V2.8.8): nothing opens until someone is — then the project
+  // in the address (a reload, a shared link) opens, if it is theirs.
+  const user = useAuthStore((s) => s.user);
+  const openedFromUrl = useRef(false);
+  useEffect(() => {
+    if (!user || openedFromUrl.current) return;
+    openedFromUrl.current = true;
     const id = projectIdFromUrl();
     if (id) openProject(id);
-  }, [openProject]);
+  }, [user, openProject]);
 
   // A brand-new project (an upload, the demo) is now the open one: in the
   // address, named in the toolbar. Asking the browser to keep the library
@@ -1216,7 +1245,9 @@ export function App() {
       {splashing && <SplashScreen onDone={() => setSplashing(false)} />}
       <PwaPrompts />
 
-      {homeOpen && (
+      {!user && <AuthScreen ready={!splashing} />}
+
+      {user && homeOpen && (
         <AppHome
           ready={!splashing}
           onNewProject={startNewProject}
@@ -1272,6 +1303,14 @@ export function App() {
             onUseDemo={() => handleDemoVideo()}
             onFilesDropped={(file) => handleFileSelected(file)}
           />
+          {!isDesktop && selectionOptionsActive && !mobileOptionsOpen && (
+            <button type="button" id="mobile-selection-options-btn" onClick={() => { closeMobilePanel(); setMobileOptionsOpen(true); }}
+              className="absolute top-3 right-3 z-30 h-9 pl-3 pr-3.5 rounded-full border border-[var(--border-color)] bg-[var(--bg-raised)] text-[var(--text-primary)]
+                text-[13px] font-semibold flex items-center gap-1.5 shadow-[var(--shadow-md)] cursor-pointer">
+              <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" aria-hidden="true"><path d="M4 7h10M18 7h2M4 17h4M12 17h8" /><circle cx="16" cy="7" r="2" /><circle cx="10" cy="17" r="2" /></svg>
+              Options
+            </button>
+          )}
         </main>
 
         {/* Play/Undo/Redo land here on mobile/tablet — a thin bar sitting
@@ -1447,6 +1486,25 @@ export function App() {
           </div>
         );
       })()}
+
+      {/* PHONES: the selection's options (see mobileOptionsHostRef). Always
+          mounted, so the options toolbar always has a home to move into;
+          shown while open. */}
+      {!isDesktop && (
+        <div
+          id="mobile-selection-options"
+          className={`${mobileOptionsOpen && selectionOptionsActive ? 'flex' : 'hidden'} bhynd-sheet-in fixed left-0 right-0 z-40 max-h-[55dvh] flex-col bg-[var(--bg-raised)] border-t border-[var(--border-color)] rounded-t-[20px] shadow-[var(--shadow-lg)] max-w-2xl mx-auto`}
+          style={{ bottom: DOCK_HEIGHT }}
+        >
+          <div className="flex items-center justify-between pl-4 pr-2 pt-3 pb-1.5 shrink-0">
+            <span className="text-[14px] font-semibold tracking-[-0.01em] text-[var(--text-primary)]">Options</span>
+            <button type="button" onClick={() => setMobileOptionsOpen(false)} aria-label="Close options" className={PANEL_CLOSE_BTN}>
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" className="w-4.5 h-4.5"><path d="M18 6 6 18M6 6l12 12" /></svg>
+            </button>
+          </div>
+          <div ref={mobileOptionsHostRef} className="selection-options-host overflow-y-auto overscroll-contain px-4 pb-4 pt-1 border-t border-[var(--border-subtle)]" />
+        </div>
+      )}
 
       {/* The dock: five sections, and the chosen section's tools — see
           ToolDock.jsx. On desktop every tool opens the right-hand panel;
