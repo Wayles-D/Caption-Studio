@@ -16,10 +16,21 @@ import { LayerOrderControls } from './LayerControls.jsx';
 import { Transform3DCard } from './Transform3DCard.jsx';
 import { normalizeTransform3d } from '../../shared/transform3d.js';
 import { CARD, SECTION_TITLE, HINT, PRIMARY_BTN, SECONDARY_BTN, ROW_BASE, titleCase, round, Slider as SharedSlider, Toggle, ColorRow, TimeField } from './LayerInspectorControls.jsx';
+import { usePlayheadTime } from '../lib/usePlayheadTime.js';
+import { layerAtTime, hasLayerKeyframes } from '../../shared/layerKeyframes.js';
 
 // One undo step per slider drag, through this panel's own object.
 const IMAGE_API = { get: imageLayers.getImageLayer, update: imageLayers.updateImageLayer };
 const Slider = (props) => <SharedSlider api={IMAGE_API} {...props} />;
+
+/**
+ * Keyframed (V2.9.0): the panel shows it as it is AT THE PLAYHEAD, and
+ * follows the playhead; a change made here becomes a keyframe there.
+ */
+function ImageEditorAtPlayhead({ layer }) {
+  const time = usePlayheadTime(hasLayerKeyframes(layer));
+  return <ImageEditor layer={layerAtTime(layer, time)} />;
+}
 
 function ImageEditor({ layer }) {
   const [openField, setOpenField] = useState(null);
@@ -147,7 +158,7 @@ export function ImageInspector() {
         )}
       </div>
       {selected
-        ? <ImageEditor layer={selected} />
+        ? <ImageEditorAtPlayhead layer={selected} />
         : layers.length > 0 && (
           <div className={CARD}>
             <span className={SECTION_TITLE}>Nothing selected</span>

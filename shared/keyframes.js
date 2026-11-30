@@ -55,13 +55,54 @@ export const KEYFRAME_PROPERTIES = ['positionX', 'positionY', 'scale', 'rotation
 export const STYLE_KEYFRAME_PROPERTIES = ['fontFamily', 'fontWeight', 'textCase', 'textColor'];
 
 /**
- * Whether a property changes outright at its keyframes rather than easing
- * between them. The five TRANSFORM properties are numbers and interpolate;
- * anything else keyframed — a font, a weight, a casing, a colour — is a
- * value with no in-between, so it holds.
+ * UNIVERSAL KEYFRAMES (V2.9.0) — what every keyframed value IS, in one place,
+ * so how it moves between keyframes is decided once:
+ *
+ *   number  eases from one value to the next (position, size, opacity, a
+ *           border's width, a corner's roundness, a shadow's blur…)
+ *   angle   rotation — eases by the shorter way round
+ *   colour  BLENDS (red fades through to blue) — colours used to switch
+ *           outright; the user chose blending (30/11/2026)
+ *   step    holds, then changes outright (a font, a weight, a casing:
+ *           there is no half-way between two fonts)
+ *
+ * Images and shapes (shared/layerKeyframes.js) add their own numbers and
+ * colours here; anything not listed holds, so a value from a newer version
+ * is kept and simply held.
  */
+export const LAYER_NUMBER_KEYFRAME_PROPERTIES = ['width', 'height', 'borderWidth', 'cornerRadius', 'shadowBlur', 'shadowOpacity'];
+// A sound's or a track's level (shared/audioKeyframes.js).
+export const AUDIO_NUMBER_KEYFRAME_PROPERTIES = ['volume'];
+export const COLOUR_KEYFRAME_PROPERTIES = ['textColor', 'fillColor', 'borderColor', 'shadowColor', 'iconColor'];
+
+/** How a property moves between keyframes: 'number' | 'angle' | 'colour' | 'step'. */
+export function interpolationOf(property) {
+  if (property === 'rotation') return 'angle';
+  if (KEYFRAME_PROPERTIES.includes(property) || TRANSFORM_3D_KEYFRAME_PROPERTIES.includes(property) || LAYER_NUMBER_KEYFRAME_PROPERTIES.includes(property) || AUDIO_NUMBER_KEYFRAME_PROPERTIES.includes(property)) return 'number';
+  if (COLOUR_KEYFRAME_PROPERTIES.includes(property)) return 'colour';
+  return 'step';
+}
+
+/** Whether a property changes outright at its keyframes rather than easing between them (see interpolationOf). */
 export function isSteppedProperty(property) {
-  return !KEYFRAME_PROPERTIES.includes(property) && !TRANSFORM_3D_KEYFRAME_PROPERTIES.includes(property);
+  return interpolationOf(property) === 'step';
+}
+
+const HEX_COLOUR = /^#[0-9a-f]{6}$/i;
+const isColourValue = (v) => typeof v === 'string' && HEX_COLOUR.test(v);
+/** Two #RRGGBB colours mixed: `amount` 0 is `a`, 1 is `b`. */
+export function mixColours(a, b, amount) {
+  const ch = (hex, i) => parseInt(hex.slice(1 + i * 2, 3 + i * 2), 16);
+  const k = Math.max(0, Math.min(1, amount));
+  return `#${[0, 1, 2].map((i) => Math.round(ch(a, i) + (ch(b, i) - ch(a, i)) * k).toString(16).padStart(2, '0')).join('').toUpperCase()}`;
+}
+/** A property's value is one it can be evaluated with. */
+function validValue(property, value) {
+  const how = interpolationOf(property);
+  // Any colour text is kept (an older project's may not be #RRGGBB); only two #RRGGBB ends blend, anything else holds.
+  if (how === 'colour') return typeof value === 'string' && value.length > 0;
+  if (how === 'step') return typeof value === 'string' || Number.isFinite(value);
+  return Number.isFinite(value);
 }
 
 export const DEFAULT_KEYFRAME_EASING = 'ease-out';
@@ -233,7 +274,7 @@ export function getPropertyTrack(keyframeList, property) {
     // loading repairs these (normalizeKeyframeList); this guards anything
     // that reaches the evaluator another way.
     .filter((k) => k && Number.isFinite(k.t) && k.values && k.values[property] != null
-      && (isSteppedProperty(property) || Number.isFinite(k.values[property])))
+      && validValue(property, k.values[property]))
     .map((k) => ({ t: k.t, v: k.values[property], e: k.easing }))
     .sort((a, b) => a.t - b.t);
 }
@@ -281,9 +322,11 @@ export function evaluatePropertyAtTime(keyframeList, property, time) {
       const progress = span > 0 ? (time - a.t) / span : 1;
       // A stepped property has no in-between: it is whatever the last
       // keyframe said until the next one arrives.
-      if (isSteppedProperty(property)) return a.v;
+      const how = interpolationOf(property);
+      if (how === 'step') return a.v;
       const eased = applyEasing(progress, b.e || DEFAULT_KEYFRAME_EASING);
-      if (property === 'rotation') return a.v + shortestAngleDelta(a.v, b.v) * eased;
+      if (how === 'angle') return a.v + shortestAngleDelta(a.v, b.v) * eased;
+      if (how === 'colour') return isColourValue(a.v) && isColourValue(b.v) ? mixColours(a.v, b.v, eased) : a.v;
       return a.v + (b.v - a.v) * eased;
     }
   }
@@ -446,9 +489,7 @@ export function normalizeKeyframeList(keyframeList) {
     let entry = k;
     let values = null;
     Object.entries(k.values).forEach(([property, value]) => {
-      const ok = isSteppedProperty(property)
-        ? (typeof value === 'string' || Number.isFinite(value))
-        : Number.isFinite(value);
+      const ok = validValue(property, value);
       if (!ok) {
         values = values || { ...k.values };
         delete values[property];

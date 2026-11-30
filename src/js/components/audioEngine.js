@@ -27,6 +27,7 @@
  * playing, so dragging the playhead stays as cheap as it was before this
  * feature existed.
  */
+import { hasVolumeKeyframes, volumeEnvelope } from '../../../shared/audioKeyframes.js';
 import { appState, subscribe } from '../state.js';
 import { resolveSoundUrl } from '../../../shared/soundRegistry.js';
 import { getAudioTrackDuration } from '../../../shared/audioTimeline.js';
@@ -178,7 +179,9 @@ function stopAll() {
  * @param {number} when - AudioContext time to begin. May be in the past, meaning "already playing" — then `offset` covers the part already elapsed.
  * @param {number} offset - Seconds into the buffer to begin at.
  * @param {number} playDuration - How long to play for, in CONTEXT seconds (already rate-adjusted), or null for "to the end".
- * @param {object} opts - { volume, fadeIn, fadeOut, playbackRate, loop, loopStart, loopEnd }
+ * @param {object} opts - { volume, fadeIn, fadeOut, playbackRate, loop, loopStart, loopEnd, envelope }
+ *   envelope (V2.9.0): a keyframed volume as [{ at: context time, v }] — followed
+ *   by its own gain stage, the fades applied on top as always.
  */
 function scheduleBuffer(buffer, when, offset, playDuration, opts) {
   const context = getContext();
@@ -218,7 +221,22 @@ function scheduleBuffer(buffer, when, offset, playDuration, opts) {
     gain.gain.linearRampToValueAtTime(0.0001, endAt);
   }
 
-  source.connect(gain);
+  if (opts.envelope?.length) {
+    const level = context.createGain();
+    const pts = opts.envelope;
+    // The level at the moment playback starts (part way along the curve after a seek)…
+    const i = pts.findIndex((p) => p.at > startAt);
+    const startLevel = i === -1 ? pts[pts.length - 1].v
+      : i === 0 ? pts[0].v
+        : pts[i - 1].v + (pts[i].v - pts[i - 1].v) * ((startAt - pts[i - 1].at) / Math.max(1e-6, pts[i].at - pts[i - 1].at));
+    level.gain.setValueAtTime(startLevel, startAt);
+    // …then along the rest of it.
+    pts.forEach((p) => { if (p.at > startAt) level.gain.linearRampToValueAtTime(p.v, p.at); });
+    source.connect(level);
+    level.connect(gain);
+  } else {
+    source.connect(gain);
+  }
   gain.connect(context.destination);
 
   const remaining = playDuration == null ? null : playDuration - elapsed;
@@ -320,8 +338,11 @@ function reschedule() {
       // footprint on the timeline the same way it compresses everything else.
       const playDuration = clipDuration / rate;
       if (when + playDuration <= context.currentTime) return; // already over
+      // A keyframed level follows its curve (clip seconds -> context time).
+      const envelope = hasVolumeKeyframes(event) ? volumeEnvelope(event, clipDuration).map((pt) => ({ at: when + pt.t / rate, v: pt.v })) : null;
       scheduleBuffer(buffer, when, offset, playDuration, {
-        volume: event.volume,
+        envelope,
+        volume: envelope ? 1 : event.volume,
         fadeIn: event.fadeIn,
         fadeOut: event.fadeOut,
         playbackRate: (event.playbackRate || 1) * rate
@@ -350,8 +371,10 @@ function reschedule() {
       // Seeking into the middle of a bed must resume from the matching point
       // in the media, not restart it.
       const elapsed = Math.max(0, context.currentTime - when) * rate;
+      const envelope = hasVolumeKeyframes(track) ? volumeEnvelope(track, clipDuration).map((pt) => ({ at: when + pt.t / rate, v: pt.v })) : null;
       scheduleBuffer(buffer, when, track.trimStart + elapsed, playDuration, {
-        volume: track.volume,
+        envelope,
+        volume: envelope ? 1 : track.volume,
         fadeIn: track.fadeIn,
         fadeOut: track.fadeOut,
         playbackRate: rate,

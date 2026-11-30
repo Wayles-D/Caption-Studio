@@ -88,7 +88,8 @@ import {
   routeFieldsThroughKeyframes as routeFieldsThroughKeyframesAtTime
 } from '../../../shared/keyframes.js';
 import { cssMatrix3d, invertHomography, projectPoint } from '../../../shared/transform3d.js';
-import { getSourceTime } from '../timelineClock.js';
+import { getSourceTime, getTimelineTime } from '../timelineClock.js';
+import { layerAtTime } from '../../../shared/layerKeyframes.js';
 
 /** Current playhead position — the single source of "what time is it" every keyframe read/write in this module uses. */
 // Caption and caption-word keyframes are kept in SOURCE time (V2.5.0): they
@@ -2012,6 +2013,9 @@ function beginGraphicDrag(e, kind, captureEl = e.target) {
     graphicId: layer.id,
     graphicType: selectedGraphicType,
     startLayer: JSON.parse(JSON.stringify(layer)),
+    // Where it is DRAWN now — for a keyframed layer (V2.9.0) not its resting
+    // place — so the drag starts from what you grabbed.
+    base: layerAtTime(layer, getTimelineTime()).transform,
     startPointerXPct: (x / rect.width) * 100,
     startPointerYPct: (y / rect.height) * 100,
     startDist: Math.hypot(x - box.centerX / s, y - box.centerY / s) || 1
@@ -2029,7 +2033,7 @@ function onGraphicPointerMove(e) {
   if (!box) return;
   const { x, y, rect } = clientToCssPoint(e.clientX, e.clientY);
   const s = box.cssPxScale || 1;
-  const t = drag.startLayer.transform;
+  const t = drag.base;
   let fields;
   if (drag.kind === 'move') {
     fields = {

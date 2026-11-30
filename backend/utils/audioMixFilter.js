@@ -26,6 +26,7 @@
  * several loud things land on the same instant) instead of pre-emptively
  * ducking everything.
  */
+import { volumeExpression } from '../../shared/audioKeyframes.js';
 import fs from 'fs';
 import path from 'path';
 import { fileURLToPath } from 'url';
@@ -42,6 +43,17 @@ const __dirname = path.dirname(__filename);
  * `SOUNDS_DIR` overrides it — that one env var is the whole migration to
  * object storage-backed local cache or a different layout.
  */
+/**
+ * A clip's level: its fixed volume, or — keyframed (V2.9.0) — its curve,
+ * evaluated per audio frame on the clip's own clock (the stage sits after the
+ * trims' asetpts, so `t` is seconds into the clip, as the keyframes count).
+ */
+function volumeStage(clip) {
+  const expr = volumeExpression(clip);
+  if (expr) return [`volume='${expr}':eval=frame`];
+  return Math.abs(clip.volume - 1) > 1e-3 ? [`volume=${clip.volume.toFixed(4)}`] : [];
+}
+
 export const SOUNDS_DIR = process.env.SOUNDS_DIR
   || path.join(__dirname, '../..', 'public', SOUNDS_DIR_NAME);
 
@@ -174,7 +186,7 @@ export function buildAudioMixGraph(audioTimeline, { duration, hasSourceAudio, fi
     if (event.fadeOut > 0 && event.duration != null) {
       chain.push(`afade=t=out:st=${Math.max(0, event.duration - event.fadeOut).toFixed(3)}:d=${event.fadeOut.toFixed(3)}`);
     }
-    if (Math.abs(event.volume - 1) > 1e-3) chain.push(`volume=${event.volume.toFixed(4)}`);
+    chain.push(...volumeStage(event));
     chain.push(AFORMAT);
     const delay = delayStage(event.startTime);
     if (delay) chain.push(delay);
@@ -224,7 +236,7 @@ export function buildAudioMixGraph(audioTimeline, { duration, hasSourceAudio, fi
     if (track.fadeOut > 0 && clipDuration != null) {
       chain.push(`afade=t=out:st=${Math.max(0, clipDuration - track.fadeOut).toFixed(3)}:d=${track.fadeOut.toFixed(3)}`);
     }
-    if (Math.abs(track.volume - 1) > 1e-3) chain.push(`volume=${track.volume.toFixed(4)}`);
+    chain.push(...volumeStage(track));
     chain.push(AFORMAT);
     const delay = delayStage(track.startTime);
     if (delay) chain.push(delay);

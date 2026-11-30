@@ -19,6 +19,8 @@ import { LayerOrderControls } from './LayerControls.jsx';
 import { Transform3DCard } from './Transform3DCard.jsx';
 import { normalizeTransform3d } from '../../shared/transform3d.js';
 import { CARD, SECTION_TITLE, HINT, SELECT, SECONDARY_BTN, ROW_BASE, Slider as SharedSlider, Toggle, ColorRow, TimeField } from './LayerInspectorControls.jsx';
+import { usePlayheadTime } from '../lib/usePlayheadTime.js';
+import { layerAtTime, hasLayerKeyframes } from '../../shared/layerKeyframes.js';
 
 const SHAPE_API = { get: shapeLayers.getShapeLayer, update: shapeLayers.updateShapeLayer };
 
@@ -101,6 +103,15 @@ function FillChoice({ shape, openField, setOpenField }) {
   );
 }
 const Slider = (props) => <SharedSlider api={SHAPE_API} {...props} />;
+
+/**
+ * Keyframed (V2.9.0): the panel shows it as it is AT THE PLAYHEAD, and
+ * follows the playhead; a change made here becomes a keyframe there.
+ */
+function ShapeEditorAtPlayhead({ shape }) {
+  const time = usePlayheadTime(hasLayerKeyframes(shape));
+  return <ShapeEditor shape={layerAtTime(shape, time)} />;
+}
 
 function ShapeEditor({ shape }) {
   const [openField, setOpenField] = useState(null);
@@ -274,7 +285,7 @@ export function ShapeInspector() {
         )}
       </div>
       {selected
-        ? <ShapeEditor shape={selected} />
+        ? <ShapeEditorAtPlayhead shape={selected} />
         : shapes.length > 0 && (
           <div className={CARD}>
             <span className={SECTION_TITLE}>Nothing selected</span>

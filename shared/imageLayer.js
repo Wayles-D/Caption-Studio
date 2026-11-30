@@ -26,6 +26,7 @@
  * draw time and applied on top; nothing it does is ever written back.
  */
 import { createClipId } from './audioTimeline.js';
+import { layerKeyframesField, layerAtTime, layerKeyframeSpans } from './layerKeyframes.js';
 import { normalizeMotionList, evaluateMotions, motionActiveSpans } from './motion/motion.js';
 import { resolveTransform3d, drawWithTransform3d, pivotFor, rotatedBounds, transform3dField } from './transform3d.js';
 
@@ -114,6 +115,8 @@ export function normalizeImageLayer(raw) {
       }
     },
     motions: normalizeMotionList(raw.motions),
+    // V2.9.0: its keyframes (shared/layerKeyframes.js) — times from its own start.
+    ...layerKeyframesField(raw.keyframes),
     // Where its own animation clock starts (its entrance), when that is not
     // its start: the later half of a split keeps the original's, so it
     // continues the entrance instead of replaying it (splitClip.js).
@@ -178,7 +181,8 @@ export function getImageLayerBoundaryTimes(layers) {
 
 /** Where the layer's motions move it — what the exporter samples densely. */
 export function imageLayerMotionSpans(layer) {
-  return motionActiveSpans(layer.motions, layer);
+  // ...and wherever its keyframes move it.
+  return [...motionActiveSpans(layer.motions, layer), ...layerKeyframeSpans(layer)];
 }
 
 // --- Geometry ----------------------------------------------------------------
@@ -243,7 +247,9 @@ function hexToRgba(hex, alpha) {
  * @param {{canvasWidth:number, canvasHeight:number, time:number, createOffscreenCanvas:(w:number,h:number)=>object}} opts
  * @returns {object} The layer's resting geometry (see resolveImageGeometry).
  */
-export function drawImageLayer(ctx, layer, source, { canvasWidth, canvasHeight, time, createOffscreenCanvas }) {
+export function drawImageLayer(ctx, keyframedLayer, source, { canvasWidth, canvasHeight, time, createOffscreenCanvas }) {
+  // As it looks at this moment of its keyframes (V2.9.0) — preview and export alike.
+  const layer = layerAtTime(keyframedLayer, time);
   const g = resolveImageGeometry(layer, canvasWidth, canvasHeight);
   if (!source || !createOffscreenCanvas || g.width < 0.5 || g.height < 0.5) return g;
 
