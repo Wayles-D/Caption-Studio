@@ -25,6 +25,8 @@ import { TEXT_MOTION_STYLES, TEXT_MOTION_EXITS, TEXT_MOTION_LOOPS } from '../../
 import { KEYWORD_MARKS, KEYWORD_MARK_COLOURS, KEYWORD_MARK_THICKNESSES } from '../../shared/motion/keywordMarks.js';
 import { LINE_STYLES, LINE_STYLE_LABELS } from '../../shared/annotationStrokes.js';
 import { AUTO_MOTION_ENERGIES } from '../../shared/motion/autoMotion.js';
+import { FOCUS_FLASH_MODES } from '../../shared/motion/focusFlash.js';
+import { RADIO_GRID, RADIO_TAB, RADIO_TAB_INPUT, RADIO_TAB_SPAN } from './SidebarInspector.jsx';
 import { applyAutoMotion, clearAutoMotion, captionsWithOwnMotion, setCaptionMotion, captionMotion, motionSoundCount } from '../js/components/autoMotion.js';
 import { MotionSounds } from './MotionSounds.jsx';
 import { CARD, SECTION_TITLE, HINT, GROUP_LABEL, PRIMARY_BTN, SECONDARY_BTN, TOGGLE_BTN_BASE, TOGGLE_BTN_ON, TOGGLE_BTN_OFF } from './LayerInspectorControls.jsx';
@@ -194,7 +196,8 @@ export function MotionPanel() {
     textMotion: useEditorStore((s) => s.textMotion) || 'none',
     textMotionExit: useEditorStore((s) => s.textMotionExit) || 'none',
     textMotionLoop: useEditorStore((s) => s.textMotionLoop) || 'none',
-    keywordMark: useEditorStore((s) => s.keywordMark) || 'none'
+    keywordMark: useEditorStore((s) => s.keywordMark) || 'none',
+    focusFlash: useEditorStore((s) => s.focusFlash) || 'none'
   };
   const chosen = scope === 'this' ? captionMotion(selectedId) : global;
   const markColour = useEditorStore((s) => s.keywordMarkColor) || KEYWORD_MARK_COLOURS[0];
@@ -248,6 +251,23 @@ export function MotionPanel() {
           {group.key === 'mark' && chosen.keywordMark !== 'none' && <MarkOptions colour={markColour} />}
         </div>
       ))}
+      {/* KEYWORD FOCUS (V2.8.3): the VIDEO for a beat on each keyword. Hover
+          a choice to see it on the video (project-wide, like the others). */}
+      <div className="flex flex-col gap-2" data-motion-group="focus" id="focus-flash">
+        <span className={GROUP_LABEL}>Keyword focus</span>
+        <div className={RADIO_GRID} role="radiogroup" aria-label="Keyword focus">
+          {FOCUS_FLASH_MODES.map((m) => (
+            <label key={m.id} className={RADIO_TAB} title={m.description}>
+              <input
+                type="radio" name={scope === 'this' ? 'focus-flash-caption' : 'focus-flash'} value={m.id} className={RADIO_TAB_INPUT}
+                checked={chosen.focusFlash === m.id} onChange={() => choose('focusFlash', m.id)}
+              />
+              <span className={RADIO_TAB_SPAN}>{m.label}</span>
+            </label>
+          ))}
+        </div>
+        <p className={HINT}>The video, not the caption, goes black and white, darker or blurred for a beat as each keyword is said — at most every 1.5 seconds.</p>
+      </div>
       <button type="button" id="motion-replay" className={SECONDARY_BTN} onClick={() => replayCaption(scope === 'this' ? selectedId : null)} disabled={!anything}>
         Replay caption
       </button>

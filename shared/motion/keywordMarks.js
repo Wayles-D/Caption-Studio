@@ -1,6 +1,7 @@
 /**
  * KEYWORD MARKS (V2.6.4) — lines and shapes that DRAW THEMSELVES onto a
- * caption's keywords as they are said: an underline struck under the word, a
+ * caption's keywords as they are said: an underline struck under the word
+ * (or a line struck through it, V2.8.3), a
  * circle looped round it, an arrow pointing at it, a highlighter bar wiping
  * behind it, a box drawn about it. The motion-graphics move every editor
  * makes by hand, timed here by the transcript.
@@ -21,6 +22,9 @@ import { applyEasing } from './easing.js';
 const MARKS = [
   { id: 'none', label: 'None', description: 'Keywords keep their highlight only.' },
   { id: 'underline', label: 'Underline', description: 'A line strikes under each keyword as it is said.' },
+  // V2.8.3: "not this one" — a line through the word. Never picked by
+  // auto-motion (crossing a word out changes what it says).
+  { id: 'strike', label: 'Strike-through', description: 'A line crosses out each keyword as it is said.' },
   { id: 'circle', label: 'Circle', description: 'A circle draws itself around each keyword.' },
   { id: 'highlight', label: 'Highlighter', description: 'A highlighter bar wipes in behind each keyword.' },
   { id: 'box', label: 'Box', description: 'A box draws itself around each keyword.' },
@@ -101,6 +105,13 @@ export function drawKeywordMark(ctx, params, { box, baselineY, fontSizePx, seed,
     const y = baselineY + fs * 0.06;
     ctx.translate(x, y);
     drawAnnotation(ctx, { kind: 'underline-annotation', width: box.width + fs * 0.24, height: fs * 0.26, seed, progress: eased, colour, lineWidth: stroke, lineStyle });
+  } else if (mark === 'strike') {
+    // The underline's stroke, through the middle of the lower-case letters,
+    // drawn OVER the word: straight, or a hand's slight wobble.
+    const x = box.x - fs * 0.1;
+    const y = baselineY - fs * 0.3 - fs * 0.13;
+    ctx.translate(x, y);
+    drawAnnotation(ctx, { kind: 'underline-annotation', width: box.width + fs * 0.2, height: fs * 0.26, seed, progress: eased, colour, lineWidth: stroke, lineStyle });
   } else if (mark === 'circle') {
     const padX = fs * 0.35;
     const padY = fs * 0.12;

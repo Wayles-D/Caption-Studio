@@ -376,3 +376,42 @@ test('a click on him inside a thin object\'s box (a rail across his head) still 
   }
   expect(errs, `page errors: ${errs.join(' | ')}`).toEqual([]);
 });
+
+// BIG WORD BEHIND YOU (V2.8.4): with someone already followed, a big word goes
+// behind THEM without asking — their follow grown over the word's own time.
+test('a big word goes behind the person already followed: no click, the follow grows to cover it', async ({ page }) => {
+  const errs = [];
+  page.on('pageerror', (e) => errs.push(e.message));
+  await open(page);
+  await seek(page, T0);
+  await openTool(page, 'Objects');
+  await page.waitForFunction(() => !!window.__objects.getCacheKey?.() || window.__objects.getDetectionsAt(0.5333) !== null, null, { timeout: 60000 });
+
+  // Followed for [T0, T0 + 0.6], and a bar behind him: someone is "known".
+  const trackKey = await page.evaluate(async ([t0, box]) => {
+    const r = await window.__tamSegmentation.tamSegmentSpan({ box, start: t0, end: t0 + 0.6, fps: 10, label: 'olive' });
+    return r?.trackKey || null;
+  }, [T0, truth('olive', T0, 'segment')]);
+  expect(trackKey).not.toBeNull();
+  const barId = await addBar(page);
+  await page.evaluate(([id, key]) => window.__occlusion.setLayerBehind(id, key), [barId, trackKey]);
+  expect(await page.evaluate(() => window.__bigWordBehind.lastBehindPerson())).toBe(trackKey);
+
+  // A caption whose keyword is said AFTER the followed stretch.
+  await page.evaluate((t0) => {
+    const words = ['this', 'is', 'BIG'].map((w, i) => ({ word: w, start: +(t0 + 0.9 + i * 0.3).toFixed(2), end: +(t0 + 1.15 + i * 0.3).toFixed(2), wordIndex: i }));
+    const phrases = [{ start: words[0].start, end: words[2].end, words, breakAfterIndices: [] }];
+    window.__updateState({ words, phrases }, { recordHistory: false });
+    window.__captionEvents.captureCaptionEventsFromPhrases(phrases, { force: true });
+  }, T0);
+  expect(await page.evaluate((t) => window.__tamSegmentation.tamMaskAt(window.__bigWordBehind.lastBehindPerson(), t), T0 + 1.8), 'no mask there yet').toBeNull();
+
+  const result = await page.evaluate(() => window.__bigWordBehind.bigWordBehind(2));
+  console.log('big word:', JSON.stringify(result));
+  expect(result).toMatchObject({ ok: true, picking: false });
+  const relation = await page.evaluate((id) => (window.__appState.occlusions || []).find((r) => r.layerIds.includes(id)), result.id);
+  expect(relation).toMatchObject({ trackKey, mode: 'behind' });
+  // The follow now covers the word's time.
+  expect(await page.evaluate(([key, t]) => !!window.__tamSegmentation.tamMaskAt(key, t), [trackKey, T0 + 1.8]), 'masks where the word is').toBe(true);
+  expect(errs, `page errors: ${errs.join(' | ')}`).toEqual([]);
+});

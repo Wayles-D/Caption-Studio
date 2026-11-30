@@ -14,6 +14,7 @@ import ffmpegPath from 'ffmpeg-static';
 import { buildVideoTransformFilterChain } from './videoTransformFilter.js';
 import { buildAudioMixGraph } from './audioMixFilter.js';
 import { sourcePiecesForRange } from '../../shared/timelineMap.js';
+import { focusFlashFfmpeg } from '../../shared/motion/focusFlash.js';
 import { pieceInputArgs, soundInputArgs, videoJoinStages, audioJoinStages } from './editedSource.js';
 
 /**
@@ -638,10 +639,29 @@ export function compositeGraphicsCaptionTrack(inputVideoPath, segments, outputPa
     // videoTransform, or the plain identity), `[0:v]` is used directly —
     // zero change to every existing export.
     const { videoTransform, duration, canvasWidth, canvasHeight, textBlendMode } = videoTransformOpts;
+    // THE KEYWORD FOCUS FLASH (V2.8.3, shared/motion/focusFlash.js), on the
+    // video picture itself — before it is placed and decorated, as the
+    // preview filters only the video element. One filter per mode, each on
+    // only during its own flashes (in this window's own time).
+    const flashStages = [];
+    let sourceLabel = pieces ? '[vedit]' : '[0:v]';
+    const flashOffset = renderWindow ? renderWindow.start : 0;
+    const flashHeight = videoTransformOpts.sourceHeight || canvasHeight || 1080;
+    ['mono', 'dim', 'blur'].forEach((mode) => {
+      const spans = (videoTransformOpts.focusFlash || []).filter((s) => s.mode === mode)
+        .map((s) => ({ start: s.start - flashOffset, end: s.end - flashOffset }))
+        .filter((s) => s.end > 0 && (!windowSeconds || s.start < windowSeconds));
+      if (!spans.length) return;
+      const enable = spans.map((s) => `between(t,${Math.max(0, s.start).toFixed(3)},${s.end.toFixed(3)})`).join('+');
+      const label = `[vflash_${mode}]`;
+      flashStages.push(`${sourceLabel}${focusFlashFfmpeg(mode, flashHeight, enable)}${label}`);
+      sourceLabel = label;
+    });
+    const flashed = flashStages.length > 0;
     const videoTransformChain = (duration && canvasWidth && canvasHeight)
-      ? buildVideoTransformFilterChain(videoTransform, duration, canvasWidth, canvasHeight, composition ? { ...composition, inputs: decorationInputs } : null, { absoluteFrom: renderWindow ? renderWindow.start : null, frameRate: frameRateValue(COMPOSITOR_FPS), sourceLabel: pieces ? '[vedit]' : null })
+      ? buildVideoTransformFilterChain(videoTransform, duration, canvasWidth, canvasHeight, composition ? { ...composition, inputs: decorationInputs } : null, { absoluteFrom: renderWindow ? renderWindow.start : null, frameRate: frameRateValue(COMPOSITOR_FPS), sourceLabel: (pieces || flashed) ? sourceLabel : null })
       : null;
-    const baseVideoLabel = videoTransformChain ? videoTransformChain.outputLabel : (pieces ? '[vedit]' : '[0:v]');
+    const baseVideoLabel = videoTransformChain ? videoTransformChain.outputLabel : sourceLabel;
 
     // Text Blend Mode: 'normal'/unset (the default, and every export before
     // this feature existed) keeps the single plain `overlay` line below,
@@ -792,6 +812,7 @@ export function compositeGraphicsCaptionTrack(inputVideoPath, segments, outputPa
 
     const filterComplex = [
       ...editStages,
+      ...flashStages,
       ...(videoTransformChain ? [videoTransformChain.filterComplex] : []),
       captionTrackStage,
       ...extraTrackStages,

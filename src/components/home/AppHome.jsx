@@ -19,7 +19,7 @@
  * bhYnd's own segmentation, backend/scripts/showcase-cutout.js — are real
  * images with the page's own live text over them, never text painted in.
  */
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useState, useSyncExternalStore } from 'react';
 import { useProjectsStore } from '../../store/projectsStore.js';
 import { useWorkspaceStore } from '../../store/workspaceStore.js';
 import { useThemeStore } from '../../store/themeStore.js';
@@ -196,6 +196,12 @@ function SectionHeader({ title, count, children }) {
   );
 }
 
+// Sidebar (tablet and up) or tab bar (phone): only one is ever on the page,
+// so each control exists once — not twice with one hidden.
+const WIDE = '(min-width: 768px)';
+const subscribeWide = (cb) => { const m = window.matchMedia(WIDE); m.addEventListener('change', cb); return () => m.removeEventListener('change', cb); };
+const useWide = () => useSyncExternalStore(subscribeWide, () => window.matchMedia(WIDE).matches, () => true);
+
 export function AppHome({ ready, onNewProject, onFileDropped, onOpen, onDemo }) {
   const projects = useProjectsStore((s) => s.projects);
   const loaded = useProjectsStore((s) => s.loaded);
@@ -209,6 +215,7 @@ export function AppHome({ ready, onNewProject, onFileDropped, onOpen, onDemo }) 
   const { actions, ui } = useProjectActions(onOpen);
   const canInstall = !!usePwaStore((s) => s.installEvent);
   const install = usePwaStore((s) => s.install);
+  const wide = useWide();
 
   // The library is read from this computer's storage once, on arrival;
   // everything after goes through the store.
@@ -314,7 +321,7 @@ export function AppHome({ ready, onNewProject, onFileDropped, onOpen, onDemo }) 
       onDrop={(e) => { e.preventDefault(); setDragging(false); if (e.dataTransfer.files.length) onFileDropped(e.dataTransfer.files[0]); }}
     >
       {/* SIDEBAR (tablet and up) */}
-      <aside className="max-md:hidden w-[232px] shrink-0 flex flex-col gap-1 p-3 border-r border-[var(--border-subtle)] bg-[var(--bg-sidebar)]">
+      {wide && <aside className="w-[232px] shrink-0 flex flex-col gap-1 p-3 border-r border-[var(--border-subtle)] bg-[var(--bg-sidebar)]">
         <div className="flex items-center gap-2 h-12 px-2 mb-3 text-[var(--text-primary)]">
           <BrandMark className="h-7 w-7" />
           <span className="font-semibold text-[16px] tracking-[-0.02em]">bhYnd</span>
@@ -327,12 +334,12 @@ export function AppHome({ ready, onNewProject, onFileDropped, onOpen, onDemo }) 
           <SidebarItem id="btn-use-demo" icon={Icon.play} label="Try Demo Video" onClick={onDemo} />
           <ThemeItem />
         </div>
-      </aside>
+      </aside>}
 
       <div className="flex-1 min-w-0 flex flex-col">
         {/* TOP BAR */}
         <header className="h-16 shrink-0 flex items-center gap-3 px-4 md:px-8 border-b border-[var(--border-subtle)]">
-          <span className="md:hidden flex items-center gap-2 mr-1"><BrandMark className="h-7 w-7" /></span>
+          {!wide && <span className="flex items-center gap-2 mr-1"><BrandMark className="h-7 w-7" /></span>}
           <div className="relative flex-1 max-w-[440px]">
             <span className="absolute left-3 top-1/2 -translate-y-1/2 text-[var(--text-muted)] pointer-events-none">{Icon.search}</span>
             <input
@@ -342,13 +349,13 @@ export function AppHome({ ready, onNewProject, onFileDropped, onOpen, onDemo }) 
                 placeholder:text-[var(--text-muted)] outline-none focus:border-[var(--border-color-hover)] transition-colors"
             />
           </div>
-          <span className="md:hidden ml-auto flex items-center gap-1">
+          {!wide && <span className="ml-auto flex items-center gap-1">
             {canInstall && (
               <button type="button" id="btn-install-app-compact" onClick={install}
                 className="h-9 px-3 rounded-lg border-0 bg-[var(--bg-hover)] text-[var(--text-primary)] text-[12.5px] font-semibold cursor-pointer">Install</button>
             )}
             <ThemeItem compact />
-          </span>
+          </span>}
         </header>
 
         {/* THE WORK */}
@@ -360,15 +367,15 @@ export function AppHome({ ready, onNewProject, onFileDropped, onOpen, onDemo }) 
       </div>
 
       {/* PHONE: the sections as a tab bar */}
-      <nav aria-label="Home sections" className="md:hidden fixed inset-x-0 bottom-0 z-20 flex border-t border-[var(--border-subtle)] bg-[var(--bg-toolbar)] backdrop-blur-xl pb-[env(safe-area-inset-bottom,0px)]">
-        {[...NAV, ['demo', 'Demo', Icon.play]].map(([key, label, icon]) => (
-          <button key={key} type="button" onClick={() => (key === 'demo' ? onDemo() : setView(key))} aria-current={view === key ? 'page' : undefined}
+      {!wide && <nav aria-label="Home sections" className="fixed inset-x-0 bottom-0 z-20 flex border-t border-[var(--border-subtle)] bg-[var(--bg-toolbar)] backdrop-blur-xl pb-[env(safe-area-inset-bottom,0px)]">
+        {[...NAV, ['demo', 'Try Demo Video', Icon.play]].map(([key, label, icon]) => (
+          <button key={key} type="button" id={key === 'demo' ? 'btn-use-demo' : undefined} onClick={() => (key === 'demo' ? onDemo() : setView(key))} aria-current={view === key ? 'page' : undefined}
             className={`flex-1 h-16 flex flex-col items-center justify-center gap-1 border-0 bg-transparent text-[11px] font-medium cursor-pointer
               ${view === key ? 'text-[var(--text-primary)]' : 'text-[var(--text-muted)]'}`}>
-            {icon}{label}
+            {icon}<span className="whitespace-nowrap">{label}</span>
           </button>
         ))}
-      </nav>
+      </nav>}
 
       {dragging && (
         <div className="fixed inset-0 z-30 grid place-items-center backdrop-blur-sm pointer-events-none" style={{ background: 'color-mix(in srgb, var(--bg-app) 82%, transparent)' }}>

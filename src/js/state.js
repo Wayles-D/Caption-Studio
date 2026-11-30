@@ -379,6 +379,7 @@ export function getStyleParams() {
     emphasisSize: appState.emphasisSize,
     emphasisGrow: appState.emphasisGrow,
     hierarchyLeadAlign: appState.hierarchyLeadAlign,
+    focusFlash: appState.focusFlash,
     hierarchyTrailAlign: appState.hierarchyTrailAlign,
     // The Motion tool's style for every caption word (shared/motion/textMotion.js).
     textMotion: appState.textMotion,

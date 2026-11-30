@@ -29,6 +29,25 @@ import { getCanvasContentRect } from '../utils/canvasGeometry.js';
 import { normalizeOcclusionList, occludedLayersAt, stackWithSubjects } from '../../../shared/objects/occlusion.js';
 import { paintSubjectRun, canOcclude } from './occlusion.js';
 import { getTimelineTime, getTimelineDuration, seekTimeline, sourceTimeAt, isBlankAt } from '../timelineClock.js';
+import { focusFlashSpans, focusFlashAt, focusFlashCss } from '../../../shared/motion/focusFlash.js';
+
+// KEYWORD FOCUS FLASH (V2.8.3, shared/motion/focusFlash.js): the video — and
+// its stand-in across cuts — filtered for a beat on each keyword. The spans
+// are worked out again only when what they depend on changes.
+let focusCache = { phrases: null, transforms: null, mode: null, spans: [] };
+function applyFocusFlash(previewVideo, sourceTime) {
+  const phrases = appState.phrases;
+  const transforms = appState.captionTransforms;
+  const mode = appState.focusFlash;
+  if (focusCache.phrases !== phrases || focusCache.transforms !== transforms || focusCache.mode !== mode) {
+    focusCache = { phrases, transforms, mode, spans: focusFlashSpans(phrases, getStyleParams()) };
+  }
+  const showing = sourceTime >= 0 ? focusFlashAt(focusCache.spans, sourceTime) : null;
+  const filter = showing ? focusFlashCss(showing, previewVideo.clientHeight || 0) : '';
+  [previewVideo, document.getElementById('preview-video-standby')].forEach((v) => {
+    if (v && v.style.filter !== filter) v.style.filter = filter;
+  });
+}
 
 // Self-hosted local font loader: fonts are bundled with the project (see
 // backend/fonts/ + shared/fontRegistry.js) and served statically by the
@@ -839,6 +858,7 @@ export function syncVideoSubtitles() {
   const timelineTime = getTimelineTime();
   // In a deleted piece left as a gap, no caption: its speech was deleted.
   const currentTime = isBlankAt(timelineTime) ? -1 : sourceTimeAt(timelineTime);
+  applyFocusFlash(previewVideo, currentTime);
 
   // The video's OWN transform (see shared/videoTransform.js /
   // src/js/components/videoTransform.js) has its OWN continuous refresh loop

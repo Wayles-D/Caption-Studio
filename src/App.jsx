@@ -62,6 +62,7 @@ import * as objectsApi from './js/components/objectDetection.js';
 import * as trackingApi from './js/components/objectTracking.js';
 import * as objectEffectsApi from './js/components/objectEffects.js';
 import * as occlusionApi from './js/components/occlusion.js';
+import * as bigWordBehindApi from './js/components/bigWordBehind.js';
 import { exportPayload, startBackgroundRender, backgroundRenderSettled } from './js/backgroundRender.js';
 import * as segmentationApi from './js/components/objectSegmentation.js';
 import * as tamSegmentationApi from './js/components/tamSegmentation.js';
@@ -692,6 +693,7 @@ export function App() {
       window.__occlusion = occlusionApi;
       window.__segmentation = segmentationApi;
       window.__tamSegmentation = tamSegmentationApi;
+      window.__bigWordBehind = bigWordBehindApi;
       window.__captionEvents = captionEventsApi;
       // The timeline clock (V2.5.0): the editor's own instance, so a test reads
       // the same playhead — stand-in included — the editor does.

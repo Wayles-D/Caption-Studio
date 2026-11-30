@@ -34,6 +34,7 @@ import {
 } from '../js/components/canvasTransform.js';
 import { breakWordOutOfCaption, canBreakWordOutOfCaption } from '../js/components/captionEvents.js';
 import { wordToOverlay } from '../js/components/textElements.js';
+import { bigWordBehind, lastBehindPerson } from '../js/components/bigWordBehind.js';
 import { isTranscriptWordHidden, setTranscriptWordHidden } from '../js/components/transcriptEditorState.js';
 import { listFontOptions } from '../../shared/fontRegistry.js';
 import { ColorPickerField } from './ColorPickerField.jsx';
@@ -44,6 +45,35 @@ import { previewWordStyle } from '../js/hoverPreview.js';
 const CARD = 'bg-[var(--bg-card)] border border-[var(--border-color)] rounded-[var(--radius-md)] p-4 flex flex-col gap-3';
 const SECTION_TITLE = 'text-[13px] font-semibold tracking-[-0.01em] text-[var(--text-primary)]';
 const HINT = 'text-[12px] text-[var(--text-muted)] m-0';
+/**
+ * BIG WORD BEHIND YOU (V2.8.4, src/js/components/bigWordBehind.js): the word,
+ * huge, behind the person — the one already followed, or the one clicked
+ * next. While an existing follow grows to cover the word, says so.
+ */
+function BigBehindButton({ wordIndex, text }) {
+  // Only a failure is said here: once the word is lifted out it is selected,
+  // and ITS panel shows the picker or the follow's progress (with Cancel).
+  const [problem, setProblem] = useState(null);
+  const known = !!lastBehindPerson();
+  const run = async () => {
+    setProblem(null);
+    const result = await bigWordBehind(wordIndex);
+    if (!result.ok) setProblem('That word could not be lifted out. Select a word in a caption and try again.');
+  };
+  return (
+    <div className="flex flex-col gap-1.5" id="word-big-behind-card">
+      <p className={HINT}>
+        Make <b>{text}</b> huge and stand it <b>behind you</b> for the rest of the sentence.
+        {known ? ' It goes behind the same person as before.' : ' The first time, you click the person once.'}
+      </p>
+      <button type="button" id="word-big-behind" className={ACTION_BTN} onClick={run}>
+        Big “{text}” behind you
+      </button>
+      {problem && <p className={HINT} role="alert" id="word-big-behind-problem">{problem}</p>}
+    </div>
+  );
+}
+
 const ACTION_BTN = 'h-8 px-3 rounded-[var(--radius-sm)] border border-[var(--border-color)] bg-transparent text-[12px] font-bold text-[var(--text-secondary)] cursor-pointer hover:bg-[var(--bg-card-hover)]';
 
 /**
@@ -329,6 +359,8 @@ export function WordInspector() {
               Put “{text}” behind someone…
             </button>
           </div>
+
+          <BigBehindButton wordIndex={wordIndex} text={text} />
 
           {/* HIDE: off the video, still in the transcript, still in the
               caption's timing — every word around it keeps its moment. */}

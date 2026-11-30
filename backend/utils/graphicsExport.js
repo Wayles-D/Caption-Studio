@@ -37,7 +37,8 @@ function imageAssetsNeeded(params) {
 }
 import { normalizeObjectEffectList } from '../../shared/objects/effects.js';
 import { migrateProjectDocument } from '../../shared/projectMigration.js';
-import { normalizeVideoEdits, snapEditsToFrames, isIdentityEdits, resolveSegments } from '../../shared/timelineMap.js';
+import { normalizeVideoEdits, snapEditsToFrames, isIdentityEdits, resolveSegments, sourceSpanToTimeline } from '../../shared/timelineMap.js';
+import { focusFlashSpans } from '../../shared/motion/focusFlash.js';
 
 /** Whether a project has anything only this pipeline can draw: text elements, image layers, shapes or object effects. */
 function hasVisualObjects(params) {
@@ -321,6 +322,8 @@ export async function prepareGraphicsRender(videoPath, words, styles, framesDir,
 
     const compositeOpts = {
       videoTransform: params.videoTransform,
+      // The picture's own height: what the focus flash's blur is a share of.
+      sourceHeight,
       // The text layers are laid onto the video's own frame grid (see
       // compositeGraphicsCaptionTrack), so an edge lands on the same frame
       // the preview switches on.
@@ -350,7 +353,12 @@ export async function prepareGraphicsRender(videoPath, words, styles, framesDir,
       audio: params.audio,
       hasSourceAudio: hasAudio,
       // The kept pieces, on the timeline (null: the video is uncut).
-      videoSegments
+      videoSegments,
+      // The keyword focus flash (shared/motion/focusFlash.js): worked out in
+      // source time, like the words, then laid onto the edited timeline.
+      focusFlash: focusFlashSpans(phrases, params).flatMap((s) => (videoSegments
+        ? sourceSpanToTimeline(videoSegments, s.start, s.end).map((t) => ({ start: t.start, end: t.end, mode: s.mode }))
+        : [s]))
     };
     const summary = (`[GraphicsExport] Rendered ${segments.length} caption segments${manualCaptionSegments.length ? ` + ${manualCaptionSegments.length} manual-caption segments` : ''}${textSegments.length ? ` + ${textSegments.length} text-overlay segments` : ''} via the graphics pipeline (preset: ${params.preset || 'default'}).`);
     return { source, segments, compositeOpts, summary };

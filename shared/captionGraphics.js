@@ -297,7 +297,7 @@ const OVERLAY_HORIZONTAL_PADDING_PX = 20;
 // reuses the exact same resolveGeometry() below with this as the reference
 // width instead of a live DOM measurement, so "how big is a word-space
 // relative to the font" is provably the same number in both places.
-const PHONE_FRAME_CSS_WIDTH = 330;
+export const PHONE_FRAME_CSS_WIDTH = 330;
 
 /**
  * Converts a word-level position override (offsetXPx/offsetYPx — see
