@@ -230,23 +230,15 @@ body.light-theme {
     height: 0;
   }
 
-  /* Below this breakpoint the workspace collapses to a single stacked
-     column (see App.jsx's `max-md:grid-cols-1 max-md:h-auto` on the
-     workspace grid) — stacking the left sidebar, phone preview, and right
-     sidebar vertically routinely needs more height than the viewport.
-     html/body's own `overflow: hidden` above would otherwise clip that
-     straight off with no way to reach it (confirmed via computed styles:
-     the workspace grid's height became fully "auto" and taller than the
-     viewport, but nothing ever scrolled to reveal it) — so page-level
-     scrolling needs to be genuinely allowed here, matching the workspace
-     grid's own `max-md:overflow-y-auto`. */
-  @media (max-width: 768px) {
-    html, body {
-      height: auto;
-      min-height: 100%;
-      overflow-y: auto;
-      overflow-x: hidden;
-    }
+  /* THE PAGE NEVER SCROLLS (V2.8.8), on phones included. The editor is one
+     screen-sized frame (header + workspace at 100dvh, see App.jsx); only
+     its parts — the timeline, panels, sheets — scroll. Phones used to let
+     the whole page scroll (left over from an old stacked layout), so a
+     finger on the timeline moved the entire editor up and down, and iOS's
+     bounce dragged it around mid-edit. overscroll-behavior stops a scroll
+     that reaches the end of a panel from being handed on to the page. */
+  html, body {
+    overscroll-behavior: none;
   }
 }
 
@@ -999,6 +991,8 @@ body.light-theme .phone-frame.is-playing {
   flex: 1;
   overflow-y: auto;
   overflow-x: auto;
+  /* Reaching the end of the timeline never scrolls (or bounces) the page. */
+  overscroll-behavior: contain;
 }
 
 /* The final tick's label flows 35px past the end of the ruler. That was
@@ -3838,4 +3832,97 @@ body.light-theme .timeline-history-btn.timeline-delete-btn { --delete-colour: #C
 @media (max-width: 380px) {
   .timeline-history-btn.timeline-delete-btn { padding: 0 7px; }
   .timeline-delete-label { display: none; }
+}
+
+/* ACCOUNTS (V2.8.8): the form error colour — readable on each theme's background. */
+:root { --auth-error: #FF7A7A; }
+body.light-theme { --auth-error: #C62828; }
+
+/* A FINGER ON A CLIP (V2.8.8): no press-and-hold callout or text selection;
+   once a long press picks it up, it lifts so you can see it is in your hand. */
+.timeline-text-clip,
+.timeline-audio-clip,
+.timeline-caption-clip {
+  -webkit-touch-callout: none;
+  -webkit-user-select: none;
+  user-select: none;
+}
+.timeline-text-clip.is-lifted,
+.timeline-audio-clip.is-lifted,
+.timeline-caption-clip.is-lifted {
+  z-index: 6;
+  transform: translateY(-3px) scale(1.04);
+  box-shadow: 0 8px 20px rgba(0, 0, 0, 0.45);
+  outline: 2px solid var(--accent-color);
+  transition: transform 120ms ease-out, box-shadow 120ms ease-out;
+}
+
+/* SELECTION OPTIONS IN A PANEL (V2.8.8): headings and hints that only make
+   sense once the toolbar sits in a panel, not floating on the video. */
+.caption-transform-toolbar:not(.in-panel) .in-panel-only { display: none; }
+.caption-transform-toolbar.in-panel .caption-transform-section-label {
+  font-size: 10.5px;
+  text-align: left;
+  padding: 6px 0 0;
+}
+.caption-transform-hint {
+  flex-basis: 100%;
+  font-size: 11.5px;
+  line-height: 1.4;
+  color: var(--text-muted);
+}
+#btn-transform-group-start[hidden] + .caption-transform-hint { display: none; }
+
+/* LANE NAMES ON PHONES (V2.8.8): folded to their icons by default, so the
+   clips get the width; the corner button (timeline-labels-toggle) opens them.
+   A lane stacked into several rows shows how many beside its icon. */
+.timeline-labels-toggle { display: none; }
+@media (max-width: 639px) {
+  .timeline-ruler-gutter { display: flex; align-items: center; }
+  .timeline-labels-toggle {
+    display: grid;
+    place-items: center;
+    width: 32px;
+    height: 28px;
+    border: 1px solid var(--border-color);
+    border-radius: 8px;
+    background: transparent;
+    color: var(--text-secondary);
+    cursor: pointer;
+  }
+  .timeline-labels-toggle[aria-pressed="true"] .timeline-labels-chevron { transform: scaleX(-1); transform-origin: 15px 12px; }
+  .timeline-panel:not(.lanes-labelled) { --tl-gutter: 58px; }
+  .timeline-panel:not(.lanes-labelled) .timeline-lane-collapse { display: none; }
+  .timeline-panel:not(.lanes-labelled) .timeline-audio-lane .timeline-lane-label,
+  .timeline-panel:not(.lanes-labelled) .timeline-filmstrip-row .timeline-lane-label {
+    position: relative;
+    width: 22px;
+    justify-content: center;
+    font-size: 0;
+    gap: 0;
+    color: var(--text-secondary);
+  }
+  .timeline-panel:not(.lanes-labelled) .timeline-audio-lane .timeline-lane-label::before,
+  .timeline-panel:not(.lanes-labelled) .timeline-filmstrip-row .timeline-lane-label::before {
+    display: block;
+    width: 17px;
+    height: 17px;
+    opacity: 1;
+  }
+  .timeline-panel:not(.lanes-labelled) .timeline-lane-label[data-rows]::after {
+    content: attr(data-rows);
+    position: absolute;
+    top: -9px;
+    right: -9px;
+    min-width: 14px;
+    height: 14px;
+    padding: 0 3px;
+    border-radius: 999px;
+    background: var(--bg-hover);
+    color: var(--text-primary);
+    font-size: 9px;
+    font-weight: 700;
+    line-height: 14px;
+    text-align: center;
+  }
 }

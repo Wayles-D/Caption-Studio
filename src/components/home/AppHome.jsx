@@ -24,6 +24,8 @@ import { useProjectsStore } from '../../store/projectsStore.js';
 import { useWorkspaceStore } from '../../store/workspaceStore.js';
 import { useThemeStore } from '../../store/themeStore.js';
 import { usePwaStore } from '../../store/pwaStore.js';
+import { useAuthStore } from '../../store/authStore.js';
+import { Popover, PopoverTrigger, PopoverContent } from '../ui/popover.jsx';
 import { updateState } from '../../js/state.js';
 import { CAPTION_TEMPLATES } from '../../../shared/captionTemplates.js';
 import { BrandMark, LiveMark } from '../BrandMark.jsx';
@@ -185,6 +187,62 @@ function ThemeItem({ compact = false }) {
   return <SidebarItem id="home-theme-toggle" icon={light ? Icon.moon : Icon.sun} label={light ? 'Dark mode' : 'Light mode'} onClick={flip} />;
 }
 
+// ── Your account (V2.8.8) ─────────────────────────────────────────────────
+const initialsOf = (name) => String(name || '?').trim().split(/s+/).slice(0, 2).map((w) => w[0]).join('').toUpperCase() || '?';
+
+function Avatar({ user, size = 32 }) {
+  return (
+    <span className="shrink-0 grid place-items-center rounded-full bg-[var(--accent-color)] text-[var(--text-on-accent)] font-semibold" style={{ width: size, height: size, fontSize: size * 0.4 }} aria-hidden="true">
+      {initialsOf(user.name)}
+    </span>
+  );
+}
+
+/** Who is signed in — name, @username, plan — and Log out. The sidebar's foot, or the phone's top bar. */
+function AccountMenu({ compact = false }) {
+  const user = useAuthStore((s) => s.user);
+  const signOut = useAuthStore((s) => s.signOut);
+  if (!user) return null;
+  return (
+    <Popover>
+      <PopoverTrigger asChild>
+        {compact ? (
+          <button type="button" id="account-button" aria-label={`Account: ${user.name}`} className="h-9 w-9 grid place-items-center rounded-full border-0 bg-transparent cursor-pointer p-0">
+            <Avatar user={user} size={30} />
+          </button>
+        ) : (
+          <button type="button" id="account-button" className="w-full flex items-center gap-2.5 p-2 rounded-lg border-0 bg-transparent text-left cursor-pointer hover:bg-[var(--bg-hover)]">
+            <Avatar user={user} />
+            <span className="min-w-0 flex flex-col">
+              <span className="truncate text-[13.5px] font-medium text-[var(--text-primary)]">{user.name}</span>
+              <span className="truncate text-[12px] text-[var(--text-muted)]">@{user.username}</span>
+            </span>
+          </button>
+        )}
+      </PopoverTrigger>
+      <PopoverContent align={compact ? 'end' : 'start'} side={compact ? 'bottom' : 'top'} className="w-[240px] p-2" id="account-menu">
+        <div className="flex items-center gap-2.5 p-2">
+          <Avatar user={user} size={36} />
+          <span className="min-w-0 flex flex-col">
+            <span className="truncate text-[13.5px] font-semibold text-[var(--text-primary)]">{user.name}</span>
+            <span className="truncate text-[12px] text-[var(--text-secondary)]">@{user.username}</span>
+            <span className="truncate text-[12px] text-[var(--text-muted)]">{user.email}</span>
+          </span>
+        </div>
+        <div className="flex items-center justify-between px-2 pb-2 text-[12px] text-[var(--text-secondary)]">
+          <span>Plan</span>
+          <span className="px-2 py-0.5 rounded-full border border-[var(--border-color)] font-semibold text-[var(--text-primary)]" id="account-plan">{user.plan}</span>
+        </div>
+        <div className="h-px bg-[var(--border-color)] mx-1 mb-1" />
+        <button type="button" id="account-logout" onClick={signOut}
+          className="w-full h-9 px-2 rounded-lg border-0 bg-transparent text-left text-[13px] font-medium text-[var(--text-primary)] cursor-pointer hover:bg-[var(--bg-hover)]">
+          Log out
+        </button>
+      </PopoverContent>
+    </Popover>
+  );
+}
+
 function SectionHeader({ title, count, children }) {
   return (
     <div className="flex flex-wrap items-center justify-between gap-3 mb-4">
@@ -333,6 +391,7 @@ export function AppHome({ ready, onNewProject, onFileDropped, onOpen, onDemo }) 
           {canInstall && <SidebarItem id="btn-install-app" icon={Icon.install} label="Install app" onClick={install} />}
           <SidebarItem id="btn-use-demo" icon={Icon.play} label="Try Demo Video" onClick={onDemo} />
           <ThemeItem />
+          <div className="mt-2 pt-2 border-t border-[var(--border-subtle)]"><AccountMenu /></div>
         </div>
       </aside>}
 
@@ -355,6 +414,7 @@ export function AppHome({ ready, onNewProject, onFileDropped, onOpen, onDemo }) 
                 className="h-9 px-3 rounded-lg border-0 bg-[var(--bg-hover)] text-[var(--text-primary)] text-[12.5px] font-semibold cursor-pointer">Install</button>
             )}
             <ThemeItem compact />
+            <AccountMenu compact />
           </span>}
         </header>
 

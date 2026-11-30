@@ -185,6 +185,10 @@ export function PreviewStage({
             />
             <div className="caption-transform-box" id="caption-transform-box" hidden>
               <div className="caption-transform-toolbar" id="caption-transform-toolbar">
+                {/* In a panel (desktop's side panel, a phone's options sheet)
+                    each group is headed, so the two sets of "This / All"
+                    buttons say what they apply to (V2.8.8). */}
+                <span className="caption-transform-section-label in-panel-only" id="caption-transform-move-label">Moving and resizing applies to</span>
                 <button type="button" className="caption-transform-scope-btn" data-scope="this" id="btn-transform-scope-this">This Caption</button>
                 <button type="button" className="caption-transform-scope-btn" data-scope="all" id="btn-transform-scope-all">All Captions</button>
                 {/* Keyword scope — shown instead of the caption buttons above
@@ -211,6 +215,7 @@ export function PreviewStage({
                     confirms it into a brand-new group selection. See
                     canvasTransform.js's isSelectingGroup/finishGroupSelection. */}
                 <button type="button" className="caption-transform-scope-btn" id="btn-transform-group-start" hidden>Group Words</button>
+                <span className="caption-transform-hint in-panel-only" id="caption-transform-group-hint">Group words: tap several words on the video, then Group, to move and animate them as one.</span>
                 <span className="caption-transform-keyword-multiselect-label" id="caption-transform-group-multiselect-label" hidden>0 selected</span>
                 <button type="button" className="caption-transform-reset-btn" id="btn-transform-group-confirm" hidden>Group</button>
                 {/* Visually separates this Animation section from the

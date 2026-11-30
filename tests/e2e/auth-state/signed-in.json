@@ -1,0 +1,6 @@
+{
+  "cookies": [
+    { "name": "bhynd_session", "value": "usr_wayles", "domain": "localhost", "path": "/", "expires": 4102444800, "httpOnly": false, "secure": false, "sameSite": "Lax" }
+  ],
+  "origins": []
+}
