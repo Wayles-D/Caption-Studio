@@ -16,6 +16,8 @@
  */
 import * as keyframeEngine from './keyframeEngine.js';
 import { undo, redo, getHistoryState, appState, updateState, getStyleParams, subscribe } from '../state.js';
+import { getCSSPreviewFromConfig } from '../../../shared/captionConfig.js';
+import { resolvePhraseParams } from '../../../shared/captionTransform.js';
 import { resolveTextElementParams } from '../../../shared/textElement.js';
 import { entranceFromParams, normalizeMotion } from '../../../shared/motion/motion.js';
 import {
@@ -1888,6 +1890,7 @@ function attachClipPointerHandlers(el, clip, kind, mode) {
         updateState({ ...dragClip.captionBefore }, { recordHistory: false });
       }
       applyClipDrag(e.clientX, el, { recordHistory: true });
+      if (dragClip.kind === 'caption') freeCaptionIfStacked(dragClip.id);
     }
     clearDragDecoration(el);
     dragClip = null;
@@ -1915,6 +1918,49 @@ function attachClipPointerHandlers(el, clip, kind, mode) {
     if (end != null && target >= end) target = Math.max(shown, end - 0.01);
     seekTimeline(target);
   });
+}
+
+/**
+ * A CAPTION DROPPED OVER ANOTHER CAPTION (V2.9.2) — "let's start working
+ * together", with "working" dragged onto "together" to show the two at once.
+ *
+ * Captions are drawn one at a time (each is a line of the transcript), so
+ * the one underneath used to vanish while the dropped one played. Dropped
+ * so it overlaps another, the caption becomes FREE TEXT instead — the same
+ * thing "Make it free text" in the Word panel does: its look, its timing and
+ * its animation kept, still following the caption style — placed just above
+ * the caption it now shares the screen with, so the two are stacked at once
+ * and either can be dragged on the video. Its own history step is folded into
+ * the drop's, so ONE Undo puts the caption back where it came from.
+ */
+/** Where a caption's line sits up and down the frame (%, about its middle): its own place, or the style's top / middle / bottom. */
+function captionCentreY(event) {
+  const phrase = (appState.phrases || []).find((p) => Math.abs(p.start - event.start) < 0.02) || { start: event.start, end: event.end, words: [] };
+  const params = resolvePhraseParams(getStyleParams(), phrase, event.start);
+  if (params.position === 'manual' && Number.isFinite(Number(params.customPosY))) return Number(params.customPosY);
+  const overlay = getCSSPreviewFromConfig(params).overlay || {};
+  const pct = (v) => (typeof v === 'string' && v.endsWith('%') ? parseFloat(v) : null);
+  if (pct(overlay.top) != null) return pct(overlay.top) + (overlay.transform === 'translate(-50%, -50%)' ? 0 : 3);
+  if (pct(overlay.bottom) != null) return 100 - pct(overlay.bottom) - 3;
+  return 50;
+}
+
+function freeCaptionIfStacked(captionId) {
+  const events = appState.captionEvents || [];
+  const moved = events.find((e) => e.id === captionId);
+  if (!moved) return;
+  const under = events.find((e) => e.id !== captionId && e.start < moved.end - 0.01 && e.end > moved.start + 0.01);
+  if (!under) return;
+  const element = textElements.convertCaptionToTextElement(captionId, 'overlay', { recordHistory: false });
+  if (!element) return;
+  // Stacked: just above the caption underneath, wherever that one sits.
+  const below = captionCentreY(under);
+  const x = textElements.getCurrentTextElementValue('positionX');
+  if (Number.isFinite(below)) textElements.setTextElementValues({ positionX: Number.isFinite(x) ? x : 50, positionY: Math.max(5, below - 9) }, { recordHistory: false });
+  // Stacked words hold together: it stays on screen until the caption under it ends (trim it shorter if you like).
+  const underEnd = Math.min(timelineTimeAt(under.end) ?? under.end, getTimelineDuration() || Infinity);
+  if (underEnd > element.end) textElements.updateTextElement(element.id, { end: underEnd }, { recordHistory: false });
+  window.dispatchEvent(new CustomEvent('bhynd:toast', { detail: `“${element.text.trim()}” is now free text, so it shows with the caption under it. Drag it anywhere on the video; Undo puts it back.` }));
 }
 
 /**

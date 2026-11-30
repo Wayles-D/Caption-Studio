@@ -388,11 +388,12 @@ export function WordInspector() {
               the "Behind a subject" control on its own panel. One undo. */}
           <div className="flex flex-col gap-1.5">
             <p className={HINT}>
-              To put <b>{text}</b> behind a person or object, lift it out as its own text — it keeps
-              this caption’s look and timing, and you can drag it anywhere.
+              Lift <b>{text}</b> out as free text: it keeps this caption’s look and timing, and you can
+              drag it anywhere — on top of another word, above a head, or behind someone. On the
+              timeline it can overlap other captions.
             </p>
             <button type="button" id="word-to-overlay" className={ACTION_BTN} onClick={() => wordToOverlay(wordIndex)}>
-              Put “{text}” behind someone…
+              Make “{text}” free text
             </button>
           </div>
 
