@@ -118,9 +118,10 @@ function computeBoundarySlices(phrase) {
 //
 // With the output's frame rate known (buildFullTimelineSegments' frameRate —
 // the rate the compositor lays these PNGs onto), samples sit ON that frame
-// grid: one per frame, or one per two or three frames at high rates (never
-// denser than ~40 per second, to keep the PNG count bounded — see this
-// file's header comment). Each sample is drawn at exactly the instant its
+// grid: one per output frame (V2.9.0: at every rate — it used to be capped at
+// ~40 per second, so a 60fps export drew a keyframed move only on every other
+// frame, steppier than the preview; only the moving stretches pay for it).
+// Each sample is drawn at exactly the instant its
 // frame shows, which is the instant the preview draws that frame at, so an
 // exported entrance passes through the same positions the preview did.
 //
@@ -129,7 +130,7 @@ function computeBoundarySlices(phrase) {
 // and drawn up to 60ms before the frame that showed it — visibly steppier,
 // and slightly behind, the preview.)
 const ANIMATION_SAMPLE_STEP_SECONDS = 0.06;
-const MAX_SAMPLES_PER_SECOND = 40;
+const MAX_SAMPLES_PER_SECOND = 240;
 // Set for the duration of one (synchronous) buildFullTimelineSegments call.
 let sampleFps = null;
 // The current build's frame writer (frameCanvas.js's createFrameWriter): hands

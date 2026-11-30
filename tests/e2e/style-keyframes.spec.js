@@ -17,7 +17,10 @@ async function openDemo(page) {
 }
 
 test('a style property holds between keyframes while a numeric one eases', () => {
-  STYLE_KEYFRAME_PROPERTIES.forEach((p) => expect(isSteppedProperty(p), p).toBe(true));
+  // A font, a weight, a casing hold. A COLOUR blends since V2.9.0 (the user's choice): red fades to blue.
+  STYLE_KEYFRAME_PROPERTIES.filter((p) => p !== 'textColor').forEach((p) => expect(isSteppedProperty(p), p).toBe(true));
+  expect(isSteppedProperty('textColor')).toBe(false);
+  expect(evaluatePropertyAtTime([{ t: 0, easing: 'linear', values: { textColor: '#FF0000' } }, { t: 2, easing: 'linear', values: { textColor: '#0000FF' } }], 'textColor', 1)).toBe('#800080');
   expect(isSteppedProperty('scale')).toBe(false);
   const kfs = [
     { t: 1, easing: 'ease-out', values: { fontFamily: 'Montserrat', scale: 1 } },

@@ -33,6 +33,8 @@ import { getAudioTrackDuration } from '../../shared/audioTimeline.js';
 import { ToggleSwitch } from './ToggleSwitch.jsx';
 import { RhythmCard } from './RhythmCard.jsx';
 import { seekSource } from '../js/timelineClock.js';
+import { usePlayheadTime } from '../lib/usePlayheadTime.js';
+import { hasVolumeKeyframes, volumeAt } from '../../shared/audioKeyframes.js';
 
 /**
  * The library as <option>s, grouped by section and family. A flat list stopped
@@ -126,6 +128,45 @@ function useScrollIntoViewWhen(on) {
 }
 
 /** One row of the Sound Effects list. */
+/**
+ * A clip's volume: label, slider, level (V2.9.0). Keyframed, it shows the
+ * level AT THE PLAYHEAD and a change becomes a keyframe there
+ * (audioTimeline.js). One Undo per drag: the clip as it was when the drag
+ * began is put back before the result is recorded (the live writes keep no
+ * history, so recording the last of them made Undo do nothing).
+ */
+function VolumeSlider({ clip, get, update }) {
+  const keyed = hasVolumeKeyframes(clip);
+  const time = usePlayheadTime(keyed);
+  const shown = keyed ? volumeAt(clip, time - clip.startTime) : clip.volume;
+  const startRef = useRef(null);
+  const commit = () => {
+    const start = startRef.current;
+    startRef.current = null;
+    const final = start && get(clip.id);
+    if (!final) return;
+    update(clip.id, start, { recordHistory: false });
+    update(clip.id, final, { recordHistory: true });
+  };
+  return (
+    <>
+      <span className="text-[11px] font-semibold text-[var(--text-muted)] w-12 shrink-0">Volume</span>
+      <input
+        type="range" min="0" max="200" step="1" className={SLIDER} aria-label="Volume"
+        value={Math.round(shown * 100)}
+        onClick={(e) => e.stopPropagation()}
+        onPointerDown={() => { startRef.current = JSON.parse(JSON.stringify(get(clip.id))); }}
+        onPointerUp={commit}
+        onPointerCancel={commit}
+        onChange={(e) => update(clip.id, { volume: Number(e.target.value) / 100 }, { recordHistory: !startRef.current })}
+      />
+      <span className="text-[11px] font-semibold text-[var(--text-secondary)] w-9 text-right shrink-0" title={keyed ? 'Keyframed: the level at the playhead' : undefined}>
+        {keyed && <span aria-hidden="true" className="text-[var(--accent-color)]">◆</span>}{Math.round(shown * 100)}%
+      </span>
+    </>
+  );
+}
+
 function SoundEventRow({ event, isSelected, isPicked, onTogglePicked, onApplyVolume, pickedCount }) {
   const definition = getSoundDefinition(event.soundId);
   // The moment this clip came from, for the provenance line below. Looked up
@@ -203,17 +244,7 @@ function SoundEventRow({ event, isSelected, isPicked, onTogglePicked, onApplyVol
       </div>
 
       <div className="flex items-center gap-2">
-        <span className="text-[11px] font-semibold text-[var(--text-muted)] w-12 shrink-0">Volume</span>
-        <input
-          type="range" min="0" max="200" step="1" className={SLIDER}
-          value={Math.round(event.volume * 100)}
-          onClick={(e) => e.stopPropagation()}
-          onChange={(e) => audio.updateSoundEvent(event.id, { volume: Number(e.target.value) / 100 }, { recordHistory: false })}
-          onPointerUp={(e) => audio.updateSoundEvent(event.id, { volume: Number(e.target.value) / 100 })}
-        />
-        <span className="text-[11px] font-semibold text-[var(--text-secondary)] w-9 text-right shrink-0">
-          {Math.round(event.volume * 100)}%
-        </span>
+        <VolumeSlider clip={event} get={audio.getSoundEvent} update={audio.updateSoundEvent} />
         {/* Applies THIS volume to the ticked effects, or to every other one
             when nothing is ticked. Same button, same gesture — the tick boxes
             only narrow it, so the original one-press "apply to all" is
@@ -274,17 +305,7 @@ function AudioTrackRow({ track, isSelected }) {
       </div>
 
       <div className="flex items-center gap-2">
-        <span className="text-[11px] font-semibold text-[var(--text-muted)] w-12 shrink-0">Volume</span>
-        <input
-          type="range" min="0" max="200" step="1" className={SLIDER}
-          value={Math.round(track.volume * 100)}
-          onClick={(e) => e.stopPropagation()}
-          onChange={(e) => audio.updateAudioTrack(track.id, { volume: Number(e.target.value) / 100 }, { recordHistory: false })}
-          onPointerUp={(e) => audio.updateAudioTrack(track.id, { volume: Number(e.target.value) / 100 })}
-        />
-        <span className="text-[11px] font-semibold text-[var(--text-secondary)] w-9 text-right shrink-0">
-          {Math.round(track.volume * 100)}%
-        </span>
+        <VolumeSlider clip={track} get={audio.getAudioTrack} update={audio.updateAudioTrack} />
         <button
           type="button" className={ICON_BTN} title="Apply this volume to all Audio/Music tracks"
           onClick={(e) => { e.stopPropagation(); audio.applyAudioTrackVolumeToAll(track.id); }}

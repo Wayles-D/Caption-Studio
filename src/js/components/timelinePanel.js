@@ -49,6 +49,7 @@ import { splitSelectedAtPlayhead, canSplitSelected } from './splitClip.js';
 import { captionIdOfOverrideKey } from '../../../shared/captionTransform.js';
 import { getTimelineTime, getTimelineDuration, seekTimeline, seekSource, isCrossingCut, getSegments, isUncut, sourceTimeAt, timelineTimeAt, getSourceDuration } from '../timelineClock.js';
 import * as videoEditing from './videoEditing.js';
+import * as audioKeyframeTarget from './audioKeyframeTarget.js';
 import { deleteSelection, deletableSelection, selectedKeyframe, setSelectedKeyframe, onKeyframeSelection } from './deleteSelection.js';
 import { useSilenceStore } from '../../store/silenceStore.js';
 import { sourceSpanToTimeline, MIN_SEGMENT_SECONDS } from '../../../shared/timelineMap.js';
@@ -91,7 +92,8 @@ function familyFor(kind) {
   // units a caption is (frame percentage, multiplier, degrees — see
   // shared/textElement.js's resolveTextElementParams), so it shares the
   // caption ranges rather than needing a family of its own.
-  if (kind === 'caption' || kind === 'text') return 'caption';
+  // ...and so is a picture or a shape (V2.9.0): % of the frame, a multiplier, degrees.
+  if (kind === 'caption' || kind === 'text' || kind === 'image' || kind === 'shape') return 'caption';
   return 'word'; // word | keyword | group
 }
 
@@ -102,6 +104,7 @@ function formatTime(t) {
 }
 
 function formatValue(value, property) {
+  if (!Number.isFinite(value)) return ''; // a target without this value (a sound has no position)
   if (property === 'scale') return (Math.round(value * 100) / 100).toFixed(2);
   return String(Math.round(value * 10) / 10);
 }
@@ -1387,7 +1390,7 @@ function buildMarker(entry, span, role) {
     e.stopPropagation();
     // A caption's keyframes are in source time; the video's and a text element's in timeline time.
     const host = keyframeEngine.getActiveTargetHost();
-    if (host && host.kind !== 'video' && host.kind !== 'text') seekSource(entry.t);
+    if (host && !['video', 'text', 'image', 'shape', 'sound', 'audio'].includes(host.kind)) seekSource(entry.t);
     else seekTimeline(entry.t);
     setSelectedKeyframe(entry.t);
   });
@@ -1472,8 +1475,15 @@ function activeKeyframeHost(duration) {
   const host = keyframeEngine.getActiveTargetHost();
   const videoHost = { key: VIDEO_HOST_KEY, el: els.keyframeTrack, span: { start: 0, end: duration } };
   if (!host || host.kind === 'video') return videoHost;
-  if (host.kind === 'text') {
-    const element = (appState.textElements || []).find((e) => e.id === host.id);
+  // A sound's or a track's volume keyframes (V2.9.0) sit on its own clip.
+  if (host.kind === 'sound' || host.kind === 'audio') {
+    const span = audioKeyframeTarget.audioClipSpan(host.id);
+    const el = clipElement(host.id);
+    return span && el ? { key: host.id, el, span: { ...span, clamp: true } } : videoHost;
+  }
+  if (host.kind === 'text' || host.kind === 'image' || host.kind === 'shape') {
+    const list = host.kind === 'text' ? appState.textElements : host.kind === 'image' ? appState.imageLayers : appState.shapeLayers;
+    const element = (list || []).find((e) => e.id === host.id);
     const el = clipElement(host.id);
     return element && el ? { key: host.id, el, span: { start: element.start, end: element.end, clamp: true } } : videoHost;
   }
@@ -1503,6 +1513,18 @@ function passiveKeyframeHosts(duration, activeEntries) {
   add(VIDEO_HOST_KEY, els.keyframeTrack, { start: 0, end: duration }, appState.videoTransform?.keyframes);
   (appState.textElements || []).forEach((element) => {
     add(element.id, clipElement(element.id), { start: element.start, end: element.end, clamp: true }, element.keyframes);
+  });
+  // Pictures and shapes (V2.9.0): their keyframes count from their start. The
+  // selected one's are the editable set, drawn elsewhere.
+  [...(appState.imageLayers || []), ...(appState.shapeLayers || [])].forEach((layer) => {
+    if (!layer?.keyframes?.length || layer.id === appState.selectedImageLayerId || layer.id === appState.selectedShapeLayerId) return;
+    add(layer.id, clipElement(layer.id), { start: layer.start, end: layer.end, clamp: true }, layer.keyframes.map((k) => ({ t: k.t + layer.start })));
+  });
+  // Sounds and tracks with volume keyframes (V2.9.0), counted from their start too.
+  [...(appState.soundEvents || []), ...(appState.audioTracks || [])].forEach((clip) => {
+    if (!clip?.keyframes?.length || clip.id === appState.selectedAudioClipId) return;
+    const span = audioKeyframeTarget.audioClipSpan(clip.id);
+    if (span) add(clip.id, clipElement(clip.id), { ...span, clamp: true }, clip.keyframes.map((k) => ({ t: k.t + clip.startTime })));
   });
   Object.entries(appState.captionTransforms || {}).forEach(([key, override]) => {
     if (!override?.keyframes?.length) return;

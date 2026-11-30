@@ -41,6 +41,7 @@ import { selectDirectedMoments, resolveDirectedPlacement, resolveRunDurations } 
 import { getSoundDefinition, isKnownSoundId } from '../../../shared/soundRegistry.js';
 import { countSyllables, syllableTimes } from '../../../shared/syllables.js';
 import { getTimelineTime, getTimelineDuration, timelineTimeAt, timelineSpanAt } from '../timelineClock.js';
+import { routeVolumeEdit, shiftAudioKeyframesForNewStart } from '../../../shared/audioKeyframes.js';
 
 /** The playhead — the same `#preview-video` element every other part of the editor treats as the single source of time. */
 export function getPlayheadTime() {
@@ -113,11 +114,13 @@ export function updateSoundEvent(id, patch, { recordHistory = true } = {}) {
     (field) => Object.hasOwn(patch || {}, field) && patch[field] !== current[field]
   );
   const next = events.slice();
-  next[idx] = normalizeSoundEvent({
+  const edited = {
     ...current,
     ...patch,
     userModified: current.userModified || ((current.source === 'ai' || current.source === 'motion') && touchesValue)
-  });
+  };
+  // Keyframed volume (V2.9.0): a new level becomes a keyframe at the playhead.
+  next[idx] = normalizeSoundEvent('keyframes' in patch ? edited : routeVolumeEdit(current, edited, getTimelineTime() - current.startTime));
   writeSoundEvents(next, recordHistory);
   return next[idx];
 }
@@ -222,7 +225,9 @@ export function trimSoundEvent(id, edge, time, options) {
     return updateSoundEvent(id, {
       startTime: nextStart,
       trimStart,
-      duration: Math.max(MIN_SOUND_DURATION, end - nextStart)
+      duration: Math.max(MIN_SOUND_DURATION, end - nextStart),
+      // Its volume keyframes stay where they are on the timeline.
+      ...shiftAudioKeyframesForNewStart(event, nextStart - event.startTime)
     }, options);
   }
   const maxEnd = event.startTime + (soundEventNaturalDuration(event) ?? Infinity);
@@ -361,7 +366,9 @@ export function updateAudioTrack(id, patch, { recordHistory = true } = {}) {
   const idx = tracks.findIndex((t) => t.id === id);
   if (idx === -1) return null;
   const next = tracks.slice();
-  next[idx] = normalizeAudioTrack({ ...tracks[idx], ...patch });
+  const edited = { ...tracks[idx], ...patch };
+  // Keyframed volume (V2.9.0): a new level becomes a keyframe at the playhead.
+  next[idx] = normalizeAudioTrack('keyframes' in patch ? edited : routeVolumeEdit(tracks[idx], edited, getTimelineTime() - tracks[idx].startTime));
   writeAudioTracks(next, recordHistory);
   return next[idx];
 }
@@ -425,7 +432,9 @@ export function trimAudioTrack(id, edge, timelineTime, options) {
       trimStart: track.trimStart + delta,
       // trimEnd is an offset into the SOURCE, so it is unaffected by moving
       // the head — only the window's start moved.
-      trimEnd: track.trimEnd
+      trimEnd: track.trimEnd,
+      // Its volume keyframes stay where they are on the timeline.
+      ...shiftAudioKeyframesForNewStart(track, delta)
     }, options);
   }
 

@@ -65,6 +65,14 @@ import {
   moveTextElementKeyframeAt
 } from './textElements.js';
 import { getTimelineTime, getSourceTime } from '../timelineClock.js';
+// V2.9.0: a selected picture or shape (layerKeyframeTarget.js).
+import * as layerTarget from './layerKeyframeTarget.js';
+
+const isLayerTargetSelected = () => !!layerTarget.selectedLayerTarget();
+// ...and a selected sound or music clip's volume (audioKeyframeTarget.js).
+import * as audioTarget from './audioKeyframeTarget.js';
+
+const isAudioTargetSelected = () => !!audioTarget.selectedAudioTarget();
 
 const CAPTION_KIND_LABELS = { word: 'Word', keyword: 'Keyword', caption: 'Caption', group: 'Group' };
 
@@ -81,6 +89,10 @@ export function getActiveTarget() {
   // so getCanvasKeyframeTarget already returns null here — this branch is
   // what gives the selection a target of its own rather than none at all.
   if (isTextTargetSelected()) return { kind: 'text', label: 'Text' };
+  const layer = layerTarget.selectedLayerTarget();
+  if (layer) return { kind: layer.type, label: layer.type === 'image' ? 'Image' : 'Shape' };
+  const audio = audioTarget.selectedAudioTarget();
+  if (audio) return { kind: audio.type, label: audio.type === 'sound' ? 'Sound · volume' : 'Audio · volume' };
   const canvasTarget = getCanvasKeyframeTarget();
   if (!canvasTarget) return null;
   return { kind: canvasTarget.kind, label: CAPTION_KIND_LABELS[canvasTarget.kind] || 'Selection' };
@@ -96,6 +108,10 @@ export function getActiveTarget() {
 export function getActiveTargetHost() {
   if (isVideoTargetSelected()) return { kind: 'video' };
   if (isTextTargetSelected()) return { kind: 'text', id: appState.selectedTextElementId };
+  const layer = layerTarget.selectedLayerTarget();
+  if (layer) return { kind: layer.type, id: layer.layer.id };
+  const audio = audioTarget.selectedAudioTarget();
+  if (audio) return { kind: audio.type, id: audio.clip.id };
   const canvasTarget = getCanvasKeyframeTarget();
   if (!canvasTarget) return null;
   return { kind: 'caption', phrase: canvasTarget.phrase || null, wordIndexes: canvasTarget.wordIndexes || null };
@@ -111,6 +127,8 @@ export { isVideoTargetSelected, onVideoTargetChange };
 export function addOrUpdateKeyframeAtPlayhead() {
   if (isVideoTargetSelected()) addOrUpdateVideoKeyframeAtPlayhead();
   else if (isTextTargetSelected()) addOrUpdateTextElementKeyframeAtPlayhead();
+  else if (isLayerTargetSelected()) layerTarget.addOrUpdateLayerKeyframeAtPlayhead();
+  else if (isAudioTargetSelected()) audioTarget.addOrUpdateAudioKeyframeAtPlayhead();
   else addOrUpdateCanvasKeyframeAtPlayhead();
 }
 
@@ -125,7 +143,7 @@ export function toggleKeyframeAtPlayhead() {
     return;
   }
   // The video's and a text element's keyframes are in timeline time; a caption's in source time.
-  const t = isVideoTargetSelected() || isTextTargetSelected() ? getTimelineTime() : getSourceTime();
+  const t = isVideoTargetSelected() || isTextTargetSelected() || isLayerTargetSelected() || isAudioTargetSelected() ? getTimelineTime() : getSourceTime();
   const entries = getKeyframeEntries();
   const nearest = entries.reduce((best, k) => (best == null || Math.abs(k.t - t) < Math.abs(best.t - t) ? k : best), null);
   if (nearest) deleteKeyframeAt(nearest.t);
@@ -134,24 +152,32 @@ export function toggleKeyframeAtPlayhead() {
 export function hasKeyframeAtPlayhead() {
   if (isVideoTargetSelected()) return hasVideoKeyframeAtPlayhead();
   if (isTextTargetSelected()) return hasTextElementKeyframeAtPlayhead();
+  if (isLayerTargetSelected()) return layerTarget.hasLayerKeyframeAtPlayhead();
+  if (isAudioTargetSelected()) return audioTarget.hasAudioKeyframeAtPlayhead();
   return hasCanvasKeyframeAtPlayhead();
 }
 
 export function activeTargetHasKeyframes() {
   if (isVideoTargetSelected()) return currentVideoHasKeyframes();
   if (isTextTargetSelected()) return currentTextElementHasKeyframes();
+  if (isLayerTargetSelected()) return layerTarget.currentLayerHasKeyframes();
+  if (isAudioTargetSelected()) return audioTarget.currentAudioHasKeyframes();
   return canvasSelectionHasKeyframes();
 }
 
 export function getCurrentValue(property) {
   if (isVideoTargetSelected()) return getCurrentVideoValue(property);
   if (isTextTargetSelected()) return getCurrentTextElementValue(property);
+  if (isLayerTargetSelected()) return layerTarget.getCurrentLayerValue(property);
+  if (isAudioTargetSelected()) return audioTarget.getCurrentAudioValue(property);
   return getCanvasCurrentValue(property);
 }
 
 export function setValue(property, value) {
   if (isVideoTargetSelected()) setVideoValue(property, value);
   else if (isTextTargetSelected()) setTextElementValue(property, value);
+  else if (isLayerTargetSelected()) layerTarget.setLayerValue(property, value);
+  else if (isAudioTargetSelected()) audioTarget.setAudioValue(property, value);
   else setCanvasValue(property, value);
 }
 
@@ -159,6 +185,8 @@ export function setValue(property, value) {
 export function getKeyframeTimestamps() {
   if (isVideoTargetSelected()) return getVideoKeyframeTimestamps();
   if (isTextTargetSelected()) return getTextElementKeyframeTimestamps();
+  if (isLayerTargetSelected()) return layerTarget.getLayerKeyframeTimestamps();
+  if (isAudioTargetSelected()) return audioTarget.getAudioKeyframeTimestamps();
   return getCanvasKeyframeTimestamps();
 }
 
@@ -166,17 +194,23 @@ export function getKeyframeTimestamps() {
 export function getKeyframeEntries() {
   if (isVideoTargetSelected()) return getVideoKeyframeEntries();
   if (isTextTargetSelected()) return getTextElementKeyframeEntries();
+  if (isLayerTargetSelected()) return layerTarget.getLayerKeyframeEntries();
+  if (isAudioTargetSelected()) return audioTarget.getAudioKeyframeEntries();
   return getCanvasKeyframeEntries();
 }
 
 export function deleteKeyframeAt(time) {
   if (isVideoTargetSelected()) deleteVideoKeyframeAt(time);
   else if (isTextTargetSelected()) deleteTextElementKeyframeAt(time);
+  else if (isLayerTargetSelected()) layerTarget.deleteLayerKeyframeAt(time);
+  else if (isAudioTargetSelected()) audioTarget.deleteAudioKeyframeAt(time);
   else deleteCanvasKeyframeAt(time);
 }
 
 export function moveKeyframeAt(oldTime, newTime) {
   if (isVideoTargetSelected()) moveVideoKeyframeAt(oldTime, newTime);
   else if (isTextTargetSelected()) moveTextElementKeyframeAt(oldTime, newTime);
+  else if (isLayerTargetSelected()) layerTarget.moveLayerKeyframeAt(oldTime, newTime);
+  else if (isAudioTargetSelected()) audioTarget.moveAudioKeyframeAt(oldTime, newTime);
   else moveCanvasKeyframeAt(oldTime, newTime);
 }

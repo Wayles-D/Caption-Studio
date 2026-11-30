@@ -13,6 +13,7 @@ import { setMotionInList } from '../../../shared/motion/motion.js';
 import { getPlayheadTime } from './textElements.js';
 import { placeAboveInLayerOrder } from './layerStack.js';
 import { getTimelineDuration } from '../timelineClock.js';
+import { routeLayerEdit, shiftForNewStart } from '../../../shared/layerKeyframes.js';
 
 const MIN_DURATION = 0.1;
 
@@ -52,7 +53,10 @@ export function updateShapeLayer(id, patch, { recordHistory = true } = {}) {
   const idx = shapes.findIndex((s) => s.id === id);
   if (idx === -1) return null;
   const next = shapes.slice();
-  next[idx] = normalizeShapeLayer({ ...shapes[idx], ...patch });
+  const edited = { ...shapes[idx], ...patch };
+  // Keyframed (V2.9.0): a changed look becomes a keyframe at the playhead.
+  // A patch that sets the keyframes itself (◆, undoing a drag) is taken as is.
+  next[idx] = normalizeShapeLayer('keyframes' in patch ? edited : routeLayerEdit(shapes[idx], edited, getPlayheadTime()));
   updateState({ shapeLayers: next }, { recordHistory });
   return next[idx];
 }
@@ -95,7 +99,11 @@ export function trimShapeLayer(id, edge, time, options) {
   const shape = getShapeLayer(id);
   if (!shape) return null;
   const t = clampToTimeline(time);
-  if (edge === 'start') return updateShapeLayer(id, { start: Math.min(t, shape.end - MIN_DURATION) }, options);
+  if (edge === 'start') {
+    // Its keyframes stay where they are on the timeline (they count from its start).
+    const start = Math.min(t, shape.end - MIN_DURATION);
+    return updateShapeLayer(id, { start, ...shiftForNewStart(shape, start) }, options);
+  }
   return updateShapeLayer(id, { end: Math.max(t, shape.start + MIN_DURATION) }, options);
 }
 

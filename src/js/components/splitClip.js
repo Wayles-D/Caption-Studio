@@ -31,6 +31,8 @@ import { appState, updateState } from '../state.js';
 import { normalizeTextElement } from '../../../shared/textElement.js';
 import { normalizeImageLayer } from '../../../shared/imageLayer.js';
 import { normalizeShapeLayer } from '../../../shared/shapeLayer.js';
+import { shiftForNewStart } from '../../../shared/layerKeyframes.js';
+import { shiftAudioKeyframesForNewStart } from '../../../shared/audioKeyframes.js';
 import { normalizeObjectEffect } from '../../../shared/objects/effects.js';
 import { placeAboveInLayerOrder } from './layerStack.js';
 import { getCaptionEvent, splitCaptionEventAtTime } from './captionEvents.js';
@@ -77,7 +79,8 @@ function splitSound(id, time) {
     startTime: time,
     trimStart: (event.trimStart || 0) + firstLength * rate,
     duration: end - time,
-    fadeIn: 0
+    fadeIn: 0,
+    ...shiftAudioKeyframesForNewStart(event, firstLength)
   });
   if (!left || !right) return null;
   const next = list.slice();
@@ -102,7 +105,7 @@ function splitAudioTrack(id, time) {
   if (!(time > track.startTime + MIN_SPLIT_PIECE && time < end - MIN_SPLIT_PIECE)) return null;
   const cut = track.trimStart + (time - track.startTime);
   const left = normalizeAudioTrack({ ...track, trimEnd: cut, fadeOut: 0 });
-  const right = normalizeAudioTrack({ ...track, id: newId('aud'), startTime: time, trimStart: cut, fadeIn: 0 });
+  const right = normalizeAudioTrack({ ...track, id: newId('aud'), startTime: time, trimStart: cut, fadeIn: 0, ...shiftAudioKeyframesForNewStart(track, time - track.startTime) });
   if (!left || !right) return null;
   const next = list.slice();
   next.splice(index, 1, left, right);
@@ -163,7 +166,10 @@ export function splitClip(kind, id, time) {
   // was at the cut — finished, usually — instead of playing again from the
   // cut, and an element made from a caption keeps its words' timing.
   const origin = Number.isFinite(item.timeOrigin) ? item.timeOrigin : item.start;
-  const right = spec.normalize({ ...JSON.parse(JSON.stringify(item)), id: newId(spec.prefix), start: time, timeOrigin: origin, ...(edgeFades ? { fadeIn: 0 } : {}) });
+  // An image's or shape's keyframes count from its start (V2.9.0): the later
+  // half's are moved back by the cut, so each stays where it was on the timeline.
+  const keyframes = kind === 'image' || kind === 'shape' ? shiftForNewStart(item, time) : {};
+  const right = spec.normalize({ ...JSON.parse(JSON.stringify(item)), id: newId(spec.prefix), start: time, timeOrigin: origin, ...keyframes, ...(edgeFades ? { fadeIn: 0 } : {}) });
   if (!left || !right) return null;
   const next = list.slice();
   next.splice(index, 1, left, right);

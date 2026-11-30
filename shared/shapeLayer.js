@@ -27,6 +27,7 @@ import { ANNOTATION_KINDS, ANNOTATION_LABELS, DEFAULT_DRAW_SECONDS, DRAW_DIRECTI
  * time and never written back.
  */
 import { createClipId } from './audioTimeline.js';
+import { layerKeyframesField, layerAtTime, layerKeyframeSpans } from './layerKeyframes.js';
 import { keywordIconPaths, isKeywordIcon } from './motion/keywordIcons.js';
 import { normalizeMotionList, evaluateMotions, motionActiveSpans } from './motion/motion.js';
 
@@ -151,6 +152,8 @@ export function normalizeShapeLayer(raw) {
       }
     },
     motions: normalizeMotionList(raw.motions),
+    // V2.9.0: its keyframes (shared/layerKeyframes.js) — times from its own start.
+    ...layerKeyframesField(raw.keyframes),
     // Where its own animation clock starts (its entrance), when that is not
     // its start: the later half of a split keeps the original's, so it
     // continues the entrance instead of replaying it (splitClip.js).
@@ -187,7 +190,8 @@ export function getShapeLayerBoundaryTimes(shapes) {
 
 /** Where the shape's motions move it — what the exporter samples densely. */
 export function shapeLayerMotionSpans(shape) {
-  const spans = motionActiveSpans(shape.motions, shape);
+  // Its motions, and wherever its keyframes move it (V2.9.0).
+  const spans = [...motionActiveSpans(shape.motions, shape), ...layerKeyframeSpans(shape)];
   // A HAND-DRAWN ANNOTATION animates without a motion: it draws itself on
   // over its first moments. The exporter samples densely only where a shape
   // MOVES, so without this its whole clip would be one frozen frame taken at
@@ -377,7 +381,9 @@ function drawIconFill(o, name, w, h, colour) {
   o.restore();
 }
 
-export function drawShapeLayer(ctx, shape, { canvasWidth, canvasHeight, time, createOffscreenCanvas, getPicture = null }) {
+export function drawShapeLayer(ctx, keyframedShape, { canvasWidth, canvasHeight, time, createOffscreenCanvas, getPicture = null }) {
+  // As it looks at this moment of its keyframes (V2.9.0) — preview and export alike.
+  const shape = layerAtTime(keyframedShape, time);
   const g = resolveShapeGeometry(shape, canvasWidth, canvasHeight);
   if (!createOffscreenCanvas || g.width < 0.5 || g.height < 0.2) return g;
   const motion = evaluateMotions(shape.motions, time, shape);

@@ -20,6 +20,7 @@ import { rememberImageFile, getSavedImageFile } from '../projectPersistence.js';
 import { getPlayheadTime } from './textElements.js';
 import { placeAboveInLayerOrder } from './layerStack.js';
 import { getTimelineDuration } from '../timelineClock.js';
+import { routeLayerEdit, shiftForNewStart } from '../../../shared/layerKeyframes.js';
 
 const API_BASE_URL = import.meta.env.VITE_API_URL || 'http://localhost:5000';
 const MIN_DURATION = 0.1;
@@ -158,7 +159,10 @@ export function updateImageLayer(id, patch, { recordHistory = true } = {}) {
   const idx = layers.findIndex((img) => img.id === id);
   if (idx === -1) return null;
   const next = layers.slice();
-  next[idx] = normalizeImageLayer({ ...layers[idx], ...patch });
+  const edited = { ...layers[idx], ...patch };
+  // Keyframed (V2.9.0): a changed look becomes a keyframe at the playhead.
+  // A patch that sets the keyframes itself (◆, undoing a drag) is taken as is.
+  next[idx] = normalizeImageLayer('keyframes' in patch ? edited : routeLayerEdit(layers[idx], edited, getPlayheadTime()));
   writeImageLayers(next, recordHistory);
   return next[idx];
 }
@@ -210,7 +214,11 @@ export function trimImageLayer(id, edge, time, options) {
   const layer = getImageLayer(id);
   if (!layer) return null;
   const t = clampToTimeline(time);
-  if (edge === 'start') return updateImageLayer(id, { start: Math.min(t, layer.end - MIN_DURATION) }, options);
+  if (edge === 'start') {
+    // Its keyframes stay where they are on the timeline (they count from its start).
+    const start = Math.min(t, layer.end - MIN_DURATION);
+    return updateImageLayer(id, { start, ...shiftForNewStart(layer, start) }, options);
+  }
   return updateImageLayer(id, { end: Math.max(t, layer.start + MIN_DURATION) }, options);
 }
 
