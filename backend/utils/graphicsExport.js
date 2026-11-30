@@ -33,17 +33,26 @@ function imageAssetsNeeded(params) {
   const backgrounds = normalizeObjectEffectList(params.objectEffects)
     .filter((e) => e.type === 'background' && e.enabled !== false && e.appearance?.mode === 'image' && e.appearance.imageAssetId)
     .map((e) => ({ assetId: e.appearance.imageAssetId }));
-  return [...layers, ...backgrounds];
+  // Shapes filled with a picture (V2.8.6) need theirs decoded too.
+  const shapeFills = normalizeShapeLayerList(params.shapeLayers)
+    .filter((s) => s.enabled !== false && s.appearance.fill.kind === 'image')
+    .map((s) => ({ assetId: s.appearance.fill.assetId }));
+  // ...and the pictures in list cards (V2.8.6).
+  const listPictures = normalizeListList(params.lists).flatMap(listImageAssets);
+  return [...layers, ...backgrounds, ...shapeFills, ...listPictures];
 }
 import { normalizeObjectEffectList } from '../../shared/objects/effects.js';
 import { migrateProjectDocument } from '../../shared/projectMigration.js';
-import { normalizeVideoEdits, snapEditsToFrames, isIdentityEdits, resolveSegments } from '../../shared/timelineMap.js';
+import { normalizeVideoEdits, snapEditsToFrames, isIdentityEdits, resolveSegments, sourceSpanToTimeline } from '../../shared/timelineMap.js';
+import { focusFlashSpans } from '../../shared/motion/focusFlash.js';
+import { normalizeListList, listImageAssets } from '../../shared/listCards.js';
 
 /** Whether a project has anything only this pipeline can draw: text elements, image layers, shapes or object effects. */
 function hasVisualObjects(params) {
   return normalizeTextElementList(params.textElements).some(isTextElementRenderable)
     || normalizeImageLayerList(params.imageLayers).some((img) => img.enabled !== false)
     || normalizeShapeLayerList(params.shapeLayers).some((s) => s.enabled !== false)
+    || normalizeListList(params.lists).some((l) => l.enabled !== false && l.t)
     || normalizeObjectEffectList(params.objectEffects).some((e) => e.enabled !== false);
 }
 import { groupWordsToPhrases, sanitizePhraseTimings } from './phraseGrouper.js';
@@ -321,6 +330,8 @@ export async function prepareGraphicsRender(videoPath, words, styles, framesDir,
 
     const compositeOpts = {
       videoTransform: params.videoTransform,
+      // The picture's own height: what the focus flash's blur is a share of.
+      sourceHeight,
       // The text layers are laid onto the video's own frame grid (see
       // compositeGraphicsCaptionTrack), so an edge lands on the same frame
       // the preview switches on.
@@ -350,7 +361,12 @@ export async function prepareGraphicsRender(videoPath, words, styles, framesDir,
       audio: params.audio,
       hasSourceAudio: hasAudio,
       // The kept pieces, on the timeline (null: the video is uncut).
-      videoSegments
+      videoSegments,
+      // The keyword focus flash (shared/motion/focusFlash.js): worked out in
+      // source time, like the words, then laid onto the edited timeline.
+      focusFlash: focusFlashSpans(phrases, params).flatMap((s) => (videoSegments
+        ? sourceSpanToTimeline(videoSegments, s.start, s.end).map((t) => ({ start: t.start, end: t.end, mode: s.mode }))
+        : [s]))
     };
     const summary = (`[GraphicsExport] Rendered ${segments.length} caption segments${manualCaptionSegments.length ? ` + ${manualCaptionSegments.length} manual-caption segments` : ''}${textSegments.length ? ` + ${textSegments.length} text-overlay segments` : ''} via the graphics pipeline (preset: ${params.preset || 'default'}).`);
     return { source, segments, compositeOpts, summary };

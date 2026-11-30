@@ -227,3 +227,87 @@ test('"Put behind someone" lifts one caption word out as an overlay, in one Undo
     overlays: (window.__appState.textElements || []).length
   }))).toEqual({ captions: [[0, 1, 2]], overlays: 0 });
 });
+
+// BIG WORD BEHIND YOU (V2.8.4): the word lifted out, made huge and kept up for
+// its sentence; with nobody followed yet, the video turns into the picker.
+// One Undo puts the caption back as it was.
+test('"Big … behind you" lifts the word out huge for its sentence and asks for the person; one Undo', async ({ page }) => {
+  await setup(page, ['THIS', 'IS', 'BEHIND', 'ME', 'NOW']);
+  const frame = await page.locator('#preview-video').boundingBox();
+  await page.waitForFunction(() => window.__debugWordScreenRect?.(2) != null);
+  await seek(page, 1.4);
+  const r = await page.evaluate(() => window.__debugWordScreenRect(2));
+  const pt = { x: frame.x + r.centerX, y: frame.y + r.centerY };
+  await page.mouse.click(pt.x, pt.y);
+  await page.mouse.click(pt.x, pt.y);
+  await openTool(page, 'Word');
+  await expect(page.locator('#word-big-behind')).toHaveText('Big “BEHIND” behind you');
+  await page.locator('#word-big-behind').click();
+  // Sized once Anton has loaded and the word is measured: a moment after the click.
+  await expect.poll(() => page.evaluate(() => window.__appState.textElements?.[0]?.style?.fontFamily)).toBe('Anton');
+
+  const out = await page.evaluate(() => (window.__appState.textElements || []).map((e) => ({
+    text: e.text, start: e.start, end: +e.end.toFixed(2), font: e.style.fontFamily, size: e.style.fontSize, y: e.style.customPosY, textCase: e.style.textCase
+  })));
+  console.log('big word:', JSON.stringify(out));
+  // Said at 1.2 s; its sentence runs to 2.95 s (NOW ends 2.4 + 0.55).
+  expect(out.map(({ size, ...rest }) => rest)).toEqual([{ text: 'BEHIND', start: 1.2, end: 2.95, font: 'Anton', y: 24, textCase: 'uppercase' }]);
+  // Sized to span about 85% of the frame — read from the text layer's own pixels.
+  await seek(page, 2.0);
+  const share = await page.evaluate(() => {
+    const c = document.getElementById('text-elements-canvas');
+    const d = c.getContext('2d').getImageData(0, 0, c.width, c.height).data;
+    let minX = c.width; let maxX = -1;
+    for (let y = 0; y < c.height; y++) for (let x = 0; x < c.width; x++) if (d[(y * c.width + x) * 4 + 3] > 128) { minX = Math.min(minX, x); maxX = Math.max(maxX, x); }
+    return (maxX - minX + 1) / c.width;
+  });
+  expect(share, 'the word spans most of the frame, inside it').toBeGreaterThan(0.78);
+  expect(share).toBeLessThan(0.92);
+  // Nobody followed yet: the word is selected, and its own panel is the picker.
+  await expect(page.locator('#textel-behind-picking')).toBeVisible();
+
+  await page.keyboard.press('Escape');
+  await page.locator('body').click({ position: { x: 5, y: 5 } });
+  await page.keyboard.press('Control+z');
+  await expect.poll(() => page.evaluate(() => ({
+    captions: window.__appState.captionEvents.map((e) => e.wordIndices),
+    overlays: (window.__appState.textElements || []).length
+  }))).toEqual({ captions: [[0, 1, 2, 3, 4]], overlays: 0 });
+});
+
+// KEYWORD ICONS (V2.8.5): a keyword's own icon, picked in its Word panel —
+// Auto shows what its meaning suggests; one Undo.
+test('a keyword\'s Word panel picks its icon: Auto (suggested), None or one of the set; one Undo', async ({ page }) => {
+  await setup(page, ['SAVE', 'YOUR', 'MONEY']);
+  await page.evaluate(() => {
+    const words = window.__appState.words.map((w) => ({ ...w, isKeyword: w.wordIndex === 2 }));
+    const phrases = [{ ...window.__appState.phrases[0], words }];
+    window.__updateState({ words, phrases, keywordIcons: 'on' }, { recordHistory: false });
+    window.__captionEvents.captureCaptionEventsFromPhrases(phrases, { force: true });
+  });
+  const frame = await page.locator('#preview-video').boundingBox();
+  await seek(page, 1.4);
+  await page.waitForFunction(() => window.__debugWordScreenRect?.(2) != null);
+  const r = await page.evaluate(() => window.__debugWordScreenRect(2));
+  const pt = { x: frame.x + r.centerX, y: frame.y + r.centerY };
+  await page.mouse.click(pt.x, pt.y);
+  await page.mouse.click(pt.x, pt.y);
+  await openTool(page, 'Word');
+
+  await expect(page.locator('#word-icon-card')).toBeVisible();
+  await expect(page.locator('[data-word-icon="auto"]')).toHaveAttribute('aria-pressed', 'true');
+  await expect(page.locator('[data-word-icon="auto"] svg'), 'Auto shows the suggested icon (money)').toHaveCount(1);
+  await expect(page.locator('[data-word-icon]')).toHaveCount(62);
+
+  await page.locator('[data-word-icon="Clock"]').click();
+  expect(await page.evaluate(() => window.__appState.captionTransforms.w2?.style?.keywordIcon)).toBe('Clock');
+  await expect(page.locator('[data-word-icon="Clock"]')).toHaveAttribute('aria-pressed', 'true');
+  await page.locator('[data-word-icon="none"]').click();
+  expect(await page.evaluate(() => window.__appState.captionTransforms.w2?.style?.keywordIcon)).toBe('none');
+
+  await page.locator('body').click({ position: { x: 5, y: 5 } });
+  await page.keyboard.press('Control+z');
+  await expect.poll(() => page.evaluate(() => window.__appState.captionTransforms.w2?.style?.keywordIcon)).toBe('Clock');
+  await page.keyboard.press('Control+z');
+  await expect.poll(() => page.evaluate(() => window.__appState.captionTransforms.w2?.style?.keywordIcon ?? null)).toBeNull();
+});

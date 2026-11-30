@@ -5,7 +5,7 @@
 export const TOOL_SECTIONS = {
   Templates: 'Captions', Text: 'Captions', Style: 'Captions', Animate: 'Captions', Motion: 'Captions', Entrance: 'Captions', Position: 'Captions',
   Keywords: 'Words', Highlight: 'Words', Word: 'Words',
-  Overlay: 'Add', Image: 'Add', Shape: 'Add', Audio: 'Add',
+  Overlay: 'Add', Image: 'Add', List: 'Add', Shape: 'Add', Audio: 'Add',
   Layers: 'Scene', Objects: 'Scene', Canvas: 'Scene',
   Video: 'Project', Transcript: 'Project', Pauses: 'Project', Speed: 'Project'
 };

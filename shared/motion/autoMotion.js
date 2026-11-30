@@ -130,4 +130,5 @@ export function planAutoMotion(phrases, { energy = 'balanced' } = {}) {
 }
 
 /** The fields auto-motion sets on a caption (and clears again). */
-export const AUTO_MOTION_FIELDS = ['textMotion', 'textMotionExit', 'textMotionLoop', 'keywordMark'];
+// focusFlash (V2.8.3) is one caption's own like the rest — set by hand, never planned.
+export const AUTO_MOTION_FIELDS = ['textMotion', 'textMotionExit', 'textMotionLoop', 'keywordMark', 'focusFlash'];

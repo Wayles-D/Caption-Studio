@@ -379,6 +379,9 @@ export function getStyleParams() {
     emphasisSize: appState.emphasisSize,
     emphasisGrow: appState.emphasisGrow,
     hierarchyLeadAlign: appState.hierarchyLeadAlign,
+    focusFlash: appState.focusFlash,
+    keywordIcons: appState.keywordIcons,
+    keywordIconPlace: appState.keywordIconPlace,
     hierarchyTrailAlign: appState.hierarchyTrailAlign,
     // The Motion tool's style for every caption word (shared/motion/textMotion.js).
     textMotion: appState.textMotion,
@@ -441,6 +444,8 @@ export function getStyleParams() {
     // Shape layers (shared/shapeLayer.js), and the one layer stack's stored
     // order (shared/visualLayers.js) — the exporter composites in it.
     shapeLayers: appState.shapeLayers,
+    // Lists of cards (V2.8.6) — their own layer, drawn by the exporter too.
+    lists: appState.lists,
     layerOrder: appState.layerOrder,
     // The composition (shared/composition.js): the canvas the exporter renders
     // into, and the video's styling inside it.

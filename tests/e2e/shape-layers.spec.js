@@ -285,3 +285,42 @@ test('shapes and the layer order survive a reload', async ({ page }) => {
   expect(await stackIds(page)).toEqual(before.order);
   await expect(page.locator('#timeline-shapes-track .timeline-text-clip.is-shape')).toHaveCount(1);
 });
+
+// THE SHAPE LIBRARY (V2.8.6): every new outline, corners from sharp to round,
+// and what fills it — a picture cut to the outline, or an icon — chosen in the
+// Shape panel, each one Undo.
+test('the shape library: a hexagon filled with a picture, then an icon, with rounded corners — from the Shape panel', async ({ page }) => {
+  await openDemo(page);
+  const hex = await addShape(page, 'hexagon');
+  expect(hex.kind).toBe('hexagon');
+  // The whole library is in the "+ Shape" menu (two columns, kept on screen).
+  await page.locator('#timeline-add-shape-btn').click();
+  await expect(page.locator('#timeline-shape-menu [data-shape-kind]')).toHaveCount(23);
+  await expect(page.locator('#timeline-shape-menu [data-shape-kind="decagon"]')).toBeInViewport();
+  await page.keyboard.press('Escape');
+  await page.mouse.click(5, 5);
+  await page.evaluate((id) => window.__shapeLayers.selectShapeLayer(id), hex.id);
+  if (!(await page.locator('#shape-editor').isVisible())) await openTool(page, 'Shape');
+  await expect(page.locator('#shape-editor')).toBeVisible();
+
+  // A picture: chosen from the Fill card, cut to the hexagon.
+  const chooser = page.waitForEvent('filechooser');
+  await page.locator('[data-fill-kind="image"]').click();
+  await (await chooser).setFiles(PICTURE);
+  await expect.poll(async () => (await shape(page, hex.id)).appearance.fill.kind, { timeout: 15000 }).toBe('image');
+  expect((await shape(page, hex.id)).appearance.fill.assetId).toBeTruthy();
+  await expect(page.locator('[data-fill-kind="image"]')).toHaveAttribute('aria-checked', 'true');
+
+  // An icon instead: the picture goes, the icon is drawn on the colour.
+  await page.locator('[data-fill-kind="icon"]').click();
+  await page.locator('#shape-icon-grid [data-shape-icon="Rocket"]').click();
+  const iconFill = (await shape(page, hex.id)).appearance.fill;
+  expect([iconFill.kind, iconFill.icon, iconFill.assetId]).toEqual(['icon', 'Rocket', undefined]);
+
+  // Corners: any library polygon rounds.
+  await expect(page.locator('#shape-radius')).toBeVisible();
+  await page.keyboard.press('Control+z');
+  await expect.poll(async () => (await shape(page, hex.id)).appearance.fill.icon).toBe('Star');
+  await page.keyboard.press('Control+z');
+  await expect.poll(async () => (await shape(page, hex.id)).appearance.fill.kind).toBe('image');
+});

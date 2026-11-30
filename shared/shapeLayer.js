@@ -5,14 +5,19 @@ import { ANNOTATION_KINDS, ANNOTATION_LABELS, DEFAULT_DRAW_SECONDS, DRAW_DIRECTI
  * that draws it, shared by the live preview and the exporter — the same
  * arrangement as image layers (shared/imageLayer.js).
  *
- *   IDENTITY    id, kind: 'rectangle' | 'rounded' | 'ellipse' | 'line' | 'arrow' | 'pill'
+ *   IDENTITY    id, kind: 'rectangle' | 'rounded' | 'ellipse' | 'line' | 'arrow' | 'pill',
+ *               and the SHAPE LIBRARY (V2.8.6): square, triangle, diamond,
+ *               pentagon … decagon, star, heart, parallelogram, chevron,
+ *               cross, speech bubble — every polygon with rounded or sharp
+ *               corners (cornerRadius)
  *   TIMELINE    start, end, enabled
  *   GEOMETRY    transform: centre (x, y — % of the frame), width and height
  *               (both % of the frame's WIDTH, so a square stays square at
  *               any frame size), scale, rotation, opacity
  *               — a line's length is its width and its thickness its height;
  *               an arrow's head is as tall as its height
- *   APPEARANCE  fill (colour, on/off), border (inside the edge), cornerRadius
+ *   APPEARANCE  fill (colour, on/off; or, V2.8.6, a PICTURE cover-fitted into
+ *               the outline, or an ICON on the colour), border (inside the edge), cornerRadius
  *               (% of the shorter side — a rounded rectangle's; a pill is
  *               always fully round), shadow (cast from the shape itself)
  *   STACKING    its place in the one layer stack (shared/visualLayers.js)
@@ -22,10 +27,24 @@ import { ANNOTATION_KINDS, ANNOTATION_LABELS, DEFAULT_DRAW_SECONDS, DRAW_DIRECTI
  * time and never written back.
  */
 import { createClipId } from './audioTimeline.js';
+import { keywordIconPaths, isKeywordIcon } from './motion/keywordIcons.js';
 import { normalizeMotionList, evaluateMotions, motionActiveSpans } from './motion/motion.js';
 
-export const SHAPE_KINDS = ['rectangle', 'rounded', 'ellipse', 'line', 'arrow', 'pill', ...ANNOTATION_KINDS];
-export const SHAPE_LABELS = { rectangle: 'Rectangle', rounded: 'Rounded rectangle', ellipse: 'Ellipse', line: 'Line', arrow: 'Arrow', pill: 'Pill', ...ANNOTATION_LABELS };
+// THE SHAPE LIBRARY (V2.8.6): outlines built from their corner points, so
+// every one takes rounded or sharp corners.
+export const LIBRARY_KINDS = ['square', 'triangle', 'diamond', 'pentagon', 'hexagon', 'heptagon', 'octagon', 'decagon', 'star', 'heart', 'parallelogram', 'chevron', 'cross', 'speech'];
+export const SHAPE_KINDS = ['rectangle', 'rounded', 'ellipse', 'line', 'arrow', 'pill', ...LIBRARY_KINDS, ...ANNOTATION_KINDS];
+export const SHAPE_LABELS = {
+  rectangle: 'Rectangle', rounded: 'Rounded rectangle', ellipse: 'Ellipse', line: 'Line', arrow: 'Arrow', pill: 'Pill',
+  square: 'Square', triangle: 'Triangle', diamond: 'Diamond', pentagon: 'Pentagon', hexagon: 'Hexagon', heptagon: 'Heptagon',
+  octagon: 'Octagon', decagon: 'Decagon', star: 'Star', heart: 'Heart', parallelogram: 'Parallelogram', chevron: 'Chevron',
+  cross: 'Cross', speech: 'Speech bubble',
+  ...ANNOTATION_LABELS
+};
+/** Kinds whose corners can be rounded (cornerRadius): the rectangles and the library's polygons. */
+export const ROUNDABLE_KINDS = ['rectangle', 'rounded', 'square', 'triangle', 'diamond', 'pentagon', 'hexagon', 'heptagon', 'octagon', 'decagon', 'star', 'parallelogram', 'chevron', 'cross', 'speech'];
+/** What fills a shape: its colour, a picture, or an icon on its colour. */
+export const SHAPE_FILL_KINDS = ['colour', 'image', 'icon'];
 export const DEFAULT_SHAPE_DURATION = 3;
 import { resolveTransform3d, drawWithTransform3d, pivotFor, rotatedBounds, transform3dField } from './transform3d.js';
 
@@ -47,6 +66,20 @@ const DEFAULT_SIZE = {
   pill: { width: 50, height: 14 },
   // Hand-drawn annotations: a circle round something, a line under it, an
   // arrow at it (shared/annotationStrokes.js).
+  square: { width: 34, height: 34 },
+  triangle: { width: 36, height: 32 },
+  diamond: { width: 34, height: 34 },
+  pentagon: { width: 36, height: 36 },
+  hexagon: { width: 36, height: 34 },
+  heptagon: { width: 36, height: 36 },
+  octagon: { width: 36, height: 36 },
+  decagon: { width: 36, height: 36 },
+  star: { width: 38, height: 36 },
+  heart: { width: 36, height: 32 },
+  parallelogram: { width: 46, height: 26 },
+  chevron: { width: 40, height: 26 },
+  cross: { width: 32, height: 32 },
+  speech: { width: 44, height: 32 },
   'circle-annotation': { width: 34, height: 26 },
   'underline-annotation': { width: 40, height: 8 },
   'arrow-annotation': { width: 30, height: 24 }
@@ -69,6 +102,7 @@ export function normalizeShapeLayer(raw) {
   // An annotation IS its stroke: the pen on, nothing filled behind it.
   const pen = isAnnotationKind(kind);
   const fill = { enabled: !pen, color: '#FFFFFF', ...(a.fill || {}) };
+  const fillKind = SHAPE_FILL_KINDS.includes(fill.kind) ? fill.kind : 'colour';
   const border = { enabled: pen, width: pen ? 8 : 4, color: pen ? '#FF3B30' : '#000000', ...(a.border || {}) };
   const shadow = { enabled: false, blur: 12, offsetX: 0, offsetY: 6, color: '#000000', opacity: 50, ...(a.shadow || {}) };
   return {
@@ -87,7 +121,17 @@ export function normalizeShapeLayer(raw) {
       opacity: clamp(finite(t.opacity, 100), 0, 100)
     },
     appearance: {
-      fill: { enabled: fill.enabled !== false, color: color(fill.color, '#FFFFFF') },
+      fill: {
+        enabled: fill.enabled !== false,
+        color: color(fill.color, '#FFFFFF'),
+        // A picture (an image asset, as image layers use) or an icon
+        // (shared/motion/keywordIcons.js) — absent on a plain colour fill.
+        ...(fillKind === 'image' && typeof fill.assetId === 'string' && fill.assetId
+          ? { kind: 'image', assetId: fill.assetId, naturalWidth: Math.max(1, finite(fill.naturalWidth, 1)), naturalHeight: Math.max(1, finite(fill.naturalHeight, 1)) }
+          : fillKind === 'icon' && isKeywordIcon(fill.icon)
+            ? { kind: 'icon', icon: fill.icon, iconColor: color(fill.iconColor, '#111114') }
+            : {})
+      },
       border: { enabled: !!border.enabled, width: clamp(finite(border.width, 4), 0, 60), color: color(border.color, '#000000') },
       // How long a hand-drawn annotation takes to draw itself on, and which
       // way round the hand goes (clockwise / anticlockwise, or which end a
@@ -168,9 +212,97 @@ export function resolveShapeGeometry(shape, canvasWidth, canvasHeight) {
   };
 }
 
+/** A regular n-sided polygon in the box, a point (or, with an even count, a flat edge) at the top. */
+function regular(n, w, h) {
+  const start = -Math.PI / 2 + (n % 2 === 0 ? Math.PI / n : 0);
+  return Array.from({ length: n }, (_, i) => {
+    const a = start + (i * 2 * Math.PI) / n;
+    return [w / 2 + (w / 2) * Math.cos(a), h / 2 + (h / 2) * Math.sin(a)];
+  });
+}
+
+/** The corner points of a library polygon, in the box [0, w] × [0, h]. */
+export function libraryPoints(kind, w, h) {
+  switch (kind) {
+    case 'triangle': return [[w / 2, 0], [w, h], [0, h]];
+    case 'diamond': return [[w / 2, 0], [w, h / 2], [w / 2, h], [0, h / 2]];
+    case 'pentagon': return regular(5, w, h);
+    case 'hexagon': return regular(6, w, h);
+    case 'heptagon': return regular(7, w, h);
+    case 'octagon': return regular(8, w, h);
+    case 'decagon': return regular(10, w, h);
+    case 'star': {
+      const pts = [];
+      for (let i = 0; i < 10; i++) {
+        const a = -Math.PI / 2 + (i * Math.PI) / 5;
+        const k = i % 2 ? 0.42 : 1;
+        pts.push([w / 2 + (w / 2) * k * Math.cos(a), h / 2 + (h / 2) * k * Math.sin(a)]);
+      }
+      return pts;
+    }
+    case 'parallelogram': return [[w * 0.22, 0], [w, 0], [w * 0.78, h], [0, h]];
+    case 'chevron': return [[0, 0], [w * 0.72, 0], [w, h / 2], [w * 0.72, h], [0, h], [w * 0.28, h / 2]];
+    case 'cross': {
+      const a = w / 3; const b = h / 3;
+      return [[a, 0], [2 * a, 0], [2 * a, b], [w, b], [w, 2 * b], [2 * a, 2 * b], [2 * a, h], [a, h], [a, 2 * b], [0, 2 * b], [0, b], [a, b]];
+    }
+    case 'speech': {
+      const body = h * 0.8;
+      return [[0, 0], [w, 0], [w, body], [w * 0.42, body], [w * 0.22, h], [w * 0.26, body], [0, body]];
+    }
+    default: return null;
+  }
+}
+
+/**
+ * A polygon with every corner rounded by up to `radius` px — each corner's
+ * arc kept within half of its two edges, so a sharp point rounds as far as
+ * it can and no further. Radius 0: sharp corners.
+ */
+function roundedPolygonPath(ctx, pts, radius) {
+  const n = pts.length;
+  if (!radius) {
+    pts.forEach(([x, y], i) => (i ? ctx.lineTo(x, y) : ctx.moveTo(x, y)));
+    ctx.closePath();
+    return;
+  }
+  const corner = (i) => {
+    const [px, py] = pts[(i - 1 + n) % n]; const [x, y] = pts[i]; const [nx, ny] = pts[(i + 1) % n];
+    const l1 = Math.hypot(px - x, py - y); const l2 = Math.hypot(nx - x, ny - y);
+    const angle = Math.acos(Math.max(-1, Math.min(1, ((px - x) * (nx - x) + (py - y) * (ny - y)) / (l1 * l2 || 1))));
+    const reach = Math.min(l1, l2) / 2;
+    return Math.max(0, Math.min(radius, reach * Math.tan(angle / 2)));
+  };
+  const [lx, ly] = pts[n - 1]; const [fx, fy] = pts[0];
+  ctx.moveTo((lx + fx) / 2, (ly + fy) / 2);
+  for (let i = 0; i < n; i++) {
+    const [x, y] = pts[i]; const [nx, ny] = pts[(i + 1) % n];
+    ctx.arcTo(x, y, nx, ny, corner(i));
+  }
+  ctx.closePath();
+}
+
+function heartPath(ctx, w, h) {
+  ctx.moveTo(w / 2, h * 0.28);
+  ctx.bezierCurveTo(w * 0.5, h * 0.1, w * 0.12, -h * 0.02, w * 0.03, h * 0.28);
+  ctx.bezierCurveTo(-w * 0.05, h * 0.55, w * 0.3, h * 0.75, w / 2, h);
+  ctx.bezierCurveTo(w * 0.7, h * 0.75, w * 1.05, h * 0.55, w * 0.97, h * 0.28);
+  ctx.bezierCurveTo(w * 0.88, -h * 0.02, w * 0.5, h * 0.1, w / 2, h * 0.28);
+  ctx.closePath();
+}
+
 /** The outline of a shape of this kind, filling [0, w] × [0, h]. */
 function shapePath(ctx, kind, w, h, cornerRadiusPct) {
   ctx.beginPath();
+  if (kind === 'heart') {
+    heartPath(ctx, w, h);
+    return;
+  }
+  const points = libraryPoints(kind, w, h);
+  if (points) {
+    roundedPolygonPath(ctx, points, (Math.min(w, h) * cornerRadiusPct) / 100);
+    return;
+  }
   if (kind === 'ellipse') {
     ctx.ellipse(w / 2, h / 2, w / 2, h / 2, 0, 0, Math.PI * 2);
     ctx.closePath();
@@ -193,7 +325,7 @@ function shapePath(ctx, kind, w, h, cornerRadiusPct) {
   }
   const r = kind === 'pill' || kind === 'line'
     ? Math.min(w, h) / 2
-    : kind === 'rounded' ? (Math.min(w, h) * cornerRadiusPct) / 100 : 0;
+    : kind === 'rounded' || kind === 'rectangle' || kind === 'square' ? (Math.min(w, h) * cornerRadiusPct) / 100 : 0;
   const radius = Math.max(0, Math.min(r, w / 2, h / 2));
   if (!radius) {
     ctx.rect(0, 0, w, h);
@@ -225,7 +357,27 @@ function hexToRgba(hex, alpha) {
  *
  * @returns {object} The shape's resting geometry (see resolveShapeGeometry).
  */
-export function drawShapeLayer(ctx, shape, { canvasWidth, canvasHeight, time, createOffscreenCanvas }) {
+/** Draws a picture into the box [0, w] × [0, h], cover-fitted (cropped, never stretched). */
+function drawCover(o, picture, nw, nh, w, h) {
+  const scale = Math.max(w / nw, h / nh);
+  const dw = nw * scale; const dh = nh * scale;
+  o.drawImage(picture, (w - dw) / 2, (h - dh) / 2, dw, dh);
+}
+
+/** An icon centred in the box, stroked like Lucide's, in `colour`. */
+function drawIconFill(o, name, w, h, colour) {
+  if (typeof globalThis.Path2D !== 'function') return;
+  const size = Math.min(w, h) * 0.56;
+  o.save();
+  o.translate(w / 2, h / 2);
+  o.scale(size / 24, size / 24);
+  o.translate(-12, -12);
+  o.strokeStyle = colour; o.lineWidth = 2; o.lineCap = 'round'; o.lineJoin = 'round';
+  keywordIconPaths(name).forEach((d) => o.stroke(new globalThis.Path2D(d)));
+  o.restore();
+}
+
+export function drawShapeLayer(ctx, shape, { canvasWidth, canvasHeight, time, createOffscreenCanvas, getPicture = null }) {
   const g = resolveShapeGeometry(shape, canvasWidth, canvasHeight);
   if (!createOffscreenCanvas || g.width < 0.5 || g.height < 0.2) return g;
   const motion = evaluateMotions(shape.motions, time, shape);
@@ -261,8 +413,15 @@ export function drawShapeLayer(ctx, shape, { canvasWidth, canvasHeight, time, cr
   shapePath(o, kind, g.width, g.height, appearance.cornerRadius);
   o.clip();
   if (appearance.fill.enabled) {
-    o.fillStyle = appearance.fill.color;
-    o.fillRect(0, 0, g.width, g.height);
+    const { fill } = appearance;
+    // A picture fill whose picture is not decoded yet shows the colour meanwhile.
+    const picture = fill.kind === 'image' && getPicture ? getPicture(fill.assetId) : null;
+    if (picture) drawCover(o, picture, fill.naturalWidth, fill.naturalHeight, g.width, g.height);
+    else {
+      o.fillStyle = fill.color;
+      o.fillRect(0, 0, g.width, g.height);
+    }
+    if (fill.kind === 'icon') drawIconFill(o, fill.icon, g.width, g.height, fill.iconColor);
   }
   // Inside the edge: a stroke centred on the clipped outline, outer half clipped away.
   if (appearance.border.enabled && appearance.border.width > 0) {
@@ -310,4 +469,27 @@ export function drawShapeLayer(ctx, shape, { canvasWidth, canvasHeight, time, cr
   }, place);
   // The projection drawn with, for the editor's selection box to follow.
   return { ...g, homography };
+}
+
+/**
+ * A kind's outline as an SVG path in a 24×24 box — the panels' little picture
+ * of each shape, from the same corner points the renderer uses.
+ */
+export function shapeOutlineSvg(kind) {
+  const W = 20; const H = 20; const o = 2;
+  const pts = libraryPoints(kind, W, H);
+  if (pts) return pts.map(([x, y], i) => `${i ? 'L' : 'M'}${(x + o).toFixed(2)} ${(y + o).toFixed(2)}`).join('') + 'Z';
+  switch (kind) {
+    case 'ellipse': return 'M2 12a10 10 0 1 0 20 0a10 10 0 1 0 -20 0Z';
+    case 'pill': return 'M7 7h10a5 5 0 0 1 0 10h-10a5 5 0 0 1 0 -10Z';
+    case 'rounded': return 'M6 4h12a4 4 0 0 1 4 4v8a4 4 0 0 1 -4 4h-12a4 4 0 0 1 -4 -4v-8a4 4 0 0 1 4 -4Z';
+    case 'rectangle': return 'M2 5h20v14h-20Z';
+    case 'line': return 'M2 12h20';
+    case 'arrow': return 'M2 12h16M14 7l6 5-6 5';
+    case 'heart': return 'M12 7c0-3-5-4.5-7.5-1.5c-3 3.5 2.5 8.5 7.5 13c5-4.5 10.5-9.5 7.5-13C17 2.5 12 4 12 7Z';
+    case 'circle-annotation': return 'M4 13c0-5 5-8 9-8s8 3 7 7-6 6-10 6-6-2-6-5';
+    case 'underline-annotation': return 'M3 15c4-2 12-2 18 0';
+    case 'arrow-annotation': return 'M4 19c4-1 9-5 12-11M12 7l4 1 0 4';
+    default: return 'M2 2h20v20h-20Z';
+  }
 }

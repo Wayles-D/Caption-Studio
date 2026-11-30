@@ -29,6 +29,26 @@ import { getCanvasContentRect } from '../utils/canvasGeometry.js';
 import { normalizeOcclusionList, occludedLayersAt, stackWithSubjects } from '../../../shared/objects/occlusion.js';
 import { paintSubjectRun, canOcclude } from './occlusion.js';
 import { getTimelineTime, getTimelineDuration, seekTimeline, sourceTimeAt, isBlankAt } from '../timelineClock.js';
+import { focusFlashSpans, focusFlashAt, focusFlashCss } from '../../../shared/motion/focusFlash.js';
+import { isListActive, drawListLayer } from '../../../shared/listCards.js';
+
+// KEYWORD FOCUS FLASH (V2.8.3, shared/motion/focusFlash.js): the video — and
+// its stand-in across cuts — filtered for a beat on each keyword. The spans
+// are worked out again only when what they depend on changes.
+let focusCache = { phrases: null, transforms: null, mode: null, spans: [] };
+function applyFocusFlash(previewVideo, sourceTime) {
+  const phrases = appState.phrases;
+  const transforms = appState.captionTransforms;
+  const mode = appState.focusFlash;
+  if (focusCache.phrases !== phrases || focusCache.transforms !== transforms || focusCache.mode !== mode) {
+    focusCache = { phrases, transforms, mode, spans: focusFlashSpans(phrases, getStyleParams()) };
+  }
+  const showing = sourceTime >= 0 ? focusFlashAt(focusCache.spans, sourceTime) : null;
+  const filter = showing ? focusFlashCss(showing, previewVideo.clientHeight || 0) : '';
+  [previewVideo, document.getElementById('preview-video-standby')].forEach((v) => {
+    if (v && v.style.filter !== filter) v.style.filter = filter;
+  });
+}
 
 // Self-hosted local font loader: fonts are bundled with the project (see
 // backend/fonts/ + shared/fontRegistry.js) and served statically by the
@@ -314,7 +334,9 @@ function paintShapeLayer(ctx, shape, currentTime, prepped) {
     canvasWidth: prepped.targetW,
     canvasHeight: prepped.targetH,
     time: currentTime,
-    createOffscreenCanvas: makeOffscreenCanvas
+    createOffscreenCanvas: makeOffscreenCanvas,
+    // A picture-filled shape (V2.8.6) reads its picture as image layers do.
+    getPicture: getImagePicture
   });
   return {
     id: shape.id,
@@ -332,7 +354,8 @@ const isOnScreen = (entry, t) => (
   entry.type === 'text' ? getActiveTextElements([entry.item], t).length > 0
     : entry.type === 'image' ? isImageLayerActive(entry.item, t)
       : entry.type === 'shape' ? isShapeLayerActive(entry.item, t)
-        : false
+        : entry.type === 'list' ? isListActive(entry.item, t)
+          : false
 );
 
 /**
@@ -391,7 +414,8 @@ function syncTextElementsCanvas(currentTime, baseStyleParams) {
     layerOrder: appState.layerOrder,
     textElements: appState.textElements || [],
     imageLayers: appState.imageLayers || [],
-    shapeLayers: appState.shapeLayers || []
+    shapeLayers: appState.shapeLayers || [],
+    lists: appState.lists || []
   });
   // The SUBJECTS take their places in the stack (V2.2 dynamic occlusion):
   // everything beneath one is behind it. Nothing is inserted when no
@@ -437,6 +461,12 @@ function syncTextElementsCanvas(currentTime, baseStyleParams) {
         graphicBoxes.push({ ...paintImageLayer(prepped.ctx, item, currentTime, prepped), type: 'image' });
       } else if (type === 'shape') {
         graphicBoxes.push(paintShapeLayer(prepped.ctx, item, currentTime, prepped));
+      } else if (type === 'list') {
+        // A list of cards (V2.8.6) draws itself, as the exporter draws it.
+        drawListLayer(prepped.ctx, item, {
+          canvasWidth: prepped.targetW, canvasHeight: prepped.targetH, time: currentTime,
+          createOffscreenCanvas: makeOffscreenCanvas, getPicture: getImagePicture
+        });
       }
     });
     canvas.classList.add('active');
@@ -839,6 +869,7 @@ export function syncVideoSubtitles() {
   const timelineTime = getTimelineTime();
   // In a deleted piece left as a gap, no caption: its speech was deleted.
   const currentTime = isBlankAt(timelineTime) ? -1 : sourceTimeAt(timelineTime);
+  applyFocusFlash(previewVideo, currentTime);
 
   // The video's OWN transform (see shared/videoTransform.js /
   // src/js/components/videoTransform.js) has its OWN continuous refresh loop

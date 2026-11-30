@@ -30,7 +30,12 @@
  */
 import fs from 'fs';
 import os from 'os';
-import { createCanvas } from '@napi-rs/canvas';
+import { createCanvas, Path2D } from '@napi-rs/canvas';
+
+// The shared caption renderer builds keyword icons from SVG path strings
+// with Path2D (shared/motion/keywordIcons.js) — the browser has one built in;
+// the export gets @napi-rs/canvas's, which draws them the same.
+if (typeof globalThis.Path2D !== 'function') globalThis.Path2D = Path2D;
 import { snapshotPngRows, encodePngRowsAsync } from './pngFast.js';
 
 const pool = new Map();

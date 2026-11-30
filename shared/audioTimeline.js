@@ -133,8 +133,10 @@ export function normalizeSoundEvent(raw) {
     enabled: raw.enabled !== false,
     // 'motion' (V2.6.9): placed by Sounds with motion with the captions'
     // motion (shared/motion/motionSounds.js) — replaced when auto-motion is
-    // re-run or cleared, unless the creator has edited it.
-    source: raw.source === 'ai' || raw.source === 'motion' ? raw.source : 'manual',
+    // re-run or cleared, unless the creator has edited it. 'list' (V2.8.6):
+    // a list's card pops and reveals (shared/listCards.js), replaced whenever
+    // the list changes.
+    source: raw.source === 'ai' || raw.source === 'motion' || raw.source === 'list' ? raw.source : 'manual',
     eventType: typeof raw.eventType === 'string' ? raw.eventType : null,
     eventKey: typeof raw.eventKey === 'string' && raw.eventKey ? raw.eventKey : null,
     userModified: raw.userModified === true,

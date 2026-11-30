@@ -43,8 +43,8 @@ test('the Motion tool: a gallery of styles; hover previews, a pick applies (one 
   await setup(page);
   await showTool(page, 'Motion');
   await expect(page.locator('#motion-panel')).toBeVisible();
-  await expect(page.locator('[data-motion-style]')).toHaveCount(32);
-  await expect(page.locator('[data-motion-group="mark"] [data-motion-style]')).toHaveCount(6);
+  await expect(page.locator('[data-motion-style]')).toHaveCount(33); // ...including Strike-through (V2.8.3)
+  await expect(page.locator('[data-motion-group="mark"] [data-motion-style]')).toHaveCount(7);
   await expect(page.locator('[data-motion-group="exit"] [data-motion-style]')).toHaveCount(6);
   await expect(page.locator('[data-motion-group="loop"] [data-motion-style]')).toHaveCount(5);
   await expect(page.locator('[data-motion-group="word"] [data-motion-style]')).toHaveCount(9);
@@ -58,7 +58,7 @@ test('the Motion tool: a gallery of styles; hover previews, a pick applies (one 
   const seen = [];
   for (let k = 0; k < 8; k++) { seen.push(await snap()); await page.waitForTimeout(140); }
   const ids = Object.keys(seen[0]);
-  expect(ids).toHaveLength(29); // 32 cards; the four None cards share one sample
+  expect(ids).toHaveLength(30); // 33 cards; the four None cards share one sample
   for (const id of ids) {
     const distinct = new Set(seen.map((f) => f[id])).size;
     if (id !== 'none') expect(distinct, `${id}: its card is playing`).toBeGreaterThan(2);
@@ -151,4 +151,106 @@ test('every style draws without errors, and settles to the still caption once ev
     expect(Math.abs(settled.count - still.count), `${id}: at rest after the last word`).toBeLessThan(still.count * 0.02);
   }
   expect(errors).toEqual([]);
+});
+
+// STRIKE-THROUGH (V2.8.3): a keyword crossed out as it is said — through the
+// middle of the word, where an underline sits below it. Read from the pixels.
+test('strike-through crosses the keyword out through its middle; underline stays below it', async ({ page }) => {
+  await setup(page);
+  await showTool(page, 'Motion');
+  await page.locator('[data-motion-group="mark"] [data-motion-style="strike"]').click();
+  await page.locator('[data-mark-colour="#FF4D4F"]').click();
+  expect(await page.evaluate(() => [window.__appState.keywordMark, window.__appState.keywordMarkColor])).toEqual(['strike', '#FF4D4F']);
+
+  // Rows holding the red mark, and rows holding the white caption text, once the keyword is said and drawn.
+  const rows = (t) => page.evaluate((time) => new Promise((resolve) => {
+    const v = document.getElementById('preview-video');
+    v.pause();
+    const read = () => requestAnimationFrame(() => requestAnimationFrame(() => {
+      const c = document.getElementById('captions-canvas');
+      const { width, height } = c;
+      const d = c.getContext('2d').getImageData(0, 0, width, height).data;
+      const red = []; const ink = [];
+      for (let y = 0; y < height; y++) {
+        for (let x = 0; x < width; x++) {
+          const i = (y * width + x) * 4;
+          if (d[i + 3] < 200) continue;
+          if (d[i] > 220 && d[i + 1] < 110 && d[i + 2] < 110) red.push(y);
+          else if (d[i] > 200 && d[i + 1] > 200) ink.push(y);
+        }
+      }
+      const span = (a) => (a.length ? { top: Math.min(...a), bottom: Math.max(...a), mid: a.reduce((s, y) => s + y, 0) / a.length } : null);
+      resolve({ red: span(red), ink: span(ink) });
+    }));
+    if (Math.abs(v.currentTime - time) < 1e-6) read(); else { v.addEventListener('seeked', read, { once: true }); v.currentTime = time; }
+  }), t);
+
+  expect((await rows(1.5)).red, 'nothing before the keyword is said').toBeNull();
+  const struck = await rows(2.5);
+  expect(struck.red).not.toBeNull();
+  expect(struck.red.mid, 'through the text').toBeGreaterThan(struck.ink.top + (struck.ink.bottom - struck.ink.top) * 0.25);
+  expect(struck.red.mid, 'through the text').toBeLessThan(struck.ink.bottom - (struck.ink.bottom - struck.ink.top) * 0.2);
+
+  await page.locator('[data-motion-group="mark"] [data-motion-style="underline"]').click();
+  const under = await rows(2.5);
+  expect(under.red.mid, 'an underline sits lower than a strike-through').toBeGreaterThan(struck.red.mid + 4);
+});
+
+// KEYWORD FOCUS (V2.8.3): the VIDEO, for a beat as the keyword is said — the
+// same span and look the export applies (backend/test_focus_flash.js).
+test('keyword focus: the video goes black and white for a beat on the keyword; hover previews; one Undo', async ({ page }) => {
+  await setup(page);
+  await showTool(page, 'Motion');
+  const filterAt = (t) => page.evaluate((time) => new Promise((resolve) => {
+    const v = document.getElementById('preview-video');
+    v.pause();
+    const read = () => requestAnimationFrame(() => requestAnimationFrame(() => resolve(v.style.filter || '')));
+    if (Math.abs(v.currentTime - time) < 1e-6) read(); else { v.addEventListener('seeked', read, { once: true }); v.currentTime = time; }
+  }), t);
+
+  await expect(page.locator('input[name="focus-flash"][value="none"]')).toBeChecked();
+  // "software" is said at 1.8 s.
+  await page.locator('label', { has: page.locator('input[name="focus-flash"][value="mono"]') }).click();
+  expect(await page.evaluate(() => window.__appState.focusFlash)).toBe('mono');
+  expect(await filterAt(1.6), 'before the keyword').toBe('');
+  expect(await filterAt(2.1), 'as it is said').toBe('grayscale(1)');
+  expect(await filterAt(2.7), 'after the beat').toBe('');
+
+  // Hovering another look shows it on the video before choosing it.
+  await filterAt(2.1);
+  await page.locator('label', { has: page.locator('input[name="focus-flash"][value="dim"]') }).hover();
+  await expect.poll(() => page.evaluate(() => document.getElementById('preview-video').style.filter)).toBe('brightness(0.45)');
+  await page.mouse.move(5, 5);
+  await expect.poll(() => page.evaluate(() => document.getElementById('preview-video').style.filter)).toBe('grayscale(1)');
+
+  await page.keyboard.press('Control+z');
+  await expect.poll(() => page.evaluate(() => window.__appState.focusFlash)).toBe('none');
+  expect(await filterAt(2.1)).toBe('');
+});
+
+// KEYWORD ICONS (V2.8.5): an icon pops in on the keyword as it is said,
+// picked from its meaning; a word can have its own, or none. Caption pixels.
+test('keyword icons: one pops in on the keyword as it is said; a word can choose none or its own', async ({ page }) => {
+  await setup(page);
+  // "software" (said at 1.8 s) suggests the Code icon.
+  await showTool(page, 'Motion');
+  await page.locator('label', { has: page.locator('input[name="keyword-icons"][value="on"]') }).click();
+  expect(await page.evaluate(() => [window.__appState.keywordIcons, window.__appState.keywordIconPlace])).toEqual(['on', 'beside']);
+  await expect(page.locator('input[name="keyword-icon-place"][value="beside"]')).toBeChecked();
+
+  const withIcon = await inkAt(page, 2.4);
+  await page.evaluate(() => window.__updateState({ keywordIcons: 'off' }, { recordHistory: false }));
+  const without = await inkAt(page, 2.4);
+  await page.evaluate(() => window.__updateState({ keywordIcons: 'on' }, { recordHistory: false }));
+  expect(withIcon.count, 'the icon adds ink beside the keyword').toBeGreaterThan(without.count + 40);
+  expect((await inkAt(page, 1.5)).count, 'nothing before the keyword is said').toBe((await page.evaluate(() => window.__updateState({ keywordIcons: 'off' }, { recordHistory: false })).then(() => inkAt(page, 1.5))).count);
+  await page.evaluate(() => window.__updateState({ keywordIcons: 'on' }, { recordHistory: false }));
+
+  // This word: none — then its own (a clock), which draws differently.
+  await page.evaluate(() => window.__updateState({ captionTransforms: { w2: { style: { keywordIcon: 'none' } } } }, { recordHistory: false }));
+  expect((await inkAt(page, 2.4)).count, 'none: no icon').toBe(without.count);
+  await page.evaluate(() => window.__updateState({ captionTransforms: { w2: { style: { keywordIcon: 'Clock' } } } }, { recordHistory: false }));
+  const clock = await inkAt(page, 2.4);
+  expect(clock.count).toBeGreaterThan(without.count + 40);
+  expect(clock.count, 'a different icon').not.toBe(withIcon.count);
 });

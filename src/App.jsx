@@ -42,6 +42,7 @@ import { SilencePanel } from './components/SilencePanel.jsx';
 import { SpeedPanel } from './components/SpeedPanel.jsx';
 import { MotionPanel } from './components/MotionPanel.jsx';
 import { TemplatesPanel } from './components/TemplatesPanel.jsx';
+import { ListPanel } from './components/ListPanel.jsx';
 import { WordToolPanel } from './components/WordInspector.jsx';
 import { ToolDock } from './components/ToolDock.jsx';
 import { ExportDialog } from './components/ExportDialog.jsx';
@@ -62,6 +63,8 @@ import * as objectsApi from './js/components/objectDetection.js';
 import * as trackingApi from './js/components/objectTracking.js';
 import * as objectEffectsApi from './js/components/objectEffects.js';
 import * as occlusionApi from './js/components/occlusion.js';
+import * as bigWordBehindApi from './js/components/bigWordBehind.js';
+import * as listCardsApi from './js/components/listCards.js';
 import { exportPayload, startBackgroundRender, backgroundRenderSettled } from './js/backgroundRender.js';
 import * as segmentationApi from './js/components/objectSegmentation.js';
 import * as tamSegmentationApi from './js/components/tamSegmentation.js';
@@ -149,6 +152,11 @@ const MOBILE_TOOLS = [
     // because they are their own kind of timeline object.
     key: 'image-layer', label: 'Image', group: 'image', section: 'Add', title: 'Image',
     icon: <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" className="w-5 h-5"><rect x="3" y="4" width="18" height="16" rx="2" /><circle cx="9" cy="10" r="2" /><path d="m21 16-5-5-9 9" /></svg>
+  },
+  {
+    // List cards (V2.8.6, shared/listCards.js): "here are 3 things…" as cards.
+    key: 'list-cards', label: 'List', group: 'list', section: 'Add', title: 'List cards',
+    icon: <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" className="w-5 h-5"><rect x="3" y="4" width="18" height="4.5" rx="1.5" /><rect x="3" y="10" width="18" height="4.5" rx="1.5" /><rect x="3" y="16" width="18" height="4" rx="1.5" /></svg>
   },
   {
     // Generated shapes over the video (shared/shapeLayer.js).
@@ -692,6 +700,8 @@ export function App() {
       window.__occlusion = occlusionApi;
       window.__segmentation = segmentationApi;
       window.__tamSegmentation = tamSegmentationApi;
+      window.__bigWordBehind = bigWordBehindApi;
+      window.__listCards = listCardsApi;
       window.__captionEvents = captionEventsApi;
       // The timeline clock (V2.5.0): the editor's own instance, so a test reads
       // the same playhead — stand-in included — the editor does.
@@ -1187,6 +1197,7 @@ export function App() {
       case 'speed': return <div className="p-4"><SpeedPanel /></div>;
       case 'motion': return <div className="p-4"><MotionPanel /></div>;
       case 'templates': return <div className="p-4"><TemplatesPanel /></div>;
+      case 'list': return <div className="p-4"><ListPanel /></div>;
       default: return <div className="p-4"><RightInspector sectionFilter={tool.key} onRegenerateCaptions={() => triggerRegeneration()} /></div>;
     }
   };

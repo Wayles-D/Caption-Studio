@@ -102,7 +102,7 @@ function rippleItem(item, ripple) {
  * sound the user placed is never dropped.
  */
 function rippleSound(item, ripple) {
-  if ((item.source === 'ai' || item.source === 'motion') && !Number.isFinite(ripple.scale) && ripple.delta < 0 && item.startTime > ripple.at + 1e-6 && item.startTime < ripple.at - ripple.delta - 1e-6) return null;
+  if ((item.source === 'ai' || item.source === 'motion' || item.source === 'list') && !Number.isFinite(ripple.scale) && ripple.delta < 0 && item.startTime > ripple.at + 1e-6 && item.startTime < ripple.at - ripple.delta - 1e-6) return null;
   const startTime = rippleTime(item.startTime, ripple);
   return Math.abs(startTime - item.startTime) < 1e-9 ? item : { ...item, startTime };
 }

@@ -9,7 +9,10 @@
 import { useEffect, useState } from 'react';
 import { appState, subscribe } from '../js/state.js';
 import * as shapeLayers from '../js/components/shapeLayers.js';
-import { SHAPE_KINDS, SHAPE_LABELS } from '../../shared/shapeLayer.js';
+import { SHAPE_KINDS, SHAPE_LABELS, ROUNDABLE_KINDS, shapeOutlineSvg } from '../../shared/shapeLayer.js';
+import { KEYWORD_ICON_SET } from '../../shared/motion/keywordIcons.js';
+import { KeywordIconGlyph } from './KeywordIconGlyph.jsx';
+import { importImageAsset } from '../js/components/imageLayers.js';
 import { isAnnotationKind, DRAW_DIRECTIONS, DRAW_DIRECTION_LABELS, LINE_STYLES, LINE_STYLE_LABELS } from '../../shared/annotationStrokes.js';
 import { ObjectMotionGallery } from './ObjectMotionGallery.jsx';
 import { LayerOrderControls } from './LayerControls.jsx';
@@ -18,6 +21,85 @@ import { normalizeTransform3d } from '../../shared/transform3d.js';
 import { CARD, SECTION_TITLE, HINT, SELECT, SECONDARY_BTN, ROW_BASE, Slider as SharedSlider, Toggle, ColorRow, TimeField } from './LayerInspectorControls.jsx';
 
 const SHAPE_API = { get: shapeLayers.getShapeLayer, update: shapeLayers.updateShapeLayer };
+
+/** A shape kind's outline, small — the shape library's buttons (V2.8.6). */
+export function ShapeGlyph({ kind, size = 22 }) {
+  const open = kind === 'line' || kind === 'arrow' || kind.endsWith('-annotation');
+  return (
+    <svg width={size} height={size} viewBox="0 0 24 24" aria-hidden="true" fill={open ? 'none' : 'currentColor'} fillOpacity={open ? undefined : 0.22}
+      stroke="currentColor" strokeWidth="1.6" strokeLinejoin="round" strokeLinecap="round">
+      <path d={shapeOutlineSvg(kind)} />
+    </svg>
+  );
+}
+
+const FILL_TABS = [['colour', 'Colour'], ['image', 'Picture'], ['icon', 'Icon']];
+
+/**
+ * WHAT FILLS THE SHAPE (V2.8.6): its colour; a picture, cut to the outline
+ * and cover-fitted; or an icon on the colour. One write each (one Undo).
+ */
+function FillChoice({ shape, openField, setOpenField }) {
+  const id = shape.id;
+  const fill = shape.appearance.fill;
+  const kind = fill.kind || 'colour';
+  const [problem, setProblem] = useState(null);
+  const [busy, setBusy] = useState(false);
+  const setFill = (fields, opts) => shapeLayers.patchShapeLayer(id, 'fill', fields, opts);
+  const choosePicture = async (file) => {
+    if (!file) return;
+    setBusy(true); setProblem(null);
+    try {
+      const { assetId, width, height } = await importImageAsset(file);
+      setFill({ kind: 'image', assetId, naturalWidth: width, naturalHeight: height });
+    } catch {
+      setProblem('That picture could not be added. Try a JPG or PNG.');
+    }
+    setBusy(false);
+  };
+  return (
+    <div className="flex flex-col gap-2.5" id="shape-fill-choice">
+      <div className="grid grid-cols-3 gap-1" role="radiogroup" aria-label="Fill with">
+        {FILL_TABS.map(([value, label]) => (
+          <button
+            key={value} type="button" role="radio" aria-checked={kind === value} data-fill-kind={value}
+            className={`h-7 rounded-[3px] border text-[12px] font-bold cursor-pointer ${kind === value ? 'border-[var(--accent-color)] text-[var(--accent-color)]' : 'border-[var(--border-color)] text-[var(--text-muted)]'}`}
+            onClick={() => {
+              if (value === 'colour') setFill({ kind: 'colour' });
+              if (value === 'icon') setFill({ kind: 'icon', icon: fill.icon || 'Star', iconColor: fill.iconColor || '#111114' });
+              if (value === 'image') document.getElementById('shape-fill-file')?.click();
+            }}
+          >{label}</button>
+        ))}
+      </div>
+      <input id="shape-fill-file" type="file" accept="image/png,image/jpeg,image/webp" className="hidden"
+        onChange={(e) => { choosePicture(e.target.files?.[0]); e.target.value = ''; }} />
+      <ColorRow id="shape-fill-color" label={kind === 'image' ? 'Colour (while the picture loads)' : 'Colour'} value={fill.color} openField={openField} setOpenField={setOpenField} apply={(hex, o) => setFill({ color: hex }, o)} />
+      {kind === 'image' && (
+        <div className="flex items-center justify-between gap-2">
+          <span className={HINT}>The picture is cut to the shape and fills it without stretching.</span>
+          <button type="button" className={SECONDARY_BTN} disabled={busy} onClick={() => document.getElementById('shape-fill-file')?.click()}>{busy ? 'Adding…' : 'Replace'}</button>
+        </div>
+      )}
+      {busy && kind !== 'image' && <p className={HINT}>Adding the picture…</p>}
+      {problem && <p className={HINT} role="alert">{problem}</p>}
+      {kind === 'icon' && (
+        <>
+          <ColorRow id="shape-icon-color" label="Icon colour" value={fill.iconColor} openField={openField} setOpenField={setOpenField} apply={(hex, o) => setFill({ iconColor: hex }, o)} />
+          <div className="grid grid-cols-6 gap-1.5" role="group" aria-label="Icon" id="shape-icon-grid">
+            {KEYWORD_ICON_SET.map(([name, label]) => (
+              <button key={name} type="button" title={label} data-shape-icon={name} aria-pressed={fill.icon === name}
+                onClick={() => setFill({ kind: 'icon', icon: name })}
+                className={`h-9 rounded-[var(--radius-sm)] border grid place-items-center cursor-pointer ${fill.icon === name ? 'border-[var(--accent-color)] text-[var(--text-primary)] bg-[var(--bg-card-hover)]' : 'border-[var(--border-color)] text-[var(--text-secondary)] hover:text-[var(--text-primary)]'}`}>
+                <KeywordIconGlyph name={name} />
+              </button>
+            ))}
+          </div>
+        </>
+      )}
+    </div>
+  );
+}
 const Slider = (props) => <SharedSlider api={SHAPE_API} {...props} />;
 
 function ShapeEditor({ shape }) {
@@ -73,7 +155,8 @@ function ShapeEditor({ shape }) {
       <div className={CARD}>
         <span className={SECTION_TITLE}>Fill</span>
         <Toggle id="shape-fill" label="Fill" on={a.fill.enabled} onChange={(on) => setFill({ enabled: on })} />
-        {a.fill.enabled && (
+        {a.fill.enabled && !isAnnotationKind(shape.kind) && <FillChoice shape={shape} openField={openField} setOpenField={setOpenField} />}
+        {a.fill.enabled && isAnnotationKind(shape.kind) && (
           <ColorRow id="shape-fill-color" label="Colour" value={a.fill.color} openField={openField} setOpenField={setOpenField} apply={(hex, o) => setFill({ color: hex }, o)} />
         )}
       </div>
@@ -113,10 +196,11 @@ function ShapeEditor({ shape }) {
         </div>
       )}
 
-      {shape.kind === 'rounded' && (
+      {ROUNDABLE_KINDS.includes(shape.kind) && (
         <div className={CARD}>
           <span className={SECTION_TITLE}>Corners</span>
           <Slider id="shape-radius" layerId={id} label="Roundness" value={a.cornerRadius} min={0} max={50} step={1} unit="%" onLive={(v, o) => setAppearance({ cornerRadius: v }, o)} />
+          <p className={HINT}>0% is sharp. Every corner rounds as far as its shape allows.</p>
         </div>
       )}
 
@@ -168,7 +252,11 @@ export function ShapeInspector() {
         <p className={HINT}>Simple shapes over the video for a stretch of the timeline — at the playhead.</p>
         <div className="grid grid-cols-3 gap-2" id="shape-add">
           {SHAPE_KINDS.map((k) => (
-            <button key={k} type="button" data-add-shape={k} className={SECONDARY_BTN} onClick={() => shapeLayers.addShapeLayer(k)}>{SHAPE_LABELS[k]}</button>
+            <button key={k} type="button" data-add-shape={k} title={SHAPE_LABELS[k]} onClick={() => shapeLayers.addShapeLayer(k)}
+              className="flex flex-col items-center justify-center gap-1 h-[58px] px-1 rounded-[var(--radius-sm)] border border-[var(--border-color)] bg-transparent text-[var(--text-secondary)] cursor-pointer hover:bg-[var(--bg-card-hover)] hover:text-[var(--text-primary)]">
+              <ShapeGlyph kind={k} />
+              <span className="text-[10.5px] font-semibold leading-tight text-center truncate w-full">{SHAPE_LABELS[k]}</span>
+            </button>
           ))}
         </div>
         {shapes.length > 0 && (

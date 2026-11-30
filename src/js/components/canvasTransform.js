@@ -1960,7 +1960,8 @@ function topmostHitAt(clientX, clientY) {
     layerOrder: appState.layerOrder,
     textElements: appState.textElements || [],
     imageLayers: appState.imageLayers || [],
-    shapeLayers: appState.shapeLayers || []
+    shapeLayers: appState.shapeLayers || [],
+    lists: appState.lists || []
   });
   for (let i = stack.length - 1; i >= 0; i--) {
     const entry = stack[i];
