@@ -32,6 +32,8 @@ import { ConfirmDialog } from './ui/ConfirmDialog.jsx';
 import { ShapeGlyph } from './ShapeInspector.jsx';
 import { KeywordIconGlyph } from './KeywordIconGlyph.jsx';
 import { Popover, PopoverTrigger, PopoverContent } from './ui/popover.jsx';
+import { usePlayheadTime } from '../lib/usePlayheadTime.js';
+import { listAtTime, hasListKeyframes } from '../../shared/listCards.js';
 
 const subscribeWords = (cb) => subscribe('words', cb);
 const getWords = () => appState.words;
@@ -209,6 +211,10 @@ export function ListPanel() {
       apply={(hex, o) => listApi.updateList(list.id, patchFor(hex), o)} />
   );
   const list = lists.find((l) => l.id === selectedId) || lists[lists.length - 1] || null;
+  // Animated (V2.9.1): where the set is and how big AT THE PLAYHEAD, following it.
+  const animated = hasListKeyframes(list);
+  const playhead = usePlayheadTime(animated);
+  const shownLayout = list ? listAtTime(list, playhead).layout : null;
   const set = (patch) => listApi.updateList(list.id, patch);
   const pct = (v) => `${Math.round(v)}%`;
 
@@ -269,8 +275,20 @@ export function ListPanel() {
             <Range id="list-ratio" label="Proportions" value={list.layout.ratio} min={0.4} max={2} step={0.05} format={(v) => (v < 0.9 ? 'Wide' : v > 1.1 ? 'Tall' : 'Square')} onCommit={(v) => set({ layout: { ratio: v } })} />
             <Range id="list-gap" label="Gap" value={list.layout.gap} min={0} max={15} step={0.5} format={pct} onCommit={(v) => set({ layout: { gap: v } })} />
             <Field label="Align"><Radios name="list-align" value={list.layout.align} options={LIST_ALIGNS} onChange={(align) => set({ layout: { align } })} columns={3} /></Field>
-            <Range id="list-x" label="Across" value={list.layout.x} min={0} max={100} format={pct} onCommit={(v) => set({ layout: { x: v } })} />
-            <Range id="list-y" label="Up and down" value={list.layout.y} min={0} max={100} format={pct} onCommit={(v) => set({ layout: { y: v } })} />
+            <Range id="list-x" label="Across" value={shownLayout.x} min={0} max={100} format={pct} onCommit={(v) => set({ layout: { x: v } })} />
+            <Range id="list-y" label="Up and down" value={shownLayout.y} min={0} max={100} format={pct} onCommit={(v) => set({ layout: { y: v } })} />
+            <Range id="list-scale" label="Size" value={shownLayout.scale} min={0.2} max={3} step={0.05} format={(v) => `${Math.round(v * 100)}%`} onCommit={(v) => set({ layout: { scale: v } })} />
+            {/* KEYFRAMES (V2.9.1): the set glides and grows as the list goes on. */}
+            <div className="flex flex-col gap-2 pt-1">
+              <span className="text-[12px] text-[var(--text-secondary)]" id="list-animation-state">
+                {animated ? `Animated · ${list.keyframes.length} keyframe${list.keyframes.length === 1 ? '' : 's'}` : 'Animate position and size'}
+              </span>
+              <div className="flex gap-1.5">
+                <button type="button" className={`${BTN} flex-1 whitespace-nowrap`} id="list-keyframe" onClick={() => listApi.keyframeListAtPlayhead(list.id)}>◆ Keyframe</button>
+                {animated && <button type="button" className={`${BTN} flex-1 whitespace-nowrap`} id="list-keyframes-clear" onClick={() => listApi.clearListKeyframes(list.id)}>Stop animating</button>}
+              </div>
+            </div>
+            <p className={HINT}>Set a keyframe, move the playhead, then move or resize the cards: they glide between the two.</p>
           </div>
 
           <div className={CARD} id="list-behaviour">

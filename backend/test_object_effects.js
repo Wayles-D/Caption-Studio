@@ -341,4 +341,41 @@ console.log('\n[V2.5.0] A fade per edge: an effect split in two has no dip at th
   console.log('✓ Split at 3s: the halves match the whole at every moment, no fade at the cut');
 }
 
+// ---------------------------------------------------------------------------
+console.log('\n[V2.9.1] Keyframed effects: a glow that swells, a blur that clears');
+{
+  const { effectAtTime, routeEffectEdit, keyframeEffectNow, stepBlurStrength } = await import('../shared/objects/effectKeyframes.js');
+  const { blurSigmas } = await import('../shared/objects/effects.js');
+  const track = truthTrack('white', 0, 6, { uncertain: [], gaps: [] });
+  const tracks = new Map([['k', track]]);
+  const placementAt = () => ({ canvasWidth: 640, canvasHeight: 360, boxWidth: 640, boxHeight: 360, transform: resolveVideoTransformAtTime({}, 0) });
+  // A glow from radius 10 to 50 and green to pink over 2s, starting 1s into the effect.
+  const glow = normalizeObjectEffect({ type: 'glow', trackKey: 'k', start: 1, end: 5, keyframes: [
+    { t: 1, easing: 'linear', values: { radius: 10, effectColor: '#00FF00' } }, { t: 3, easing: 'linear', values: { radius: 50, effectColor: '#FF00FF' } }] });
+  assert.strictEqual(glow.keyframes.length, 2, 'kept on load');
+  const at = (e, t) => resolveObjectEffects([e], tracks, t, placementAt, 640, 360)[0].effect.appearance;
+  assert.strictEqual(at(glow, 1.5).radius, 10, 'before its first keyframe: held');
+  assert.strictEqual(at(glow, 3).radius, 30, 'half way, through the resolver preview and export both call');
+  assert.strictEqual(at(glow, 3).color, '#808080', 'its colour blends');
+  assert.strictEqual(at(glow, 4.5).radius, 50);
+  const plain = normalizeObjectEffect({ type: 'glow', trackKey: 'k', start: 1, end: 5 });
+  assert.strictEqual(effectAtTime(plain, 2), plain, 'an effect without keyframes is drawn exactly as before');
+  // Moved 1s later: the same look 1s later.
+  assert.strictEqual(at({ ...glow, start: 2, end: 6 }, 4).radius, 30, 'moving the effect takes its animation along');
+  // An edit at the playhead becomes a keyframe.
+  const edited = routeEffectEdit(glow, { ...glow, appearance: { ...glow.appearance, intensity: 0.2 } }, 4.5);
+  assert.strictEqual(edited.appearance.intensity, glow.appearance.intensity, 'the resting look stays');
+  assert.ok(edited.keyframes.some((k) => Math.abs(k.t - 3.5) < 1e-9 && k.values.intensity === 0.2), 'the change is a keyframe at the playhead');
+  assert.strictEqual(keyframeEffectNow(glow, 3).find((k) => Math.abs(k.t - 2) < 1e-9).values.radius, 30, '◆ holds how it looks now');
+  // A blur that clears: its strength steps by 0.1, and the export gets one pass per step it reaches.
+  const blur = normalizeObjectEffect({ type: 'blur', trackKey: 'k', start: 0, end: 4, keyframes: [
+    { t: 0, easing: 'linear', values: { strength: 1 } }, { t: 2, easing: 'linear', values: { strength: 0 } }] });
+  assert.strictEqual(at(blur, 0.9).strength, stepBlurStrength(0.55), 'stepped, the same in preview and export');
+  const sigmas = blurSigmas([blur], 640, 360);
+  assert.strictEqual(sigmas.length, 11, 'one export pass per step from 0 to 1');
+  const used = new Set([0.3, 0.9, 1.4, 1.9].map((t) => blurSigma(resolveObjectEffects([blur], tracks, t, placementAt, 640, 360)[0].effect, 640, 360)));
+  used.forEach((s) => assert.ok(sigmas.includes(s), `the blur at every moment has its pass (${s})`));
+  console.log('✓ glow radius and colour animate through the shared resolver; edits key; a keyframed blur steps, each step with its export pass');
+}
+
 console.log('\n--- All object-aware effect checks passed ---');

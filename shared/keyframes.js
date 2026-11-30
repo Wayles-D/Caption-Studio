@@ -73,12 +73,14 @@ export const STYLE_KEYFRAME_PROPERTIES = ['fontFamily', 'fontWeight', 'textCase'
 export const LAYER_NUMBER_KEYFRAME_PROPERTIES = ['width', 'height', 'borderWidth', 'cornerRadius', 'shadowBlur', 'shadowOpacity'];
 // A sound's or a track's level (shared/audioKeyframes.js).
 export const AUDIO_NUMBER_KEYFRAME_PROPERTIES = ['volume'];
-export const COLOUR_KEYFRAME_PROPERTIES = ['textColor', 'fillColor', 'borderColor', 'shadowColor', 'iconColor'];
+// An object effect's look (shared/objects/effectKeyframes.js, V2.9.1).
+export const EFFECT_NUMBER_KEYFRAME_PROPERTIES = ['thickness', 'intensity', 'radius', 'strength', 'feather', 'padding'];
+export const COLOUR_KEYFRAME_PROPERTIES = ['textColor', 'fillColor', 'borderColor', 'shadowColor', 'iconColor', 'effectColor'];
 
 /** How a property moves between keyframes: 'number' | 'angle' | 'colour' | 'step'. */
 export function interpolationOf(property) {
   if (property === 'rotation') return 'angle';
-  if (KEYFRAME_PROPERTIES.includes(property) || TRANSFORM_3D_KEYFRAME_PROPERTIES.includes(property) || LAYER_NUMBER_KEYFRAME_PROPERTIES.includes(property) || AUDIO_NUMBER_KEYFRAME_PROPERTIES.includes(property)) return 'number';
+  if (KEYFRAME_PROPERTIES.includes(property) || TRANSFORM_3D_KEYFRAME_PROPERTIES.includes(property) || LAYER_NUMBER_KEYFRAME_PROPERTIES.includes(property) || AUDIO_NUMBER_KEYFRAME_PROPERTIES.includes(property) || EFFECT_NUMBER_KEYFRAME_PROPERTIES.includes(property)) return 'number';
   if (COLOUR_KEYFRAME_PROPERTIES.includes(property)) return 'colour';
   return 'step';
 }

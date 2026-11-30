@@ -19,6 +19,8 @@ import { BACKGROUND_MODES, BACKGROUND_MODE_LABELS, MAX_EXPAND, MAX_FEATHER } fro
 import * as imageLayers from '../js/components/imageLayers.js';
 import { SELECT, Slider as SharedSlider, Toggle, ColorRow, TimeField } from './LayerInspectorControls.jsx';
 import { getSourceTime, seekSource } from '../js/timelineClock.js';
+import { usePlayheadTime } from '../lib/usePlayheadTime.js';
+import { effectAtTime, hasEffectKeyframes } from '../../shared/objects/effectKeyframes.js';
 
 const EFFECT_API = { get: effects.getObjectEffect, update: effects.updateObjectEffect };
 const Slider = (props) => <SharedSlider api={EFFECT_API} {...props} />;
@@ -117,6 +119,15 @@ function ShapeChoice({ effect }) {
 }
 
 /** The selected effect's settings — what each type has, and nothing it doesn't. */
+/**
+ * Keyframed (V2.9.1): the panel shows the effect as it is AT THE PLAYHEAD and
+ * follows it; a change made here becomes a keyframe there.
+ */
+function EffectEditorAtPlayhead({ effect }) {
+  const time = usePlayheadTime(hasEffectKeyframes(effect));
+  return <EffectEditor effect={effectAtTime(effect, time)} />;
+}
+
 function EffectEditor({ effect }) {
   const [openField, setOpenField] = useState(null);
   const id = effect.id;
@@ -247,7 +258,7 @@ function EffectsSection() {
           })}
         </div>
       )}
-      {selected && <EffectEditor effect={selected} />}
+      {selected && <EffectEditorAtPlayhead effect={selected} />}
     </div>
   );
 }

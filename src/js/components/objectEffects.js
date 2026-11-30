@@ -27,6 +27,8 @@ import { getCacheKey } from './objectDetection.js';
 import { getSelectedTrack, getSelectedTrackKey } from './objectTracking.js';
 import { currentPlacement } from './objectOverlay.js';
 import { getPlayheadTime } from './textElements.js';
+import { routeEffectEdit } from '../../../shared/objects/effectKeyframes.js';
+import { shiftForNewStart } from '../../../shared/layerKeyframes.js';
 import { getCanvasContentRect } from '../utils/canvasGeometry.js';
 import * as subject from '../../../shared/objects/subject.js';
 import { getMaskAt, segmentationPayloadFor, awaitSegmentations } from './objectSegmentation.js';
@@ -112,7 +114,8 @@ export function updateObjectEffect(id, patch, { recordHistory = true } = {}) {
   // A change of type starts from that type's look.
   if (patch.type && patch.type !== list[idx].type && !patch.appearance) delete merged.appearance;
   const next = list.slice();
-  next[idx] = normalizeObjectEffect(merged) || list[idx];
+  // Keyframed (V2.9.1): a changed look becomes a keyframe at the playhead.
+  next[idx] = normalizeObjectEffect('keyframes' in patch ? merged : routeEffectEdit(list[idx], merged, getPlayheadTime())) || list[idx];
   updateState({ objectEffects: next }, { recordHistory });
   return next[idx];
 }
@@ -138,7 +141,11 @@ export function trimObjectEffect(id, edge, time, options) {
   const effect = getObjectEffect(id);
   if (!effect) return null;
   const t = clampToTimeline(time);
-  if (edge === 'start') return updateObjectEffect(id, { start: Math.min(t, effect.end - MIN_EFFECT_DURATION) }, options);
+  if (edge === 'start') {
+    // Its keyframes stay where they are on the timeline (they count from its start).
+    const start = Math.min(t, effect.end - MIN_EFFECT_DURATION);
+    return updateObjectEffect(id, { start, ...shiftForNewStart(effect, start) }, options);
+  }
   return updateObjectEffect(id, { end: Math.max(t, effect.start + MIN_EFFECT_DURATION) }, options);
 }
 

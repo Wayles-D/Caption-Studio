@@ -9,7 +9,7 @@
  */
 import { create } from 'zustand';
 import { appState, updateState } from '../state.js';
-import { normalizeList, normalizeListList, listFromFound, withTimeline, listSoundPlan, createListId, MAX_LIST_ITEMS } from '../../../shared/listCards.js';
+import { normalizeList, normalizeListList, listFromFound, withTimeline, listSoundPlan, createListId, MAX_LIST_ITEMS, routeListLayoutEdit, keyframeListNow } from '../../../shared/listCards.js';
 import { detectLists } from '../../../shared/listDetection.js';
 import { createSoundEvent } from '../../../shared/audioTimeline.js';
 import { getSoundDefinition } from '../../../shared/soundRegistry.js';
@@ -113,9 +113,23 @@ const deepMerge = (base, patch) => Object.fromEntries(Object.entries({ ...base, 
 
 /** Changes the list — any of its fields, nested groups merged (layout, states, sounds, connectors). */
 export function updateList(id, patch, { recordHistory = true } = {}) {
-  write(getLists().map((l) => (l.id === id ? deepMerge(l, patch) : l)), { recordHistory });
+  // Keyframed (V2.9.1): moving or resizing the set becomes a keyframe at the playhead.
+  write(getLists().map((l) => {
+    if (l.id !== id) return l;
+    const next = deepMerge(l, patch);
+    return 'keyframes' in patch ? next : routeListLayoutEdit(l, next, getTimelineTime());
+  }), { recordHistory });
   return getList(id);
 }
+
+/** ◆ — a keyframe at the playhead holding where the set is and how big (V2.9.1). */
+export function keyframeListAtPlayhead(id) {
+  const list = getList(id);
+  if (list) updateList(id, { keyframes: keyframeListNow(list, getTimelineTime()) });
+}
+
+/** No more animation: back to its resting place and size. */
+export const clearListKeyframes = (id) => updateList(id, { keyframes: [] });
 
 export function updateListItem(id, itemId, patch, options) {
   const list = getList(id);

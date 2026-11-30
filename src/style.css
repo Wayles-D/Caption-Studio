@@ -991,8 +991,10 @@ body.light-theme .phone-frame.is-playing {
   flex: 1;
   overflow-y: auto;
   overflow-x: auto;
-  /* Reaching the end of the timeline never scrolls (or bounces) the page. */
-  overscroll-behavior: contain;
+  /* Reaching the end of the timeline never scrolls the page — and never
+     rubber-bands the timeline itself, which on an iPhone dragged the whole
+     thing (labels and clips) sideways, leaving blank space at the edge. */
+  overscroll-behavior: none;
 }
 
 /* The final tick's label flows 35px past the end of the ruler. That was
@@ -3925,4 +3927,11 @@ body.light-theme { --auth-error: #C62828; }
     line-height: 14px;
     text-align: center;
   }
+}
+
+/* A FINGER ON THE RULER OR THE VIDEO STRIP SCRUBS (V2.9.1): the playhead
+   follows it, and the timeline does not scroll under it at the same time. */
+.timeline-ruler,
+.timeline-filmstrip-track {
+  touch-action: none;
 }
