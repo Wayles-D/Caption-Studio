@@ -40,15 +40,17 @@ import {
 import { selectDirectedMoments, resolveDirectedPlacement, resolveRunDurations } from '../../../shared/sfxDirection.js';
 import { getSoundDefinition, isKnownSoundId } from '../../../shared/soundRegistry.js';
 import { countSyllables, syllableTimes } from '../../../shared/syllables.js';
+import { getTimelineTime, getTimelineDuration, timelineTimeAt, timelineSpanAt } from '../timelineClock.js';
 
 /** The playhead — the same `#preview-video` element every other part of the editor treats as the single source of time. */
 export function getPlayheadTime() {
-  return document.getElementById('preview-video')?.currentTime ?? 0;
+  return getTimelineTime();
 }
 
 function getVideoDuration() {
-  const d = document.getElementById('preview-video')?.duration;
-  return Number.isFinite(d) && d > 0 ? d : (appState.videoDuration || 0);
+  // The TIMELINE's length (the edited video's — src/js/timelineClock.js).
+  const d = getTimelineDuration();
+  return d > 0 ? d : (appState.videoDuration || 0);
 }
 
 /** Keeps a clip from being dragged off either end of the clip's own timeline. */
@@ -114,7 +116,7 @@ export function updateSoundEvent(id, patch, { recordHistory = true } = {}) {
   next[idx] = normalizeSoundEvent({
     ...current,
     ...patch,
-    userModified: current.userModified || (current.source === 'ai' && touchesValue)
+    userModified: current.userModified || ((current.source === 'ai' || current.source === 'motion') && touchesValue)
   });
   writeSoundEvents(next, recordHistory);
   return next[idx];
@@ -178,7 +180,13 @@ export function moveSoundEvent(id, startTime, options) {
  * @returns {object[]} the events placed
  */
 export function addSyllableSounds(soundId, word, count) {
-  const times = syllableTimes(word, count ?? countSyllables(word?.text ?? word?.word));
+  // Spread across the word's SOURCE time, then each mapped to the timeline
+  // (so a sped-up word's syllables stay on its syllables); one whose moment
+  // was trimmed off with a pause goes where the rest of the word resumes.
+  const end = Number.isFinite(word?.end) ? word.end : word?.start;
+  const times = syllableTimes(word, count ?? countSyllables(word?.text ?? word?.word))
+    .map((t) => timelineSpanAt(t, Math.max(t, end))?.start)
+    .filter((t) => t != null);
   if (!times.length) return [];
   const made = times.map((t) => createSoundEvent(soundId, clampToTimeline(t)));
   writeSoundEvents([...getSoundEvents(), ...made], true);
@@ -629,8 +637,13 @@ export function applySemanticEvents(semanticEvents, { force = false } = {}) {
       // deleted one here and does not want it back, or a higher-priority
       // moment on this same pass already sounded it.
       if (!key || dismissed.has(key) || claimed.has(key) || sounded.has(key)) return;
+      // The word's moment is in the ORIGINAL's time; the sound goes where that
+      // moment plays on the timeline (V2.5.0) — and a word in footage that
+      // was cut away gets no sound at all.
+      const at = timelineTimeAt(word.timestamp);
+      if (at == null) return;
       sounded.add(key);
-      generated.push(createSoundEvent(soundId, word.timestamp, {
+      generated.push(createSoundEvent(soundId, at, {
         source: 'ai',
         eventType: moment.type,
         eventKey: key,

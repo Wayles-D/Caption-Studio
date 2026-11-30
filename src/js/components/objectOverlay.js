@@ -12,7 +12,7 @@
  * can never disagree, however the video is placed.
  */
 import { appState, subscribe } from '../state.js';
-import { videoBoxToComposition, videoToComposition, compositionToVideo, screenToComposition, detectionAtScreenPoint } from '../../../shared/objects/coordinates.js';
+import { videoBoxToComposition, videoToComposition, compositionToVideo, screenToComposition, detectionAtScreenPoint, boxContains } from '../../../shared/objects/coordinates.js';
 import { smoothSamples, trackSegments } from '../../../shared/objects/tracking.js';
 import { getSelectedTrack, getTrackedStateAt } from './objectTracking.js';
 import { getSelectedMaskAt, getSelectedSegmentation } from './objectSegmentation.js';
@@ -118,8 +118,19 @@ function build() {
     const found = getDetectionsAt(d.t);
     if (!found) { clearSelectedObject(); return; }
     const hit = detectionAtScreenPoint(found.detections, { x: e.clientX, y: e.clientY }, rect, placement);
-    if (hit) selectObject(hit);
-    else clearSelectedObject();
+    if (!hit) { clearSelectedObject(); return; }
+    // The exact point clicked, in the video, and every other detected box it
+    // falls inside (largest last): the smallest box under a click is usually
+    // the thing meant, but not always — a thin object crossing behind a
+    // person's head (a curtain rail, a mic stand) has a small box that
+    // contains a click on the head. Whoever follows the selection checks
+    // which candidate's MASK actually covers this point (tamSegmentation.js).
+    const point = compositionToVideo(screenToComposition({ x: e.clientX, y: e.clientY }, rect), placement);
+    const others = found.detections
+      .filter((d) => d.id !== hit.id && boxContains(d.box, point))
+      .sort((a, b) => a.box.width * a.box.height - b.box.width * b.box.height)
+      .map((d) => ({ box: { ...d.box }, label: d.label, class: d.class }));
+    selectObject(hit, { point, alternatives: others });
   };
   root.addEventListener('pointerup', (e) => end(e, false));
   root.addEventListener('pointercancel', (e) => end(e, true));

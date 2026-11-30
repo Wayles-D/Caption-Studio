@@ -24,7 +24,12 @@ import { applySemanticEvents } from './js/components/audioTimeline.js';
 import * as audioTimelineApi from './js/components/audioTimeline.js';
 import * as textElementsApi from './js/components/textElements.js';
 import { isTextElementRenderable } from '../shared/textElement.js';
-import { startProjectAutosave, restoreSavedProject, startProjectWithVideo, ensureServerHasProjectFiles } from './js/projectPersistence.js';
+import { startProjectAutosave, openSavedProject, startProjectWithVideo, ensureServerHasProjectFiles, requestPersistentStorage } from './js/projectPersistence.js';
+import { projectIdFromUrl, showProjectInUrl, clearProjectFromUrl, reloadOnBackForward } from './js/projectRoute.js';
+import { useProjectsStore } from './store/projectsStore.js';
+import { AppHome } from './components/home/AppHome.jsx';
+import { PwaPrompts } from './components/PwaPrompts.jsx';
+import { applyCaptionTemplate } from './js/components/captionTemplates.js';
 import * as captionEventsApi from './js/components/captionEvents.js';
 import { Toolbar } from './components/Toolbar.jsx';
 import { SidebarInspector } from './components/SidebarInspector.jsx';
@@ -33,6 +38,10 @@ import { SplashScreen, shouldShowSplash } from './components/SplashScreen.jsx';
 import { PreviewStage } from './components/PreviewStage.jsx';
 import { RightInspector } from './components/RightInspector.jsx';
 import { AudioInspector } from './components/AudioInspector.jsx';
+import { SilencePanel } from './components/SilencePanel.jsx';
+import { SpeedPanel } from './components/SpeedPanel.jsx';
+import { MotionPanel } from './components/MotionPanel.jsx';
+import { TemplatesPanel } from './components/TemplatesPanel.jsx';
 import { WordToolPanel } from './components/WordInspector.jsx';
 import { ToolDock } from './components/ToolDock.jsx';
 import { ExportDialog } from './components/ExportDialog.jsx';
@@ -65,6 +74,8 @@ import { followProxy, swapVideoSourceKeepingPlace, cancelProxyWait } from './js/
 import { TimelinePanel, readStoredTimelineHeight } from './components/TimelinePanel.jsx';
 import { useClickOutside } from './hooks/useClickOutside.js';
 import { useMediaQuery } from './hooks/useMediaQuery.js';
+import { seekTimeline, timelineSpanAt } from './js/timelineClock.js';
+import * as timelineClockApi from './js/timelineClock.js';
 
 const API_BASE_URL = import.meta.env.VITE_API_URL || 'http://localhost:5000';
 
@@ -82,6 +93,11 @@ const API_BASE_URL = import.meta.env.VITE_API_URL || 'http://localhost:5000';
 // RightInspector.RIGHT_INSPECTOR_SECTION_KEYS).
 const MOBILE_TOOLS = [
   {
+    // V2.7.1 — whole caption looks in one click (TemplatesPanel.jsx).
+    key: 'caption-templates', label: 'Templates', group: 'templates', section: 'Captions', title: 'Caption templates',
+    icon: <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" className="w-5 h-5"><rect x="3" y="3" width="7" height="7" rx="1.5" /><rect x="14" y="3" width="7" height="7" rx="1.5" /><rect x="3" y="14" width="7" height="7" rx="1.5" /><path d="M14 17.5h7M17.5 14v7" /></svg>
+  },
+  {
     key: 'typography', label: 'Text', group: 'caption', section: 'Captions', title: 'Caption text',
     icon: <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" className="w-5 h-5"><polyline points="4 7 4 4 20 4 20 7" /><line x1="9" y1="20" x2="15" y2="20" /><line x1="12" y1="4" x2="12" y2="20" /></svg>
   },
@@ -92,6 +108,11 @@ const MOBILE_TOOLS = [
   {
     key: 'animation-mode', label: 'Animate', group: 'caption', section: 'Captions', title: 'Word animation',
     icon: <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinejoin="round" className="w-5 h-5"><polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2" /></svg>
+  },
+  {
+    // V2.6.0 — text motion styles: words that move as they are said (MotionPanel.jsx).
+    key: 'text-motion', label: 'Motion', group: 'motion', section: 'Captions', title: 'Text motion',
+    icon: <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" className="w-5 h-5"><path d="M4 17c2.5 0 3-10 5.5-10S12 17 14.5 17 17 7 20 7" /><path d="M4 21h16" /></svg>
   },
   {
     key: 'caption-animation', label: 'Entrance', group: 'caption', section: 'Captions', title: 'Caption entrance',
@@ -169,6 +190,17 @@ const MOBILE_TOOLS = [
     // uses — see DESKTOP_SIDE_PANEL_TOOL_KEYS.
     key: 'transcript', label: 'Transcript', group: 'video', section: 'Project', title: 'Transcript',
     icon: <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" className="w-5 h-5"><path d="M4 6h16M4 12h10M4 18h7" /></svg>
+  },
+  {
+    // V2.5.0 — silence detection: pauses found in the sound, proposed for
+    // removal, reviewed before anything is cut (SilencePanel.jsx).
+    key: 'silence', label: 'Pauses', group: 'silence', section: 'Project', title: 'Remove pauses',
+    icon: <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" className="w-5 h-5"><path d="M3 10v4M6.5 7v10M10 9v6" /><path d="M14 12h3" strokeDasharray="1 2" /><path d="M20.5 8v8" /></svg>
+  },
+  {
+    // V2.5.0 — the selected part of the video, faster or slower (SpeedPanel.jsx).
+    key: 'speed', label: 'Speed', group: 'speed', section: 'Project', title: 'Speed',
+    icon: <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" className="w-5 h-5"><path d="M4.5 17a8 8 0 1 1 15 0" /><path d="M12 13l4-4" /><circle cx="12" cy="13" r="1" /></svg>
   }
 ];
 
@@ -441,11 +473,16 @@ export function App() {
       const word = e.detail?.word;
       if (!word || !Number.isFinite(word.start)) return;
       const end = Number.isFinite(word.end) ? Math.max(word.end, word.start) : word.start;
-      const video = document.getElementById('preview-video');
-      if (video) video.currentTime = word.start + (end - word.start) / 2;
+      // A word's times are SOURCE times; sounds sit on the TIMELINE. After a
+      // cut, a removed pause, a speed change or a reorder the two differ, so
+      // the word is placed where it plays now (timelineSpanAt — its start
+      // may itself have been trimmed off with a pause). A word cut away
+      // entirely has no place: null falls back to the playhead.
+      const span = timelineSpanAt(word.start, end);
+      if (span) seekTimeline(span.start + (span.end - span.start) / 2);
       setSoundReplaceTargetId(null);
       setSoundAttachTargetId(null);
-      setSoundPlaceAt(word.start);
+      setSoundPlaceAt(span ? span.start : null);
       setSoundPlaceWord(word);
       setSoundLibraryOpen(true);
     };
@@ -456,8 +493,7 @@ export function App() {
   // (so what you hear while choosing is in context) and the ordinary library
   // opens; the pick lands at the interlude's start, LINKED to it.
   const openSoundLibraryAt = useCallback((time, attachToTextElementId = null) => {
-    const video = document.getElementById('preview-video');
-    if (video && Number.isFinite(time)) video.currentTime = time;
+    if (Number.isFinite(time)) seekTimeline(time);
     setSoundReplaceTargetId(null);
     setSoundAttachTargetId(attachToTextElementId);
     setSoundPlaceAt(null);
@@ -657,31 +693,79 @@ export function App() {
       window.__segmentation = segmentationApi;
       window.__tamSegmentation = tamSegmentationApi;
       window.__captionEvents = captionEventsApi;
+      // The timeline clock (V2.5.0): the editor's own instance, so a test reads
+      // the same playhead — stand-in included — the editor does.
+      window.__timelineClock = timelineClockApi;
     }
   }, []);
 
   const [viewState, setViewState] = useState('upload'); // 'upload' | 'processing' | 'video'
+  // THE PROJECTS HOME (V2.8.0) covers the editor whenever no project is
+  // open — decided from the address on the first render, so a reload of an
+  // open project never flashes the home screen.
+  const [homeOpen, setHomeOpen] = useState(() => !projectIdFromUrl());
 
-  // REOPEN THE LAST PROJECT. Everything is saved as it changes (see
+  // OPEN A SAVED PROJECT. Everything is saved as it changes (see
   // src/js/projectPersistence.js) — the document, the original video and any
   // imported audio — so a reload, a closed tab or a crash reopens exactly
-  // where it was. Uploading a new video starts a new project.
+  // where it was, and the projects home can open any of them.
+  const openProject = useCallback(async (id, { fromHome = false } = {}) => {
+    const restored = await openSavedProject(id, { demoVideoUrl: DEFAULT_DEMO_VIDEO_URL });
+    if (!restored) {
+      clearProjectFromUrl();
+      setHomeOpen(true);
+      showToast("That project couldn't be opened — its video is no longer saved on this computer.");
+      return;
+    }
+    if (fromHome) showProjectInUrl(id);
+    setVideoSrc(restored.videoUrl);
+    setViewState('video');
+    setHomeOpen(false);
+    useProjectsStore.getState().loadOpenName();
+    if (!fromHome) showToast(`Reopened ${restored.name}.`);
+    // Reloaded before the editing proxy arrived: pick the wait back up, so
+    // the reload ends on a playable video instead of the original the
+    // browser may not decode (an iPhone's HEVC in Firefox).
+    if (restored.awaitingProxy && restored.baseName) followProxyFor(restored.baseName);
+  }, []);
+
   useEffect(() => {
     startProjectAutosave();
+    reloadOnBackForward();
     // The export renders in the background as the edits settle (V2.3.2).
     startBackgroundRender(API_BASE_URL);
-    let cancelled = false;
-    restoreSavedProject({ demoVideoUrl: DEFAULT_DEMO_VIDEO_URL }).then((restored) => {
-      if (cancelled || !restored) return;
-      setVideoSrc(restored.videoUrl);
-      setViewState('video');
-      showToast(`Reopened your last project${restored.name ? ' — ' + restored.name : ''}.`);
-      // Reloaded before the editing proxy arrived: pick the wait back up, so
-      // the reload ends on a playable video instead of the original the
-      // browser may not decode (an iPhone's HEVC in Firefox).
-      if (restored.awaitingProxy && restored.baseName) followProxyFor(restored.baseName);
-    });
-    return () => { cancelled = true; };
+    const id = projectIdFromUrl();
+    if (id) openProject(id);
+  }, [openProject]);
+
+  // A brand-new project (an upload, the demo) is now the open one: in the
+  // address, named in the toolbar. Asking the browser to keep the library
+  // when the disk runs low is best done here, in answer to a press.
+  // HOW THE NEW PROJECT SHOULD OPEN (V2.8.1): a start tile on the home
+  // ("Remove pauses") or a template picked there, remembered while the video
+  // uploads and applied once its captions exist — the tool open, the
+  // template on every caption. Cleared once used, or by a plain New project.
+  const startIntent = useRef(null);
+  const startNewProject = useCallback((intent = null) => {
+    startIntent.current = intent;
+    videoFileInputRef.current?.click();
+  }, []);
+  const applyStartIntent = useCallback(() => {
+    const intent = startIntent.current;
+    startIntent.current = null;
+    if (!intent) return;
+    if (intent.template) applyCaptionTemplate(intent.template);
+    const tool = intent.template ? 'caption-templates' : intent.tool;
+    if (!tool) return;
+    if (isDesktopRef.current) setDesktopSidePanel(tool);
+    else setMobileActivePanel(tool);
+  }, []);
+
+  const projectCreated = useCallback(({ id, videoSaved }) => {
+    showProjectInUrl(id);
+    useProjectsStore.getState().loadOpenName();
+    requestPersistentStorage();
+    if (!videoSaved) showToast("This computer is running out of space, so this video couldn't be saved for next time. Your edits still work while this page is open.");
   }, []);
   const [processingTitle, setProcessingTitle] = useState('Transcribing Audio...');
   const [videoSrc, setVideoSrc] = useState(undefined);
@@ -782,6 +866,7 @@ export function App() {
     // A new video: the previous one's proxy is no longer wanted.
     cancelProxyWait();
     setPreviewNotice(null);
+    setHomeOpen(false);
 
     updateState({ uploadedFile: file, isProcessing: true }, { recordHistory: false });
     setViewState('processing');
@@ -821,12 +906,12 @@ export function App() {
       // addresses word indices that no longer mean anything.
       captionEventsApi.captureCaptionEventsFromPhrases(data.phrases || [], { force: true });
 
-      // A new project: keep THIS video (for reopening later) in place of the last one's.
-      // Awaited: it CLEARS the files store before saving this video, and the
-      // proxy saved shortly after must not land before that clear.
-      await startProjectWithVideo(data.baseName, file);
+      // A new project in the library, keeping THIS video for reopening later.
+      // Awaited: the proxy saved shortly after must land in this project.
+      projectCreated(await startProjectWithVideo(data.baseName, file));
       setVideoSrc(URL.createObjectURL(file));
       setViewState('video');
+      applyStartIntent();
       // The browser-safe editing proxy, when this video needs one (an
       // iPhone's HEVC, 4K): playing the original until it arrives, then
       // switching to it in place.
@@ -856,10 +941,11 @@ export function App() {
     } catch (err) {
       console.error('Upload Error:', err);
       setViewState('upload');
+      setHomeOpen(true);
       updateState({ isProcessing: false }, { recordHistory: false });
       showToast(`Upload failed: ${describeFetchError(err)}`);
     }
-  }, [showToast, followProxyFor]);
+  }, [showToast, followProxyFor, projectCreated, applyStartIntent]);
 
   const handleDemoVideo = useCallback(() => {
     updateState({
@@ -877,11 +963,12 @@ export function App() {
 
     cancelProxyWait();
     setPreviewNotice(null);
-    startProjectWithVideo('demo', null);
+    startProjectWithVideo('demo', null, { name: 'Demo video', demo: true }).then(projectCreated);
     setVideoSrc(DEFAULT_DEMO_VIDEO_URL);
     setViewState('video');
+    setHomeOpen(false);
     showToast('Loaded demo video.');
-  }, [showToast]);
+  }, [showToast, projectCreated]);
 
   /**
    * THE single render step — POSTs the current canonical editor snapshot
@@ -1096,6 +1183,10 @@ export function App() {
       case 'canvas': return <div className="p-4"><CanvasInspector /></div>;
       case 'objects': return <div className="p-4"><ObjectsInspector /></div>;
       case 'word': return <div className="p-4"><WordToolPanel /></div>;
+      case 'silence': return <div className="p-4"><SilencePanel onNotify={showToast} /></div>;
+      case 'speed': return <div className="p-4"><SpeedPanel /></div>;
+      case 'motion': return <div className="p-4"><MotionPanel /></div>;
+      case 'templates': return <div className="p-4"><TemplatesPanel /></div>;
       default: return <div className="p-4"><RightInspector sectionFilter={tool.key} onRegenerateCaptions={() => triggerRegeneration()} /></div>;
     }
   };
@@ -1112,6 +1203,17 @@ export function App() {
           app mounts and lays out underneath this the whole time it is up,
           so dismissing it reveals a warm editor rather than starting one. */}
       {splashing && <SplashScreen onDone={() => setSplashing(false)} />}
+      <PwaPrompts />
+
+      {homeOpen && (
+        <AppHome
+          ready={!splashing}
+          onNewProject={startNewProject}
+          onFileDropped={(file) => { startIntent.current = null; handleFileSelected(file); }}
+          onOpen={(id) => openProject(id, { fromHome: true })}
+          onDemo={() => handleDemoVideo()}
+        />
+      )}
 
       <input
         type="file"

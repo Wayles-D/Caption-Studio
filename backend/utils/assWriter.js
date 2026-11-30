@@ -198,7 +198,18 @@ function buildKeywordDrivenWordBlock(word, wordText, metadata, baselineOutlineSi
  * uses — rather than the active/inactive/keyword-color logic below, which
  * legacy presets keep using unchanged.
  */
-function buildStaticHighlightText(words, wordTexts, breakIndices, activeIdx, options) {
+/**
+ * A word laid out but not shown: every override block in it ends fully
+ * transparent, so it keeps its exact width (font, size, keyword styling) and
+ * the line never shifts as words appear — the canvas renderer's rule too
+ * (captionGraphics.js layoutLines). Typewriter's not-yet-said words.
+ */
+function hiddenWord(block) {
+  const withTags = block.startsWith('{') ? block : `{}${block}`;
+  return withTags.replace(/\{([^}]*)\}/g, '{$1\\alpha&HFF&}');
+}
+
+function buildStaticHighlightText(words, wordTexts, breakIndices, activeIdx, options, hideFrom = Infinity) {
   const {
     animationMode, popScale, primaryColor, secondaryColor, enableKeywordHighlighting, keywordColor,
     keywordDriven, keywordStyleConfig, activeHighlightEnabled, outlineSize, shadowSize,
@@ -233,7 +244,8 @@ function buildStaticHighlightText(words, wordTexts, breakIndices, activeIdx, opt
         ? (textOpacity ?? 100) * (keywordStyleConfig.opacity ?? 100) / 100
         : (textOpacity ?? 100);
       const wordAlphaHex = opacityToAssAlpha(combinedOpacity);
-      payload += `${lineBreakTag}${prefixSpace}${buildKeywordDrivenWordBlock(word, wordText, metadata, outlineSize || 0, shadowSize || 0, wordAlphaHex)}`;
+      const block = buildKeywordDrivenWordBlock(word, wordText, metadata, outlineSize || 0, shadowSize || 0, wordAlphaHex);
+      payload += `${lineBreakTag}${prefixSpace}${idx >= hideFrom ? hiddenWord(block) : block}`;
       return;
     }
 
@@ -249,7 +261,8 @@ function buildStaticHighlightText(words, wordTexts, breakIndices, activeIdx, opt
     const scaleOpenTag = (isActive && animationMode === 'pop') ? `\\fscx${popScale}\\fscy${popScale}` : '';
     const scaleCloseTag = (isActive && animationMode === 'pop') ? '{\\fscx100\\fscy100}' : '';
 
-    payload += `${lineBreakTag}${prefixSpace}{${colorTags}${styleTags}${scaleOpenTag}}${wordText}${scaleCloseTag}`;
+    const block = `{${colorTags}${styleTags}${scaleOpenTag}}${wordText}${scaleCloseTag}`;
+    payload += `${lineBreakTag}${prefixSpace}${idx >= hideFrom ? hiddenWord(block) : block}`;
   });
 
   return payload;
@@ -393,6 +406,17 @@ function generateRollingStackDialogueEvents(phrase, options) {
  * Used for 'karaoke', 'instant', and 'pop' modes, which are all the same
  * hard-swap highlight behavior in the preview; only the scale tag differs.
  */
+/**
+ * TYPEWRITER (build-up): the first word not yet said at `t` — it and every
+ * word after it are hidden; Infinity (nothing hidden) in every other mode.
+ * A word shows from its start and stays until the caption ends.
+ */
+function firstUnsaid(words, t, animationMode) {
+  if (animationMode !== 'typewriter') return Infinity;
+  const i = words.findIndex((w) => t < w.start - 0.001);
+  return i === -1 ? Infinity : i;
+}
+
 function generateStaticHighlightDialogueEvents(phrase, options) {
   const { textCase, posOverrideTag, enableKeywordHighlighting, keywordTextCase } = options;
   const breakIndices = new Set(phrase.breakAfterIndices || []);
@@ -418,53 +442,11 @@ function generateStaticHighlightDialogueEvents(phrase, options) {
     if (sliceEnd - sliceStart < 0.001) continue; // skip degenerate zero-length slices
 
     const activeIdx = phrase.words.findIndex((w) => sliceStart >= w.start - 0.001 && sliceStart < w.end - 0.001);
-    const text = buildStaticHighlightText(phrase.words, wordTexts, breakIndices, activeIdx, options);
+    const text = buildStaticHighlightText(phrase.words, wordTexts, breakIndices, activeIdx, options, firstUnsaid(phrase.words, sliceStart, options.animationMode));
     events.push(`Dialogue: 0,${formatASSTimestamp(sliceStart)},${formatASSTimestamp(sliceEnd)},Default,,0,0,0,,${posOverrideTag || ''}${text}`);
   }
 
   return events.join('\n');
-}
-
-/**
- * Generates a single karaoke-tagged Dialogue event where future words remain
- * hidden until spoken. Distinct from the other modes by design: this is the
- * only mode where words are deliberately revealed/hidden over time.
- */
-function generateTypewriterDialogueLine(phrase, options) {
-  const { textCase, posOverrideTag, enableKeywordHighlighting, keywordTextCase } = options;
-  const breakIndices = new Set(phrase.breakAfterIndices || []);
-
-  const startStr = formatASSTimestamp(phrase.start);
-  const endStr = formatASSTimestamp(phrase.end);
-
-  let textPayload = buildShadowOverrideTag(options);
-  let lastTime = phrase.start;
-
-  phrase.words.forEach((w, idx) => {
-    const delay = Math.max(0, Math.round((w.start - lastTime) * 100));
-    const duration = Math.max(1, Math.round((w.end - w.start) * 100));
-
-    const caseForWord = resolveWordTextCase(!!w.isKeyword, enableKeywordHighlighting, textCase, keywordTextCase);
-    const wordText = applyCaseTransform((w.word || w.text || '').trim(), caseForWord, w.sentenceStart ?? idx === 0);
-
-    const isFirstWord = idx === 0;
-    const isLineBreak = breakIndices.has(idx - 1);
-    const prefixSpace = (isFirstWord || isLineBreak) ? '' : ' ';
-    const lineBreakTag = isLineBreak ? '\\N' : '';
-    // Typewriter has no existing active/inactive color swap in ASS, so keywords
-    // only get bold/italic styling here (no dedicated keyword color), keeping
-    // this mode self-consistent with its own current rendering model.
-    const styleTags = toKeywordStyleTags(w, enableKeywordHighlighting);
-
-    if (delay > 0) {
-      textPayload += `${lineBreakTag}{\\alpha&HFF&\\k${delay}}`;
-    }
-    textPayload += `${prefixSpace}{\\alpha&H00&\\kf${duration}${styleTags}}${wordText}`;
-
-    lastTime = w.end;
-  });
-
-  return `Dialogue: 0,${startStr},${endStr},Default,,0,0,0,,${posOverrideTag || ''}${textPayload}`;
 }
 
 /**
@@ -475,7 +457,8 @@ function generateTypewriterDialogueLine(phrase, options) {
  *  - 'karaoke'/'instant': Full phrase always visible; only the current word
  *    shows the active color, everything else shows the inactive color.
  *  - 'pop': Same hard-swap coloring as karaoke, plus the active word scales up.
- *  - 'typewriter': Future words hidden until spoken (intentionally distinct).
+ *  - 'typewriter': karaoke's events, with each word hidden (but laid out)
+ *    until it is said; it then stays until the caption ends.
  *
  * @param {object} phrase - Unified phrase containing start, end, text, words array, and breakAfterIndices.
  * @param {object|string} options - Style options or textCase string.
@@ -531,10 +514,6 @@ export function generateASSDialogueLine(phrase, options = {}) {
 
   if (captionMode === 'rolling-stack') {
     return generateRollingStackDialogueEvents(phrase, resolvedOptions);
-  }
-
-  if (animationMode === 'typewriter') {
-    return generateTypewriterDialogueLine(phrase, resolvedOptions);
   }
 
   return generateStaticHighlightDialogueEvents(phrase, resolvedOptions);
@@ -597,7 +576,7 @@ export function generateUnifiedShadowASSHeader(resolvedStyle = {}) {
  * silhouette of the whole phrase for its entire on-screen duration, not a
  * per-word-timed highlight like the real caption track.
  */
-function buildFlatPhraseText(phrase, textCase, enableKeywordHighlighting, keywordTextCase) {
+function buildFlatPhraseText(phrase, textCase, enableKeywordHighlighting, keywordTextCase, hideFrom = Infinity) {
   const breakIndices = new Set(phrase.breakAfterIndices || []);
   return phrase.words.map((w, idx) => {
     const raw = (w.word || w.text || '').trim();
@@ -607,7 +586,7 @@ function buildFlatPhraseText(phrase, textCase, enableKeywordHighlighting, keywor
     const isFirstWord = idx === 0;
     const prefixSpace = (isFirstWord || isLineBreak) ? '' : ' ';
     const lineBreakTag = isLineBreak ? '\\N' : '';
-    return `${lineBreakTag}${prefixSpace}${wordText}`;
+    return `${lineBreakTag}${prefixSpace}${idx >= hideFrom ? hiddenWord(wordText) : wordText}`;
   }).join('');
 }
 
@@ -623,8 +602,17 @@ function buildFlatPhraseText(phrase, textCase, enableKeywordHighlighting, keywor
 export function generateUnifiedShadowDialogueLine(phrase, options = {}) {
   const textCase = options.textCase || 'uppercase';
   const posOverrideTag = options.posOverrideTag || '';
-  const text = buildFlatPhraseText(phrase, textCase, options.enableKeywordHighlighting, options.keywordTextCase || null);
-  return `Dialogue: 0,${formatASSTimestamp(phrase.start)},${formatASSTimestamp(phrase.end)},Shadow,,0,0,0,,${posOverrideTag}${text}`;
+  // Typewriter: the silhouette builds up with the words — one event per word
+  // that appears, the ones not yet said laid out but transparent.
+  const steps = options.animationMode === 'typewriter'
+    ? [...new Set([phrase.start, ...phrase.words.map((w) => Math.max(phrase.start, Math.min(phrase.end, w.start)))])].sort((x, y) => x - y)
+    : [phrase.start];
+  return steps.map((t, i) => {
+    const until = i + 1 < steps.length ? steps[i + 1] : phrase.end;
+    if (until - t < 0.001) return null;
+    const text = buildFlatPhraseText(phrase, textCase, options.enableKeywordHighlighting, options.keywordTextCase || null, firstUnsaid(phrase.words, t, options.animationMode));
+    return `Dialogue: 0,${formatASSTimestamp(t)},${formatASSTimestamp(until)},Shadow,,0,0,0,,${posOverrideTag}${text}`;
+  }).filter(Boolean).join('\n');
 }
 
 /**

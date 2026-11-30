@@ -55,7 +55,10 @@ import {
 } from './captionConfig.js';
 import { resolveFontFace } from './fontRegistry.js';
 import { chunkRawText } from './rollingStack.js';
-import { motionsFromParams, motionsFromWordOverride, evaluateMotions } from './motion/motion.js';
+import { motionsFromParams, motionsFromWordOverride, evaluateMotions, isIdentityDelta, combineMotionDeltas } from './motion/motion.js';
+import { evaluateTextMotion, textMotionShowsEarly, textMotionHasLetters, evaluateTextMotionLetters, hasTextMotion, evaluateTextMotionExtras } from './motion/textMotion.js';
+import { hasKeywordMark, keywordMarkIsBehind, keywordMarkProgress, drawKeywordMark } from './motion/keywordMarks.js';
+import { isEmphasisLayout, emphasisScale, emphasisState, scaleFontString, isHierarchyLayout, hierarchyHeroScale, hierarchyHero, hierarchyProgress, hierarchyAlign, HIERARCHY_SMALL } from './emphasisLayout.js';
 
 /**
  * Applies a motion delta (shared/motion) to `ctx`, around the object's own
@@ -379,7 +382,8 @@ function resolveGeometry(cssConfig, params, canvasWidth, canvasHeight, cssPixelW
   //   textMaxWidth  — wrap width, % of frame width
   //   lineHeight    — line box as a multiple of the font size
   //   letterSpacing — authored px between glyphs (scaled like every authored px)
-  //   textAlign     — 'left' | 'center' | 'right' within the block
+  //   textAlign     — 'left' | 'center' | 'right' | 'justify' within the block
+  //                   (captions: the Position tool's Alignment, V2.5.1)
   //
   // textMaxWidth is the TEXT's own width — the caption overlay's side padding
   // is not taken off it again. (It used to be, which left a "90%" card
@@ -394,7 +398,7 @@ function resolveGeometry(cssConfig, params, canvasWidth, canvasHeight, cssPixelW
     ? lineHeightMultiple
     : (parseFloat(profile.lineSpacing) || 1.25));
   const letterSpacingPx = (Number(params.letterSpacing) || 0) * pxScale;
-  const textAlign = params.textAlign === 'left' || params.textAlign === 'right' ? params.textAlign : 'center';
+  const textAlign = ['left', 'right', 'justify'].includes(params.textAlign) ? params.textAlign : 'center';
 
   const shadowMode = resolveShadowMode(params);
   const shadowParams = resolveShadowOutlineParams(params, profile, false);
@@ -560,7 +564,8 @@ function resolveWordDrawSpec(word, drawCtx) {
   let scale = 1;
 
   if (mode === 'typewriter') {
-    if (!isWordActive && !isPastWord) {
+    // A motion style may show a word early, faint (textMotion.js's 'early').
+    if (!isWordActive && !isPastWord && !textMotionShowsEarly(params.textMotion, word)) {
       visible = false;
     } else {
       color = isWordActive ? activeHighlight : inactiveColor;
@@ -741,7 +746,9 @@ function computeSentenceLines(ctx, { activePhrase, currentTime, cssConfig, param
       return applyWordStyleOverride({
         originalIndex: idx,
         text,
-        visible: true,
+        // Typewriter (build-up): a word shows from when it is said and stays
+        // — the same rule resolveWordDrawSpec applies to the other looks.
+        visible: !(mode === 'typewriter' && currentTime < w.start && !textMotionShowsEarly(params.textMotion, w)),
         color: applyOpacityToColor(metadata.colorHex, opacity),
         scale: 1,
         ownFontSizePx,
@@ -801,40 +808,175 @@ function computeSentenceLines(ctx, { activePhrase, currentTime, cssConfig, param
   ctx.textBaseline = 'alphabetic';
   ctx.lineJoin = 'round';
   applyLetterSpacing(ctx, letterSpacingPx);
-  const lines = layoutLines(ctx, wordUnits, { maxWidthPx: wrapWidthPx, wordSpacingPx, breakAfterIndices, letterSpacingPx });
-  if (!lines.length) return null;
 
-  const totalHeight = lines.length * lineHeightPx;
-  const blockTop = yEdge === 'top' ? anchorY : yEdge === 'center' ? anchorY - totalHeight / 2 : anchorY - totalHeight;
-  const blockWidth = Math.max(...lines.map((l) => l.width));
+  // Lays `units` out into lines with these manual breaks and places every
+  // word — its rect, centre and baseline. `tallOf(word)`: how many times the
+  // usual line height a word needs (an emphasised keyword's line is as tall
+  // as the keyword is); a line takes its tallest word's.
+  const place = (units, breaks, tallOf = () => 1) => {
+    const lines = layoutLines(ctx, units, { maxWidthPx: wrapWidthPx, wordSpacingPx, breakAfterIndices: breaks, letterSpacingPx });
+    if (!lines.length) return null;
+    const heights = lines.map((line) => lineHeightPx * Math.max(1, ...line.words.map((w) => tallOf(w))));
+    const totalHeight = heights.reduce((sum, h) => sum + h, 0);
+    const blockTop = yEdge === 'top' ? anchorY : yEdge === 'center' ? anchorY - totalHeight / 2 : anchorY - totalHeight;
+    const blockWidth = Math.max(...lines.map((l) => l.width));
 
-  // Resolve each word's own top-left rect + baseline within the block, in
-  // the SAME pre-rotation local coordinate space the block's own box is
-  // reported in (see measureSentenceFrame) — this is the one place that walk
-  // is done; renderResolvedFrame's paint loop and measureSentenceFrame's
-  // per-word hit-test rects both read it back off `line.words[i]` instead of
-  // recomputing the cursor walk a second time.
-  lines.forEach((line, lineIdx) => {
-    const lineTop = blockTop + lineIdx * lineHeightPx;
-    const baselineY = lineTop + lineHeightPx * 0.8;
-    // Lines are aligned WITHIN the block, and the block stays centred on the
-    // anchor — so a left-aligned block still sits where it was placed, and its
-    // box (and rotation pivot) is unchanged by the alignment.
-    let cursorX = textAlign === 'left' ? anchorX - blockWidth / 2
-      : textAlign === 'right' ? anchorX + blockWidth / 2 - line.width
-      : anchorX - line.width / 2;
-    line.words.forEach((word) => {
-      word.x = cursorX;
-      word.y = lineTop;
-      word.height = lineHeightPx;
-      word.centerX = cursorX + word.width / 2;
-      word.centerY = lineTop + lineHeightPx / 2;
-      word.baselineY = baselineY;
-      cursorX += word.width + wordSpacingPx;
+    // Resolve each word's own top-left rect + baseline within the block, in
+    // the SAME pre-rotation local coordinate space the block's own box is
+    // reported in (see measureSentenceFrame) — this is the one place that walk
+    // is done; renderResolvedFrame's paint loop and measureSentenceFrame's
+    // per-word hit-test rects both read it back off `line.words[i]` instead of
+    // recomputing the cursor walk a second time.
+    let lineTop = blockTop;
+    lines.forEach((line, lineIdx) => {
+      const height = heights[lineIdx];
+      const baselineY = lineTop + height * 0.8;
+      // Lines are aligned WITHIN the block, and the block stays centred on the
+      // anchor — so a left-aligned block still sits where it was placed, and its
+      // box (and rotation pivot) is unchanged by the alignment.
+      // Justify: every line but the last spreads its gaps to the block's full
+      // width (the last, like a paragraph's, sits on the left).
+      const justified = textAlign === 'justify' && lineIdx < lines.length - 1 && line.words.length > 1;
+      const gap = justified ? wordSpacingPx + (blockWidth - line.width) / (line.words.length - 1) : wordSpacingPx;
+      let cursorX = textAlign === 'left' || textAlign === 'justify' ? anchorX - blockWidth / 2
+        : textAlign === 'right' ? anchorX + blockWidth / 2 - line.width
+        : anchorX - line.width / 2;
+      line.words.forEach((word) => {
+        word.x = cursorX;
+        word.y = lineTop;
+        word.height = height;
+        word.centerX = cursorX + word.width / 2;
+        word.centerY = lineTop + height / 2;
+        word.baselineY = baselineY;
+        cursorX += word.width + gap;
+      });
+      lineTop += height;
     });
-  });
 
-  return { lines, lineHeightPx, totalHeight, blockTop, blockWidth, centerX: anchorX, centerY: blockTop + totalHeight / 2 };
+    return { lines, lineHeightPx, totalHeight, blockTop, blockWidth, centerX: anchorX, centerY: blockTop + totalHeight / 2 };
+  };
+
+  // HIERARCHY LAYOUT (V2.7.1, shared/emphasisLayout.js): the caption's first
+  // keyword (the hero) huge in the middle; the words before it small on lines
+  // aligned to its LEFT edge, the words after it small on lines aligned to its
+  // RIGHT edge, stacked tight. While the hero is being said (Grow when said)
+  // the plain line and the hierarchy are both laid out and every word moves,
+  // and scales, from one to the other.
+  const hero = isHierarchyLayout(params) ? hierarchyHero(activePhrase) : -1;
+  if (hero >= 0) {
+    const progress = hierarchyProgress(params, activePhrase, currentTime);
+    if (progress <= 0) return place(wordUnits, breakAfterIndices);
+    const small = HIERARCHY_SMALL;
+    setCanvasFont(ctx, wordUnits[hero].font);
+    const heroBaseWidth = (ctx.measureText(wordUnits[hero].text).width - letterSpacingPx) * (wordUnits[hero].layoutScale || 1);
+    const heroScale = Math.max(1, Math.min(hierarchyHeroScale(params), (wrapWidthPx * 0.98) / Math.max(1, heroBaseWidth)));
+    const sized = wordUnits.map((unit, idx) => {
+      const k = idx === hero ? heroScale : small;
+      return { ...unit, font: scaleFontString(unit.font, k), ownFontSizePx: (unit.ownFontSizePx ?? fontSizePx) * k, emphasisScale: k };
+    });
+    const none = new Set();
+    const [heroLine] = layoutLines(ctx, [sized[hero]], { maxWidthPx: Infinity, wordSpacingPx, breakAfterIndices: none, letterSpacingPx });
+    // The small lines wrap no wider than the hero (or half the frame, for a short hero).
+    const groupWidth = Math.max(heroLine.width, wrapWidthPx * 0.55);
+    const smallLines = (units) => (units.length ? layoutLines(ctx, units, { maxWidthPx: groupWidth, wordSpacingPx: wordSpacingPx * small, breakAfterIndices: none, letterSpacingPx }) : []);
+    const rows = [
+      ...smallLines(sized.slice(0, hero)).map((line) => ({ line, height: lineHeightPx * small * 0.95, align: hierarchyAlign(params, 'lead'), gap: wordSpacingPx * small })),
+      { line: heroLine, height: lineHeightPx * heroScale * 0.8, align: 'center', gap: wordSpacingPx },
+      ...smallLines(sized.slice(hero + 1)).map((line) => ({ line, height: lineHeightPx * small * 0.95, align: hierarchyAlign(params, 'trail'), gap: wordSpacingPx * small }))
+    ];
+    const totalHeight = rows.reduce((sum, r) => sum + r.height, 0);
+    const blockTop = yEdge === 'top' ? anchorY : yEdge === 'center' ? anchorY - totalHeight / 2 : anchorY - totalHeight;
+    const heroLeft = anchorX - heroLine.width / 2;
+    const heroRight = anchorX + heroLine.width / 2;
+    let top = blockTop;
+    rows.forEach(({ line, height, align, gap }) => {
+      // A small line no wider than the hero hugs its chosen edge (or its
+      // centre); a wider one is centred.
+      let cursorX = line.width > heroLine.width ? anchorX - line.width / 2
+        : align === 'left' ? heroLeft : align === 'right' ? heroRight - line.width : anchorX - line.width / 2;
+      line.words.forEach((word) => {
+        word.x = cursorX;
+        word.y = top;
+        word.height = height;
+        word.centerX = cursorX + word.width / 2;
+        word.centerY = top + height / 2;
+        word.baselineY = top + height * 0.8;
+        cursorX += word.width + gap;
+      });
+      top += height;
+    });
+    const lines = rows.map((r) => r.line);
+    const blockWidth = Math.max(...lines.map((l) => l.width));
+    const hierarchy = { lines, lineHeightPx, totalHeight, blockTop, blockWidth, centerX: anchorX, centerY: blockTop + totalHeight / 2 };
+    if (progress >= 1) return hierarchy;
+    // Forming: each word from its place in the plain line, at its plain size.
+    const plain = place(wordUnits.map((u) => ({ ...u })), breakAfterIndices);
+    if (!plain) return hierarchy;
+    const was = new Map(plain.lines.flatMap((l) => l.words).map((w) => [w.originalIndex, w]));
+    hierarchy.lines.forEach((line) => line.words.forEach((word) => {
+      const from = was.get(word.originalIndex);
+      if (!from) return;
+      const dx = (from.centerX - word.centerX) * (1 - progress);
+      const dy = (from.centerY - word.centerY) * (1 - progress);
+      word.x += dx;
+      word.centerX += dx;
+      word.y += dy;
+      word.centerY += dy;
+      word.baselineY += dy;
+      word.reflowScale = 1 / word.emphasisScale + (1 - 1 / word.emphasisScale) * progress;
+    }));
+    return hierarchy;
+  }
+
+  if (!isEmphasisLayout(params) || !activePhrase.words.some((w) => w.isKeyword)) return place(wordUnits, breakAfterIndices);
+
+  // EMPHASIS LAYOUT (V2.6.8, shared/emphasisLayout.js): each keyword that has
+  // grown sits on its own line, bigger — but never wider than the frame — and
+  // the other words stack in lines above and below. While a keyword grows
+  // (Grow when said), the caption is laid out both before and after it, and
+  // every word moves between the two; the keyword itself scales up from its
+  // in-line size (reflowScale, applied around its centre when painted).
+  const size = emphasisScale(params);
+  const scaleOf = new Map();
+  wordUnits.forEach((unit, idx) => {
+    if (!activePhrase.words[idx]?.isKeyword) return;
+    setCanvasFont(ctx, unit.font);
+    const width = (ctx.measureText(unit.text).width - letterSpacingPx) * (unit.layoutScale || 1);
+    scaleOf.set(idx, Math.max(1, Math.min(size, (wrapWidthPx * 0.98) / Math.max(1, width))));
+  });
+  const layoutWith = (grownSet) => {
+    const breaks = new Set(breakAfterIndices);
+    const units = wordUnits.map((unit, idx) => {
+      if (!grownSet.has(idx)) return { ...unit };
+      const k = scaleOf.get(idx);
+      if (idx > 0) breaks.add(idx - 1);
+      breaks.add(idx);
+      return { ...unit, font: scaleFontString(unit.font, k), ownFontSizePx: (unit.ownFontSizePx ?? fontSizePx) * k, emphasisScale: k };
+    });
+    return place(units, breaks, (w) => w.emphasisScale || 1);
+  };
+  const { grown, growing } = emphasisState(params, activePhrase, currentTime);
+  const current = layoutWith(grown);
+  if (!current || !growing) return current;
+  const before = new Set(grown);
+  before.delete(growing.index);
+  const previous = layoutWith(before);
+  if (!previous) return current;
+  const was = new Map(previous.lines.flatMap((l) => l.words).map((w) => [w.originalIndex, w]));
+  const t = growing.progress;
+  current.lines.forEach((line) => line.words.forEach((word) => {
+    const from = was.get(word.originalIndex);
+    if (!from) return;
+    const dx = (from.centerX - word.centerX) * (1 - t);
+    const dy = (from.centerY - word.centerY) * (1 - t);
+    word.x += dx;
+    word.centerX += dx;
+    word.y += dy;
+    word.centerY += dy;
+    word.baselineY += dy;
+    if (word.originalIndex === growing.index) word.reflowScale = 1 / word.emphasisScale + (1 - 1 / word.emphasisScale) * t;
+  }));
+  return current;
 }
 
 /**
@@ -932,6 +1074,37 @@ function paintSentenceComposite(targetCtx, { lines, centerX, centerY, computed, 
         }
       }
 
+      // TEXT MOTION (V2.6.0, the Motion tool): the caption's style moves each
+      // word — timed by when it is said — unless the word has an animation of
+      // its own (set above, which wins). Around the word's own centre, after
+      // layout, so no other word ever moves; blur is in font sizes.
+      // Its exit and loop (V2.6.2) combine with whatever entrance style it has.
+      const styled = hasTextMotion(params) && sourceWord && !(rawOverride?.animationType && rawOverride.animationType !== 'none');
+      const textMotion = styled
+        ? combineMotionDeltas(
+          evaluateTextMotion(params.textMotion, sourceWord, word.originalIndex, activePhrase, currentTime),
+          evaluateTextMotionExtras(params.textMotionExit, params.textMotionLoop, sourceWord, word.originalIndex, activePhrase, currentTime)
+        )
+        : null;
+      const moving = textMotion && !isIdentityDelta(textMotion);
+      if (moving) {
+        if (textMotion.opacity <= 0) { if (override) targetCtx.restore(); return; }
+        targetCtx.save();
+        applyMotionTransform(targetCtx, textMotion, word.centerX, word.centerY, fontSizePx);
+        targetCtx.globalAlpha *= Math.min(1, textMotion.opacity);
+        if (textMotion.blur > 0) targetCtx.filter = `blur(${(textMotion.blur * fontSizePx).toFixed(2)}px)`;
+      }
+
+      // A keyword growing onto its own line (Emphasis layout) is drawn at its
+      // final size, scaled about its centre from its in-line size.
+      const reflowing = word.reflowScale && word.reflowScale !== 1;
+      if (reflowing) {
+        targetCtx.save();
+        targetCtx.translate(word.centerX, word.centerY);
+        targetCtx.scale(word.reflowScale, word.reflowScale);
+        targetCtx.translate(-word.centerX, -word.centerY);
+      }
+
       // A keyword-driven word carries its own outline/shadow/fontSize (see
       // computeSentenceLines's keywordDriven branch) whenever it opts into
       // the keyword tier's "soft emphasis" (shadowByDefault/outlineByDefault
@@ -941,7 +1114,7 @@ function paintSentenceComposite(targetCtx, { lines, centerX, centerY, computed, 
       // Centred text with letter spacing is drawn with a trailing gap after
       // its last glyph; shifting by half of it centres the visible glyphs on
       // the word's own centre (a no-op without letter spacing).
-      paintText(targetCtx, word.text, word.centerX + (letterSpacingPx * (word.scale || 1)) / 2, word.baselineY, {
+      const textStyle = {
         font: word.font,
         color: word.color,
         scale: word.scale,
@@ -961,13 +1134,61 @@ function paintSentenceComposite(targetCtx, { lines, centerX, centerY, computed, 
         shadowOffsetXPx: word.shadowOffsetXPx ?? shadowOffsetXPx,
         shadowOffsetYPx: word.shadowOffsetYPx ?? shadowOffsetYPx,
         shadowColor: word.shadowColor ?? shadowColor
-      });
+      };
 
+      // LETTER BY LETTER (V2.6.1): while a letter style is moving this word,
+      // each letter is drawn on its own, at exactly the place it has in the
+      // whole word, with its own motion; at rest the word is drawn whole.
+      const letters = styled && (word.scale || 1) === 1 && textMotionHasLetters(params.textMotion)
+        ? evaluateTextMotionLetters(params.textMotion, sourceWord, word.originalIndex, activePhrase, currentTime, word.text)
+        : null;
+      // KEYWORD MARKS (V2.6.4): a keyword's underline / circle / box / arrow
+      // draws itself on as the word is said — inside the word's own transform,
+      // so it moves with it; a highlighter goes behind the text, the rest over.
+      const mark = hasKeywordMark(params) && sourceWord?.isKeyword
+        ? { box: { x: word.x, y: word.y, width: word.width, height: word.height }, baselineY: word.baselineY, fontSizePx: word.ownFontSizePx ?? fontSizePx, seed: `mark-${sourceWord.wordIndex}`, progress: keywordMarkProgress(sourceWord, currentTime) }
+        : null;
+      if (mark && keywordMarkIsBehind(params)) drawKeywordMark(targetCtx, params, mark);
+      if (letters?.active) paintLetters(targetCtx, word, letters.letters, textStyle, fontSizePx);
+      else paintText(targetCtx, word.text, word.centerX + (letterSpacingPx * (word.scale || 1)) / 2, word.baselineY, textStyle);
+      if (mark && !keywordMarkIsBehind(params)) drawKeywordMark(targetCtx, params, mark);
+
+      if (reflowing) targetCtx.restore();
+      if (moving) targetCtx.restore();
       if (override) targetCtx.restore();
     });
   });
 
   targetCtx.restore();
+}
+
+/**
+ * A word drawn letter by letter (V2.6.1, letter text motion styles). Each
+ * letter sits where it does in the whole word — its left edge is the width
+ * of the word up to it, measured with the word's own font and letter
+ * spacing, so kerning and spacing match the word drawn whole — and moves by
+ * its own delta about its own centre (offsets and blur in font sizes). A
+ * letter may be drawn as another glyph (Decode's scrambling).
+ */
+function paintLetters(ctx, word, letters, textStyle, unitPx) {
+  const chars = Array.from(word.text);
+  ctx.save();
+  setCanvasFont(ctx, word.font);
+  const lefts = chars.map((_, i) => word.x + ctx.measureText(chars.slice(0, i).join('')).width);
+  ctx.restore();
+  chars.forEach((char, i) => {
+    const { delta, glyph } = letters[i] || {};
+    if (!delta || delta.opacity <= 0 || !char.trim()) return;
+    const left = lefts[i];
+    const right = i + 1 < chars.length ? lefts[i + 1] : word.x + word.width;
+    const pivotX = (left + right) / 2;
+    ctx.save();
+    applyMotionTransform(ctx, delta, pivotX, word.centerY, unitPx);
+    ctx.globalAlpha *= Math.min(1, delta.opacity);
+    if (delta.blur > 0) ctx.filter = `blur(${(delta.blur * unitPx).toFixed(2)}px)`;
+    paintText(ctx, glyph ?? char, left, word.baselineY, { ...textStyle, textAlign: 'left', underline: false });
+    ctx.restore();
+  });
 }
 
 function renderResolvedFrame(ctx, { canvasWidth, canvasHeight, activePhrase, currentTime, cssConfig, params, geometry, createOffscreenCanvas, clearCanvas = true }) {

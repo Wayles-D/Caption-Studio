@@ -18,6 +18,7 @@ import { OBJECT_EFFECT_TYPES, OBJECT_EFFECT_LABELS } from '../../shared/objects/
 import { BACKGROUND_MODES, BACKGROUND_MODE_LABELS, MAX_EXPAND, MAX_FEATHER } from '../../shared/objects/subject.js';
 import * as imageLayers from '../js/components/imageLayers.js';
 import { SELECT, Slider as SharedSlider, Toggle, ColorRow, TimeField } from './LayerInspectorControls.jsx';
+import { getSourceTime, seekSource } from '../js/timelineClock.js';
 
 const EFFECT_API = { get: effects.getObjectEffect, update: effects.updateObjectEffect };
 const Slider = (props) => <SharedSlider api={EFFECT_API} {...props} />;
@@ -194,7 +195,7 @@ function EffectEditor({ effect }) {
           {roundness}
         </>
       )}
-      <Slider id="object-effect-fade" layerId={id} label="Fade in / out" value={effect.fade} min={0} max={1} step={0.05} format={(v) => `${v.toFixed(2)}s`} onLive={(v, o) => effects.updateObjectEffect(id, { fade: v }, o)} />
+      <Slider id="object-effect-fade" layerId={id} label="Fade in / out" value={effect.fade} min={0} max={1} step={0.05} format={(v) => `${v.toFixed(2)}s`} onLive={(v, o) => effects.updateObjectEffect(id, { fade: v, fadeIn: v, fadeOut: v }, o)} />
       <button type="button" id="object-effect-delete" className={BTN} onClick={() => effects.removeObjectEffect(id)}>Delete effect</button>
     </div>
   );
@@ -381,7 +382,8 @@ export function ObjectsInspector() {
   const status = appState.objectStatus || {};
   const set = objects.getDetectionSet();
   const source = objects.getDetectionSource();
-  const t = document.getElementById('preview-video')?.currentTime ?? 0;
+  // Detections belong to frames of the original (source time).
+  const t = getSourceTime();
   const here = objects.getDetectionsAt(t);
   const names = here ? objects.displayNames(here.detections) : new Map();
   const selected = objects.getSelectedObject();
@@ -393,7 +395,7 @@ export function ObjectsInspector() {
     const v = document.getElementById('preview-video');
     if (!v) return;
     v.pause();
-    v.currentTime = time;
+    seekSource(time);
   };
 
   return (

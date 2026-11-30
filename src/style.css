@@ -320,6 +320,22 @@ body.light-theme .phone-frame.is-playing {
   object-fit: cover;
 }
 
+/* The stand-in over each cut (src/js/cutPlayback.js). It copies
+   #preview-video's inline placement while it is shown; this is the default
+   that matches #preview-video filling the stage. */
+#preview-video-standby {
+  position: absolute;
+  top: 0; left: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  visibility: hidden;
+  pointer-events: none;
+}
+#preview-video-standby.is-standing-in {
+  visibility: visible;
+}
+
 .subtitles-overlay {
   position: absolute;
   left: 0; right: 0; bottom: 15%;
@@ -2863,10 +2879,41 @@ body.light-theme .phone-frame.is-playing {
 .bhynd-sheet-in { animation: bhynd-sheet-in 260ms var(--ease-out); }
 .bhynd-pop { animation: bhynd-pop 160ms var(--ease-out); transform-origin: top right; }
 
+/* The projects home (V2.8.0): cards rise in one after another as the intro
+   fades. `both` holds the first frame through each card's delay. */
+@keyframes bhynd-card-in {
+  from { opacity: 0; transform: translateY(14px) scale(0.985); }
+  to { opacity: 1; transform: none; }
+}
+.bhynd-card-in { animation: bhynd-card-in 520ms var(--ease-out) both; }
+
+/* THE APP HOME (V2.8.1, src/components/home/AppHome.jsx). It follows the
+   theme like the rest of the app; these are only its live tiles' motions. */
+@keyframes bhynd-home-rise { from { opacity: 0; transform: translateY(10px); } to { opacity: 1; transform: none; } }
+@keyframes bhynd-home-word { from { opacity: 0; transform: translateY(0.35em); filter: blur(4px); } to { opacity: 1; transform: none; filter: none; } }
+@keyframes bhynd-home-slide-behind { from { transform: translateX(14%); } to { transform: translateX(-14%); } }
+@keyframes bhynd-home-close { from { flex-grow: 1; opacity: 1; } to { flex-grow: 0.0001; opacity: 0; } }
+.bhynd-home-rise { animation: bhynd-home-rise 560ms cubic-bezier(0.2, 0.7, 0.2, 1) both; }
+.bhynd-home-word { display: inline-block; animation: bhynd-home-word 460ms cubic-bezier(0.2, 0.7, 0.2, 1) both; }
+.bhynd-home-behind { animation: bhynd-home-slide-behind 12s ease-in-out infinite alternate; }
+.bhynd-home-close { animation: bhynd-home-close 700ms cubic-bezier(0.6, 0, 0.2, 1) both; }
+
+/* The live mark (BrandMark.jsx's LiveMark): panes drifting out of step, the playhead scrubbing across them. */
+@keyframes bhynd-live-pane { 0%, 100% { transform: translate(0, 0); } 50% { transform: translate(-10px, 6px); } }
+@keyframes bhynd-live-scrub { 0%, 100% { transform: translateX(-70px); } 50% { transform: translateX(56px); } }
+.bhynd-live-pane { transform-box: fill-box; animation: bhynd-live-pane 6s ease-in-out infinite; }
+.bhynd-live-pane-2 { animation-delay: -1.2s; animation-duration: 6.6s; }
+.bhynd-live-pane-3 { animation-delay: -2.4s; animation-duration: 7.2s; }
+.bhynd-live-playhead { animation: bhynd-live-scrub 5s cubic-bezier(0.45, 0, 0.55, 1) infinite; }
+
 @media (prefers-reduced-motion: reduce) {
   .bhynd-panel-in,
   .bhynd-sheet-in,
-  .bhynd-pop { animation: none; }
+  .bhynd-pop,
+  .bhynd-card-in,
+  .bhynd-home-rise, .bhynd-home-word, .bhynd-home-behind,
+  .bhynd-live-pane, .bhynd-live-playhead { animation: none; }
+  .bhynd-home-close { animation-duration: 1ms; }
   .phone-frame,
   .bhynd-dock-btn svg { transition: none; }
   .bhynd-dock-btn { animation: none; }
@@ -3626,4 +3673,132 @@ body.light-theme { color-scheme: light; }
 .timeline-lane-gutter,
 .timeline-audio-lane .timeline-lane-gutter {
   z-index: 8;
+}
+
+/* A deleted piece of the video left as a gap (V2.5.0, src/js/cutPlayback.js):
+   the players run on underneath, black — the video's own box, as the export
+   renders it. */
+#state-video.is-blank #preview-video,
+#state-video.is-blank #preview-video-standby {
+  filter: brightness(0);
+}
+
+/* THE VIDEO'S PIECES (V2.5.0, timelinePanel.js's syncVideoPieces): one box
+   per piece of the edit list over the filmstrip. The layer and the boxes let
+   the pointer through (pressing the strip still scrubs); only the trim
+   handles take it. Everything here sits ON video frames — a photo — so it
+   uses fixed colours on purpose (white with a dark halo, dark hatching), as
+   the keyframe diamonds over the strip do: the theme's accent is near-black
+   in light mode and would vanish on a dark picture. */
+.timeline-video-pieces {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  z-index: 1;
+}
+
+.timeline-video-piece {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  box-sizing: border-box;
+  border-radius: 4px;
+  pointer-events: none;
+}
+
+/* Where one piece meets the next: a cut. */
+.timeline-video-pieces.is-edited .timeline-video-piece + .timeline-video-piece {
+  box-shadow: inset 2px 0 0 rgba(0, 0, 0, 0.85);
+}
+
+.timeline-video-piece.selected {
+  outline: 2px solid #FFFFFF;
+  outline-offset: -2px;
+  box-shadow: inset 0 0 0 3px rgba(0, 0, 0, 0.55), 0 0 0 1px rgba(0, 0, 0, 0.55);
+}
+
+/* Deleted, its gap kept: black and silent in the preview and the export. */
+.timeline-video-piece.is-blank {
+  background: repeating-linear-gradient(135deg, rgba(0, 0, 0, 0.88) 0 6px, rgba(0, 0, 0, 0.72) 6px 12px);
+}
+
+.timeline-video-piece-handle {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  width: 8px;
+  cursor: ew-resize;
+  pointer-events: auto;
+  background: #FFFFFF;
+  box-shadow: inset 0 0 0 1px rgba(0, 0, 0, 0.6), 0 0 0 1px rgba(0, 0, 0, 0.45);
+  opacity: 0;
+  transition: opacity 120ms;
+  touch-action: none;
+}
+
+.timeline-video-piece-handle.start { left: 0; border-radius: 4px 0 0 4px; }
+.timeline-video-piece-handle.end { right: 0; border-radius: 0 4px 4px 0; }
+
+.timeline-video-piece.selected .timeline-video-piece-handle,
+.timeline-video-piece-handle:hover {
+  opacity: 0.95;
+}
+
+/* A piece being dragged to a new place (timelinePanel.js's beginPieceMove):
+   lifted above the strip, following the pointer; the marker is where it will
+   land. On video frames, so fixed colours on purpose. */
+.timeline-video-piece.is-moving {
+  z-index: 3;
+  background: rgba(255, 255, 255, 0.18);
+  box-shadow: 0 0 0 2px #FFFFFF, 0 4px 14px rgba(0, 0, 0, 0.6);
+  cursor: grabbing;
+}
+
+.timeline-video-drop-marker {
+  position: absolute;
+  top: -3px;
+  bottom: -3px;
+  width: 3px;
+  margin-left: -1.5px;
+  border-radius: 2px;
+  background: #FFFFFF;
+  box-shadow: 0 0 0 1px rgba(0, 0, 0, 0.7);
+  pointer-events: none;
+  z-index: 4;
+}
+
+/* A piece's edge being trimmed (timelinePanel.js's beginPieceTrim): the
+   footage being cut away, shaded dark; being brought back, washed light. On
+   video frames, so fixed colours on purpose, like the rest of this layer. */
+.timeline-video-trim-ghost {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  pointer-events: none;
+  background: repeating-linear-gradient(135deg, rgba(0, 0, 0, 0.78) 0 5px, rgba(0, 0, 0, 0.6) 5px 10px);
+  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.55);
+}
+
+.timeline-video-trim-ghost.is-restoring {
+  background: rgba(255, 255, 255, 0.28);
+}
+
+.timeline-video-piece.is-trimming .timeline-video-piece-handle {
+  opacity: 1;
+}
+
+/* Pauses found by silence detection (timelinePanel.js's syncSilenceMarks):
+   shaded when ticked for removal, outlined when not. On video frames, so
+   fixed colours on purpose, legible over any picture in either mode. */
+.timeline-silence-mark {
+  position: absolute;
+  top: 3px;
+  bottom: 3px;
+  pointer-events: none;
+  border-radius: 3px;
+  box-shadow: inset 0 0 0 1.5px rgba(255, 255, 255, 0.85), 0 0 0 1px rgba(0, 0, 0, 0.5);
+}
+
+.timeline-silence-mark.is-ticked {
+  background: repeating-linear-gradient(135deg, rgba(220, 38, 38, 0.72) 0 5px, rgba(127, 29, 29, 0.72) 5px 10px);
 }

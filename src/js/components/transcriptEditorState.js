@@ -12,6 +12,7 @@
 
 import { appState, updateState, subscribe } from '../state.js';
 import { getWordTransformKey } from '../../../shared/captionTransform.js';
+import { getSourceTime, seekTimeline, timelineSpanAt } from '../timelineClock.js';
 
 // 'word-chip' itself carries no styling (kept only as a stable selector hook
 // for collectEditedWords below); its look is in style.css (.word-chip) — a
@@ -99,8 +100,12 @@ function seekToWord(wordObj) {
   const previewVideo = document.getElementById('preview-video');
   if (!previewVideo || typeof wordObj?.start !== 'number') return;
   const end = typeof wordObj.end === 'number' ? Math.max(wordObj.end, wordObj.start) : wordObj.start;
-  const t = previewVideo.currentTime;
-  if (!(t > wordObj.start && t < end)) previewVideo.currentTime = wordObj.start + (end - wordObj.start) / 2;
+  // A word's times are source times (the speech).
+  const t = getSourceTime();
+  if (t > wordObj.start && t < end) return;
+  // To its middle as it plays now (part of it may have gone with a pause).
+  const span = timelineSpanAt(wordObj.start, end);
+  if (span) seekTimeline(span.start + (span.end - span.start) / 2);
 }
 
 // --- A transcript word's own case, and switching a word off ------------------
@@ -354,8 +359,11 @@ export function markTranscriptSearch(indices, current) {
 const WORD_SOUND_TOLERANCE = 0.03;
 
 function wordHasSound(wordObj) {
-  return typeof wordObj?.start === 'number'
-    && (appState.soundEvents || []).some((e) => Math.abs(e.startTime - wordObj.start) <= WORD_SOUND_TOLERANCE);
+  if (typeof wordObj?.start !== 'number') return false;
+  // A word's time is SOURCE time; a sound's is timeline time (where the word plays now).
+  const at = timelineSpanAt(wordObj.start, wordObj.end ?? wordObj.start)?.start ?? null;
+  return at != null
+    && (appState.soundEvents || []).some((e) => Math.abs(e.startTime - at) <= WORD_SOUND_TOLERANCE);
 }
 
 function markWordSound(chip, wordObj) {

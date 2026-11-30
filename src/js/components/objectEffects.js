@@ -31,6 +31,7 @@ import { getCanvasContentRect } from '../utils/canvasGeometry.js';
 import * as subject from '../../../shared/objects/subject.js';
 import { getMaskAt, segmentationPayloadFor, awaitSegmentations } from './objectSegmentation.js';
 import { getImagePicture } from './imageLayers.js';
+import { getTimelineDuration, getPicturePlayer, sourceTimeAt, isBlankAt } from '../timelineClock.js';
 
 /**
  * The segmentation mask an effect's object has at `time` — what subject
@@ -43,8 +44,9 @@ function maskForEffect(effect, time) {
 }
 
 function videoDuration() {
-  const d = document.getElementById('preview-video')?.duration;
-  return Number.isFinite(d) && d > 0 ? d : (appState.videoDuration || 0);
+  // The TIMELINE's length (the edited video's — src/js/timelineClock.js).
+  const d = getTimelineDuration();
+  return d > 0 ? d : (appState.videoDuration || 0);
 }
 
 function clampToTimeline(time) {
@@ -368,7 +370,10 @@ export function syncObjectEffectsCanvas(time) {
     ctx.setTransform(1, 0, 0, 1, 0, 0);
     ctx.clearRect(0, 0, W, H);
     canvas.classList.add('active');
-    const resolved = resolveObjectEffects(effects, tracks, time, currentPlacement, W, H, undefined, maskForEffect);
+    // Placed on the timeline, following an object tracked in the ORIGINAL
+    // (V2.5.0): read at both times. Inside a deleted piece left as a gap the
+    // object is not on screen, so nothing is drawn.
+    const resolved = isBlankAt(time) ? [] : resolveObjectEffects(effects, tracks, time, currentPlacement, W, H, undefined, maskForEffect, sourceTimeAt(time));
     lastDrawn = resolved.length > 0;
     if (!resolved.length) return;
     const placement = currentPlacement(time);
@@ -377,7 +382,7 @@ export function syncObjectEffectsCanvas(time) {
     // composites in).
     const subjects = subject.resolveSubjects(resolved, maskForEffect, time, placement, W, H, effectUnit(W, H));
     drawSubjects(ctx, subjects, {
-      video: document.getElementById('preview-video'),
+      video: getPicturePlayer(),
       placement,
       canvasWidth: W,
       canvasHeight: H,
@@ -389,7 +394,7 @@ export function syncObjectEffectsCanvas(time) {
       canvasWidth: W,
       canvasHeight: H,
       createOffscreenCanvas: (w, h) => { const c = document.createElement('canvas'); c.width = w; c.height = h; return c; },
-      drawBlurred: makePreviewBlur(document.getElementById('preview-video'), placement, W, H)
+      drawBlurred: makePreviewBlur(getPicturePlayer(), placement, W, H)
     });
   } catch (err) {
     // An effect that cannot be drawn costs the effects, never the editor.
@@ -403,7 +408,7 @@ export function debugEffectRegions(time) {
   const canvas = document.getElementById('object-effects-canvas');
   const { effects, tracks } = linkedEffects();
   if (!canvas) return [];
-  return resolveObjectEffects(effects, tracks, time, currentPlacement, canvas.width, canvas.height, undefined, maskForEffect)
+  return resolveObjectEffects(effects, tracks, time, currentPlacement, canvas.width, canvas.height, undefined, maskForEffect, sourceTimeAt(time))
     .map(({ effect, state, geometry }) => ({ id: effect.id, type: effect.type, presence: state.presence, state: state.state, geometry }));
 }
 

@@ -34,7 +34,7 @@
  * is shared.
  */
 import { createClipId } from './audioTimeline.js';
-import { STYLE_KEYFRAME_PROPERTIES, resolveAnimatableField } from './keyframes.js';
+import { STYLE_KEYFRAME_PROPERTIES, resolveAnimatableField, shiftKeyframeTimes, normalizeKeyframeList } from './keyframes.js';
 import { resolveTransform3d, pivotFor, rotatedBounds, transform3dField } from './transform3d.js';
 import { evaluateMotions, motionsFromParams } from './motion/motion.js';
 
@@ -192,7 +192,10 @@ export function normalizeTextElement(raw) {
     // renderer's params bag and make "reset style" silently delete the
     // element's animation. Same `{t, easing, values}[]` shape every other
     // keyframed target uses (shared/keyframes.js).
-    keyframes: Array.isArray(raw.keyframes) ? raw.keyframes : [],
+    // Checked (shared/keyframes.js's normalizeKeyframeList): a valid list is
+    // kept as the very same array; entries that cannot be evaluated are
+    // repaired, so damaged data never reaches a renderer.
+    keyframes: Array.isArray(raw.keyframes) ? normalizeKeyframeList(raw.keyframes).list : [],
     // Only an interlude has one; every other kind keeps exactly the shape it
     // always had.
     ...(kind === 'interlude' ? { background: resolveInterludeBackground({ kind, background: raw.background }) } : {}),
@@ -215,10 +218,40 @@ export function normalizeTextElement(raw) {
     // captionTransforms), so a word in a card can do whatever a caption word
     // can, through the same code.
     ...(normalizeWordTransforms(raw.wordTransforms) ? { wordTransforms: normalizeWordTransforms(raw.wordTransforms) } : {}),
+    // Where its own animation clock starts — its entrance and, for an
+    // element made from a caption, its words' timing — when that is not its
+    // start: the second half of a split keeps the original's (see
+    // src/js/components/splitClip.js), so it continues the animation instead
+    // of replaying it. Absent on everything else (= its start).
+    ...(Number.isFinite(raw.timeOrigin) ? { timeOrigin: raw.timeOrigin } : {}),
     // V2.4.0: its place in simulated 3D space (shared/transform3d.js). Kept
     // OUTSIDE `style` for the reason keyframes are; absent when never used.
     ...transform3dField(raw.transform3d)
   };
+}
+
+/**
+ * A text element MOVED along the timeline by `delta` seconds, with everything
+ * timed against it moved too: its keyframes and its words' keyframes (their
+ * times are absolute timeline seconds) and its animation origin (timeOrigin,
+ * when it has one). Without this a moved element left its animation behind,
+ * at the old times. Returns the patch — start/end are the caller's.
+ */
+export function shiftTextElementAnimation(element, delta) {
+  const patch = {};
+  if (!delta || !Number.isFinite(delta) || !element) return patch;
+  if (Array.isArray(element.keyframes) && element.keyframes.length) patch.keyframes = shiftKeyframeTimes(element.keyframes, delta);
+  if (element.wordTransforms) {
+    let words = null;
+    Object.entries(element.wordTransforms).forEach(([key, entry]) => {
+      if (!entry?.keyframes?.length) return;
+      words = words || { ...element.wordTransforms };
+      words[key] = { ...entry, keyframes: shiftKeyframeTimes(entry.keyframes, delta) };
+    });
+    if (words) patch.wordTransforms = words;
+  }
+  if (Number.isFinite(element.timeOrigin)) patch.timeOrigin = element.timeOrigin + delta;
+  return patch;
 }
 
 /**
@@ -236,7 +269,7 @@ export function resolveTextElementTransform3d(element, params, time) {
       rotateY: resolveAnimatableField({ keyframes }, 'rotateY', time, undefined)
     }
     : null;
-  const motion = evaluateMotions(motionsFromParams(params), time, { start: element.start, end: element.end });
+  const motion = evaluateMotions(motionsFromParams(params), time, { start: element.start, end: element.end, timeOrigin: element.timeOrigin });
   return resolveTransform3d(element.transform3d, { keyframed, motion });
 }
 
@@ -512,6 +545,15 @@ export function resolveTextElementParams(baseParams, element, currentTime) {
     // (The preview has always had a separate, unblended text canvas, so this
     // was a preview/export divergence: correct on screen, wrong in the file.)
     textBlendMode: 'normal',
+    // Likewise the captions' line alignment (V2.5.1): an overlay is centred
+    // unless it sets its own (an interlude's Layout → Alignment).
+    textAlign: 'center',
+    // …and the captions' text motion style (an overlay moves by its own).
+    textMotion: 'none',
+    textMotionExit: 'none',
+    textMotionLoop: 'none',
+    keywordMark: 'none',
+    captionLayout: 'flow',
     ...(element.style || {}),
     // The element's own per-word edits, and ONLY those. A caption's per-word
     // and per-caption edits (appState.captionTransforms) belong to the
@@ -576,12 +618,16 @@ export function textElementToPhrase(element) {
   // timing and transcript identity (see textElementFromCaption). wordIndex is
   // carried deliberately here — the caption has become this element, so the
   // per-word styling made on those words belongs to it now.
+  // Its words' timing and its entrance run from its time origin (its start,
+  // unless it is the later half of a split — see normalizeTextElement).
+  const origin = Number.isFinite(element.timeOrigin) ? element.timeOrigin : element.start;
+  const originField = Number.isFinite(element.timeOrigin) ? { timeOrigin: element.timeOrigin } : {};
   const timing = activeTiming(element);
   if (timing) {
     const words = timing.map((t, i) => ({
       word: t.word,
-      start: element.start + t.offset,
-      end: element.start + t.offset + t.duration,
+      start: origin + t.offset,
+      end: origin + t.offset + t.duration,
       // The word's place in THIS element — the key its own edits live under
       // (normalizeTextElement's wordTransforms).
       wordIndex: i,
@@ -590,7 +636,7 @@ export function textElementToPhrase(element) {
     const breakAfterIndices = element.kind === 'interlude'
       ? newlineBreaks(element.text)
       : timing.map((t, i) => (t.breakAfter && i < timing.length - 1 ? i : -1)).filter((i) => i >= 0);
-    return { start: element.start, end: element.end, words, breakAfterIndices };
+    return { start: element.start, end: element.end, ...originField, words, breakAfterIndices };
   }
 
   // An interlude honours the line breaks typed into it — "THIS CHANGED /
@@ -606,7 +652,7 @@ export function textElementToPhrase(element) {
     if (i < lines.length - 1 && words.length && breakAfterIndices.at(-1) !== words.length - 1) breakAfterIndices.push(words.length - 1);
   });
 
-  return { start: element.start, end: element.end, words, breakAfterIndices };
+  return { start: element.start, end: element.end, ...originField, words, breakAfterIndices };
 }
 
 /** Word positions a line break follows, from newlines in the text. */

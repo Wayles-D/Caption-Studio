@@ -1,0 +1,120 @@
+/**
+ * THE EDITED VIDEO, for ffmpeg (V2.5.0) — the original's kept pieces played
+ * end to end, picture and sound, built inside the export's own filter graph.
+ *
+ * The original upload is never rewritten (see shared/timelineMap.js). Each
+ * piece is read as its OWN input, seeked to where the piece starts (`-ss`
+ * before `-i`: fast, and frame-accurate when re-encoding), cut to its length,
+ * and the pieces are joined with the concat filter. Reading each piece
+ * separately — rather than trimming one decode of the whole file — keeps
+ * memory flat whatever the order of the pieces: ffmpeg never has to hold the
+ * frames of a later piece while an earlier one plays.
+ *
+ * THE SOUND is read differently: from ONE input of the file, not seeked, each
+ * piece cut out by its timestamps (atrim start/end). A seeked input is exact
+ * for the picture — ffmpeg decodes from the keyframe before and drops frames
+ * up to the seek point — but its sound starts at the keyframe: measured on a
+ * real export, every piece after a cut played about a quarter of a second
+ * behind its picture. Sound is cheap to decode and small to hold, so reading
+ * it once and trimming it is both exact and light.
+ *
+ * At each cut it gets a 10 ms fade out and in (see audioJoinStages for how
+ * the sound is timed first). A cut through a waveform almost never lands on
+ * a zero crossing, and the jump between the two sides
+ * is an audible click; ten milliseconds is far too short to hear as a fade
+ * and long enough to remove the click. Fades, not a crossfade: a crossfade
+ * overlaps the pieces and would shorten the sound against the picture.
+ */
+
+/** The fade at each cut, in seconds. */
+export const CUT_FADE_SECONDS = 0.01;
+
+const num = (v) => Number(v).toFixed(6);
+
+/** `-ss <in> -i <file>`: one piece, seeked to its start. */
+export function pieceInputArgs(videoPath, piece) {
+  return ['-ss', num(piece.sourceIn), '-i', videoPath];
+}
+
+/**
+ * The pieces' pictures joined into `outLabel`. `inputIndexes[i]` is the ffmpeg
+ * input piece i was given. `fps`, when known, keeps each piece to whole
+ * frames: frames up to a quarter frame short of the piece's end, so a frame
+ * whose timestamp rounds onto the end is never taken twice.
+ */
+export function videoJoinStages(pieces, inputIndexes, outLabel, fps = null) {
+  const guard = fps > 0 ? 0.25 / fps : 0;
+  const stages = pieces.map((p, i) => {
+    const length = (p.sourceOut - p.sourceIn) - guard;
+    // At another speed its frames come faster or slower than the file's:
+    // back onto the file's frame grid (frames dropped at 2×, repeated at 0.5×).
+    const speed = p.speed > 0 && Math.abs(p.speed - 1) > 1e-6 ? `,setpts=PTS/${num(p.speed)}${fps > 0 ? `,fps=${num(fps)}` : ''}` : '';
+    // A deleted piece left as a gap (blank): black, at the size and format of
+    // the rest — painted over its own frames, so the join never meets a mismatch.
+    const black = p.blank ? ',drawbox=x=0:y=0:w=iw:h=ih:color=black:t=fill' : '';
+    return `[${inputIndexes[i]}:v]trim=duration=${num(length)},setpts=PTS-STARTPTS${speed}${black}[vpiece${i}]`;
+  });
+  const joined = pieces.map((_, i) => `[vpiece${i}]`).join('');
+  stages.push(`${joined}concat=n=${pieces.length}:v=1:a=0${outLabel}`);
+  return stages;
+}
+
+/** `-vn -i <file>`: the file's sound only, from its start — what audioJoinStages trims the pieces from. */
+export function soundInputArgs(videoPath) {
+  return ['-vn', '-i', videoPath];
+}
+
+/** The rate the sound is worked at once its speed is changed (asetrate needs to know it). */
+const SPEED_SAMPLE_RATE = 48000;
+
+/**
+ * A piece's sound at `speed`. Keeping the voice's pitch: atempo, which takes
+ * 0.5–2 per stage, chained for anything beyond (0.25× is two 0.5s). Letting
+ * the pitch follow (a tape sped up): the samples played faster, then
+ * resampled back to the output rate.
+ */
+export function speedStages(speed, keepPitch = true) {
+  if (!keepPitch) {
+    return [`aresample=${SPEED_SAMPLE_RATE}`, `asetrate=${num(SPEED_SAMPLE_RATE * speed)}`, `aresample=${SPEED_SAMPLE_RATE}`];
+  }
+  const stages = [];
+  let rest = speed;
+  while (rest > 2 + 1e-9) { stages.push('atempo=2'); rest /= 2; }
+  while (rest < 0.5 - 1e-9) { stages.push('atempo=0.5'); rest /= 0.5; }
+  if (Math.abs(rest - 1) > 1e-6) stages.push(`atempo=${num(rest)}`);
+  return stages;
+}
+
+/**
+ * The pieces' sound joined into `outLabel`, cut out of input `inputIndex`
+ * (soundInputArgs: the whole file, not seeked), with a short
+ * fade either side of every cut (not at the very start or end, where
+ * nothing is cut).
+ */
+export function audioJoinStages(pieces, inputIndex, outLabel) {
+  const fade = CUT_FADE_SECONDS;
+  // ONE clock for the whole sound first. A player plays a file's samples one
+  // after another from its first timestamp; the timestamps on the frames
+  // themselves drift a little against the sample count (measured: trimming
+  // by them took 10–16 ms too much by the 17th second, the sound running
+  // that far early after every cut). So: silence up to the sound's first
+  // timestamp (a file's sound often starts a moment after its picture), then
+  // every sample timed by its count — exactly what is heard — and only then
+  // split into the pieces.
+  const branches = pieces.map((_, i) => `[asrc${i}]`).join('');
+  const stages = [`[${inputIndex}:a]aresample=async=1:first_pts=0,asetpts=N/SR/TB,asplit=${pieces.length}${branches}`];
+  pieces.forEach((p, i) => {
+    const span = p.sourceOut - p.sourceIn;
+    const length = span / (p.speed > 0 ? p.speed : 1);
+    // Padded or trimmed to exactly its length, so the sound never drifts from the picture.
+    const chain = [`atrim=start=${num(p.sourceIn)}:end=${num(p.sourceOut)}`, 'asetpts=PTS-STARTPTS', `apad=whole_dur=${num(span)}`, `atrim=end=${num(span)}`];
+    if (p.speed > 0 && Math.abs(p.speed - 1) > 1e-6) chain.push(...speedStages(p.speed, p.keepPitch !== false));
+    if (p.blank) chain.push('volume=0'); // a gap is silent
+    if (i > 0 && length > 2 * fade) chain.push(`afade=t=in:st=0:d=${num(fade)}`);
+    if (i < pieces.length - 1 && length > 2 * fade) chain.push(`afade=t=out:st=${num(length - fade)}:d=${num(fade)}`);
+    stages.push(`[asrc${i}]${chain.join(',')}[apiece${i}]`);
+  });
+  const joined = pieces.map((_, i) => `[apiece${i}]`).join('');
+  stages.push(`${joined}concat=n=${pieces.length}:v=0:a=1${outLabel}`);
+  return stages;
+}

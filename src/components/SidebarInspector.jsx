@@ -54,7 +54,8 @@ import { updateState } from '../js/state.js';
 import { ToggleSwitch } from './ToggleSwitch.jsx';
 import { HoverSelect } from './HoverSelect.jsx';
 import { CaptionProfiles } from './CaptionProfiles.jsx';
-import { previewState } from '../js/hoverPreview.js';
+import { previewState, committedValue } from '../js/hoverPreview.js';
+import { setBuildUpLines } from '../js/components/captionEvents.js';
 
 const WEIGHT_CHOICES = [
   { value: '', label: 'Preset Default' },
@@ -298,11 +299,24 @@ export function SidebarInspector({ sectionFilter } = {}) {
   // (see handleCaptionModeChange/applyPresetSelection above and the bugs
   // that pattern already caused once).
   const currentPreset = useEditorStore((s) => s.currentPreset);
-  const captionMode = useEditorStore((s) => s.captionMode);
+  // Settings that show or hide parts of this panel are read as COMMITTED
+  // (hoverPreview.js's committedValue): hovering an option previews it on the
+  // video, but the panel keeps its layout, so the option under the pointer
+  // never moves away mid-hover.
+  const captionMode = committedValue('captionMode', useEditorStore((s) => s.captionMode));
   const scaleOverflow = useEditorStore((s) => s.scaleOverflow);
+  const keywordCase = useEditorStore((s) => s.keywordCase) || 'auto';
+  const textAlign = useEditorStore((s) => s.textAlign) || 'center';
+  const captionLayout = committedValue('captionLayout', useEditorStore((s) => s.captionLayout)) || 'flow';
+  const emphasisSize = useEditorStore((s) => s.emphasisSize) || 'medium';
+  const emphasisGrow = useEditorStore((s) => s.emphasisGrow) !== false;
+  const leadAlign = useEditorStore((s) => s.hierarchyLeadAlign) || 'left';
+  const trailAlign = useEditorStore((s) => s.hierarchyTrailAlign) || 'right';
+  const animationMode = useEditorStore((s) => s.animationMode);
+  const buildUpLines = useEditorStore((s) => s.buildUpLines) || 2;
   const fontWeight = useEditorStore((s) => s.fontWeight);
   const blendScope = useEditorStore((s) => s.blendScope);
-  const shadowMode = useEditorStore((s) => s.shadowMode || 'individual');
+  const shadowMode = committedValue('shadowMode', useEditorStore((s) => s.shadowMode)) || 'individual';
 
   const bare = sectionFilter != null;
   const show = (key) => sectionFilter == null || sectionFilter === key;
@@ -687,10 +701,26 @@ export function SidebarInspector({ sectionFilter } = {}) {
               </label>
               <label className={RADIO_TAB}>
                 <input type="radio" name="anim-mode" value="typewriter" className={RADIO_TAB_INPUT} />
-                <span className={RADIO_TAB_SPAN}>Typewriter</span>
+                {/* Saved as "typewriter" (older projects); shown as what it does. */}
+                <span className={RADIO_TAB_SPAN} title="Whole sentences that build up word by word as you speak">Build up</span>
               </label>
             </div>
           </div>
+
+          {animationMode === 'typewriter' && (
+            <div className={SETTINGS_GROUP} id="build-up-lines">
+              <label className={GROUP_LABEL}>Lines</label>
+              <div className={RADIO_GRID}>
+                {[1, 2, 3].map((n) => (
+                  <label key={n} className={RADIO_TAB}>
+                    <input type="radio" name="build-up-lines" value={n} className={RADIO_TAB_INPUT} checked={buildUpLines === n} onChange={() => setBuildUpLines(n)} />
+                    <span className={RADIO_TAB_SPAN}>{n === 1 ? '1 line' : `${n} lines`}</span>
+                  </label>
+                ))}
+              </div>
+              <p className={FIELD_HINT}>The most lines a caption takes as it builds up. Fewer lines, fewer words on screen at once.</p>
+            </div>
+          )}
 
           <div className={SETTINGS_GROUP}>
             <div className={LABEL_JUSTIFY}>
@@ -774,6 +804,69 @@ export function SidebarInspector({ sectionFilter } = {}) {
             <p className={FIELD_HINT} id="manual-pos-hint" hidden>Drag the caption directly in the preview to reposition it.</p>
           </div>
 
+          {/* V2.6.8: Emphasis layout — each keyword on its own bigger line. */}
+          <div className={SETTINGS_GROUP} id="caption-layout">
+            <label className={GROUP_LABEL}>Layout</label>
+            <div className={RADIO_GRID}>
+              {[['flow', 'Flow'], ['emphasis', 'Emphasis'], ['hierarchy', 'Hierarchy']].map(([value, label]) => (
+                <label key={value} className={RADIO_TAB}>
+                  <input type="radio" name="caption-layout" value={value} className={RADIO_TAB_INPUT} checked={captionLayout === value} onChange={() => updateState({ captionLayout: value })} />
+                  <span className={RADIO_TAB_SPAN}>{label}</span>
+                </label>
+              ))}
+            </div>
+            <p className={FIELD_HINT}>Emphasis puts each keyword on a line of its own, bigger, with the other words stacked neatly around it. Hierarchy makes a caption's keyword huge, with the words before it small above and the words after it small below — choose where they sit under Words above and Words below.</p>
+          </div>
+          {(captionLayout === 'emphasis' || captionLayout === 'hierarchy') && (
+            <div className={SETTINGS_GROUP} id="emphasis-options">
+              <label className={GROUP_LABEL}>Keyword size</label>
+              <div className={RADIO_GRID}>
+                {[['medium', 'Medium'], ['large', 'Large']].map(([value, label]) => (
+                  <label key={value} className={RADIO_TAB}>
+                    <input type="radio" name="emphasis-size" value={value} className={RADIO_TAB_INPUT} checked={emphasisSize === value} onChange={() => updateState({ emphasisSize: value })} />
+                    <span className={RADIO_TAB_SPAN}>{label}</span>
+                  </label>
+                ))}
+              </div>
+              <div className={LABEL_JUSTIFY}>
+                <span className={GROUP_LABEL}>Grow when said</span>
+                <ToggleSwitch id="toggle-emphasis-grow" checked={emphasisGrow} onChange={(e) => updateState({ emphasisGrow: e.target.checked })} title="Keywords grow onto their own line as they are said" />
+              </div>
+              <p className={FIELD_HINT}>On: each keyword starts in line and grows onto its own line as it is said, the other words making room. Off: keywords are on their own line from the start.</p>
+            </div>
+          )}
+          {/* V2.7.2: where the hierarchy's small words sit against the big keyword. */}
+          {captionLayout === 'hierarchy' && (
+            <div className={SETTINGS_GROUP} id="hierarchy-align">
+              {[['lead', 'Words above', leadAlign, 'hierarchyLeadAlign'], ['trail', 'Words below', trailAlign, 'hierarchyTrailAlign']].map(([which, label, value, field]) => (
+                <div key={which} className="flex flex-col gap-1.5">
+                  <label className={GROUP_LABEL}>{label}</label>
+                  <div className={RADIO_GRID} style={{ gridTemplateColumns: 'repeat(3, minmax(0, 1fr))' }}>
+                    {[['left', 'Left'], ['center', 'Center'], ['right', 'Right']].map(([v, l]) => (
+                      <label key={v} className={RADIO_TAB}>
+                        <input type="radio" name={`hierarchy-${which}-align`} value={v} className={RADIO_TAB_INPUT} checked={value === v} onChange={() => updateState({ [field]: v })} />
+                        <span className={RADIO_TAB_SPAN}>{l}</span>
+                      </label>
+                    ))}
+                  </div>
+                </div>
+              ))}
+              <p className={FIELD_HINT}>Where the small words sit against the big keyword: the words before it (above) and after it (below).</p>
+            </div>
+          )}
+
+          <div className={SETTINGS_GROUP}>
+            <label className={GROUP_LABEL}>Text Alignment</label>
+            <div className={RADIO_GRID}>
+              {[['left', 'Left'], ['center', 'Center'], ['right', 'Right'], ['justify', 'Justify']].map(([value, label]) => (
+                <label key={value} className={RADIO_TAB}>
+                  <input type="radio" name="caption-align" value={value} className={RADIO_TAB_INPUT} checked={textAlign === value} onChange={() => updateState({ textAlign: value })} />
+                  <span className={RADIO_TAB_SPAN}>{label}</span>
+                </label>
+              ))}
+            </div>
+          </div>
+
           <div className={SETTINGS_GROUP}>
             <label className={GROUP_LABEL}>When Text Reaches the Edge</label>
             <div className={RADIO_GRID}>
@@ -821,6 +914,20 @@ export function SidebarInspector({ sectionFilter } = {}) {
                 <SidebarColorField fieldKey="keywordColor" label="Keyword Color" openField={openColorField} setOpenField={setOpenColorField} />
               </div>
             </div>
+          </div>
+
+          {/* V2.6.7: keywords' case, in every look — over the look's own default. */}
+          <div className={SETTINGS_GROUP} id="keyword-case">
+            <label className={GROUP_LABEL}>Keyword Case</label>
+            <div className={RADIO_GRID}>
+              {[['auto', "Look's default"], ['uppercase', 'UPPERCASE'], ['lowercase', 'lowercase'], ['none', 'As typed'], ['match', 'Same as captions']].map(([value, label]) => (
+                <label key={value} className={RADIO_TAB}>
+                  <input type="radio" name="keyword-case" value={value} className={RADIO_TAB_INPUT} checked={keywordCase === value} onChange={() => updateState({ keywordCase: value })} />
+                  <span className={RADIO_TAB_SPAN}>{label}</span>
+                </label>
+              ))}
+            </div>
+            <p className={FIELD_HINT}>How keywords are written. Look's default keeps what the caption look chose (Poppins + Editorial writes them lowercase).</p>
           </div>
         </AccordionSection>}
 

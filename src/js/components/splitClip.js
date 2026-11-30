@@ -14,9 +14,18 @@
  *
  * One history entry per split: Undo puts the clip back whole.
  *
- * KEYFRAMES AND MOTION are kept on BOTH halves as they were — their times
- * are absolute, and each half simply shows the part of the animation that
- * falls inside it. That is what the renderers already do for a trimmed clip.
+ * FADES (V2.5.0) belong to the clip's outer edges, not to the cut: the left
+ * half keeps the fade in, the right half the fade out, and the cut itself has
+ * none — so the two halves played end to end look and sound like the one
+ * clip, with no dip where it was cut. (Sounds, music and object effects; the
+ * entrance of a text, image or shape is its timeOrigin's business, below.)
+ *
+ * KEYFRAMES are kept on BOTH halves as they were — their times are absolute,
+ * and each half simply shows the part of the animation that falls inside it.
+ * MOTION (an entrance, and a caption-made element's word timing) counts from
+ * the object's own start, so the right half is given the original's time
+ * origin (timeOrigin): it carries on from where the original was at the cut
+ * rather than entering a second time.
  */
 import { appState, updateState } from '../state.js';
 import { normalizeTextElement } from '../../../shared/textElement.js';
@@ -26,6 +35,9 @@ import { normalizeObjectEffect } from '../../../shared/objects/effects.js';
 import { placeAboveInLayerOrder } from './layerStack.js';
 import { getCaptionEvent, splitCaptionEventAtTime } from './captionEvents.js';
 import { normalizeSoundEvent, soundEventDuration, normalizeAudioTrack, getAudioTrackDuration } from '../../../shared/audioTimeline.js';
+import { splitVideoAt } from './videoEditing.js';
+import { getSegments } from '../timelineClock.js';
+import { MIN_SEGMENT_SECONDS } from '../../../shared/timelineMap.js';
 
 /** A clip must keep at least this much on each side of the cut to be worth splitting. */
 export const MIN_SPLIT_PIECE = 0.08;
@@ -58,13 +70,14 @@ function splitSound(id, time) {
   if (!(time > event.startTime + MIN_SPLIT_PIECE && time < end - MIN_SPLIT_PIECE)) return null;
   const rate = event.playbackRate || 1;
   const firstLength = time - event.startTime;
-  const left = normalizeSoundEvent({ ...event, duration: firstLength });
+  const left = normalizeSoundEvent({ ...event, duration: firstLength, fadeOut: 0 });
   const right = normalizeSoundEvent({
     ...event,
     id: newId('sfx'),
     startTime: time,
     trimStart: (event.trimStart || 0) + firstLength * rate,
-    duration: end - time
+    duration: end - time,
+    fadeIn: 0
   });
   if (!left || !right) return null;
   const next = list.slice();
@@ -88,8 +101,8 @@ function splitAudioTrack(id, time) {
   const end = track.startTime + played;
   if (!(time > track.startTime + MIN_SPLIT_PIECE && time < end - MIN_SPLIT_PIECE)) return null;
   const cut = track.trimStart + (time - track.startTime);
-  const left = normalizeAudioTrack({ ...track, trimEnd: cut });
-  const right = normalizeAudioTrack({ ...track, id: newId('aud'), startTime: time, trimStart: cut });
+  const left = normalizeAudioTrack({ ...track, trimEnd: cut, fadeOut: 0 });
+  const right = normalizeAudioTrack({ ...track, id: newId('aud'), startTime: time, trimStart: cut, fadeIn: 0 });
   if (!left || !right) return null;
   const next = list.slice();
   next.splice(index, 1, left, right);
@@ -142,8 +155,15 @@ export function splitClip(kind, id, time) {
   const found = find(kind, id);
   if (!found || !canSplit(kind, id, time)) return null;
   const { spec, list, index, item } = found;
-  const left = spec.normalize({ ...JSON.parse(JSON.stringify(item)), end: time });
-  const right = spec.normalize({ ...JSON.parse(JSON.stringify(item)), id: newId(spec.prefix), start: time });
+  // An effect's edge fades: the left half keeps its fade in, the right its fade out.
+  const edgeFades = kind === 'effect';
+  const left = spec.normalize({ ...JSON.parse(JSON.stringify(item)), end: time, ...(edgeFades ? { fadeOut: 0 } : {}) });
+  // The right half's animation clock keeps running from where the original's
+  // started (its timeOrigin): its entrance carries on where the original's
+  // was at the cut — finished, usually — instead of playing again from the
+  // cut, and an element made from a caption keeps its words' timing.
+  const origin = Number.isFinite(item.timeOrigin) ? item.timeOrigin : item.start;
+  const right = spec.normalize({ ...JSON.parse(JSON.stringify(item)), id: newId(spec.prefix), start: time, timeOrigin: origin, ...(edgeFades ? { fadeIn: 0 } : {}) });
   if (!left || !right) return null;
   const next = list.slice();
   next.splice(index, 1, left, right);
@@ -178,12 +198,21 @@ export function selectedClip() {
  */
 export function splitSelectedAtPlayhead(time) {
   const sel = selectedClip();
-  if (!sel) return null;
+  // The VIDEO (V2.5.0, videoEditing.js): its selected piece — or, with nothing
+  // else selected, the video itself, the main track (as CapCut does).
+  if (!sel) return splitVideoAt(time);
   return splitClip(sel.kind, sel.id, time);
+}
+
+/** Whether the video could be cut at timeline time t: inside a piece, clear of its edges. */
+function canSplitVideo(t) {
+  const seg = getSegments().find((x) => t > x.timelineStart && t < x.timelineEnd);
+  return !!seg && t - seg.timelineStart >= MIN_SEGMENT_SECONDS && seg.timelineEnd - t >= MIN_SEGMENT_SECONDS;
 }
 
 /** Whether the selected clip could be cut at `time` — for enabling the button. */
 export function canSplitSelected(time) {
   const sel = selectedClip();
-  return !!sel && canSplit(sel.kind, sel.id, time);
+  if (!sel) return canSplitVideo(time);
+  return canSplit(sel.kind, sel.id, time);
 }

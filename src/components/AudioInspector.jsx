@@ -32,6 +32,7 @@ import {
 import { getAudioTrackDuration } from '../../shared/audioTimeline.js';
 import { ToggleSwitch } from './ToggleSwitch.jsx';
 import { RhythmCard } from './RhythmCard.jsx';
+import { seekSource } from '../js/timelineClock.js';
 
 /**
  * The library as <option>s, grouped by section and family. A flat list stopped
@@ -621,7 +622,8 @@ export function AudioInspector({ onNotify }) {
                   title="Jump to this moment"
                   onClick={() => {
                     const video = document.getElementById('preview-video');
-                    if (video) video.currentTime = suggestion.timestamp;
+                    // A suggestion is timed by the speech (source time).
+                    if (video) seekSource(suggestion.timestamp);
                   }}
                 >
                   {formatSeconds(suggestion.timestamp)}

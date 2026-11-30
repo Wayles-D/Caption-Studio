@@ -19,6 +19,8 @@ import './style.css';
 
 import { App } from './App.jsx';
 import { applyStoredTheme } from './store/themeStore.js';
+// Listens for "bhYnd can be installed" from the very start (it fires once).
+import './store/pwaStore.js';
 
 // The remembered light/dark mode, on <body> before anything paints.
 applyStoredTheme();

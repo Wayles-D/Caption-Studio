@@ -15,16 +15,19 @@
 import { appState, updateState } from '../state.js';
 import { getComposition } from './compositionView.js';
 import { createImageLayer, normalizeImageLayer, IMAGE_ACCEPT } from '../../../shared/imageLayer.js';
+import { setMotionInList } from '../../../shared/motion/motion.js';
 import { rememberImageFile, getSavedImageFile } from '../projectPersistence.js';
 import { getPlayheadTime } from './textElements.js';
 import { placeAboveInLayerOrder } from './layerStack.js';
+import { getTimelineDuration } from '../timelineClock.js';
 
 const API_BASE_URL = import.meta.env.VITE_API_URL || 'http://localhost:5000';
 const MIN_DURATION = 0.1;
 
 function videoDuration() {
-  const d = document.getElementById('preview-video')?.duration;
-  return Number.isFinite(d) && d > 0 ? d : (appState.videoDuration || 0);
+  // The TIMELINE's length (the edited video's — src/js/timelineClock.js).
+  const d = getTimelineDuration();
+  return d > 0 ? d : (appState.videoDuration || 0);
 }
 
 function clampToTimeline(time) {
@@ -173,15 +176,20 @@ export function patchImageLayer(id, group, fields, options) {
   return updateImageLayer(id, { [group]: { ...layer[group], ...fields } }, options);
 }
 
-/** Its entrance: a preset id (or 'none'), duration and easing — the motion list's entrance slot (shared/motion). */
-export function setImageLayerEntrance(id, fields, options) {
+/**
+ * One of its motions — `kind` 'entrance', 'exit' or 'loop' (V2.6.3): a preset
+ * id (or 'none'), duration and easing, in the motion list's slot for that
+ * kind (shared/motion's setMotionInList).
+ */
+export function setImageLayerMotion(id, kind, fields, options) {
   const layer = getImageLayer(id);
   if (!layer) return null;
-  const current = (layer.motions || []).find((m) => m.kind === 'entrance') || {};
-  const others = (layer.motions || []).filter((m) => m.kind !== 'entrance');
-  const entrance = { ...current, ...fields };
-  const motions = entrance.preset && entrance.preset !== 'none' ? [...others, entrance] : others;
-  return updateImageLayer(id, { motions }, options);
+  return updateImageLayer(id, { motions: setMotionInList(layer.motions, kind, fields) }, options);
+}
+
+/** Its entrance — setImageLayerMotion's entrance slot. */
+export function setImageLayerEntrance(id, fields, options) {
+  return setImageLayerMotion(id, 'entrance', fields, options);
 }
 
 /** Moves the whole clip, keeping its length. */
@@ -192,7 +200,9 @@ export function moveImageLayer(id, start, options) {
   const d = videoDuration();
   const maxStart = d > 0 ? Math.max(0, d - length) : Number.MAX_SAFE_INTEGER;
   const nextStart = Math.max(0, Math.min(maxStart, start));
-  return updateImageLayer(id, { start: nextStart, end: nextStart + length }, options);
+  // Its animation origin (a split's later half) moves with it.
+  const origin = Number.isFinite(layer.timeOrigin) ? { timeOrigin: layer.timeOrigin + (nextStart - layer.start) } : {};
+  return updateImageLayer(id, { start: nextStart, end: nextStart + length, ...origin }, options);
 }
 
 /** Trims one edge, in timeline time. */

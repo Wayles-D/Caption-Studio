@@ -212,7 +212,7 @@ async function condition(s, feats) {
 }
 
 self.onmessage = async (e) => {
-  const { id, op, models, pixels, box, margin = 0.2, gridWidth = 256, gridHeight = 144 } = e.data || {};
+  const { id, op, models, pixels, box, point = null, margin = 0.2, gridWidth = 256, gridHeight = 144 } = e.data || {};
   try {
     if (op === 'reset') {
       promptMemory = null; recent = []; pointers = [];
@@ -228,12 +228,18 @@ self.onmessage = async (e) => {
       promptMemory = null; recent = []; pointers = [];
       const x0 = box.x * INPUT, y0 = box.y * INPUT;
       const x1 = (box.x + box.width) * INPUT, y1 = (box.y + box.height) * INPUT;
+      // Labels 2 and 3 are a BOX's corners. A single positive click tends to
+      // take only part of a person (a shirt, a badge); a box takes all of them.
+      // The click itself, when there is one, goes in too (label 1, "this
+      // object"): the box says how big, the click says WHICH — the way
+      // Resolve's Magic Mask and Premiere's object mask read a click.
+      const pts = [x0, y0, x1, y1];
+      const labels = [2, 3];
+      if (point) { pts.push(point.x * INPUT, point.y * INPUT); labels.push(1); }
       out = await s.decoder.run({
         feats0: feats.feats0, feats1: feats.feats1, feats2: feats.feats2,
-        // Labels 2 and 3 are a BOX's corners. A single positive click tends to
-        // take only part of a person (a shirt, a badge); a box takes all of them.
-        input_points: T(Float32Array.from([x0, y0, x1, y1]), [1, 1, 2, 2]),
-        input_labels: T(Int32Array.from([2, 3]), [1, 1, 2], 'int32')
+        input_points: T(Float32Array.from(pts), [1, 1, labels.length, 2]),
+        input_labels: T(Int32Array.from(labels), [1, 1, labels.length], 'int32')
       });
     } else {
       const conditioned = await condition(s, feats);
@@ -251,9 +257,14 @@ self.onmessage = async (e) => {
 
     const logits = out.high_res_masks.data;
     const found = maskBoundsOf(logits, INPUT);
+    // Whether the mask covers the clicked pixel — how a pick is checked.
+    const pointInside = point
+      ? logits[Math.min(INPUT - 1, Math.max(0, Math.round(point.y * INPUT - 0.5))) * INPUT + Math.min(INPUT - 1, Math.max(0, Math.round(point.x * INPUT - 0.5)))] > 0
+      : null;
     const alpha = found ? toGrid(logits, INPUT, found, margin, gridWidth, gridHeight) : new Uint8Array(gridWidth * gridHeight);
     self.postMessage({
       id,
+      pointInside,
       box: found,
       alpha,
       grid: { width: gridWidth, height: gridHeight },

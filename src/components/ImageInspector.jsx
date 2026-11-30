@@ -1,7 +1,7 @@
 /**
  * The Image panel — adding pictures and editing the selected IMAGE LAYER
  * (shared/imageLayer.js): timing, stacking, resting transform, crop, corners,
- * border, shadow and its entrance (the shared motion presets and easings).
+ * border, shadow and its motion (ObjectMotionGallery.jsx: entrance, exit, loop).
  *
  * Built from the same controls and classes as the Text & Cinematic panel
  * (TextInspector.jsx). Every control writes through
@@ -11,11 +11,11 @@
 import { useEffect, useState } from 'react';
 import { appState, subscribe } from '../js/state.js';
 import * as imageLayers from '../js/components/imageLayers.js';
-import { ANIMATION_TYPES, EASING_TYPES } from '../../shared/captionAnimation.js';
+import { ObjectMotionGallery } from './ObjectMotionGallery.jsx';
 import { LayerOrderControls } from './LayerControls.jsx';
 import { Transform3DCard } from './Transform3DCard.jsx';
 import { normalizeTransform3d } from '../../shared/transform3d.js';
-import { CARD, SECTION_TITLE, HINT, GROUP_LABEL, SELECT, PRIMARY_BTN, SECONDARY_BTN, ROW_BASE, titleCase, round, Slider as SharedSlider, Toggle, ColorRow, TimeField } from './LayerInspectorControls.jsx';
+import { CARD, SECTION_TITLE, HINT, PRIMARY_BTN, SECONDARY_BTN, ROW_BASE, titleCase, round, Slider as SharedSlider, Toggle, ColorRow, TimeField } from './LayerInspectorControls.jsx';
 
 // One undo step per slider drag, through this panel's own object.
 const IMAGE_API = { get: imageLayers.getImageLayer, update: imageLayers.updateImageLayer };
@@ -26,13 +26,11 @@ function ImageEditor({ layer }) {
   const id = layer.id;
   const t = layer.transform;
   const { crop, appearance } = layer;
-  const entrance = (layer.motions || []).find((m) => m.kind === 'entrance') || null;
   const transform = (fields, opts) => imageLayers.patchImageLayer(id, 'transform', fields, opts);
   const setCrop = (fields, opts) => imageLayers.patchImageLayer(id, 'crop', fields, opts);
   const setAppearance = (fields, opts) => imageLayers.patchImageLayer(id, 'appearance', fields, opts);
   const setBorder = (fields, opts) => imageLayers.patchImageLayer(id, 'border', fields, opts);
   const setShadow = (fields, opts) => imageLayers.patchImageLayer(id, 'shadow', fields, opts);
-  const setEntrance = (fields, opts) => imageLayers.setImageLayerEntrance(id, fields, opts);
   const pct = (v) => `${Math.round(v)}%`;
 
   return (
@@ -110,27 +108,9 @@ function ImageEditor({ layer }) {
         )}
       </div>
 
-      <div className={CARD}>
-        <span className={SECTION_TITLE}>Animation</span>
-        <div className="flex flex-col gap-1.5">
-          <label htmlFor="img-entrance" className={GROUP_LABEL}>Entrance</label>
-          <select id="img-entrance" className={SELECT} value={entrance?.preset || 'none'} onChange={(e) => setEntrance({ preset: e.target.value, duration: entrance?.duration ?? 0.4, easing: entrance?.easing ?? 'ease-out' })}>
-            {ANIMATION_TYPES.map((type) => <option key={type} value={type}>{type === 'none' ? 'None' : titleCase(type)}</option>)}
-          </select>
-        </div>
-        {entrance && (
-          <>
-            <Slider id="img-entrance-duration" layerId={id} label="Duration" value={entrance.duration} min={0.1} max={2} step={0.05} format={(v) => `${v.toFixed(2)}s`} onLive={(v, o) => setEntrance({ duration: v }, o)} />
-            <div className="flex flex-col gap-1.5">
-              <label htmlFor="img-entrance-easing" className={GROUP_LABEL}>Easing</label>
-              <select id="img-entrance-easing" className={SELECT} value={entrance.easing} onChange={(e) => setEntrance({ easing: e.target.value })}>
-                {EASING_TYPES.map((easing) => <option key={easing} value={easing}>{titleCase(easing)}</option>)}
-              </select>
-            </div>
-          </>
-        )}
-        <p className={HINT}>Plays from the image's own start on the timeline.</p>
-      </div>
+      {/* Motion (V2.6.3): arriving, leaving and moving while on screen, each
+          card playing on this image itself (ObjectMotionGallery.jsx). */}
+      <ObjectMotionGallery object={layer} type="image" idPrefix="img" onSet={(motionKind, fields, opts) => imageLayers.setImageLayerMotion(id, motionKind, fields, opts)} Slider={Slider} />
     </>
   );
 }

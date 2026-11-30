@@ -23,8 +23,10 @@ export const ANIMATION_MODES = {
   },
   typewriter: {
     id: 'typewriter',
-    name: 'Typewriter Reveal',
-    description: 'Words reveal one by one as they are spoken; future words remain hidden.'
+    // Shown as "Build up" (kept as 'typewriter' in saved projects): whole
+    // sentences, each word appearing as it is said and staying (V2.5.1).
+    name: 'Build up',
+    description: 'Whole sentences build up word by word as they are spoken; each word stays until the caption ends.'
   }
 };
 
@@ -517,6 +519,23 @@ function caseToken(token, capital) {
  *   keyword case override (profile.keywordTextCase), if any.
  * @returns {string} The text-case to apply to this specific word.
  */
+/**
+ * KEYWORD CASE (V2.6.7): the creator's choice for every keyword, in any look
+ * (the Keywords tool), over the look's own forced keyword case:
+ *   'auto'      the look decides (Poppins + Editorial: lowercase; most: none)
+ *   'match'     the same case as the rest of the caption
+ *   'uppercase' | 'lowercase' | 'none' (as typed)
+ * Returns the keyword case resolveWordTextCase should force, or null for
+ * "the caption's own case". A word's OWN case override still wins over this.
+ */
+export const KEYWORD_CASES = ['auto', 'uppercase', 'lowercase', 'none', 'match'];
+export function resolveKeywordCase(params, profile) {
+  const choice = params?.keywordCase;
+  if (choice === 'match') return null;
+  if (choice === 'uppercase' || choice === 'lowercase' || choice === 'none') return choice;
+  return profile?.keywordTextCase || null;
+}
+
 export function resolveWordTextCase(isKeyword, keywordsEnabled, textCase, keywordTextCase) {
   if (keywordsEnabled && isKeyword && keywordTextCase) return keywordTextCase;
   return textCase;
@@ -1116,7 +1135,7 @@ export function getASSStyleFromConfig(params = {}) {
     keywordColor,
     keywordDriven: !!profile.keywordDriven,
     keywordStyleConfig,
-    keywordTextCase: profile.keywordTextCase || null,
+    keywordTextCase: resolveKeywordCase(params, profile),
     activeHighlightEnabled,
     textOpacity: shadowParams.textOpacity,
     shadowMode,
@@ -1328,7 +1347,7 @@ export function getCSSPreviewFromConfig(params = {}) {
     keywordColor,
     keywordDriven: !!profile.keywordDriven,
     keywordStyleConfig,
-    keywordTextCase: profile.keywordTextCase || null,
+    keywordTextCase: resolveKeywordCase(params, profile),
     activeHighlightEnabled,
     overlay,
     text: {

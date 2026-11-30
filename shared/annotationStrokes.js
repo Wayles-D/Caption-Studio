@@ -53,6 +53,46 @@ export const DRAW_DIRECTION_LABELS = {
   'arrow-annotation': { forward: 'Left to right', reverse: 'Right to left' }
 };
 
+/**
+ * HOW THE LINE IS DRAWN (V2.6.6): 'straight' — a level underline, a straight
+ * arrow, a clean circle, still drawing themselves on — or 'hand', the
+ * marker's wobble and overshoot. Straight is the default; hand-drawn is a
+ * choice.
+ */
+export const LINE_STYLES = ['straight', 'hand'];
+export const LINE_STYLE_LABELS = { straight: 'Straight', hand: 'Hand-drawn' };
+export const DEFAULT_LINE_STYLE = 'straight';
+export const isLineStyle = (style) => LINE_STYLES.includes(style);
+
+/** A clean version of a stroke: what a ruler, not a hand, would draw. */
+function straightStroke(kind, w, h, reverse) {
+  const along = (steps, at) => Array.from({ length: steps + 1 }, (_, i) => at(i / steps));
+  if (kind === 'underline-annotation') {
+    const points = along(24, (t) => ({ x: w * (0.02 + 0.96 * t), y: h * 0.5 }));
+    return { points: reverse ? points.reverse() : points, head: null };
+  }
+  if (kind === 'arrow-annotation') {
+    const points = along(20, (t) => ({ x: w * (0.03 + 0.9 * t), y: h * (0.85 - 0.7 * t) }));
+    const tip = points[points.length - 1];
+    const angle = Math.atan2(tip.y - points[0].y, tip.x - points[0].x);
+    const len = Math.min(w, h) * 0.3;
+    const head = [
+      { x: tip.x - len * Math.cos(angle - 0.5), y: tip.y - len * Math.sin(angle - 0.5) },
+      { x: tip.x, y: tip.y },
+      { x: tip.x - len * Math.cos(angle + 0.5), y: tip.y - len * Math.sin(angle + 0.5) }
+    ];
+    return { points: reverse ? points.reverse() : points, head };
+  }
+  // A clean ellipse, exactly one turn from the top.
+  const rx = (w / 2) * 0.96;
+  const ry = (h / 2) * 0.96;
+  const points = along(72, (t) => {
+    const a = -Math.PI / 2 + (reverse ? -1 : 1) * t * Math.PI * 2;
+    return { x: w / 2 + Math.cos(a) * rx, y: h / 2 + Math.sin(a) * ry };
+  });
+  return { points, head: null };
+}
+
 /** A small deterministic generator — the same id always gives the same hand. */
 function seeded(seed) {
   let s = 0;
@@ -71,12 +111,15 @@ function seeded(seed) {
  * @param {number} w box width in px
  * @param {number} h box height in px
  * @param {string} seed the shape's id
+ * @param {'forward'|'reverse'} [direction]
+ * @param {'straight'|'hand'} [lineStyle] a ruler's line, or a marker's (LINE_STYLES)
  * @returns {{points: {x:number, y:number}[], head: {x:number, y:number}[]|null}}
  *   `head` is drawn only once the shaft is complete (the arrow's tip).
  */
-export function annotationStroke(kind, w, h, seed, direction = 'forward') {
-  const rand = seeded(seed);
+export function annotationStroke(kind, w, h, seed, direction = 'forward', lineStyle = DEFAULT_LINE_STYLE) {
   const reverse = direction === 'reverse';
+  if (lineStyle !== 'hand') return straightStroke(kind, w, h, reverse);
+  const rand = seeded(seed);
   const jitter = (amount) => (rand() - 0.5) * 2 * amount;
 
   if (kind === 'underline-annotation') {
@@ -181,8 +224,8 @@ export function strokePartialPolyline(ctx, points, progress) {
  * Draws a whole annotation: its stroke so far, and the arrow's head once the
  * shaft has arrived.
  */
-export function drawAnnotation(ctx, { kind, width, height, seed, progress, colour, lineWidth, direction = 'forward' }) {
-  const { points, head } = annotationStroke(kind, width, height, seed, direction);
+export function drawAnnotation(ctx, { kind, width, height, seed, progress, colour, lineWidth, direction = 'forward', lineStyle = DEFAULT_LINE_STYLE }) {
+  const { points, head } = annotationStroke(kind, width, height, seed, direction, lineStyle);
   ctx.save();
   ctx.strokeStyle = colour;
   ctx.lineWidth = Math.max(1, lineWidth);

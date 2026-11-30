@@ -22,6 +22,7 @@ import { useShapeLayerStore, SHAPE_LAYER_DEFAULTS, SHAPE_LAYER_DOCUMENT_KEYS } f
 import { useCompositionStore, COMPOSITION_STORE_DEFAULTS, COMPOSITION_DOCUMENT_KEYS } from '../store/compositionStore.js';
 import { useRhythmStore, RHYTHM_DEFAULTS, RHYTHM_DOCUMENT_KEYS, RHYTHM_PROJECT_KEYS } from '../store/rhythmStore.js';
 import { useObjectStore, OBJECT_DEFAULTS, OBJECT_DOCUMENT_KEYS, OBJECT_PROJECT_KEYS } from '../store/objectStore.js';
+import { migrateProjectDocument } from '../../shared/projectMigration.js';
 
 export const MOCK_SUBTITLES = [
   { start: 0.0, end: 2.2, text: "WELCOME TO BHYND." },
@@ -118,9 +119,17 @@ export function getProjectSnapshot() {
  */
 export function restoreProjectSnapshot(snapshot) {
   if (!snapshot || typeof snapshot !== 'object') return;
+  // Old or damaged animation data is brought up to date BEFORE anything
+  // renders it: caption overrides onto their captions' stable ids, and every
+  // keyframe list checked (shared/projectMigration.js). A current project
+  // comes back untouched.
+  const { doc, migratedCaptionKeys, repairedKeyframes } = migrateProjectDocument(snapshot);
+  if (migratedCaptionKeys || repairedKeyframes) {
+    console.info(`[Project] Opened with ${migratedCaptionKeys} caption edit(s) re-attached to their captions and ${repairedKeyframes} keyframe value(s) repaired.`);
+  }
   const allowed = new Set([...UNDO_TRACKED_KEYS, ...PROJECT_SESSION_KEYS, 'uploadedFile']);
   const updates = {};
-  Object.entries(snapshot).forEach(([k, v]) => { if (allowed.has(k) && v !== undefined) updates[k] = v; });
+  Object.entries(doc).forEach(([k, v]) => { if (allowed.has(k) && v !== undefined) updates[k] = v; });
   updateState({ ...updates, isLoaded: true, isProcessing: false }, { recordHistory: false });
   historyStack.length = 0;
   redoStack.length = 0;
@@ -364,6 +373,21 @@ export function getStyleParams() {
     rollingStackAlignment: appState.rollingStackAlignment,
     textCase: appState.textCase,
     scaleOverflow: appState.scaleOverflow,
+    // Lines within the caption block: left / center / right / justify.
+    textAlign: appState.textAlign,
+    captionLayout: appState.captionLayout,
+    emphasisSize: appState.emphasisSize,
+    emphasisGrow: appState.emphasisGrow,
+    hierarchyLeadAlign: appState.hierarchyLeadAlign,
+    hierarchyTrailAlign: appState.hierarchyTrailAlign,
+    // The Motion tool's style for every caption word (shared/motion/textMotion.js).
+    textMotion: appState.textMotion,
+    textMotionExit: appState.textMotionExit,
+    textMotionLoop: appState.textMotionLoop,
+    keywordMark: appState.keywordMark,
+    keywordMarkColor: appState.keywordMarkColor,
+    keywordMarkStyle: appState.keywordMarkStyle,
+    keywordMarkThickness: appState.keywordMarkThickness,
     position: appState.position,
     customPosX: appState.customPosX,
     customPosY: appState.customPosY,
@@ -382,6 +406,7 @@ export function getStyleParams() {
     captionAnimationIntensity: appState.captionAnimationIntensity,
     enableKeywordHighlighting: appState.enableKeywordHighlighting,
     keywordColor: appState.keywordColor,
+    keywordCase: appState.keywordCase,
     keywordFont: appState.keywordFont,
     keywordScale: appState.keywordScale,
     keywordWeight: appState.keywordWeight,
@@ -421,6 +446,9 @@ export function getStyleParams() {
     // into, and the video's styling inside it.
     composition: appState.composition,
     videoStyle: appState.videoStyle,
+    // The video's edit list (V2.5.0, shared/timelineMap.js): the export plays
+    // the original's kept pieces end to end, exactly as the preview does.
+    videoEdits: appState.videoEdits,
     // The transcript's OWN captions, now that they are edited rather than
     // re-derived (see shared/captionEvent.js). The exporter renders these
     // instead of regrouping the word list, which is what makes a retimed,

@@ -99,7 +99,7 @@ console.log('\n[Test 4] The V1.1.0 presets, value for value');
   const d = at('slide-up');
   assert.deepStrictEqual(legacy, { alpha: d.opacity, scale: d.scale, offsetXEm: d.offsetX, offsetYEm: d.offsetY });
   // The V1.1.0 set, in its order — then the V2.4.0 3D entrances after it.
-  assert.deepStrictEqual(ANIMATION_TYPES, ['none', 'fade', 'pop', 'scale', 'slide-up', 'slide-down', 'slide-left', 'slide-right', 'flip-up', 'flip-down', 'swing-in', 'tilt-in']);
+  assert.deepStrictEqual(ANIMATION_TYPES, ['none', 'fade', 'pop', 'scale', 'slide-up', 'slide-down', 'slide-left', 'slide-right', 'flip-up', 'flip-down', 'swing-in', 'tilt-in', 'pop-in', 'rise', 'drop-in', 'blur-in']);
   // A 3D entrance tilts and fades in, and arrives at rest; it never moves or scales the 2D placement except Tilt In's slight scale.
   const flip = (q) => getMotionPreset('flip-up').evaluate(q, 1);
   assert.ok(flip(0).rotateX === 80 && flip(0).opacity === 0, 'flip up starts lying back, invisible');
@@ -123,7 +123,9 @@ console.log('\n[Test 5] Base + motion = render; the base is never touched');
   assert.deepStrictEqual(out, { x: 120, y: 160, scale: 1.5 * 0.6, rotation: 15, opacity: 0.4 });
   assert.strictEqual(applyMotionToState(base, IDENTITY_DELTA), base, 'no motion: the base itself');
   const both = combineMotionDeltas({ ...IDENTITY_DELTA, scale: 0.5, offsetX: 1 }, { ...IDENTITY_DELTA, scale: 2, opacity: 0.5, offsetX: 2 });
-  assert.deepStrictEqual(both, { opacity: 0.5, scale: 1, offsetX: 3, offsetY: 0, rotation: 0, rotateX: 0, rotateY: 0 }, 'two motions compose');
+  assert.deepStrictEqual(both, { opacity: 0.5, scale: 1, offsetX: 3, offsetY: 0, rotation: 0, rotateX: 0, rotateY: 0, blur: 0 }, 'two motions compose');
+  // Blur (V2.6.0) adds, like offsets.
+  assert.strictEqual(combineMotionDeltas({ ...IDENTITY_DELTA, blur: 0.1 }, { ...IDENTITY_DELTA, blur: 0.2, scale: 2 }).blur.toFixed(2), '0.30');
   assert.strictEqual(combineMotionDeltas(IDENTITY_DELTA, d), d);
   assert.ok(isIdentityDelta({ opacity: 1, scale: 1, offsetX: 0, offsetY: 0, rotation: 0 }));
 }
@@ -144,19 +146,37 @@ console.log('\n[Test 6] Object-agnostic and extensible without touching the engi
   registerMotionPreset({ id: 'test-spin', kind: 'emphasis', evaluate: (q) => ({ rotation: 360 * (1 - q) }) });
   assert.ok(EASING_TYPES.includes('test-step'));
   close(applyEasing(0.4, 'test-step'), 0, 'registered easing');
-  assert.deepStrictEqual(listMotionPresets('emphasis'), ['test-spin']);
+  assert.deepStrictEqual(listMotionPresets('emphasis'), ['punch', 'flash', 'test-spin']);
   const spin = normalizeMotion({ preset: 'test-spin', duration: 1, easing: 'test-step' });
   assert.strictEqual(spin.kind, 'emphasis');
   assert.ok(getMotionPreset('test-spin'));
   assert.ok(!ANIMATION_TYPES.includes('test-spin'), 'the editor menu lists entrances only');
-  // An emphasis has no TIMING yet, so it is inert — not run as an entrance.
-  assert.ok(!isMotionKindTimed('emphasis') && isMotionKindTimed('entrance'));
-  assert.strictEqual(evaluateMotion(spin, 0.3, { start: 0, end: 2 }), IDENTITY_DELTA, 'a kind without timing changes nothing');
-  assert.strictEqual(motionActiveSpan(spin, { start: 0, end: 2 }), null, 'and is never sampled');
+  // An emphasis (timed since V2.6.0) plays on something already there: at
+  // rest before it begins, moving while it runs, sampled where it moves.
+  // Every kind has its timing now (exits and loops: V2.6.2).
+  assert.ok(['entrance', 'emphasis', 'exit', 'loop'].every(isMotionKindTimed));
+  // An exit: at rest until its last moments, leaving, gone at the end.
+  const out = normalizeMotion({ preset: 'fade-out', duration: 0.5, easing: 'linear' });
+  assert.strictEqual(out.kind, 'exit');
+  assert.strictEqual(evaluateMotion(out, 1.2, { start: 0, end: 2 }), IDENTITY_DELTA, 'exit: at rest before its last moments');
+  close(evaluateMotion(out, 1.75, { start: 0, end: 2 }).opacity, 0.5, 'exit: half gone half way');
+  assert.strictEqual(evaluateMotion(out, 2, { start: 0, end: 2 }).opacity, 0, 'exit: gone at the end');
+  assert.deepStrictEqual(motionActiveSpan(out, { start: 0, end: 2 }), { start: 1.5, end: 2 });
+  // A loop: repeats over the whole window, from rest, offset by its phase.
+  const bob = normalizeMotion({ preset: 'float', duration: 1 });
+  assert.strictEqual(bob.kind, 'loop');
+  close(evaluateMotion(bob, 0, { start: 0, end: 3 }).offsetY, 0, 'loop: starts at rest');
+  close(evaluateMotion(bob, 0.25, { start: 0, end: 3 }).offsetY, evaluateMotion(bob, 1.25, { start: 0, end: 3 }).offsetY, 'loop: repeats');
+  close(evaluateMotion(normalizeMotion({ preset: 'float', duration: 1, phase: 0.25 }), 0, { start: 0, end: 3 }).offsetY, evaluateMotion(bob, 0.25, { start: 0, end: 3 }).offsetY, 'loop: phase shifts it');
+  assert.deepStrictEqual(motionActiveSpan(bob, { start: 0, end: 3 }), { start: 0, end: 3 }, 'loop: sampled for as long as it is up');
+  assert.strictEqual(evaluateMotion(spin, 0.3, { start: 0.5, end: 2 }), IDENTITY_DELTA, 'an emphasis before it begins: at rest, not hidden');
+  close(evaluateMotion(spin, 0.6, { start: 0, end: 2 }).rotation, 0, 'test-step: done after half');
+  close(evaluateMotion(spin, 0.3, { start: 0, end: 2 }).rotation, 360, 'and moving before');
+  assert.deepStrictEqual(motionActiveSpan(spin, { start: 0, end: 2 }), { start: 0, end: 1 }, 'and is sampled where it moves');
   // A preset may return only what it changes; the rest is filled in.
   registerMotionPreset({ id: 'test-tilt', kind: 'entrance', evaluate: (q) => ({ rotation: 30 * (1 - q) }) });
   assert.deepStrictEqual(evaluateMotion(normalizeMotion({ preset: 'test-tilt', duration: 1, easing: 'linear' }), 0.5, { start: 0, end: 2 }),
-    { opacity: 1, scale: 1, offsetX: 0, offsetY: 0, rotation: 15, rotateX: 0, rotateY: 0 }, 'a partial preset result is completed');
+    { opacity: 1, scale: 1, offsetX: 0, offsetY: 0, rotation: 15, rotateX: 0, rotateY: 0, blur: 0 }, 'a partial preset result is completed');
 }
 console.log('✓ Same motion, same change, whatever the object; new curves and presets register in; untimed kinds are inert');
 
@@ -192,12 +212,15 @@ console.log('\n[Test 7] An object\'s motions are a list — one per kind — and
   assert.deepStrictEqual(normalizeMotionList(JSON.parse(JSON.stringify(list))), list, 'a list survives a JSON round trip');
   assert.deepStrictEqual(normalizeMotionList(null), []);
 
-  // With an (inert, untimed) emphasis beside it, the entrance evaluates — and
-  // is sampled — exactly as it does alone.
+  // With an emphasis beside it, both run and compose: the entrance's delta
+  // and the emphasis's, each in its own window; both are sampled.
   for (const t of [0.9, 1.0, 1.1, 1.3, 2]) {
-    assert.deepStrictEqual(evaluateMotions(list, t, caption), evaluateMotions([list[0]], t, caption), `t=${t}`);
+    const both = evaluateMotions(list, t, caption);
+    const alone = evaluateMotions([list[0]], t, caption);
+    const spin = evaluateMotions([list[1]], t, caption);
+    assert.deepStrictEqual(both, combineMotionDeltas(alone, spin), `t=${t}`);
   }
-  assert.deepStrictEqual(motionActiveSpans(list, caption), motionActiveSpans([list[0]], caption));
+  assert.strictEqual(motionActiveSpans(list, caption).length, 2);
 }
 console.log('✓ Lists of motions: legacy storage reads in unchanged; kinds coexist without displacing each other');
 

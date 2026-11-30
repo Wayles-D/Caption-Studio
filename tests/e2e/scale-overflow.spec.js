@@ -92,8 +92,10 @@ test('a scaled keyword stacks instead of running off the edge, unless you keep i
 
 test('a scaled-up phrase wraps to fit the frame, unless you keep it on one line', async ({ page }) => {
   await setup(page);
-  // Phrase transform key is the phrase's start time in centiseconds.
-  await set(page, { captionTransforms: { '100': { captionScaleMultiplier: 3 } }, scaleOverflow: 'keep' });
+  // A caption's own edits live under its caption event's id (shared/captionTransform.js).
+  await page.waitForFunction(() => (window.__appState.captionEvents || []).length > 0);
+  const key = await page.evaluate(() => `event:${window.__appState.captionEvents[0].id}`);
+  await set(page, { captionTransforms: { [key]: { captionScaleMultiplier: 3 } }, scaleOverflow: 'keep' });
   const kept = await layout(page);
   await set(page, { scaleOverflow: 'stack' });
   const stacked = await layout(page);

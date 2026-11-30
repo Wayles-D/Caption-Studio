@@ -230,7 +230,7 @@ test('a shape and a text overlay: either can be on top', async ({ page }) => {
 test('an entrance runs from the shape\'s own start, through the shared motion engine; its resting place is untouched', async ({ page }) => {
   await openDemo(page);
   const s = await addShape(page, 'rectangle', 3);
-  await page.locator('#shape-entrance').selectOption('slide-up');
+  await page.locator('[data-object-motion-group="entrance"] [data-motion-preset="slide-up"]').click();
   const l = await shape(page, s.id);
   expect(l.motions).toEqual([{ kind: 'entrance', preset: 'slide-up', duration: 0.4, easing: 'ease-out', intensity: 1, anchor: 'self' }]);
   expect(l.transform).toEqual(s.transform);

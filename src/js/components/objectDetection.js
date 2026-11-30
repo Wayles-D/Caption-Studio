@@ -376,7 +376,12 @@ export function getSelectedObject() {
   return sel.source?.key === getCacheKey() ? sel : null;
 }
 
-export function selectObject(detection) {
+/**
+ * @param {object} [where] - { point, alternatives }: where the click landed
+ *   (0-1 of the video) and the other detected boxes under it — see
+ *   objectOverlay.js. Optional; a selection made any other way has neither.
+ */
+export function selectObject(detection, where = {}) {
   if (!detection) return clearSelectedObject();
   updateState({
     selectedObject: {
@@ -386,6 +391,8 @@ export function selectObject(detection) {
       confidence: detection.confidence,
       timestamp: detection.time,
       box: { ...detection.box },
+      ...(where.point ? { point: { x: where.point.x, y: where.point.y } } : {}),
+      ...(where.alternatives?.length ? { alternatives: where.alternatives } : {}),
       source: { key: getCacheKey(), model: `${MODEL_ID}@${DETECTION_MODELS[MODEL_ID].version}` }
     }
   }, { recordHistory: true });

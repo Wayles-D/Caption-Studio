@@ -13,6 +13,7 @@
  *   ├── start, end  its own span on the timeline, within or across the track's
  *   ├── enabled
  *   ├── fade        seconds it fades in and out at its own edges
+ *   ├── fadeIn/Out  each edge's own fade (V2.5.0) — absent, both are `fade`
  *   └── appearance  per type (EFFECT_DEFAULTS) — colour, thickness, padding…
  *
  * THE CHAIN — each step its own function, so each can change alone:
@@ -187,6 +188,11 @@ export function normalizeObjectEffect(raw) {
     end,
     enabled: raw.enabled !== false,
     fade: clamp(finite(raw.fade, 0.2), 0, 2),
+    // Each edge its own fade (V2.5.0): split in two, the halves must not dip
+    // at the cut — the left keeps the fade in, the right the fade out. An
+    // effect made before has `fade` alone, which is both.
+    fadeIn: clamp(finite(raw.fadeIn, finite(raw.fade, 0.2)), 0, 2),
+    fadeOut: clamp(finite(raw.fadeOut, finite(raw.fade, 0.2)), 0, 2),
     appearance
   };
 }
@@ -263,13 +269,19 @@ export function trackedRegionAt(track, time, policy = EFFECT_POLICY, type = 'out
  * The effect at `time`: null when it is not on (outside its own span,
  * disabled, or its object is not there); otherwise the object's box and the
  * effect's strength (0-1) — the track's presence times its own fade.
+ *
+ * TWO TIMES once the video is edited (V2.5.0, shared/timelineMap.js): the
+ * effect's own span and fades are on the TIMELINE, where it was placed; the
+ * object it follows was tracked in the ORIGINAL, so the track (and the mask)
+ * are read at `sourceTime`. Uncut, the two are the same moment.
  */
-export function effectStateAt(effect, track, time, policy = EFFECT_POLICY) {
+export function effectStateAt(effect, track, time, policy = EFFECT_POLICY, sourceTime = time) {
   if (!isObjectEffectActive(effect, time)) return null;
-  const region = trackedRegionAt(track, time, policy, effect.type);
+  const region = trackedRegionAt(track, sourceTime, policy, effect.type);
   if (!region) return null;
-  const fade = effect.fade || 0;
-  const edge = fade > 0 ? Math.min(1, (time - effect.start) / fade, (effect.end - time) / fade) : 1;
+  const fadeIn = effect.fadeIn ?? effect.fade ?? 0;
+  const fadeOut = effect.fadeOut ?? effect.fade ?? 0;
+  const edge = Math.min(1, fadeIn > 0 ? (time - effect.start) / fadeIn : 1, fadeOut > 0 ? (effect.end - time) / fadeOut : 1);
   const presence = region.presence * Math.max(0, edge);
   return presence > 0.001 ? { ...region, presence } : null;
 }
@@ -324,7 +336,7 @@ export function effectGeometry(effect, box, placement, canvasWidth, canvasHeight
  *        object's own shape instead of its box — see effectShapes.js. Without
  *        it (no segmentation, or a caller that has none) nothing changes.
  */
-export function resolveObjectEffects(effects, tracks, time, placementAt, canvasWidth, canvasHeight, policy = EFFECT_POLICY, maskAt = null) {
+export function resolveObjectEffects(effects, tracks, time, placementAt, canvasWidth, canvasHeight, policy = EFFECT_POLICY, maskAt = null, sourceTime = time) {
   const get = (k) => (tracks instanceof Map ? tracks.get(k) : tracks?.[k]);
   const out = [];
   let placement = null;
@@ -332,12 +344,12 @@ export function resolveObjectEffects(effects, tracks, time, placementAt, canvasW
     if (!isObjectEffectActive(effect, time)) continue;
     const track = get(effect.trackKey);
     if (!track) continue;
-    const state = effectStateAt(effect, track, time, policy);
+    const state = effectStateAt(effect, track, time, policy, sourceTime);
     if (!state) continue;
     placement = placement || placementAt(time);
-    const item = { effect, state, time, geometry: effectGeometry(effect, state.box, placement, canvasWidth, canvasHeight), placement };
+    const item = { effect, state, time, sourceTime, geometry: effectGeometry(effect, state.box, placement, canvasWidth, canvasHeight), placement };
     // THE OBJECT'S OWN SHAPE, where it is known and the user wants it.
-    const mask = maskAt && effect.appearance?.shape !== 'box' ? maskAt(effect, time) : null;
+    const mask = maskAt && effect.appearance?.shape !== 'box' ? maskAt(effect, sourceTime) : null;
     if (mask) {
       const a = videoToComposition({ x: mask.frame.x, y: mask.frame.y }, placement);
       const b = videoToComposition({ x: mask.frame.x + mask.frame.width, y: mask.frame.y }, placement);

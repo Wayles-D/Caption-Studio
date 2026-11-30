@@ -27,10 +27,12 @@ import { getCacheKey } from './objectDetection.js';
 import { getMaskAt, getSegmentationFor, awaitSegmentations, segmentationPayloadFor } from './objectSegmentation.js';
 import { currentPlacement } from './objectOverlay.js';
 import { getPlayheadTime } from './textElements.js';
+import { getTimelineDuration, getPicturePlayer, sourceTimeAt } from '../timelineClock.js';
 
 function videoDuration() {
-  const d = document.getElementById('preview-video')?.duration;
-  return Number.isFinite(d) && d > 0 ? d : (appState.videoDuration || 0);
+  // The TIMELINE's length (the edited video's — src/js/timelineClock.js).
+  const d = getTimelineDuration();
+  return d > 0 ? d : (appState.videoDuration || 0);
 }
 
 export function getOcclusions() {
@@ -137,11 +139,13 @@ let scratch = null;
  * beneath simply show, as they would without the relationship at all.
  */
 export function paintSubjectRun(canvas, entry, time) {
-  const video = document.getElementById('preview-video');
+  // The picture on screen: the stand-in's while it covers a cut (src/js/cutPlayback.js).
+  const video = getPicturePlayer();
   if (!video || !(video.videoWidth > 0) || video.readyState < 2) return false;
   const track = getOcclusionTrack({ trackKey: entry.trackKey });
   if (!track) return false;
-  const mask = getMaskAt(entry.trackKey, track, time);
+  // The span is on the timeline; the subject's mask is in the ORIGINAL's time (V2.5.0).
+  const mask = getMaskAt(entry.trackKey, track, sourceTimeAt(time));
   if (!mask) return false;
 
   // Sized from the VIDEO, never from this canvas: the canvas is display:none
@@ -220,7 +224,7 @@ export function prepareOcclusionsForExport() {
 export function debugOcclusionAt(time) {
   return getOcclusions()
     .filter((r) => r.enabled !== false && time >= r.start && time < r.end && canOcclude(r.trackKey))
-    .map((r) => ({ id: r.id, trackKey: r.trackKey, mode: r.mode, layerIds: r.layerIds, hasMask: !!getMaskAt(r.trackKey, getOcclusionTrack(r), time) }));
+    .map((r) => ({ id: r.id, trackKey: r.trackKey, mode: r.mode, layerIds: r.layerIds, hasMask: !!getMaskAt(r.trackKey, getOcclusionTrack(r), sourceTimeAt(time)) }));
 }
 
 export { OCCLUSION_MODES, getTrackAtTime };

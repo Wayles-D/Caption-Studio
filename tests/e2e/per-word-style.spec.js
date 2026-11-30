@@ -88,8 +88,11 @@ test('a per-word colour survives dismissing the picker without Apply', async ({ 
   await hexInput.fill('#FF0000');
   await hexInput.press('Enter');
   await page.waitForTimeout(200);
-  // Dismiss by clicking elsewhere — NOT the Apply button.
-  await page.getByText('TYPEFACE').click({ force: true });
+  // Dismiss by clicking elsewhere — NOT the Apply button. Just outside the
+  // open picker (a label of the panel can sit under it, and a forced click
+  // there lands on the picker's own colour area, choosing a colour).
+  const picker = await page.locator('[data-radix-popper-content-wrapper]').boundingBox();
+  await page.mouse.click(picker.x - 30, picker.y + 12);
   await page.waitForTimeout(600);
 
   expect(await page.evaluate(() => window.__appState.captionTransforms?.w0?.style?.color)).toBe('#FF0000');

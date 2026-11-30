@@ -114,6 +114,10 @@ export function normalizeImageLayer(raw) {
       }
     },
     motions: normalizeMotionList(raw.motions),
+    // Where its own animation clock starts (its entrance), when that is not
+    // its start: the later half of a split keeps the original's, so it
+    // continues the entrance instead of replaying it (splitClip.js).
+    ...(Number.isFinite(raw.timeOrigin) ? { timeOrigin: raw.timeOrigin } : {}),
     // V2.4.0: its place in simulated 3D space (shared/transform3d.js) —
     // absent on a layer that never used it, so older projects keep their shape.
     ...transform3dField(raw.transform3d)
@@ -285,7 +289,9 @@ export function drawImageLayer(ctx, layer, source, { canvasWidth, canvasHeight, 
     c.translate(g.centerX + motion.offsetX * unit, g.centerY + motion.offsetY * unit);
     if (rotation) c.rotate((rotation * Math.PI) / 180);
     if (motion.scale !== 1) c.scale(motion.scale, motion.scale);
-    c.globalAlpha *= alpha;
+    c.globalAlpha *= Math.min(1, alpha);
+    // A motion's blur (Blur In, V2.6.0), in the same object units as its offsets.
+    if (motion.blur > 0) c.filter = `blur(${(motion.blur * unit).toFixed(2)}px)`;
     if (castsShadow) {
       // Canvas shadows are applied in device space — not rotated or scaled by
       // the transform — which is the same in both canvases, so they agree.

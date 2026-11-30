@@ -10,17 +10,18 @@
  * buttons (see src/js/components/timelinePanel.js) — they are history for
  * the same edits the timeline is the primary surface for.
  *
- * Import only happens via the upload dropzone (PreviewStage's "Select
- * Video" button).
+ * Videos are imported on the app home (src/components/home/AppHome.jsx):
+ * each one is a new project.
  *
  * "Export" is App.jsx's handleDownloadVideo, which renders the current
  * edits fresh before serving the file, so Export always produces up-to-date
  * output in one click.
  */
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useState } from 'react';
 import { appState, resetStyles, subscribe, updateState } from '../js/state.js';
-import { discardSavedProject } from '../js/projectPersistence.js';
-import { SKIP_SPLASH_ONCE } from './SplashScreen.jsx';
+import { currentProjectId, NAME_MAX } from '../js/projectPersistence.js';
+import { goToProjectsHome } from '../js/projectRoute.js';
+import { useProjectsStore } from '../store/projectsStore.js';
 import { useThemeStore } from '../store/themeStore.js';
 import { BrandMark } from './BrandMark.jsx';
 
@@ -36,78 +37,95 @@ const PRIMARY = `h-8 px-3.5 rounded-lg border-0 bg-[var(--accent-gradient)] text
   hover:bg-[var(--accent-hover)] active:scale-[0.98] disabled:opacity-60`;
 
 /**
- * NEW PROJECT — the open project (its video and every edit) is saved in this
- * browser and comes back on every visit; this is how to put it away and
- * start again from the upload screen. It cannot be undone, so it asks first.
- *
- * Starting over reloads the page rather than resetting state in place: a
- * fresh page is the one reset that provably leaves nothing of the old
- * project behind (players, workers, caches, history). The saved copy is
- * deleted first, so the reload opens empty — and skips the intro.
+ * PROJECTS (V2.8.0) — every video is its own project, kept on this computer
+ * (src/js/projectPersistence.js). "Projects" goes back to the projects home;
+ * "New project" does too, where a new video is chosen. Neither loses
+ * anything: the open project is saved first, and stays in the library.
  */
-function NewProjectButton() {
+function useProjectLoaded() {
   const [loaded, setLoaded] = useState(() => !!appState.isLoaded);
-  const [asking, setAsking] = useState(false);
-  const [busy, setBusy] = useState(false);
-  const box = useRef(null);
   useEffect(() => subscribe('isLoaded', () => setLoaded(!!appState.isLoaded)), []);
-  // Escape, or a click anywhere else, is "no".
-  useEffect(() => {
-    if (!asking) return undefined;
-    const onKey = (e) => { if (e.key === 'Escape') setAsking(false); };
-    const onDown = (e) => { if (!box.current?.contains(e.target)) setAsking(false); };
-    document.addEventListener('keydown', onKey);
-    document.addEventListener('mousedown', onDown);
-    return () => { document.removeEventListener('keydown', onKey); document.removeEventListener('mousedown', onDown); };
-  }, [asking]);
-  if (!loaded) return null;
+  return loaded;
+}
 
-  const startNew = async () => {
-    setBusy(true);
-    document.getElementById('preview-video')?.pause();
-    await discardSavedProject();
-    try { window.sessionStorage.setItem(SKIP_SPLASH_ONCE, '1'); } catch { /* the intro just plays */ }
-    window.location.reload();
+function ProjectNameField() {
+  const saved = useProjectsStore((s) => s.openName);
+  const [draft, setDraft] = useState(null);
+  const value = draft ?? saved ?? '';
+  const error = draft !== null && !draft.trim() ? 'Give your project a name.' : null;
+  const commit = () => {
+    if (draft === null) return;
+    if (error) return;
+    useProjectsStore.getState().rename(currentProjectId(), draft);
+    setDraft(null);
   };
-
+  if (saved === null) return null;
   return (
-    <div className="relative" ref={box}>
-      <button
-        type="button" id="btn-toolbar-new" className={GHOST} onClick={() => setAsking((a) => !a)}
-        aria-expanded={asking} aria-label="New project"
-      >
-        <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round"><path d="M12 5v14M5 12h14" /></svg>
-        <span className="max-sm:hidden">New project</span>
-      </button>
-      {asking && (
-        <div
-          id="new-project-confirm" role="dialog" aria-label="Start a new project"
-          className="bhynd-pop absolute right-0 top-[calc(100%+8px)] w-[290px] bg-[var(--bg-raised)] border border-[var(--border-color)]
-            rounded-[14px] shadow-[var(--shadow-lg)] p-4 flex flex-col gap-2.5 z-[1001]"
-        >
-          <span className="text-[14px] font-semibold text-[var(--text-primary)]">Start a new project?</span>
-          <span className="text-[12.5px] text-[var(--text-secondary)] leading-relaxed">
-            This removes the current video and all its edits from this browser. Export first if you want to keep it.
-          </span>
-          <div className="flex justify-end gap-2 mt-1">
-            <button type="button" id="new-project-cancel" className={GHOST} onClick={() => setAsking(false)} disabled={busy}>Cancel</button>
-            <button type="button" id="new-project-confirm-btn" className={PRIMARY} onClick={startNew} disabled={busy}>
-              {busy ? 'Clearing…' : 'Start new project'}
-            </button>
-          </div>
-        </div>
+    <div className="relative min-w-0 w-full max-w-[280px] max-sm:hidden">
+      <input
+        type="text" id="project-title-input" aria-label="Project name" maxLength={NAME_MAX}
+        aria-invalid={!!error} aria-describedby={error ? 'project-title-error' : undefined}
+        className={`w-full h-8 bg-transparent border rounded-lg text-[var(--text-primary)]
+          font-[family-name:var(--font-main)] text-[13px] font-medium px-2 transition-colors duration-[var(--dur-fast)]
+          outline-none hover:bg-[var(--bg-hover)] focus:bg-[var(--bg-input)]
+          ${error ? 'border-[var(--error)]' : 'border-transparent focus:border-[var(--border-color-hover)]'}`}
+        value={value}
+        title="Rename project"
+        onChange={(e) => setDraft(e.target.value)}
+        onBlur={() => { if (error) setDraft(null); else commit(); }}
+        onKeyDown={(e) => {
+          if (e.key === 'Enter') e.currentTarget.blur();
+          if (e.key === 'Escape') { setDraft(null); e.currentTarget.blur(); }
+        }}
+      />
+      {error && (
+        <span id="project-title-error" role="alert" className="absolute left-2 top-[calc(100%+4px)] whitespace-nowrap text-[11.5px] text-[var(--error)] bg-[var(--bg-raised)] border border-[var(--border-color)] rounded-md px-2 py-1 shadow-[var(--shadow-md)] z-10">
+          {error} Leave it empty to keep the old name.
+        </span>
       )}
     </div>
   );
 }
 
-function ThemeButton() {
+function ProjectsButton() {
+  const loaded = useProjectLoaded();
+  const [busy, setBusy] = useState(false);
+  if (!loaded) return null;
+  return (
+    <button
+      type="button" id="btn-toolbar-projects" className={GHOST} disabled={busy}
+      onClick={() => { setBusy(true); goToProjectsHome(); }}
+      aria-label="All projects" title="All projects (your work is saved)"
+    >
+      <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round"><rect x="3" y="3" width="7" height="7" rx="1.5" /><rect x="14" y="3" width="7" height="7" rx="1.5" /><rect x="3" y="14" width="7" height="7" rx="1.5" /><rect x="14" y="14" width="7" height="7" rx="1.5" /></svg>
+      <span className="max-md:hidden">Projects</span>
+    </button>
+  );
+}
+
+function NewProjectButton() {
+  const loaded = useProjectLoaded();
+  const [busy, setBusy] = useState(false);
+  if (!loaded) return null;
+  return (
+    <button
+      type="button" id="btn-toolbar-new" className={GHOST} disabled={busy}
+      onClick={() => { setBusy(true); goToProjectsHome(); }}
+      aria-label="New project" title="Start a new project (this one is saved and stays in your projects)"
+    >
+      <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round"><path d="M12 5v14M5 12h14" /></svg>
+      <span className="max-sm:hidden">New project</span>
+    </button>
+  );
+}
+
+export function ThemeButton({ id = 'theme-toggle' }) {
   const theme = useThemeStore((s) => s.theme);
   const toggleTheme = useThemeStore((s) => s.toggleTheme);
   const light = theme === 'light';
   return (
     <button
-      type="button" id="theme-toggle" className={ICON_BTN}
+      type="button" id={id} className={ICON_BTN}
       onClick={() => {
         toggleTheme();
         // Kept in step for anything that still reads it from the editor state.
@@ -138,20 +156,9 @@ export function Toolbar({ onExportVideo }) {
 
         <span className="h-5 w-px bg-[var(--border-color)] shrink-0 max-sm:hidden" aria-hidden="true" />
 
-        <input
-          type="text"
-          id="project-title-input"
-          aria-label="Project name"
-          className="min-w-0 w-full max-w-[280px] h-8 bg-transparent border border-transparent rounded-lg text-[var(--text-primary)]
-            font-[family-name:var(--font-main)] text-[13px] font-medium px-2 transition-colors duration-[var(--dur-fast)]
-            outline-none hover:bg-[var(--bg-hover)] focus:bg-[var(--bg-input)] focus:border-[var(--border-color-hover)] max-sm:hidden"
-          defaultValue="Untitled Short Video"
-          title="Rename project"
-          onChange={(e) => {
-            const newTitle = e.target.value.trim() || 'Untitled Project';
-            updateState({ projectName: newTitle }, { recordHistory: false });
-          }}
-        />
+        <ProjectsButton />
+
+        <ProjectNameField />
       </div>
 
       <div className="flex items-center gap-1 shrink-0">

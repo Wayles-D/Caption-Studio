@@ -322,4 +322,23 @@ console.log('✓ Blur follows the tracked region and touches nothing else');
 // Debug aid: OFX_DUMP=<dir> keeps the exported files there.
 if (process.env.OFX_DUMP) fs.readdirSync(work).filter((f) => f.endsWith('.mp4')).forEach((f) => fs.copyFileSync(path.join(work, f), path.join(process.env.OFX_DUMP, f)));
 fs.rmSync(work, { recursive: true, force: true });
+// ---------------------------------------------------------------------------
+console.log('\n[V2.5.0] A fade per edge: an effect split in two has no dip at the cut');
+{
+  const track = truthTrack('white', 0, 6, { uncertain: [], gaps: [] });
+  const whole = normalizeObjectEffect({ type: 'glow', trackKey: 'k', start: 1, end: 5, fade: 0.4 }); // as one saved before V2.5.0
+  assert.strictEqual(whole.fadeIn, 0.4, 'an effect with fade alone fades in by it...');
+  assert.strictEqual(whole.fadeOut, 0.4, '...and out by it');
+  // The halves as splitClip.js makes them.
+  const left = normalizeObjectEffect({ ...whole, end: 3, fadeOut: 0 });
+  const right = normalizeObjectEffect({ ...whole, start: 3, fadeIn: 0 });
+  for (const t of [1.1, 1.3, 2.5, 2.95, 2.999, 3.0, 3.05, 3.5, 4.7, 4.9]) {
+    const half = t < 3 ? left : right;
+    const a = effectStateAt(whole, track, t)?.presence ?? 0;
+    const b = effectStateAt(half, track, t)?.presence ?? 0;
+    assert.ok(Math.abs(a - b) < 1e-9, `the halves are the whole at ${t}s (${a} vs ${b})`);
+  }
+  console.log('✓ Split at 3s: the halves match the whole at every moment, no fade at the cut');
+}
+
 console.log('\n--- All object-aware effect checks passed ---');

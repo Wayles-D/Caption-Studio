@@ -9,15 +9,18 @@
  * still a real, focusable, form-participating input; the track/thumb are
  * driven purely by the `peer-checked:` variant on the sibling span, mirroring
  * the original's `input:checked + .theme-slider` adjacent-sibling CSS.
+ *
+ * Pass `checked` to drive it from state (it then follows Undo); without it,
+ * `defaultChecked` sets where it starts, as before.
  */
-export function ToggleSwitch({ id, defaultChecked, onChange, title }) {
+export function ToggleSwitch({ id, defaultChecked, checked, onChange, title }) {
   return (
     <label className="relative inline-block w-11 h-6 cursor-pointer" title={title}>
       <input
         type="checkbox"
         id={id}
         className="peer sr-only"
-        defaultChecked={defaultChecked}
+        {...(checked !== undefined ? { checked } : { defaultChecked })}
         onChange={onChange}
       />
       <span

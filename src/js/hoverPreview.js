@@ -36,6 +36,19 @@ export function isPreviewing() {
   return active != null;
 }
 
+/**
+ * The value `key` has OUTSIDE any hover preview — `current` (the live,
+ * possibly previewed value) unless a preview is showing a different one.
+ * Panels lay themselves out by THIS, never by the previewed value: a section
+ * that appears or disappears with a setting must not move while you hover
+ * that setting's options, or the option under the pointer changes, which
+ * changes the preview, which moves the panel again — a flicker loop (the
+ * Shadow colour swatch above Shadow Mode's options did exactly that).
+ */
+export function committedValue(key, current) {
+  return active?.kind === 'state' && active.before && key in active.before ? active.before[key] : current;
+}
+
 /** Undoes the current preview, if any. Safe to call any number of times. */
 export function endPreview() {
   if (!active) return;
@@ -155,6 +168,16 @@ const RADIO_KEYS = {
   'rolling-stack-alignment': { key: 'rollingStackAlignment' },
   'rolling-stack-layer-count': { key: 'rollingStackLayerCount', coerce: (v) => parseInt(v, 10) },
   'scale-overflow': { key: 'scaleOverflow' },
+  'caption-align': { key: 'textAlign' },
+  'caption-layout': { key: 'captionLayout' },
+  'emphasis-size': { key: 'emphasisSize' },
+  'hierarchy-lead-align': { key: 'hierarchyLeadAlign' },
+  'hierarchy-trail-align': { key: 'hierarchyTrailAlign' },
+  'text-motion': { key: 'textMotion' },
+  'text-motion-exit': { key: 'textMotionExit' },
+  'text-motion-loop': { key: 'textMotionLoop' },
+  'keyword-mark': { key: 'keywordMark' },
+  'keyword-case': { key: 'keywordCase' },
   'blend-scope': { key: 'blendScope' }
   // 'sub-pos' is left out on purpose: "Manual" has no position of its own to
   // show, and previewing Top/Center/Bottom would move a caption the user may
@@ -166,6 +189,10 @@ function previewFor(target) {
   if (preset) return presetPreviewPatch(preset.dataset.preset);
 
   const radio = target.closest?.('label')?.querySelector?.('input[type="radio"]');
+  // Build up regroups the captions when chosen (captionEvents.js's
+  // setCaptionAnimationMode); a hover cannot, so it would preview something
+  // you would not get — no preview for it.
+  if (radio?.name === 'anim-mode' && radio.value === 'typewriter') return null;
   const spec = radio && RADIO_KEYS[radio.name];
   if (spec) return { [spec.key]: spec.coerce ? spec.coerce(radio.value) : radio.value };
   return null;

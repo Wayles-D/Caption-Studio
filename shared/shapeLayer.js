@@ -1,4 +1,4 @@
-import { ANNOTATION_KINDS, ANNOTATION_LABELS, DEFAULT_DRAW_SECONDS, DRAW_DIRECTIONS, isAnnotationKind, drawAnnotation, drawProgress } from './annotationStrokes.js';
+import { ANNOTATION_KINDS, ANNOTATION_LABELS, DEFAULT_DRAW_SECONDS, DRAW_DIRECTIONS, DEFAULT_LINE_STYLE, isLineStyle, isAnnotationKind, drawAnnotation, drawProgress } from './annotationStrokes.js';
 /**
  * SHAPE LAYERS — a generated shape (no file behind it) placed over the video
  * for a span of the timeline. The model, its geometry, and the ONE function
@@ -94,6 +94,8 @@ export function normalizeShapeLayer(raw) {
       // line starts from).
       drawSeconds: clamp(finite(a.drawSeconds, DEFAULT_DRAW_SECONDS), 0, 5),
       drawDirection: DRAW_DIRECTIONS.includes(a.drawDirection) ? a.drawDirection : 'forward',
+      // Straight (a ruler's line) or hand-drawn (a marker's wobble) — V2.6.6.
+      lineStyle: isLineStyle(a.lineStyle) ? a.lineStyle : DEFAULT_LINE_STYLE,
       cornerRadius: clamp(finite(a.cornerRadius, kind === 'rounded' ? 20 : 0), 0, 50),
       shadow: {
         enabled: !!shadow.enabled,
@@ -105,6 +107,10 @@ export function normalizeShapeLayer(raw) {
       }
     },
     motions: normalizeMotionList(raw.motions),
+    // Where its own animation clock starts (its entrance), when that is not
+    // its start: the later half of a split keeps the original's, so it
+    // continues the entrance instead of replaying it (splitClip.js).
+    ...(Number.isFinite(raw.timeOrigin) ? { timeOrigin: raw.timeOrigin } : {}),
     // V2.4.0: its place in simulated 3D space (shared/transform3d.js) — absent
     // on a shape that never used it, so older projects keep their shape.
     ...transform3dField(raw.transform3d)
@@ -242,6 +248,7 @@ export function drawShapeLayer(ctx, shape, { canvasWidth, canvasHeight, time, cr
         seed: shape.id,
         progress,
         direction: appearance.drawDirection,
+        lineStyle: appearance.lineStyle,
         // The stroke is the thing here, so it takes the border's colour and
         // width when the border is on, and the fill's colour when it is not —
         // whichever the user has been setting.
@@ -277,7 +284,9 @@ export function drawShapeLayer(ctx, shape, { canvasWidth, canvasHeight, time, cr
     c.translate(g.centerX + motion.offsetX * unit, g.centerY + motion.offsetY * unit);
     if (rotation) c.rotate((rotation * Math.PI) / 180);
     if (motion.scale !== 1) c.scale(motion.scale, motion.scale);
-    c.globalAlpha *= alpha;
+    c.globalAlpha *= Math.min(1, alpha);
+    // A motion's blur (Blur In, V2.6.0), in the same object units as its offsets.
+    if (motion.blur > 0) c.filter = `blur(${(motion.blur * unit).toFixed(2)}px)`;
     if (castsShadow) {
       c.shadowColor = hexToRgba(shadow.color, shadow.opacity / 100);
       c.shadowBlur = shadow.blur * g.pxScale;

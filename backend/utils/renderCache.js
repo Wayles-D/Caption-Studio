@@ -33,6 +33,8 @@ import ffmpegPath from 'ffmpeg-static';
 import { prepareGraphicsRender } from './graphicsExport.js';
 import { compositeGraphicsCaptionTrack, exportEncoderInUse, frameRateValue } from './graphicsCompositor.js';
 import { buildAudioMixGraph } from './audioMixFilter.js';
+import { sourcePiecesForRange } from '../../shared/timelineMap.js';
+import { audioJoinStages } from './editedSource.js';
 
 const CHUNK_SECONDS = 10;
 
@@ -59,17 +61,38 @@ function jobFor(baseName, dir) {
   return job;
 }
 
+/** How many of the plan's chunks are rendered and still ON DISK. */
+function chunksReady(job) {
+  if (!job?.plan) return 0;
+  return job.plan.chunks.filter((c) => job.chunks.get(c.index)?.hash === c.hash && fs.existsSync(job.chunks.get(c.index).file)).length;
+}
+
+/**
+ * A finished pass whose chunk files have since gone (the cleanup daemon
+ * removes output folders idle for 30 minutes, knowing nothing of this
+ * memory) is not finished: forget it, so the next request renders again.
+ * Without this an idle project said 'Ready' forever, nothing re-rendered it
+ * (the project had not changed), and Export fell back to the slow one-pass.
+ */
+function forgetIfSwept(job) {
+  if (job?.plan && job.doneKey && chunksReady(job) < job.plan.chunks.length) {
+    job.doneKey = null;
+    return true;
+  }
+  return false;
+}
+
 /** Where a background render stands, for the export dialog. */
 export function prerenderStatus(baseName) {
   const job = jobs.get(baseName);
   if (!job?.plan) return null;
-  const ready = job.plan.chunks.filter((c) => job.chunks.get(c.index)?.hash === c.hash && fs.existsSync(job.chunks.get(c.index).file)).length;
+  const ready = chunksReady(job);
   return {
     exportSize: job.plan.exportSize,
     ready,
     total: job.plan.chunks.length,
     // Up to date with the last project the editor sent — and nothing newer waiting.
-    upToDate: !!job.want && job.doneKey === job.want.key,
+    upToDate: !!job.want && job.doneKey === job.want.key && ready === job.plan.chunks.length,
     rendering: !!job.draining
   };
 }
@@ -81,7 +104,11 @@ export function prerenderStatus(baseName) {
 export function requestPrerender(baseName, { videoPath, words, styles, exportSize, dir }) {
   const job = jobFor(baseName, dir);
   const key = projectKey(words, styles, exportSize);
-  if (job.want?.key === key) return;
+  if (job.want?.key === key) {
+    // Unchanged — unless its chunks were swept away meanwhile: render them again.
+    if (forgetIfSwept(job)) drain(job);
+    return;
+  }
   job.want = { key, videoPath, words, styles, exportSize, urgent: false };
   job.failed = null;
   // The pass in hand is for an older project: stop its chunk now.
@@ -195,7 +222,7 @@ function planChunks(duration, fps) {
   return chunks;
 }
 
-function chunkHash(chunk, globalHash, streams, hashFile) {
+function chunkHash(chunk, globalHash, streams, hashFile, videoSegments = null) {
   const parts = streams.map(([name, segs]) => {
     const inside = [];
     for (const seg of segs) {
@@ -208,7 +235,41 @@ function chunkHash(chunk, globalHash, streams, hashFile) {
     }
     return [name, inside];
   });
-  return sha1(JSON.stringify([globalHash, chunk.frames, chunk.start.toFixed(6), parts]));
+  // An edited video (V2.5.0): which pieces of the original this chunk shows.
+  // Only the chunks a cut actually changes are rendered again — those before
+  // it keep their pieces, and their fingerprint.
+  const pieces = videoSegments
+    ? sourcePiecesForRange(videoSegments, chunk.start, chunk.end).map((p) => [p.sourceIn.toFixed(6), p.sourceOut.toFixed(6), p.speed, p.keepPitch === false ? 0 : 1, p.blank ? 1 : 0])
+    : null;
+  return sha1(JSON.stringify(pieces ? [globalHash, chunk.frames, chunk.start.toFixed(6), parts, pieces] : [globalHash, chunk.frames, chunk.start.toFixed(6), parts]));
+}
+
+/**
+ * The cache folder after a restart. The chunk list lives in memory, so a
+ * server restart (nodemon, a crash) forgot every chunk on disk: they were
+ * rendered again, and the old files and half-drawn frame folders piled up.
+ * A chunk's file name carries its fingerprint (chunk-<index>-<hash>.mp4), so
+ * a file that still matches the plan is simply taken back; every other chunk
+ * file, and every frame folder but this pass's own, is deleted.
+ */
+function adoptAndSweep(job, chunks, keepFramesDir) {
+  let entries = [];
+  try { entries = fs.readdirSync(job.dir); } catch { return; }
+  const wanted = new Map(chunks.map((c) => [`chunk-${String(c.index).padStart(4, '0')}-${c.hash.slice(0, 10)}.mp4`, c]));
+  const kept = new Set([...job.chunks.values()].map((c) => path.basename(c.file)));
+  for (const name of entries) {
+    const full = path.join(job.dir, name);
+    if (/^chunk-\d{4}-[0-9a-f]{10}\.mp4$/.test(name)) {
+      const c = wanted.get(name);
+      if (c && !job.chunks.get(c.index)) {
+        job.chunks.set(c.index, { hash: c.hash, file: full });
+        kept.add(name);
+      }
+      if (!kept.has(name) && !wanted.has(name)) fs.rm(full, { force: true }, () => {});
+    } else if (/^frames-\d+$/.test(name) && full !== keepFramesDir) {
+      fs.rm(full, { recursive: true, force: true }, () => {});
+    }
+  }
 }
 
 /** One pass: draw the frames, fingerprint every chunk, render the changed ones. */
@@ -229,8 +290,9 @@ async function runPass(job, want) {
     const hashFile = fileHasher();
     const streams = streamsOf(segments, compositeOpts);
     const globalHash = sha1(globalPart(source, compositeOpts, want.exportSize, hashFile));
-    const chunks = planChunks(compositeOpts.duration, fps).map((c) => ({ ...c, hash: chunkHash(c, globalHash, streams, hashFile) }));
-    job.plan = { exportSize: want.exportSize, chunks, audio: compositeOpts.audio, hasSourceAudio: compositeOpts.hasSourceAudio, duration: compositeOpts.duration };
+    const chunks = planChunks(compositeOpts.duration, fps).map((c) => ({ ...c, hash: chunkHash(c, globalHash, streams, hashFile, compositeOpts.videoSegments) }));
+    job.plan = { exportSize: want.exportSize, chunks, audio: compositeOpts.audio, hasSourceAudio: compositeOpts.hasSourceAudio, duration: compositeOpts.duration, videoSegments: compositeOpts.videoSegments || null };
+    adoptAndSweep(job, chunks, framesDir);
     const stale = chunks.filter((c) => {
       const have = job.chunks.get(c.index);
       return !(have && have.hash === c.hash && fs.existsSync(have.file));
@@ -277,6 +339,8 @@ export async function renderFromChunks(baseName, { videoPath, words, styles, exp
     requestPrerender(baseName, { videoPath, words, styles, exportSize, dir });
   }
   job.want.urgent = true;
+  // Swept while idle: the export brings the chunks back rather than giving up on them.
+  forgetIfSwept(job);
   // A chunk already rendering for this project: up to normal priority now.
   if (job.proc) {
     try { os.setPriority(job.proc.pid, os.constants.priority.PRIORITY_NORMAL); } catch { /* stays low */ }
@@ -299,18 +363,26 @@ function joinChunks(files, videoPath, plan, outputPath) {
     fs.writeFileSync(listPath, files.map((f) => `file '${f.replace(/\\/g, '/').replace(/'/g, `'\\''`)}'`).join('\n'), 'utf8');
     // Input 0 is the ORIGINAL — the sound mix reads its audio as [0:a] — and
     // input 1 the joined chunks.
+    // An edited video's sound is its pieces cut out of input 0 (the
+    // original, not seeked) and joined, faded at each cut — the same graph
+    // the one-pass export builds (backend/utils/editedSource.js).
+    const pieces = plan.videoSegments ? sourcePiecesForRange(plan.videoSegments, 0, plan.duration) : null;
     const inputArgs = ['-y', '-i', videoPath, '-f', 'concat', '-safe', '0', '-i', listPath];
     const audioMix = plan.audio && plan.duration
-      ? buildAudioMixGraph(plan.audio, { duration: plan.duration, hasSourceAudio: plan.hasSourceAudio !== false, firstInputIndex: 2 })
+      ? buildAudioMixGraph(plan.audio, { duration: plan.duration, hasSourceAudio: plan.hasSourceAudio !== false, firstInputIndex: 2, sourceLabel: pieces ? '[aedit]' : '[0:a]' })
       : null;
     if (audioMix) inputArgs.push(...audioMix.inputArgs);
+    const editAudio = pieces && plan.hasSourceAudio !== false && (audioMix ? audioMix.usesSourceAudio : true);
+    const stages = [...(editAudio ? audioJoinStages(pieces, 0, '[aedit]') : []), ...(audioMix ? audioMix.filterStages : [])];
     const args = [
       ...inputArgs,
-      ...(audioMix ? ['-filter_complex', audioMix.filterStages.join(';')] : []),
+      ...(stages.length ? ['-filter_complex', stages.join(';')] : []),
       '-map', '1:v',
       ...(audioMix
         ? ['-map', audioMix.outputLabel, '-c:a', 'aac', '-b:a', '192k', '-ar', '48000', '-ac', '2']
-        : ['-map', '0:a?', '-c:a', 'copy']),
+        : pieces
+          ? (editAudio ? ['-map', '[aedit]', '-c:a', 'aac', '-b:a', '192k', '-ar', '48000', '-ac', '2'] : [])
+          : ['-map', '0:a?', '-c:a', 'copy']),
       '-c:v', 'copy',
       '-t', plan.duration.toFixed(6),
       outputPath

@@ -25,6 +25,7 @@ import { appState, updateState, undo, redo } from '../state.js';
 import { duplicateImageLayer } from './imageLayers.js';
 import { duplicateShapeLayer } from './shapeLayers.js';
 import { splitSelectedAtPlayhead } from './splitClip.js';
+import { getTimelineTime, seekTimeline, getTimelineDuration } from '../timelineClock.js';
 
 /** One frame at the rate the editor steps by (the preview has no reliable frame rate to read). */
 const FRAME = 1 / 30;
@@ -36,9 +37,10 @@ export const SHORTCUTS = [
   ['←  →', 'Step one frame'],
   ['Shift+←  →', 'Step one second'],
   ['Home  ·  End', 'Go to the start / end'],
-  ['S', 'Split the selected clip at the playhead'],
+  ['S', 'Split the selected clip at the playhead (nothing selected: the video)'],
   ['Ctrl+D', 'Duplicate the selected image or shape'],
-  ['Delete  ·  Backspace', 'Delete the selection'],
+  ['Delete  ·  Backspace', 'Delete the selection (a part of the video: the rest moves up)'],
+  ['Shift+Delete', 'Delete the selected part of the video and leave a gap (again: bring it back)'],
   ['Esc', 'Deselect'],
   ['?', 'Show these shortcuts']
 ];
@@ -47,6 +49,15 @@ function isTyping(target) {
   const el = target instanceof Element ? target : document.activeElement;
   if (!el) return false;
   return el.tagName === 'INPUT' || el.tagName === 'TEXTAREA' || el.tagName === 'SELECT' || el.isContentEditable;
+}
+
+// Inputs that take no typed text — a slider, a checkbox — have no Undo of
+// their own: Ctrl+Z there is the editor's. (It used to be swallowed, so a
+// slider just dragged could not be undone until the focus moved elsewhere.)
+const UNTYPED_INPUTS = new Set(['range', 'checkbox', 'radio', 'button', 'submit', 'reset', 'color']);
+function keepsUndo(target) {
+  const el = target instanceof Element ? target : document.activeElement;
+  return !!el && el.tagName === 'INPUT' && UNTYPED_INPUTS.has(el.type);
 }
 
 function video() {
@@ -58,14 +69,14 @@ function seekBy(seconds) {
   const v = video();
   if (!v) return;
   v.pause();
-  v.currentTime = Math.min(v.duration, Math.max(0, v.currentTime + seconds));
+  seekTimeline(Math.min(getTimelineDuration(), Math.max(0, getTimelineTime() + seconds)));
 }
 
 function seekTo(time) {
   const v = video();
   if (!v) return;
   v.pause();
-  v.currentTime = Math.min(v.duration, Math.max(0, time));
+  seekTimeline(Math.min(getTimelineDuration(), Math.max(0, time)));
 }
 
 function togglePlay() {
@@ -82,7 +93,7 @@ function duplicateSelection() {
 }
 
 function deselect() {
-  const ids = ['selectedImageLayerId', 'selectedShapeLayerId', 'selectedTextElementId', 'selectedAudioClipId', 'selectedObjectEffectId', 'selectedCaptionEventId'];
+  const ids = ['selectedImageLayerId', 'selectedShapeLayerId', 'selectedTextElementId', 'selectedAudioClipId', 'selectedObjectEffectId', 'selectedCaptionEventId', 'selectedVideoSegmentId'];
   const patch = Object.fromEntries(ids.filter((k) => appState[k]).map((k) => [k, null]));
   if (Object.keys(patch).length) updateState(patch, { recordHistory: false });
 }
@@ -160,9 +171,10 @@ export function initKeyboardShortcuts() {
   if (started) return;
   started = true;
   document.addEventListener('keydown', (e) => {
-    if (e.defaultPrevented || isTyping(e.target)) return;
+    if (e.defaultPrevented) return;
     const action = shortcutFor(e);
     if (!action) return;
+    if (isTyping(e.target) && !((action === 'undo' || action === 'redo') && keepsUndo(e.target))) return;
     // The list is open: Esc or ? closes it, and nothing else happens behind it.
     if (isShortcutsOpen()) {
       if (action === 'escape' || action === 'help') { e.preventDefault(); toggleShortcutsDialog(false); }
@@ -184,7 +196,7 @@ export function initKeyboardShortcuts() {
       // Esc stays everyone's too (menus and dialogs close on it): this only adds deselecting.
       case 'escape': deselect(); break;
       // Only taken when there is something to cut, so 's' stays free otherwise.
-      case 'split': if (splitSelectedAtPlayhead(video()?.currentTime ?? 0)) e.preventDefault(); break;
+      case 'split': if (splitSelectedAtPlayhead(getTimelineTime())) e.preventDefault(); break;
       case 'help': e.preventDefault(); toggleShortcutsDialog(true); break;
       default: break;
     }

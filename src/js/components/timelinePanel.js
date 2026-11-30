@@ -46,6 +46,11 @@ import { resolveSoundUrl } from '../../../shared/soundRegistry.js';
 // Where the sound files are served from — the same base the audio engine uses.
 const SFX_SOUNDS_BASE_URL = import.meta.env.VITE_SOUNDS_BASE_URL || '/sounds';
 import { splitSelectedAtPlayhead, canSplitSelected } from './splitClip.js';
+import { captionIdOfOverrideKey } from '../../../shared/captionTransform.js';
+import { getTimelineTime, getTimelineDuration, seekTimeline, seekSource, isCrossingCut, getSegments, isUncut, sourceTimeAt, timelineTimeAt, getSourceDuration } from '../timelineClock.js';
+import * as videoEditing from './videoEditing.js';
+import { useSilenceStore } from '../../store/silenceStore.js';
+import { sourceSpanToTimeline, MIN_SEGMENT_SECONDS } from '../../../shared/timelineMap.js';
 
 const LANES = [
   { key: 'position', label: 'Position', properties: [
@@ -339,12 +344,12 @@ function followPlayhead(contentX, force = false) {
 function resumeFollow() {
   autoFollow = true;
   const video = getVideo();
-  const duration = video?.duration || 0;
+  const duration = video ? getTimelineDuration() : 0;
   if (!els?.ruler || !(duration > 0)) return;
   const rulerRect = els.ruler.getBoundingClientRect();
   const scrollRect = els.scroll.getBoundingClientRect();
   if (!rulerRect.width) return;
-  const x = timeToX(video.currentTime || 0, rulerRect.width, duration);
+  const x = timeToX(getTimelineTime(), rulerRect.width, duration);
   followPlayhead((rulerRect.left - scrollRect.left) + els.scroll.scrollLeft + x, true);
 }
 
@@ -521,8 +526,8 @@ function buildDom(container, options) {
   splitBtn.id = 'timeline-split-btn';
   splitBtn.title = 'Split the selected clip at the playhead (S)';
   splitBtn.setAttribute('aria-label', 'Split at playhead');
-  splitBtn.innerHTML = '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 3v18" stroke-dasharray="3 3" /><path d="M5 7h4v10H5zM15 7h4v10h-4z" /></svg>';
-  splitBtn.addEventListener('click', () => splitSelectedAtPlayhead((getVideo()?.currentTime ?? 0)));
+  splitBtn.innerHTML = '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="6" cy="6" r="3" /><circle cx="6" cy="18" r="3" /><path d="M8.12 8.12 12 12" /><path d="M20 4 8.12 15.88" /><path d="M14.8 14.8 20 20" /></svg>';
+  splitBtn.addEventListener('click', () => splitSelectedAtPlayhead(getTimelineTime()));
   playbackRow.appendChild(splitBtn);
 
   header.appendChild(playbackRow);
@@ -691,8 +696,8 @@ function buildDom(container, options) {
   const jump = (dir) => {
     const video = getVideo();
     if (!video) return;
-    const beat = dir < 0 ? rhythm.previousBeatBefore(video.currentTime) : rhythm.nextBeatAfter(video.currentTime);
-    if (beat) video.currentTime = beat.time;
+    const beat = dir < 0 ? rhythm.previousBeatBefore(getTimelineTime()) : rhythm.nextBeatAfter(getTimelineTime());
+    if (beat) seekTimeline(beat.time);
   };
   prevBeatBtn.addEventListener('click', () => jump(-1));
   nextBeatBtn.addEventListener('click', () => jump(1));
@@ -782,7 +787,15 @@ function buildDom(container, options) {
   const keyframeTrack = document.createElement('div');
   keyframeTrack.className = 'timeline-keyframe-overlay';
   keyframeTrack.id = 'timeline-keyframe-overlay';
+  // THE VIDEO'S PIECES (V2.5.0, src/js/components/videoEditing.js): one box
+  // per piece of the edit list over the strip, with its trim handles. The
+  // layer itself lets the pointer through, so pressing the strip still
+  // scrubs; only the handles take it.
+  const piecesLayer = document.createElement('div');
+  piecesLayer.className = 'timeline-video-pieces';
+  piecesLayer.id = 'timeline-video-pieces';
   filmstripStack.appendChild(filmstripTrack);
+  filmstripStack.appendChild(piecesLayer);
   filmstripStack.appendChild(keyframeTrack);
   // The video row gets the same gutter-mounted "+" as every other lane, so
   // "add content to this track" is one consistent gesture — and, like the
@@ -948,7 +961,7 @@ function buildDom(container, options) {
 
   return {
     header, playbackRow, playBtn, undoBtn, redoBtn, splitBtn, videoChip, targetLabel, targetTooltip,
-    addBtn, advancedBtn, timeReadout, durationReadout, ruler, beatLayer, rhythmControls, snapBtn, scroll, playhead, keyframeTrack, filmstripTrack,
+    addBtn, advancedBtn, timeReadout, durationReadout, ruler, beatLayer, rhythmControls, snapBtn, scroll, playhead, keyframeTrack, filmstripTrack, piecesLayer,
     sfxTrack: sfxLane.track, audioTrack: audioLane.track, textTrack: textLane.track,
     captionsTrack: captionsLane.track, interludeTrack: interludeLane.track, interludeRow: interludeLane.row, addInterludeBtn: interludeLane.addBtn,
     imagesTrack: imagesLane.track, imagesRow: imagesLane.row, addImagesLaneBtn: imagesLane.addBtn,
@@ -1207,8 +1220,40 @@ function clearMarkers(track) {
  * by the clip's own clipping.
  */
 function markerLeft(t, span) {
-  const pct = ((t - span.start) / Math.max(1e-6, span.end - span.start)) * 100;
+  // A caption's keyframes are in the ORIGINAL's time, its clip on the
+  // timeline (V2.5.0): placed where the edit list puts that moment.
+  const at = span.toTimeline ? span.toTimeline(t) : t;
+  if (at == null) return null;
+  return spanLeft(at, span);
+}
+
+/** A TIMELINE moment's place across the span's host element. */
+function spanLeft(at, span) {
+  const pct = ((at - span.start) / Math.max(1e-6, span.end - span.start)) * 100;
   return span.clamp ? `clamp(5px, ${pct}%, calc(100% - 5px))` : `${pct}%`;
+}
+
+/** The time a keyframe dragged to timeline moment `at` takes, in its own time. */
+function spanTimeFor(at, span) {
+  return span.toSource ? span.toSource(at) : at;
+}
+
+/**
+ * A transcript caption's span for its keyframe diamonds: its clip as drawn
+ * (captionOnTimeline), with the way between the two times — so a diamond sits
+ * on the very moment it was set, even on a caption a cut runs through, and a
+ * diamond in footage that was cut away is not shown. null: the caption is not
+ * on the timeline at all.
+ */
+function captionKeyframeSpan(event) {
+  const shown = captionOnTimeline(event);
+  if (!shown) return null;
+  const span = { start: shown.start, end: shown.end, clamp: true };
+  if (!isUncut()) {
+    span.toTimeline = (t) => timelineTimeAt(t);
+    span.toSource = (t) => sourceTimeAt(t);
+  }
+  return span;
 }
 
 /**
@@ -1219,6 +1264,7 @@ function markerLeft(t, span) {
 function buildPassiveMarker(t, span) {
   const marker = document.createElement('div');
   marker.className = 'timeline-marker filled is-passive';
+  if (markerLeft(t, span) == null) marker.hidden = true;
   marker.style.left = markerLeft(t, span);
   marker.title = `Keyframe @ ${t.toFixed(2)}s — select this to edit it`;
   return marker;
@@ -1249,7 +1295,9 @@ function buildMarker(entry, span, role) {
   // distinguish it FROM).
   if (role === 'end') marker.classList.add('marker-end');
   if (selectedMarkerTime != null && Math.abs(entry.t - selectedMarkerTime) <= 0.03) marker.classList.add('selected');
-  marker.style.left = markerLeft(entry.t, span);
+  const left = markerLeft(entry.t, span);
+  if (left == null) marker.hidden = true; // in footage that was cut away
+  else marker.style.left = left;
   marker.dataset.time = String(entry.t);
   const roleLabel = role === 'start' ? 'Start ' : role === 'end' ? 'End ' : '';
   marker.title = `${roleLabel}keyframe @ ${entry.t.toFixed(2)}s — click to jump, drag to retime, Delete to remove`;
@@ -1277,14 +1325,14 @@ function buildMarker(entry, span, role) {
     dragMarker.moved = true;
     const rect = marker.parentElement.getBoundingClientRect();
     const x = Math.max(0, Math.min(rect.width, e.clientX - rect.left));
-    marker.style.left = markerLeft(span.start + (x / rect.width) * (span.end - span.start), span);
+    marker.style.left = spanLeft(span.start + (x / rect.width) * (span.end - span.start), span);
   });
   marker.addEventListener('pointerup', (e) => {
     if (!dragMarker) return;
     if (dragMarker.moved) {
       const rect = marker.parentElement.getBoundingClientRect();
       const x = Math.max(0, Math.min(rect.width, e.clientX - rect.left));
-      const newTime = span.start + (x / rect.width) * (span.end - span.start);
+      const newTime = spanTimeFor(span.start + (x / rect.width) * (span.end - span.start), span);
       keyframeEngine.moveKeyframeAt(dragMarker.fromTime, newTime);
       selectedMarkerTime = newTime;
     }
@@ -1292,8 +1340,10 @@ function buildMarker(entry, span, role) {
   });
   marker.addEventListener('click', (e) => {
     e.stopPropagation();
-    const video = getVideo();
-    if (video) video.currentTime = entry.t;
+    // A caption's keyframes are in source time; the video's and a text element's in timeline time.
+    const host = keyframeEngine.getActiveTargetHost();
+    if (host && host.kind !== 'video' && host.kind !== 'text') seekSource(entry.t);
+    else seekTimeline(entry.t);
     selectedMarkerTime = entry.t;
   });
   marker.addEventListener('keydown', (e) => {
@@ -1337,6 +1387,15 @@ document.addEventListener('keydown', (e) => {
     e.preventDefault();
     keyframeEngine.deleteKeyframeAt(selectedMarkerTime);
     selectedMarkerTime = null;
+    return;
+  }
+
+  // A selected piece of the VIDEO (V2.5.0), as in CapCut: Delete removes it
+  // and closes the gap, everything after it moving up. Shift+Delete leaves a
+  // gap instead (black, silent; Shift+Delete again brings the footage back).
+  if (appState.selectedVideoSegmentId) {
+    e.preventDefault();
+    videoEditing.deleteSelectedVideoSegment({ keepGap: e.shiftKey });
     return;
   }
 
@@ -1421,7 +1480,8 @@ function activeKeyframeHost(duration) {
   const el = event && clipElement(event.id);
   // A caption with no clip of its own on the timeline (no caption events
   // yet) keeps the old home rather than losing its diamonds.
-  return event && el ? { key: event.id, el, span: { start: event.start, end: event.end, clamp: true } } : videoHost;
+  const span = event && captionKeyframeSpan(event);
+  return event && el && span ? { key: event.id, el, span } : videoHost;
 }
 
 /**
@@ -1435,7 +1495,8 @@ function passiveKeyframeHosts(duration, activeEntries) {
   const add = (key, el, span, entries) => {
     if (!el || !entries?.length || entries === activeEntries) return;
     const host = byKey.get(key) || { key, el, span, times: new Set() };
-    entries.forEach((k) => host.times.add(k.t));
+    // Only entries with a real time get a diamond (damaged data must not stop the timeline).
+    entries.forEach((k) => { if (k && Number.isFinite(k.t)) host.times.add(k.t); });
     byKey.set(key, host);
   };
   add(VIDEO_HOST_KEY, els.keyframeTrack, { start: 0, end: duration }, appState.videoTransform?.keyframes);
@@ -1444,10 +1505,16 @@ function passiveKeyframeHosts(duration, activeEntries) {
   });
   Object.entries(appState.captionTransforms || {}).forEach(([key, override]) => {
     if (!override?.keyframes?.length) return;
-    const event = /^w\d+$/.test(key)
-      ? captionEventFor({ wordIndex: Number(key.slice(1)) })
-      : captionEventFor({ phraseStart: Number(key) / 100 });
-    if (event) add(event.id, clipElement(event.id), { start: event.start, end: event.end, clamp: true }, override.keyframes);
+    // A caption's own key names its caption (shared/captionTransform.js); a
+    // word's names its word; an old start-time key is read the old way.
+    const captionId = captionIdOfOverrideKey(key);
+    const event = captionId != null
+      ? (appState.captionEvents || []).find((e) => e.id === captionId) || null
+      : /^w\d+$/.test(key)
+        ? captionEventFor({ wordIndex: Number(key.slice(1)) })
+        : captionEventFor({ phraseStart: Number(key) / 100 });
+    const span = event && captionKeyframeSpan(event);
+    if (span) add(event.id, clipElement(event.id), span, override.keyframes);
   });
   return [...byKey.values()];
 }
@@ -1470,9 +1537,11 @@ function refreshLanes(duration) {
   // show changes — and a clip that was itself rebuilt (losing its layer)
   // simply gets a new one. Scrubbing alone changes nothing here.
   if (!dragMarker) {
-    const entries = keyframeEngine.getKeyframeEntries();
+    const raw = keyframeEngine.getKeyframeEntries();
+    // Only entries with a real time are drawn (damaged data must not stop the timeline).
+    const entries = Array.isArray(raw) && raw.every((k) => k && Number.isFinite(k.t)) ? raw : (raw || []).filter((k) => k && Number.isFinite(k.t));
     const active = activeKeyframeHost(duration);
-    const passive = passiveKeyframeHosts(duration, entries);
+    const passive = passiveKeyframeHosts(duration, raw);
     const wanted = new Map();
     const want = (host, build, sig) => {
       const layer = markerLayer(host.el);
@@ -1668,7 +1737,7 @@ function attachClipPointerHandlers(el, clip, kind, mode) {
       captionEvents.selectCaptionEvent(null);
     }
     const rect = el.parentElement.getBoundingClientRect();
-    const duration = getVideo()?.duration || 0;
+    const duration = (getVideo() ? getTimelineDuration() : 0);
     const pointerTime = xToTime(e.clientX - rect.left, rect.width, duration);
     dragClip = {
       id: clip.id,
@@ -1690,7 +1759,13 @@ function attachClipPointerHandlers(el, clip, kind, mode) {
       // The image list, for the same rewind-then-commit.
       imagesBefore: kind === 'image' ? appState.imageLayers : null,
       shapesBefore: kind === 'shape' ? appState.shapeLayers : null,
-      effectsBefore: kind === 'effect' ? appState.objectEffects : null
+      effectsBefore: kind === 'effect' ? appState.objectEffects : null,
+      // A caption: its list, its words' timing (a move carries them) and its
+      // edits and keyframes (which move with it) — the same rewind-then-commit,
+      // so Undo puts the caption back where it was, not one pointermove back.
+      captionBefore: kind === 'caption'
+        ? { captionEvents: appState.captionEvents, words: appState.words, captionTransforms: appState.captionTransforms }
+        : null
     };
   });
 
@@ -1727,6 +1802,9 @@ function attachClipPointerHandlers(el, clip, kind, mode) {
       if (dragClip.kind === 'effect' && dragClip.effectsBefore) {
         updateState({ objectEffects: dragClip.effectsBefore }, { recordHistory: false });
       }
+      if (dragClip.kind === 'caption' && dragClip.captionBefore) {
+        updateState({ ...dragClip.captionBefore }, { recordHistory: false });
+      }
       applyClipDrag(e.clientX, el, { recordHistory: true });
     }
     clearDragDecoration(el);
@@ -1749,11 +1827,11 @@ function attachClipPointerHandlers(el, clip, kind, mode) {
     const start = clip.startTime ?? clip.start ?? 0;
     const shown = clipShownTime(kind, clip, start);
     const track = el.parentElement.getBoundingClientRect();
-    const clicked = xToTime(e.clientX - track.left, track.width, video.duration || 0);
+    const clicked = xToTime(e.clientX - track.left, track.width, getTimelineDuration());
     const end = clip.end ?? null;
     let target = Math.max(clicked, shown);
     if (end != null && target >= end) target = Math.max(shown, end - 0.01);
-    video.currentTime = target;
+    seekTimeline(target);
   });
 }
 
@@ -1777,8 +1855,13 @@ function clipShownTime(kind, clip, start) {
     entrance = (clip.motions || []).map(normalizeMotion).find((m) => m?.kind === 'entrance') || null;
   }
   if (!entrance || !(entrance.duration > 0)) return start;
+  // The entrance runs from the clip's time origin (the later half of a split
+  // carries on its original's), so it may already be over at the clip's start.
+  const origin = Number.isFinite(clip.timeOrigin) ? clip.timeOrigin : start;
+  const entranceEnd = origin + entrance.duration;
+  if (entranceEnd <= start) return start;
   const end = Number.isFinite(clip.end) ? clip.end : start + entrance.duration;
-  return Math.min(start + entrance.duration, start + (end - start) / 2);
+  return Math.min(entranceEnd, start + (end - start) / 2);
 }
 
 /** The clip kinds a beat snap applies to — the visual objects. */
@@ -1801,7 +1884,7 @@ function clipSpan(kind, id) {
     return t ? { start: t.start, end: t.start + (t.duration || 0) } : null;
   }
   if (kind === 'caption') {
-    const c = (appState.captionEvents || []).find((x) => x.id === id);
+    const c = captionOnTimeline((appState.captionEvents || []).find((x) => x.id === id));
     return c ? { start: c.start, end: c.end } : null;
   }
   const list = kind === 'text' ? appState.textElements : kind === 'image' ? appState.imageLayers
@@ -1822,7 +1905,7 @@ function clipSpan(kind, id) {
  * the time, as the playhead does.
  */
 function positionDraggedClip(el, kind, id) {
-  const duration = getVideo()?.duration || 0;
+  const duration = (getVideo() ? getTimelineDuration() : 0);
   const span = clipSpan(kind, id);
   if (!span || duration <= 0) return;
   const left = timeToPercent(span.start, duration);
@@ -1858,7 +1941,7 @@ function applyClipDrag(clientX, el, options) {
   const track = el.closest('.timeline-lane-track');
   if (!track) return;
   const rect = track.getBoundingClientRect();
-  const duration = getVideo()?.duration || 0;
+  const duration = (getVideo() ? getTimelineDuration() : 0);
   if (!rect.width || duration <= 0) return;
   const rawPointerTime = xToTime(Math.max(0, Math.min(rect.width, clientX - rect.left)), rect.width, duration);
 
@@ -1885,7 +1968,8 @@ function applyClipDrag(clientX, el, options) {
     else if (dragClip.kind === 'image') imageLayers.moveImageLayer(dragClip.id, nextStart, options);
     else if (dragClip.kind === 'shape') shapeLayers.moveShapeLayer(dragClip.id, nextStart, options);
     else if (dragClip.kind === 'effect') objectEffects.moveObjectEffect(dragClip.id, nextStart, options);
-    else if (dragClip.kind === 'caption') captionEvents.moveCaptionEventTo(dragClip.id, nextStart, options);
+    // A caption lives in the ORIGINAL's time: the timeline moment is mapped back (V2.5.0).
+    else if (dragClip.kind === 'caption') captionEvents.moveCaptionEventTo(dragClip.id, sourceTimeAt(nextStart), options);
     else audioTimeline.moveAudioTrack(dragClip.id, nextStart, options);
     return;
   }
@@ -1919,7 +2003,7 @@ function applyClipDrag(clientX, el, options) {
     return;
   }
   if (dragClip.kind === 'caption') {
-    captionEvents.trimCaptionEventEdge(dragClip.id, dragClip.mode === 'trim-start' ? 'start' : 'end', pointerTime, options);
+    captionEvents.trimCaptionEventEdge(dragClip.id, dragClip.mode === 'trim-start' ? 'start' : 'end', sourceTimeAt(pointerTime), options);
     return;
   }
 
@@ -1967,12 +2051,12 @@ function buildSoundClip(event, duration, isSelected) {
   if (!event.enabled) el.classList.add('disabled');
   // An automatically-placed effect is marked so the user can tell at a glance
   // what came from the transcript analysis and what they placed themselves.
-  if (event.source === 'ai') el.classList.add('auto');
+  if (event.source === 'ai' || event.source === 'motion') el.classList.add('auto');
   el.style.left = `${timeToPercent(event.startTime, duration)}%`;
   el.dataset.clipId = event.id;
 
   const definition = getSoundDefinition(event.soundId);
-  el.title = `${definition.label} @ ${event.startTime.toFixed(2)}s${event.source === 'ai' ? ' (auto)' : ''} — drag to retime, click to jump, Delete to remove`;
+  el.title = `${definition.label} @ ${event.startTime.toFixed(2)}s${event.source === 'ai' ? ' (auto)' : event.source === 'motion' ? ' (motion)' : ''} — drag to retime, click to jump, Delete to remove`;
   el.tabIndex = 0;
 
   const dot = document.createElement('span');
@@ -2563,7 +2647,7 @@ function refreshTextLane(duration) {
   const selectedId = appState.selectedTextElementId;
   const events = appState.captionEvents || [];
   const selectedCaptionId = appState.selectedCaptionEventId;
-  const signature = JSON.stringify({ elements, selectedId, events, selectedCaptionId, duration });
+  const signature = JSON.stringify({ elements, selectedId, events, selectedCaptionId, duration, edits: appState.videoEdits || null });
   // Same two invariants refreshAudioLanes documents: never rebuild mid-drag
   // (a DOM swap under the pointer kills the gesture), and never
   // replaceChildren (the in-strip "+" is a child of the track).
@@ -2587,7 +2671,10 @@ function refreshTextLane(duration) {
   // placed ones — to the user they are the same thing (a caption, on the
   // captions lane) and they stack against each other through the same
   // packer, so an overlap between the two is as reachable as any other.
-  events.forEach((event) => {
+  events.forEach((stored) => {
+    // Drawn where its speech is on the timeline (V2.5.0); cut away entirely, not drawn.
+    const event = captionOnTimeline(stored);
+    if (!event) return;
     const clip = buildCaptionEventClip(event, duration, event.id === selectedCaptionId);
     captionClips.push(clip);
     els.captionsTrack.appendChild(clip);
@@ -2763,6 +2850,212 @@ async function paintFilmstripWindow(src, slots, tileWidthPx, token) {
 }
 
 /**
+ * A transcript caption as the timeline shows it (V2.5.0): its start and end
+ * are moments of SPEECH, in the original's time, so they are drawn where the
+ * edit list puts that speech — from its first kept moment to its last. A
+ * caption whose speech was cut away entirely is not drawn (null): restore
+ * the footage and it is back, unchanged.
+ */
+function captionOnTimeline(event) {
+  if (!event) return null;
+  if (isUncut()) return event;
+  const pieces = sourceSpanToTimeline(getSegments(), event.start, event.end);
+  if (!pieces.length) return null;
+  return { ...event, start: pieces[0].start, end: pieces[pieces.length - 1].end };
+}
+
+// --- Pauses found by silence detection (SilencePanel.jsx) --------------------------
+//
+// While the Pauses panel is open, each pause it lists is marked on the video
+// strip where it plays: shaded when ticked for removal, outlined when not.
+let silenceSignature = '';
+function syncSilenceMarks(duration) {
+  const layer = els?.piecesLayer;
+  if (!layer) return;
+  const overlay = useSilenceStore.getState().overlay || [];
+  const signature = JSON.stringify([overlay, duration, appState.videoEdits || null]);
+  if (signature === silenceSignature) return;
+  silenceSignature = signature;
+  layer.querySelectorAll('.timeline-silence-mark').forEach((el) => el.remove());
+  if (!(duration > 0)) return;
+  const segments = getSegments();
+  overlay.forEach((pause) => {
+    sourceSpanToTimeline(segments, pause.start, pause.end).forEach((piece) => {
+      const mark = document.createElement('div');
+      mark.className = `timeline-silence-mark${pause.ticked ? ' is-ticked' : ''}`;
+      mark.style.left = `${timeToPercent(piece.start, duration)}%`;
+      mark.style.width = `${Math.max(0.15, timeToPercent(piece.end, duration) - timeToPercent(piece.start, duration))}%`;
+      layer.appendChild(mark);
+    });
+  });
+}
+
+// --- The video's pieces -----------------------------------------------------------
+//
+// One box per piece of the edit list, over the filmstrip: where each piece
+// starts and ends, which is selected, which was deleted (left as a gap).
+// Boxes are kept by piece id and moved in place, never rebuilt mid-trim — a
+// rebuild would destroy the very handle being dragged.
+const pieceBoxes = new Map();
+let piecesSignature = '';
+let pieceDrag = null;
+
+function syncVideoPieces(duration) {
+  const layer = els?.piecesLayer;
+  if (!layer) return;
+  const segments = duration > 0 && getVideo() ? getSegments() : [];
+  const selected = appState.selectedVideoSegmentId;
+  const signature = JSON.stringify([segments.map((x) => [x.id, x.timelineStart, x.timelineEnd, x.blank]), selected, duration]);
+  if (signature === piecesSignature) return;
+  piecesSignature = signature;
+  // Pieces only show their edges once there is more than the untouched video —
+  // or when the video is selected, so what Delete and S will act on is visible.
+  layer.classList.toggle('is-edited', !isUncut());
+  const wanted = new Set(segments.map((x) => x.id));
+  pieceBoxes.forEach((box, id) => {
+    if (!wanted.has(id) && pieceDrag?.id !== id) { box.remove(); pieceBoxes.delete(id); }
+  });
+  segments.forEach((seg, index) => {
+    let box = pieceBoxes.get(seg.id);
+    if (!box) {
+      box = buildVideoPieceBox(seg.id);
+      pieceBoxes.set(seg.id, box);
+      layer.appendChild(box);
+    }
+    box.style.left = `${timeToPercent(seg.timelineStart, duration)}%`;
+    box.style.width = `${Math.max(0, timeToPercent(seg.timelineEnd, duration) - timeToPercent(seg.timelineStart, duration))}%`;
+    box.classList.toggle('selected', seg.id === selected);
+    box.classList.toggle('is-blank', !!seg.blank);
+    box.dataset.index = String(index);
+    box.title = seg.blank
+      ? 'A gap where part of the video was deleted — Delete closes the gap, Shift+Delete brings the footage back'
+      : 'Part of the video — drag an edge to trim (and back out to restore), select it and drag it to move it, S to split at the playhead, Delete to remove it (the rest moves up), Shift+Delete to remove it and leave a gap';
+  });
+}
+
+function buildVideoPieceBox(id) {
+  const box = document.createElement('div');
+  box.className = 'timeline-video-piece';
+  box.dataset.segmentId = id;
+  ['start', 'end'].forEach((edge) => {
+    const handle = document.createElement('div');
+    handle.className = `timeline-video-piece-handle ${edge}`;
+    handle.setAttribute('aria-label', edge === 'start' ? 'Trim the start of this part of the video' : 'Trim the end of this part of the video');
+    handle.addEventListener('pointerdown', (e) => beginPieceTrim(e, id, edge === 'start' ? 'in' : 'out', handle));
+    box.appendChild(handle);
+  });
+  return box;
+}
+
+/**
+ * TRIMMING a piece's edge, the way CapCut and Resolve do it: the edge you hold
+ * follows the pointer, and the preview shows the frame at it, so you see
+ * exactly what you are cutting.
+ *  - The LEFT edge: while dragging, only the piece's box moves — its left edge
+ *    under the pointer, the footage being cut away (or brought back) shaded.
+ *    Nothing else moves until the drag ends; then the trim is applied and the
+ *    gap closes (the main track is magnetic). Applying it live made the edge
+ *    stand still while everything slid away under the pointer.
+ *  - The RIGHT edge: the piece's end is under the pointer and what follows
+ *    rides along live — each move applied to the project as it was when the
+ *    drag began, so the ripple never accumulates.
+ * Either way the gesture is ONE history entry, and playback pauses for it.
+ */
+function beginPieceTrim(e, id, edge, handle) {
+  const seg = getSegments().find((x) => x.id === id);
+  if (!seg) return;
+  e.preventDefault();
+  e.stopPropagation();
+  handle.setPointerCapture(e.pointerId);
+  videoEditing.selectVideoSegment(id);
+  const video = getVideo();
+  if (video && !video.paused) video.pause();
+  const duration = getTimelineDuration();
+  const rect = els.filmstripTrack.getBoundingClientRect();
+  const sourceLength = getSourceDuration();
+  // Where on the handle it was grabbed: the edge keeps that distance from the
+  // pointer, so it does not hop the half-handle onto the pointer on the first move.
+  const edgeX = rect.left + ((edge === 'in' ? seg.timelineStart : seg.timelineEnd) / duration) * rect.width;
+  const grabDx = e.clientX - edgeX;
+  // The source moment at the edge's new place, kept inside what this edge can reach.
+  const sourceAt = (clientX) => {
+    const t = Math.max(0, Math.min(duration, ((clientX - grabDx - rect.left) / rect.width) * duration));
+    const raw = seg.sourceIn + (t - seg.timelineStart) * seg.speed;
+    return edge === 'in'
+      ? Math.max(0, Math.min(seg.sourceOut - MIN_SEGMENT_SECONDS, raw))
+      : Math.max(seg.sourceIn + MIN_SEGMENT_SECONDS, Math.min(sourceLength, raw));
+  };
+  const before = edge === 'out' ? videoEditing.snapshotForTrim() : null;
+  pieceDrag = { id, edge, seg, before, moved: false, frozenDuration: duration, target: edge === 'in' ? seg.sourceIn : seg.sourceOut };
+  const box = pieceBoxes.get(id);
+  box?.classList.add('is-trimming');
+  // The shaded stretch: what is being cut away (or brought back).
+  const ghost = document.createElement('div');
+  ghost.className = 'timeline-video-trim-ghost';
+  els.piecesLayer.appendChild(ghost);
+  const placeGhost = (from, to, restoring) => {
+    const a = Math.min(from, to);
+    const b = Math.max(from, to);
+    ghost.style.left = `${timeToPercent(a, duration)}%`;
+    ghost.style.width = `${Math.max(0, timeToPercent(b, duration) - timeToPercent(a, duration))}%`;
+    ghost.classList.toggle('is-restoring', restoring);
+    ghost.hidden = b - a < 1e-6;
+  };
+  // The frame at the edge, in the preview (one seek per painted frame at most).
+  let framePending = false;
+  const showFrame = (sourceTime) => {
+    pieceDrag.frameAt = sourceTime;
+    if (framePending || !video) return;
+    framePending = true;
+    requestAnimationFrame(() => {
+      framePending = false;
+      if (pieceDrag && Number.isFinite(pieceDrag.frameAt)) video.currentTime = pieceDrag.frameAt;
+    });
+  };
+
+  const move = (ev) => {
+    if (!pieceDrag) return;
+    pieceDrag.moved = true;
+    const target = sourceAt(ev.clientX);
+    pieceDrag.target = target;
+    if (edge === 'in') {
+      // Where the new start would be if the piece stayed put — under the pointer.
+      const at = seg.timelineStart + (target - seg.sourceIn) / seg.speed;
+      if (box) {
+        box.style.left = `${timeToPercent(at, duration)}%`;
+        box.style.width = `${Math.max(0, timeToPercent(seg.timelineEnd, duration) - timeToPercent(at, duration))}%`;
+      }
+      placeGhost(seg.timelineStart, at, at < seg.timelineStart);
+      showFrame(target);
+    } else {
+      videoEditing.restoreSnapshot(before);
+      videoEditing.trimVideoSegment(id, 'out', target, { recordHistory: false });
+      // (No shading here: what follows has moved up into that space, live.)
+      showFrame(Math.max(seg.sourceIn, target - 1 / 30));
+    }
+  };
+  const end = () => {
+    handle.removeEventListener('pointermove', move);
+    handle.removeEventListener('pointerup', end);
+    handle.removeEventListener('pointercancel', end);
+    ghost.remove();
+    box?.classList.remove('is-trimming');
+    const drag = pieceDrag;
+    pieceDrag = null;
+    piecesSignature = ''; // the boxes are placed from the project again
+    if (!drag?.moved) return;
+    if (edge === 'out') videoEditing.restoreSnapshot(before);
+    videoEditing.trimVideoSegment(id, edge, drag.target);
+    // The playhead lands on the edge just trimmed: the cut's first frame, or the piece's last.
+    const after = getSegments().find((x) => x.id === id);
+    if (after) seekTimeline(edge === 'in' ? after.timelineStart : Math.max(after.timelineStart, after.timelineEnd - 1 / 30));
+  };
+  handle.addEventListener('pointermove', move);
+  handle.addEventListener('pointerup', end);
+  handle.addEventListener('pointercancel', end);
+}
+
+/**
  * Called from the existing tick loop. Cheap on every frame: it measures, builds
  * a signature, and does real work only when the visible window actually moved.
  *
@@ -2813,9 +3106,14 @@ function syncFilmstrip(duration) {
   const slots = tileTimesForWindow(windowStart, windowEnd, step, duration);
   if (!slots.length) return;
 
-  const signature = `${src}|${step}|${slots[0].index}|${slots[slots.length - 1].index}|${Math.round(trackWidth)}`;
+  // The edit list is part of what a tile shows (V2.5.0): after a cut, the
+  // frame at a timeline moment is the original's frame the cut puts there.
+  const signature = `${src}|${step}|${slots[0].index}|${slots[slots.length - 1].index}|${Math.round(trackWidth)}|${JSON.stringify(appState.videoEdits || null)}`;
   if (signature === filmstripSignature) return;
 
+  // A new video clears the strip. A new edit list does not: each tile keeps
+  // its picture until its new frame arrives (mostly from the frame cache), so
+  // a cut or a trim never blanks and reloads the whole strip.
   if (src !== filmstripSrc) {
     clearFilmstrip();
     filmstripSrc = src;
@@ -2851,13 +3149,20 @@ function syncFilmstrip(duration) {
 
   // The width a tile is actually DISPLAYED at — frames are rasterized to
   // exactly this (x devicePixelRatio) so the browser never upscales them.
-  paintFilmstripWindow(src, slots, step * pixelsPerSecond, token);
+  // Sampled at the ORIGINAL's moment (a tile's own place stays its timeline time).
+  const sourceSlots = isUncut() ? slots : slots.map((slot) => ({ ...slot, t: sourceTimeAt(slot.t) }));
+  paintFilmstripWindow(src, sourceSlots, step * pixelsPerSecond, token);
 }
 
 function tick() {
   const video = getVideo();
-  const duration = video?.duration || 0;
-  const currentTime = video?.currentTime || 0;
+  // While a piece of the video is being trimmed, the timeline keeps the
+  // length it had when the drag began (V2.5.0): rescaling to every new length
+  // slid everything — the very edge being dragged — out from under the
+  // cursor. It settles to the new length when the drag ends.
+  const real = video ? getTimelineDuration() : 0;
+  const duration = pieceDrag ? Math.max(real, pieceDrag.frozenDuration) : real;
+  const currentTime = video ? getTimelineTime() : 0;
 
   applyDefaultZoomOnce(duration);
   refreshRulerTicks(duration);
@@ -2867,6 +3172,8 @@ function tick() {
   // Same cadence as the ruler/playhead, and equally cheap: this only rebuilds
   // when the video or the ideal tile count actually changed.
   syncFilmstrip(duration);
+  syncVideoPieces(duration);
+  syncSilenceMarks(duration);
   // Audio clips are independent of the keyframe TARGET (a sound effect exists
   // whether or not a caption happens to be selected), so this refreshes on
   // every tick rather than inside the `hasTarget` branch below — and, like
@@ -2897,7 +3204,7 @@ function tick() {
   }
 
   const { canUndo, canRedo } = getHistoryState();
-  if (els.splitBtn) els.splitBtn.disabled = !canSplitSelected((getVideo()?.currentTime ?? 0));
+  if (els.splitBtn) els.splitBtn.disabled = !canSplitSelected(getTimelineTime());
   if (els.undoBtn) els.undoBtn.disabled = !canUndo;
   if (els.redoBtn) els.redoBtn.disabled = !canRedo;
 
@@ -3028,7 +3335,7 @@ export function initTimelinePanel(container, options = {}) {
   // Playback and seeking both mean "show me where I am now".
   const video = getVideo();
   const onPlay = () => resumeFollow();
-  const onSeeked = () => resumeFollow();
+  const onSeeked = () => { if (!isCrossingCut()) resumeFollow(); };
   video?.addEventListener('play', onPlay);
   video?.addEventListener('seeked', onSeeked);
 
@@ -3041,11 +3348,11 @@ export function initTimelinePanel(container, options = {}) {
 
   const scrub = (clientX) => {
     const video = getVideo();
-    const duration = video?.duration || 0;
+    const duration = video ? getTimelineDuration() : 0;
     if (!video || duration <= 0) return;
     const rect = els.ruler.getBoundingClientRect();
     const x = Math.max(0, Math.min(rect.width, clientX - rect.left));
-    video.currentTime = xToTime(x, rect.width, duration);
+    seekTimeline(xToTime(x, rect.width, duration));
   };
 
   let scrubbing = false;
@@ -3062,16 +3369,65 @@ export function initTimelinePanel(container, options = {}) {
   // truth, it just writes #preview-video.currentTime like the ruler does.
   const scrubFilmstrip = (clientX) => {
     const video = getVideo();
-    const duration = video?.duration || 0;
+    const duration = video ? getTimelineDuration() : 0;
     if (!video || duration <= 0) return;
     const rect = els.filmstripTrack.getBoundingClientRect();
     if (!rect.width) return;
     const x = Math.max(0, Math.min(rect.width, clientX - rect.left));
-    video.currentTime = xToTime(x, rect.width, duration);
+    seekTimeline(xToTime(x, rect.width, duration));
   };
   let filmstripScrubbing = false;
+  let filmstripDownX = null;
+  // REORDERING (V2.5.0): press on the SELECTED piece and drag it along the
+  // strip to move it (CapCut's select-then-drag; anywhere else the strip
+  // still scrubs). Until the pointer has moved past the drag threshold it is
+  // a click. `pieceMove` while dragging: the piece follows the pointer, a
+  // marker shows where it will land, and the move is one edit on release.
+  let pendingMove = null;
+  let pieceMove = null;
+  const pieceUnder = (clientX) => {
+    const rect = els.filmstripTrack.getBoundingClientRect();
+    const duration = getVideo() ? getTimelineDuration() : 0;
+    if (!rect.width || !(duration > 0)) return null;
+    const t = xToTime(Math.max(0, Math.min(rect.width, clientX - rect.left)), rect.width, duration);
+    return getSegments().find((x) => t >= x.timelineStart && t < x.timelineEnd) || getSegments().at(-1) || null;
+  };
+  const beginPieceMove = (seg, clientX) => {
+    const rect = els.filmstripTrack.getBoundingClientRect();
+    const duration = getTimelineDuration();
+    const others = getSegments().filter((x) => x.id !== seg.id);
+    const marker = document.createElement('div');
+    marker.className = 'timeline-video-drop-marker';
+    els.piecesLayer.appendChild(marker);
+    const box = pieceBoxes.get(seg.id);
+    box?.classList.add('is-moving');
+    const video = getVideo();
+    if (video && !video.paused) video.pause();
+    pieceMove = { seg, startX: clientX, rect, duration, others, marker, box, to: getSegments().findIndex((x) => x.id === seg.id) };
+  };
+  const dragPieceMove = (clientX) => {
+    const m = pieceMove;
+    const dx = clientX - m.startX;
+    if (m.box) m.box.style.transform = `translateX(${dx}px)`;
+    // The piece's middle, where the pointer has carried it: it goes in after
+    // every other piece whose middle it has passed. The marker sits on that
+    // gap as the strip draws it now.
+    const middle = (m.seg.timelineStart + m.seg.timelineEnd) / 2 + (dx / m.rect.width) * m.duration;
+    const to = m.others.filter((x) => (x.timelineStart + x.timelineEnd) / 2 < middle).length;
+    m.to = to;
+    const at = to === 0 ? m.others[0].timelineStart : m.others[to - 1].timelineEnd;
+    m.marker.style.left = `${timeToPercent(at, m.duration)}%`;
+  };
+  const endPieceMove = () => {
+    const m = pieceMove;
+    pieceMove = null;
+    m.marker.remove();
+    if (m.box) { m.box.style.transform = ''; m.box.classList.remove('is-moving'); }
+    piecesSignature = '';
+    videoEditing.moveVideoSegment(m.seg.id, m.to);
+  };
   els.filmstripTrack.addEventListener('pointerdown', (e) => {
-    filmstripScrubbing = true;
+    filmstripDownX = e.clientX;
     els.filmstripTrack.setPointerCapture(e.pointerId);
     // Touching the video strip selects the video as the keyframe/properties
     // target — the strip IS the video clip, so clicking it should select it
@@ -3084,10 +3440,47 @@ export function initTimelinePanel(container, options = {}) {
     // an audio clip selected, so the audio selection is cleared — otherwise
     // the Delete key would still be aimed at a clip the user has moved on from.
     audioTimeline.selectClip(null);
+    const seg = pieceUnder(e.clientX);
+    if (seg && seg.id === appState.selectedVideoSegmentId && getSegments().length > 1) {
+      pendingMove = seg; // a drag moves it; a click still puts the playhead here (on release)
+      return;
+    }
+    filmstripScrubbing = true;
     scrubFilmstrip(e.clientX);
   });
-  els.filmstripTrack.addEventListener('pointermove', (e) => { if (filmstripScrubbing) scrubFilmstrip(e.clientX); });
-  els.filmstripTrack.addEventListener('pointerup', () => { filmstripScrubbing = false; });
+  els.filmstripTrack.addEventListener('pointermove', (e) => {
+    if (pieceMove) { dragPieceMove(e.clientX); return; }
+    if (pendingMove && filmstripDownX != null && Math.abs(e.clientX - filmstripDownX) >= CLIP_DRAG_THRESHOLD_PX) {
+      beginPieceMove(pendingMove, filmstripDownX);
+      pendingMove = null;
+      dragPieceMove(e.clientX);
+      return;
+    }
+    if (filmstripScrubbing) scrubFilmstrip(e.clientX);
+  });
+  els.filmstripTrack.addEventListener('pointercancel', () => {
+    if (pieceMove) {
+      const m = pieceMove;
+      pieceMove = null;
+      m.marker.remove();
+      if (m.box) { m.box.style.transform = ''; m.box.classList.remove('is-moving'); }
+    }
+    pendingMove = null;
+    filmstripScrubbing = false;
+    filmstripDownX = null;
+  });
+  els.filmstripTrack.addEventListener('pointerup', (e) => {
+    filmstripScrubbing = false;
+    if (pieceMove) { endPieceMove(); filmstripDownX = null; return; }
+    if (pendingMove) { pendingMove = null; scrubFilmstrip(e.clientX); }
+    // A CLICK (not a scrub) on the strip selects the piece of video under it
+    // (V2.5.0) — what Delete, Shift+Delete, S and Speed then act on.
+    if (filmstripDownX != null && Math.abs(e.clientX - filmstripDownX) < CLIP_DRAG_THRESHOLD_PX) {
+      const seg = pieceUnder(e.clientX);
+      if (seg) videoEditing.selectVideoSegment(seg.id);
+    }
+    filmstripDownX = null;
+  });
 
   // Empty space on ANY lane scrubs too, like the ruler and the video strip:
   // press anywhere along the timeline to put the playhead there, drag to
@@ -3097,12 +3490,12 @@ export function initTimelinePanel(container, options = {}) {
   let laneScrubTrack = null;
   const scrubLane = (clientX) => {
     const video = getVideo();
-    const duration = video?.duration || 0;
+    const duration = video ? getTimelineDuration() : 0;
     if (!video || duration <= 0 || !laneScrubTrack) return;
     const rect = laneScrubTrack.getBoundingClientRect();
     if (!rect.width) return;
     const x = Math.max(0, Math.min(rect.width, clientX - rect.left));
-    video.currentTime = xToTime(x, rect.width, duration);
+    seekTimeline(xToTime(x, rect.width, duration));
   };
   els.scroll.addEventListener('pointerdown', (e) => {
     // Clicking empty lane space (not a marker/clip) clears BOTH selections —

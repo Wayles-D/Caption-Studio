@@ -98,13 +98,15 @@ export function resolveAudioAssetPath(assetId) {
  * @param {object} options
  * @param {number} options.duration - The video's duration in seconds. The mix is pinned to exactly this length.
  * @param {boolean} options.hasSourceAudio - Whether input 0 actually has an audio stream.
+ * @param {string} [options.sourceLabel] - Where the video's own sound comes from: `[0:a]`, or an
+ *   edited video's pieces joined (backend/utils/editedSource.js, V2.5.0).
  * @param {number} options.firstInputIndex - The ffmpeg input index the first audio file will occupy (i.e. how many `-i` arguments the caller has already used).
  * @returns {{inputArgs:string[], filterStages:string[], outputLabel:string, clipCount:number}|null}
  *   null when there is nothing to mix — the caller then keeps its existing
  *   `-map 0:a? -c:a copy` path completely untouched, so every export that
  *   doesn't use this feature is byte-identical to before it existed.
  */
-export function buildAudioMixGraph(audioTimeline, { duration, hasSourceAudio, firstInputIndex }) {
+export function buildAudioMixGraph(audioTimeline, { duration, hasSourceAudio, firstInputIndex, sourceLabel = '[0:a]' }) {
   const normalized = normalizeAudioTimeline(audioTimeline);
   const { soundEvents, audioTracks, video } = getActiveAudio(normalized);
 
@@ -138,7 +140,7 @@ export function buildAudioMixGraph(audioTimeline, { duration, hasSourceAudio, fi
     const sourceChain = [];
     if (Math.abs(video.volume - 1) > 1e-3) sourceChain.push(`volume=${video.volume.toFixed(4)}`);
     sourceChain.push(AFORMAT);
-    filterStages.push(`[0:a]${sourceChain.join(',')}[asrc]`);
+    filterStages.push(`${sourceLabel}${sourceChain.join(',')}[asrc]`);
     mixLabels.push('[asrc]');
   }
 
@@ -257,6 +259,8 @@ export function buildAudioMixGraph(audioTimeline, { duration, hasSourceAudio, fi
     inputArgs,
     filterStages,
     outputLabel: '[outa]',
+    // Whether the video's own sound is in the mix (it is left out when muted).
+    usesSourceAudio: includeSourceAudio,
     clipCount: mixLabels.length - baseLabelCount
   };
 }

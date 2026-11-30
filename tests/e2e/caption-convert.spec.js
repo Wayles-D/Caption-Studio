@@ -121,10 +121,10 @@ test('a caption becomes a text overlay that looks and behaves exactly like the c
   await setup(page);
   const [, second] = await captionEvents(page);
   // Give the caption its own "This Caption" edits first: moved up and tilted.
-  await page.evaluate((start) => {
-    const key = String(Math.round(start * 100));
-    window.__updateState({ captionTransforms: { ...window.__appState.captionTransforms, [key]: { customPosX: 50, customPosY: 35, rotation: 8 } } }, { recordHistory: true });
-  }, second.start);
+  // A caption's edits live under its caption event's id (shared/captionTransform.js).
+  await page.evaluate((id) => {
+    window.__updateState({ captionTransforms: { ...window.__appState.captionTransforms, [`event:${id}`]: { customPosX: 50, customPosY: 35, rotation: 8 } } }, { recordHistory: true });
+  }, second.id);
 
   // Where the caption draws, with its edits, in the middle of its second word.
   const mid = second.start + 0.6;
@@ -139,7 +139,7 @@ test('a caption becomes a text overlay that looks and behaves exactly like the c
   expect(el.style).toMatchObject({ position: 'manual', customPosX: 50, customPosY: 35, rotation: 8 });
   // The caption's own edits moved with it (none left behind on the caption list).
   const transforms = await page.evaluate(() => window.__appState.captionTransforms);
-  expect(transforms[String(Math.round(second.start * 100))]).toBeUndefined();
+  expect(transforms[`event:${second.id}`]).toBeUndefined();
 
   // Same place, same size, same instant: the overlay is where the caption was.
   await seek(page, mid + 0.001);

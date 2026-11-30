@@ -6,6 +6,24 @@ import {
   generateUnifiedShadowASSHeader, generateUnifiedShadowDialogueLine, generateUnifiedShadowWordDialogueEvents,
   generateUnifiedShadowRollingStackDialogueEvents
 } from '../utils/assWriter.js';
+import { normalizeCaptionEventList, resolveCaptionPhrases } from '../../shared/captionEvent.js';
+import { withoutHiddenWords } from '../../shared/captionTransform.js';
+
+/**
+ * The captions to burn — the same ones the graphics export draws
+ * (graphicsExport.js): the project's caption EVENTS when it has them (every
+ * retime, split and merge the user made; regrouping would undo them), else the
+ * grouper's first version; SWITCHED-OFF words left out (captionTransform.js),
+ * and a caption with no word left dropped. Both generators below take
+ * `options.phrases` instead when the caller has already made them (the
+ * edited-video fallback lays them onto the timeline, editedFallback.js).
+ */
+export function captionPhrasesFor(whisperData, styles = {}) {
+  const words = Array.isArray(whisperData?.words) ? whisperData.words : null;
+  const events = words ? normalizeCaptionEventList(styles?.captionEvents) : [];
+  const grouped = events.length ? resolveCaptionPhrases(words, events) : groupWordsToPhrases(whisperData);
+  return grouped.map((phrase) => withoutHiddenWords(phrase, styles)).filter((phrase) => phrase?.words?.length);
+}
 
 /**
  * Service to orchestrate advanced subtitle (.ass) creation from raw Whisper transcript inputs.
@@ -37,8 +55,8 @@ export async function generateSubtitleFromTranscript(transcriptPath, subtitlePat
     }
   }
 
-  // 1. Group individual word timings to cohesive, balanced phrases
-  const rawPhrases = groupWordsToPhrases(whisperData);
+  // 1. The captions: the user's own (caption events), else grouped from the words
+  const rawPhrases = Array.isArray(options.phrases) ? options.phrases : captionPhrasesFor(whisperData, options.styles);
 
   if (rawPhrases.length === 0) {
     throw new Error('Incomplete transcription: The transcript contains no words or segments to subtitle.');
@@ -138,7 +156,7 @@ export async function generateUnifiedShadowSubtitle(transcriptPath, shadowSubtit
     whisperData = JSON.parse(fs.readFileSync(transcriptPath, 'utf8'));
   }
 
-  const rawPhrases = groupWordsToPhrases(whisperData);
+  const rawPhrases = Array.isArray(options.phrases) ? options.phrases : captionPhrasesFor(whisperData, options.styles);
   if (rawPhrases.length === 0) {
     return null;
   }
@@ -149,7 +167,8 @@ export async function generateUnifiedShadowSubtitle(transcriptPath, shadowSubtit
     textCase: options.styles?.textCase || 'uppercase',
     posOverrideTag: resolvedStyle.posOverrideTag || null,
     enableKeywordHighlighting: resolvedStyle.enableKeywordHighlighting !== false,
-    keywordTextCase: resolvedStyle.keywordTextCase
+    keywordTextCase: resolvedStyle.keywordTextCase,
+    animationMode: resolvedStyle.animationMode
   };
   // Word Mode's unified shadow silhouettes one word at a time, and Rolling
   // Stack's silhouettes one two-line slice at a time (matching each mode's

@@ -236,7 +236,12 @@ export function splitCaptionEvent(event, afterPosition, words) {
   const [rightStart, rightEnd] = spanOf(right, event.start, event.end);
 
   return [
-    normalizeCaptionEvent({ start: event.start, end: Math.max(leftEnd, event.start + MIN_CAPTION_EVENT_DURATION), wordIndices: left }),
+    // The left half keeps the caption's identity — and with it its own edits
+    // and keyframes (captionTransforms is keyed by this id) — the way
+    // breakWordOutOfCaptionEvent's first part does and every other split in
+    // the editor does (src/js/components/splitClip.js). The right half is new;
+    // the caller gives it a copy of those edits.
+    normalizeCaptionEvent({ id: event.id, start: event.start, end: Math.max(leftEnd, event.start + MIN_CAPTION_EVENT_DURATION), wordIndices: left }),
     normalizeCaptionEvent({ start: rightStart, end: Math.max(event.end, rightStart + MIN_CAPTION_EVENT_DURATION), wordIndices: right })
   ].filter(Boolean);
 }

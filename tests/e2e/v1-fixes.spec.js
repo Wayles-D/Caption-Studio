@@ -49,7 +49,7 @@ test('the project survives a reload — text, cinematic, sounds, styles — and 
 
   await page.reload();
   await expect(page.locator('#state-video.active')).toBeVisible({ timeout: 15000 });
-  await expect(page.getByText(/Reopened your last project/)).toBeVisible();
+  await expect(page.getByText(/Reopened /)).toBeVisible();
   const after = await page.evaluate(() => ({
     text: window.__appState.textElements.map((e) => [e.kind, e.text, e.start, e.end, e.background?.color || null, e.soundIds || null]),
     sfx: window.__appState.soundEvents.map((e) => [e.id, e.soundId, e.startTime]),

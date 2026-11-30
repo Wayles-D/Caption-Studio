@@ -12,11 +12,21 @@
  * parameterised curve, a resolver for an object spec in resolveEasing).
  */
 
+// A damped spring released from rest: overshoots, settles. Scaled so it ends
+// exactly at 1 (the raw curve is a hair short of it at t = 1).
+const springRaw = (t) => 1 - Math.exp(-6 * t) * Math.cos(11 * t);
+const SPRING_END = springRaw(1);
+
 const CURVES = new Map([
   ['linear', (t) => t],
   ['ease-in', (t) => t * t],
   ['ease-out', (t) => 1 - (1 - t) * (1 - t)],
-  ['ease-in-out', (t) => (t < 0.5 ? 2 * t * t : 1 - Math.pow(-2 * t + 2, 2) / 2)]
+  ['ease-in-out', (t) => (t < 0.5 ? 2 * t * t : 1 - Math.pow(-2 * t + 2, 2) / 2)],
+  // V2.6.0 (text motion): the lively curves motion design leans on.
+  // Back out — runs a little past the end and comes back (a pop that lands).
+  ['back-out', (t) => { const c = 1.70158; return 1 + (c + 1) * Math.pow(t - 1, 3) + c * Math.pow(t - 1, 2); }],
+  // Spring — overshoots and wobbles to rest (a drop that bounces).
+  ['spring', (t) => (t >= 1 ? 1 : springRaw(t) / SPRING_END)]
 ]);
 
 /** The easing names a motion or keyframe may carry, in menu order. */

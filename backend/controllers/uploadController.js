@@ -11,6 +11,8 @@ import { cleanupJobAssets } from '../utils/cleanup.js';
 import { tryRenderCaptionsWithGraphics, graphicsFramesDirFor, getLastGraphicsFailure, compositeTextElementsOnto } from '../utils/graphicsExport.js';
 import { startProxyJob, getProxyJob, probeVideo, PROXY_LONG_SIDE } from '../utils/proxyVideo.js';
 import { requestPrerender, renderFromChunks, prerenderStatus, renderCacheDirFor } from '../utils/renderCache.js';
+import { prepareEditedFallback } from '../utils/editedFallback.js';
+import { cachedEnergy } from '../utils/audioEnergy.js';
 
 /**
  * After an ASS fallback burn: puts the project's text elements (overlays,
@@ -19,10 +21,10 @@ import { requestPrerender, renderFromChunks, prerenderStatus, renderCacheDirFor 
  * (true also when there were none to carry). A failure here keeps the burned
  * file and reports false, rather than failing the whole render.
  */
-async function addTextElementsToFallbackRender(renderedVideoPath, styles, framesDir, label) {
+async function addTextElementsToFallbackRender(renderedVideoPath, styles, framesDir, label, edit = null) {
   const withText = renderedVideoPath.replace(/\.mp4$/i, '') + '.with-text.mp4';
   try {
-    const added = await compositeTextElementsOnto(renderedVideoPath, styles, withText, framesDir);
+    const added = await compositeTextElementsOnto(renderedVideoPath, styles, withText, framesDir, { edit });
     if (!added) return true;
     fs.renameSync(withText, renderedVideoPath);
     return true;
@@ -539,6 +541,7 @@ export async function regenerateCaptions(req, res, next) {
     // From the background render's chunks when it can (renderCache.js) —
     // most of the work is usually done already — else in one pass, as before.
     let usedGraphicsRenderer = false;
+    let editedFallback = null;
     try {
       usedGraphicsRenderer = await renderFromChunks(baseName, {
         videoPath, words, styles, exportSize: await effectiveExportSize(videoPath, exportSize), dir: renderCacheDirFor(outputDir, baseName), outputPath: renderedVideoPath
@@ -555,18 +558,34 @@ export async function regenerateCaptions(req, res, next) {
       if (resolvedStyle.textBlendMode && resolvedStyle.textBlendMode !== 'normal') {
         console.warn(`[Regenerate] [${baseName}] Text Blend Mode '${resolvedStyle.textBlendMode}' requested but falling back to the ASS/libass pipeline, which does not support it — captions will render opaque.`);
       }
-      await burnSubtitles(videoPath, subtitlePath, renderedVideoPath, {
+      // An EDITED video (V2.5.0, editedFallback.js): the burn runs on the edited
+      // video, with the captions laid onto its timeline. Without
+      // this the fallback, which knows nothing of cuts, burned the original.
+      editedFallback = await prepareEditedFallback(videoPath, words, styles, graphicsFramesDirFor(outputDir, baseName) + '-edited', { onSpawn: (proc) => { activeProc = proc; } });
+      let burnSource = videoPath;
+      let burnAss = subtitlePath;
+      let burnShadow = shadowSubtitlePath;
+      if (editedFallback) {
+        burnSource = editedFallback.videoPath;
+        burnAss = path.join(subtitlesDir, `${baseName}.edited.ass`);
+        burnShadow = path.join(subtitlesDir, `${baseName}.edited.shadow.ass`);
+        await generateSubtitleFromTranscript(transcriptPath, burnAss, { words, phrases: editedFallback.phrases, styles });
+        await generateUnifiedShadowSubtitle(transcriptPath, burnShadow, { words, phrases: editedFallback.phrases, styles });
+      }
+      await burnSubtitles(burnSource, burnAss, renderedVideoPath, {
         onSpawn: (proc) => { activeProc = proc; },
-        shadowAssPath: resolvedStyle.shadowMode === 'unified' && fs.existsSync(shadowSubtitlePath) ? shadowSubtitlePath : null,
+        shadowAssPath: resolvedStyle.shadowMode === 'unified' && fs.existsSync(burnShadow) ? burnShadow : null,
         unifiedShadow: resolvedStyle.unifiedShadow,
         // See the matching call in uploadAndExtractAudio: the audio timeline
         // is mixed on the fallback path too, so a fallback can't silently
         // strip the sound effects out of the export.
-        ...(await resolveFallbackAudioOptions(videoPath, styles))
+        ...(await resolveFallbackAudioOptions(burnSource, styles))
       });
     }
     const textElementsRendered = usedGraphicsRenderer
-      || await addTextElementsToFallbackRender(renderedVideoPath, styles, graphicsFramesDirFor(outputDir, baseName) + '-text', 'Regenerate] [' + baseName);
+      || await addTextElementsToFallbackRender(renderedVideoPath, styles, graphicsFramesDirFor(outputDir, baseName) + '-text', 'Regenerate] [' + baseName,
+        editedFallback ? { segments: editedFallback.segments, sourceDuration: editedFallback.sourceDuration } : null);
+    if (editedFallback) fs.rm(path.dirname(editedFallback.videoPath), { recursive: true, force: true }, () => {});
     console.log(`[Regenerate] [${baseName}] Stage: Video Re-Rendering Completed (${usedGraphicsRenderer ? 'graphics' : 'ass'} pipeline, Duration: ${Date.now() - renderStart}ms)`);
     activeProc = null;
 
@@ -763,6 +782,29 @@ export async function videoInfo(req, res) {
     });
   } catch (err) {
     return res.status(500).json({ success: false, message: 'The video could not be read.' });
+  }
+}
+
+/**
+ * GET /api/upload/energy/:baseName — the recording's loudness, 20 ms at a
+ * time (backend/utils/audioEnergy.js), for silence detection
+ * (shared/silence.js), which runs in the editor so its settings answer
+ * instantly. Measured from the original upload once, then cached.
+ */
+export async function audioEnergy(req, res) {
+  const { baseName } = req.params;
+  if (!isValidJobId(baseName)) {
+    return res.status(400).json({ success: false, message: 'Not a valid job ID.' });
+  }
+  const uploadsDir = path.join(__dirname, '../uploads');
+  const original = ['.mp4', '.mov', '.webm'].map((ext) => path.join(uploadsDir, baseName + ext)).find((f) => fs.existsSync(f));
+  if (!original) return res.status(404).json({ success: false, message: 'The original video is not on the server right now.' });
+  try {
+    const energy = await cachedEnergy(original, path.join(outputDir, `${baseName}_energy.json`));
+    return res.status(200).json({ success: true, ...energy });
+  } catch (err) {
+    console.error(`[Energy] [${baseName}] ${err.message}`);
+    return res.status(500).json({ success: false, message: 'The sound of this video could not be read.' });
   }
 }
 

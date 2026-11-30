@@ -97,10 +97,6 @@ export function PreviewStage({
                 className="bg-[var(--accent-gradient)] border-0 text-[var(--text-on-accent)] font-bold px-5 py-2.5 rounded-[var(--radius-sm)]
                   cursor-pointer transition-[transform,background-color] duration-150 hover:bg-[var(--accent-hover)] hover:scale-[1.04]"
               >Select Video</button>
-              <div>
-                <span>or</span>
-                <button type="button" id="btn-use-demo" onClick={() => onUseDemo?.()} className="bg-transparent border-0 text-[var(--accent-color)] text-xs font-semibold cursor-pointer underline">Try Demo Video</button>
-              </div>
             </div>
           </div>
         </div>
@@ -131,6 +127,10 @@ export function PreviewStage({
         {/* Video Preview View */}
         <div className={`view-state${viewState === 'video' ? ' active' : ''}`} id="state-video">
           <video id="preview-video" src={videoSrc} playsInline preload="metadata" loop />
+          {/* The stand-in that covers each cut while #preview-video jumps to the
+              next piece (src/js/cutPlayback.js). Given a source only once the
+              video has a cut; hidden except for those few frames. */}
+          <video id="preview-video-standby" playsInline preload="auto" aria-hidden="true" tabIndex={-1} />
           {previewNotice && (
             <div className="preview-notice" id="preview-notice" role="status" aria-live="polite">
               <span className="preview-notice-spinner" aria-hidden="true" />
