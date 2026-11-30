@@ -144,3 +144,37 @@ test('on a phone the lane names fold to icons by default; the corner button open
   await page.locator('#timeline-labels-toggle').tap();
   expect(await gutter()).toBe('58px');
 });
+
+test('a finger on the ruler moves the playhead without scrolling the timeline; on empty lanes a swipe scrolls and a tap moves the playhead; no bounce', async ({ page }) => {
+  await setup(page);
+  // Zoomed in, so the timeline is wider than the screen and can scroll.
+  for (let i = 0; i < 3; i++) await page.locator('#timeline-zoom-in').tap();
+  const touch = await finger(page);
+  const now = () => page.evaluate(() => document.getElementById('preview-video').currentTime);
+  const scrollX = () => page.evaluate(() => document.getElementById('timeline-scroll').scrollLeft);
+  expect(await page.evaluate(() => getComputedStyle(document.getElementById('timeline-scroll')).overscrollBehaviorX)).toBe('none');
+
+  // Drag along the ruler: the playhead follows, the timeline stays.
+  const ruler = await page.locator('#timeline-ruler').boundingBox();
+  const scroll0 = await scrollX();
+  // (Zoomed, the ruler starts off the left of the screen: touch a point that is on it AND on screen.)
+  await touch.swipe(140, ruler.y + ruler.height / 2, 120, 0);
+  await page.waitForTimeout(250);
+  const afterRuler = await now();
+  expect(afterRuler).toBeGreaterThan(0.2);
+  expect(await scrollX()).toBe(scroll0);
+
+  // A swipe on empty lane space scrolls the timeline; the playhead stays.
+  const lane = await page.locator('#timeline-text-track').boundingBox();
+  await touch.swipe(300, lane.y + lane.height / 2, -150, 0);
+  await page.waitForTimeout(400);
+  expect(await now()).toBeCloseTo(afterRuler, 2);
+  expect(await scrollX()).toBeGreaterThan(scroll0);
+
+  // A tap there puts the playhead where it was tapped.
+  const lane2 = await page.locator('#timeline-text-track').boundingBox();
+  await page.touchscreen.tap(300, lane2.y + lane2.height / 2);
+  await page.waitForTimeout(250);
+  expect(Math.abs((await now()) - afterRuler)).toBeGreaterThan(0.1);
+  expect(await pageScroll(page)).toEqual([0, 0, 0]);
+});

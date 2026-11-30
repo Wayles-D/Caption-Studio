@@ -21,6 +21,7 @@ import { normalizeShapeLayer, drawShapeLayer, SHAPE_KINDS } from './shapeLayer.j
 import { isKeywordIcon } from './motion/keywordIcons.js';
 import { isAnnotationKind } from './annotationStrokes.js';
 import { MAX_LIST_ITEMS } from './listDetection.js';
+import { evaluatePropertyAtTime, upsertKeyframeEntry, normalizeKeyframeList, getInterpolatedKeyframeTimeRange } from './keyframes.js';
 
 export { MAX_LIST_ITEMS };
 
@@ -114,7 +115,9 @@ export function normalizeList(raw) {
       gap: num(layout.gap, 3, 0, 20),
       align: pick(layout.align, LIST_ALIGNS, 'center'),
       x: num(layout.x, 50, 0, 100),
-      y: num(layout.y, 42, 0, 100)
+      y: num(layout.y, 42, 0, 100),
+      // The whole set larger or smaller (V2.9.1) — what its keyframes grow and shrink.
+      scale: num(layout.scale, 1, 0.2, 3)
     },
     states: {
       upcoming: pick(states.upcoming, UPCOMING_LOOKS, 'dim'),
@@ -142,8 +145,59 @@ export function normalizeList(raw) {
     // On the timeline (seconds), written by the editor: announce, each item, the end.
     t: raw.t && typeof raw.t === 'object' && Number.isFinite(Number(raw.t.announce))
       ? { announce: Number(raw.t.announce), items: (raw.t.items || []).map((v) => (Number.isFinite(Number(v)) && v !== null ? Number(v) : null)), end: Number(raw.t.end) }
-      : null
+      : null,
+    // V2.9.1: its keyframes — position and size over time, counted from its announcement.
+    ...listKeyframesField(raw.keyframes)
   };
+}
+
+// ── Keyframes (V2.9.1) ───────────────────────────────────────────────────
+// The set moving and growing as the list goes on — the shared engine
+// (shared/keyframes.js), times counted from the announcement (a list sits on
+// the words that announce it, so that is its own start).
+
+const LIST_KEYFRAME_FIELDS = { positionX: 'x', positionY: 'y', scale: 'scale' };
+const LIST_KEYFRAME_RANGES = { x: [0, 100], y: [0, 100], scale: [0.2, 3] };
+
+function listKeyframesField(raw) {
+  const { list } = normalizeKeyframeList(raw);
+  return Array.isArray(list) && list.length ? { keyframes: list } : {};
+}
+
+export const hasListKeyframes = (list) => Array.isArray(list?.keyframes) && list.keyframes.length > 0;
+const listOrigin = (list) => list?.t?.announce ?? list?.announceAt ?? 0;
+
+/** The list's layout as it is at timeline `time` (the same list back when it has no keyframes). */
+export function listAtTime(list, time) {
+  if (!hasListKeyframes(list) || !Number.isFinite(time)) return list;
+  const t = time - listOrigin(list);
+  const layout = { ...list.layout };
+  Object.entries(LIST_KEYFRAME_FIELDS).forEach(([property, field]) => {
+    const v = evaluatePropertyAtTime(list.keyframes, property, t);
+    if (v !== undefined) layout[field] = Math.max(LIST_KEYFRAME_RANGES[field][0], Math.min(LIST_KEYFRAME_RANGES[field][1], v));
+  });
+  return { ...list, layout };
+}
+
+/** ◆ — a keyframe at timeline `time` holding where the set is and how big, now. */
+export function keyframeListNow(list, time) {
+  const shown = listAtTime(list, time);
+  return upsertKeyframeEntry(list.keyframes, time - listOrigin(list), { positionX: shown.layout.x, positionY: shown.layout.y, scale: shown.layout.scale });
+}
+
+/** A layout change on a keyframed list becomes a keyframe at `time` (its resting layout stays). */
+export function routeListLayoutEdit(before, next, time) {
+  if (!hasListKeyframes(before) || !next?.layout) return next;
+  const shown = listAtTime(before, time);
+  const changed = {};
+  Object.entries(LIST_KEYFRAME_FIELDS).forEach(([property, field]) => {
+    const now = next.layout[field];
+    if (now !== undefined && now !== before.layout[field] && now !== shown.layout[field]) changed[property] = now;
+  });
+  if (!Object.keys(changed).length) return next;
+  const layout = { ...next.layout };
+  Object.keys(changed).forEach((p) => { layout[LIST_KEYFRAME_FIELDS[p]] = before.layout[LIST_KEYFRAME_FIELDS[p]]; });
+  return { ...next, layout, keyframes: upsertKeyframeEntry(before.keyframes, time - listOrigin(before), changed) };
 }
 
 export function normalizeListList(raw) {
@@ -201,6 +255,8 @@ export function cardBoxes(list, W, H) {
   // ...and a column or grid that would run off the top and bottom shrinks to fit the height.
   const rowCount = L.arrangement === 'column' ? n : L.arrangement === 'grid' ? Math.ceil(n / Math.max(1, Math.min(n, L.columns))) : 1;
   if (rowCount > 1) size = Math.min(size, ((0.92 * H - gapPx * (rowCount - 1)) / rowCount / L.ratio / W) * 100);
+  // Then the whole set larger or smaller, on purpose (V2.9.1 — keyframed, it grows).
+  size *= L.scale ?? 1;
   const w = (size / 100) * W;
   const h = w * L.ratio;
   const cx0 = (L.x / 100) * W;
@@ -295,6 +351,9 @@ export function listBoundaryTimes(list) {
 export function listMotionSpans(list) {
   if (!list?.t || list.enabled === false) return [];
   const spans = [];
+  // Its keyframes move it (V2.9.1).
+  const kf = hasListKeyframes(list) ? getInterpolatedKeyframeTimeRange(list) : null;
+  if (kf) spans.push({ start: list.t.announce + kf.min, end: list.t.announce + kf.max });
   list.items.forEach((_, i) => {
     const p = popTime(list, i);
     spans.push({ start: p, end: p + POP_SECONDS });
@@ -415,6 +474,8 @@ function drawConnectors(ctx, list, boxes, visible, W) {
  */
 export function drawListLayer(ctx, list, { canvasWidth: W, canvasHeight: H, time, createOffscreenCanvas, getPicture = null }) {
   if (!isListActive(list, time) || !createOffscreenCanvas) return null;
+  // Where the set is and how big at this moment of its keyframes (V2.9.1).
+  list = listAtTime(list, time);
   const boxes = cardBoxes(list, W, H);
   const states = list.items.map((_, i) => cardStateAt(list, i, time));
   const visible = states.map((s) => !!s);

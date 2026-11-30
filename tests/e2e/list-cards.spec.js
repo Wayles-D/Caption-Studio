@@ -198,3 +198,31 @@ test('shape, layout, looks, sounds and connectors are the list\'s; titles, momen
     .toEqual(['hexagon', 'Ring light', 'Lightbulb', 'dotted']);
   expect(errs).toEqual([]);
 });
+
+test('a list keyframed in the List panel: ◆, then moving the set later is a second keyframe; the panel follows the playhead; stop animating', async ({ page }) => {
+  await setup(page);
+  await page.locator('[data-add-found="0"]').click();
+  const list = async () => (await state(page)).list;
+  const t = (await list()).t;
+  await seek(page, t.announce + 0.3);
+  await page.locator('#list-keyframe').click();
+  await expect(page.locator('#list-animation-state')).toHaveText('Animated · 1 keyframe');
+  const x0 = (await list()).layout.x;
+
+  // Later, nudge "Across" with the keyboard: a second keyframe, the resting place unchanged.
+  await seek(page, t.items[3]);
+  const across = page.locator('#list-x');
+  await across.focus();
+  for (let i = 0; i < 15; i++) await page.keyboard.press('ArrowRight');
+  await expect(page.locator('#list-animation-state')).toHaveText('Animated · 2 keyframes');
+  const l = await list();
+  expect(l.layout.x).toBe(x0);
+  expect(l.keyframes[1].values.positionX).toBe(x0 + 15);
+
+  // The panel shows where the set is at the playhead: back at the start, its first place.
+  await seek(page, t.announce + 0.1);
+  await expect(across).toHaveValue(String(x0));
+  await page.locator('#list-keyframes-clear').click();
+  await expect(page.locator('#list-animation-state')).toHaveText('Animate position and size');
+  expect((await list()).keyframes).toBeUndefined();
+});

@@ -168,7 +168,7 @@ export function splitClip(kind, id, time) {
   const origin = Number.isFinite(item.timeOrigin) ? item.timeOrigin : item.start;
   // An image's or shape's keyframes count from its start (V2.9.0): the later
   // half's are moved back by the cut, so each stays where it was on the timeline.
-  const keyframes = kind === 'image' || kind === 'shape' ? shiftForNewStart(item, time) : {};
+  const keyframes = kind === 'image' || kind === 'shape' || kind === 'effect' ? shiftForNewStart(item, time) : {};
   const right = spec.normalize({ ...JSON.parse(JSON.stringify(item)), id: newId(spec.prefix), start: time, timeOrigin: origin, ...keyframes, ...(edgeFades ? { fadeIn: 0 } : {}) });
   if (!left || !right) return null;
   const next = list.slice();

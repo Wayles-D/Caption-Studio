@@ -93,7 +93,7 @@ function familyFor(kind) {
   // shared/textElement.js's resolveTextElementParams), so it shares the
   // caption ranges rather than needing a family of its own.
   // ...and so is a picture or a shape (V2.9.0): % of the frame, a multiplier, degrees.
-  if (kind === 'caption' || kind === 'text' || kind === 'image' || kind === 'shape') return 'caption';
+  if (kind === 'caption' || kind === 'text' || kind === 'image' || kind === 'shape' || kind === 'effect') return 'caption';
   return 'word'; // word | keyword | group
 }
 
@@ -1390,7 +1390,7 @@ function buildMarker(entry, span, role) {
     e.stopPropagation();
     // A caption's keyframes are in source time; the video's and a text element's in timeline time.
     const host = keyframeEngine.getActiveTargetHost();
-    if (host && !['video', 'text', 'image', 'shape', 'sound', 'audio'].includes(host.kind)) seekSource(entry.t);
+    if (host && !['video', 'text', 'image', 'shape', 'sound', 'audio', 'effect'].includes(host.kind)) seekSource(entry.t);
     else seekTimeline(entry.t);
     setSelectedKeyframe(entry.t);
   });
@@ -1481,8 +1481,9 @@ function activeKeyframeHost(duration) {
     const el = clipElement(host.id);
     return span && el ? { key: host.id, el, span: { ...span, clamp: true } } : videoHost;
   }
-  if (host.kind === 'text' || host.kind === 'image' || host.kind === 'shape') {
-    const list = host.kind === 'text' ? appState.textElements : host.kind === 'image' ? appState.imageLayers : appState.shapeLayers;
+  if (host.kind === 'text' || host.kind === 'image' || host.kind === 'shape' || host.kind === 'effect') {
+    const list = host.kind === 'text' ? appState.textElements : host.kind === 'image' ? appState.imageLayers
+      : host.kind === 'shape' ? appState.shapeLayers : appState.objectEffects;
     const element = (list || []).find((e) => e.id === host.id);
     const el = clipElement(host.id);
     return element && el ? { key: host.id, el, span: { start: element.start, end: element.end, clamp: true } } : videoHost;
@@ -1516,8 +1517,8 @@ function passiveKeyframeHosts(duration, activeEntries) {
   });
   // Pictures and shapes (V2.9.0): their keyframes count from their start. The
   // selected one's are the editable set, drawn elsewhere.
-  [...(appState.imageLayers || []), ...(appState.shapeLayers || [])].forEach((layer) => {
-    if (!layer?.keyframes?.length || layer.id === appState.selectedImageLayerId || layer.id === appState.selectedShapeLayerId) return;
+  [...(appState.imageLayers || []), ...(appState.shapeLayers || []), ...(appState.objectEffects || [])].forEach((layer) => {
+    if (!layer?.keyframes?.length || layer.id === appState.selectedImageLayerId || layer.id === appState.selectedShapeLayerId || layer.id === appState.selectedObjectEffectId) return;
     add(layer.id, clipElement(layer.id), { start: layer.start, end: layer.end, clamp: true }, layer.keyframes.map((k) => ({ t: k.t + layer.start })));
   });
   // Sounds and tracks with volume keyframes (V2.9.0), counted from their start too.
@@ -3599,14 +3600,31 @@ export function initTimelinePanel(container, options = {}) {
       setSelectedKeyframe(null);
       audioTimeline.selectClip(null);
     }
+    // A FINGER on empty lane space (V2.9.1) is a SCROLL of the timeline; a tap
+    // puts the playhead there (on letting go, below). Scrubbing on the press
+    // made the playhead jump and then fight the scroll the same finger made.
+    if (onEmptyTrack && e.pointerType === 'touch') {
+      laneTap = { track: e.target, x: e.clientX, y: e.clientY };
+      return;
+    }
     if (onEmptyTrack && e.button === 0) {
       laneScrubTrack = e.target;
       laneScrubTrack.setPointerCapture(e.pointerId);
       scrubLane(e.clientX);
     }
   });
-  els.scroll.addEventListener('pointermove', (e) => { if (laneScrubTrack) scrubLane(e.clientX); });
-  const endLaneScrub = () => { laneScrubTrack = null; };
+  let laneTap = null;
+  els.scroll.addEventListener('pointermove', (e) => {
+    if (laneTap && Math.hypot(e.clientX - laneTap.x, e.clientY - laneTap.y) > 8) laneTap = null; // a swipe: the timeline scrolls
+    if (laneScrubTrack) scrubLane(e.clientX);
+  });
+  els.scroll.addEventListener('pointerup', (e) => {
+    if (!laneTap) return;
+    laneScrubTrack = laneTap.track;
+    laneTap = null;
+    scrubLane(e.clientX);
+  });
+  const endLaneScrub = () => { laneScrubTrack = null; laneTap = null; };
   els.scroll.addEventListener('pointerup', endLaneScrub);
   els.scroll.addEventListener('pointercancel', endLaneScrub);
 

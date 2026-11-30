@@ -51,6 +51,7 @@ import { videoBoxToComposition } from './coordinates.js';
 import { BACKGROUND_MODES } from './subject.js';
 import { effectAlpha, colouredMaskLayer, cellsPerReferencePixel } from './effectShapes.js';
 import { videoToComposition } from './coordinates.js';
+import { effectKeyframesField, effectAtTime, blurStrengthsOf, hasEffectKeyframes } from './effectKeyframes.js';
 
 export const OBJECT_EFFECT_TYPES = ['outline', 'glow', 'spotlight', 'blur', 'flicker', 'background'];
 export const OBJECT_EFFECT_LABELS = { outline: 'Outline', glow: 'Glow', spotlight: 'Spotlight', blur: 'Blur', flicker: 'Flicker', background: 'Background' };
@@ -193,7 +194,9 @@ export function normalizeObjectEffect(raw) {
     // effect made before has `fade` alone, which is both.
     fadeIn: clamp(finite(raw.fadeIn, finite(raw.fade, 0.2)), 0, 2),
     fadeOut: clamp(finite(raw.fadeOut, finite(raw.fade, 0.2)), 0, 2),
-    appearance
+    appearance,
+    // V2.9.1: its keyframes (./effectKeyframes.js) — times from its own start.
+    ...effectKeyframesField(raw.keyframes)
   };
 }
 
@@ -340,8 +343,10 @@ export function resolveObjectEffects(effects, tracks, time, placementAt, canvasW
   const get = (k) => (tracks instanceof Map ? tracks.get(k) : tracks?.[k]);
   const out = [];
   let placement = null;
-  for (const effect of effects || []) {
-    if (!isObjectEffectActive(effect, time)) continue;
+  for (const keyframed of effects || []) {
+    if (!isObjectEffectActive(keyframed, time)) continue;
+    // As it looks at this moment of its keyframes (V2.9.1) — preview and export alike.
+    const effect = effectAtTime(keyframed, time);
     const track = get(effect.trackKey);
     if (!track) continue;
     const state = effectStateAt(effect, track, time, policy, sourceTime);
@@ -595,7 +600,10 @@ export function drawObjectEffectMasks(ctx, resolved, { canvasWidth, canvasHeight
 
 /** The distinct blur strengths among `effects` on a canvas of this size — one masked blur pass each in the export. */
 export function blurSigmas(effects, canvasWidth, canvasHeight) {
-  return [...new Set((effects || []).filter((e) => e.type === 'blur' && e.enabled !== false).map((e) => blurSigma(e, canvasWidth, canvasHeight)))];
+  // A keyframed blur passes through several (stepped) strengths: a pass for each.
+  return [...new Set((effects || []).filter((e) => e.type === 'blur' && e.enabled !== false).flatMap((e) => (hasEffectKeyframes(e)
+    ? blurStrengthsOf(e).map((strength) => blurSigma({ appearance: { strength } }, canvasWidth, canvasHeight))
+    : [blurSigma(e, canvasWidth, canvasHeight)])))];
 }
 
 /** Every instant an effect switches on or off. */

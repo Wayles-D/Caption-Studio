@@ -187,5 +187,42 @@ assert.ok(said.light > waiting.light + 0.1, 'full brightness once said');
 assert.ok(said.dark > 0.02, 'with its title drawn on it');
 console.log('✓ the cards pop up on the announcement, wait dimmed, light up titled as each is said — in the export');
 
+console.log('\n[6] Keyframes (V2.9.1): the set glides and grows as the list goes on');
+{
+  const { listAtTime, routeListLayoutEdit, keyframeListNow } = await import('../shared/listCards.js');
+  const moving = withTimeline(normalizeList({
+    id: 'lst_kf', count: 2, announceAt: 0.5, cardColour: '#FFFFFF', layout: { arrangement: 'row', x: 40, y: 50 },
+    items: [{ id: 'a', title: 'ONE', at: 0.8 }, { id: 'b', title: 'TWO', at: 1.0 }],
+    states: { upcoming: 'plain', current: 'plain' }, hold: 3,
+    keyframes: [{ t: 0.5, easing: 'linear', values: { positionX: 40, scale: 1 } }, { t: 2.5, easing: 'linear', values: { positionX: 60, scale: 1.2 } }]
+  }), (t) => t, 4);
+  assert.strictEqual(moving.keyframes.length, 2, 'kept on load');
+  assert.strictEqual(listAtTime(moving, 2.0).layout.x, 50, 'half way across (times count from the announcement at 0.5s)');
+  assert.strictEqual(listAtTime(moving, 2.0).layout.scale, 1.1);
+  const edited = routeListLayoutEdit(moving, { ...moving, layout: { ...moving.layout, y: 70 } }, 2.0);
+  assert.strictEqual(edited.layout.y, 50, 'the resting place stays…');
+  assert.ok(edited.keyframes.some((k) => Math.abs(k.t - 1.5) < 1e-9 && k.values.positionY === 70), '…the move is a keyframe at the playhead');
+  assert.strictEqual(keyframeListNow(moving, 2.0).find((k) => Math.abs(k.t - 1.5) < 1e-9).values.positionX, 50, '◆ holds where it is now');
+  const wider = cardBoxes(listAtTime(moving, 3.5), WIDTH, HEIGHT)[0].w / cardBoxes(listAtTime(moving, 0.6), WIDTH, HEIGHT)[0].w;
+  assert.ok(Math.abs(wider - 1.2) < 0.01, 'size 120%: each card a fifth wider');
+
+  const out2 = path.join(work, 'list-kf.mp4');
+  assert.strictEqual(await tryRenderCaptionsWithGraphics(src, [], { preset: 'caps-white', fontFamily: 'Poppins', fontSize: '20', position: 'bottom', captionMode: 'sentence', lists: [moving] }, out2, path.join(work, 'frames2')), true);
+  const centreX = async (time) => {
+    const raw = path.join(work, `kf-${Math.round(time * 1000)}.raw`);
+    await run(['-y', '-ss', String(time), '-i', out2, '-frames:v', '1', '-f', 'rawvideo', '-pix_fmt', 'rgb24', raw]);
+    const buf = fs.readFileSync(raw);
+    let sx = 0; let n = 0;
+    for (let y = 0; y < HEIGHT; y++) for (let x = 0; x < WIDTH; x++) { const i = (y * WIDTH + x) * 3; if (buf[i] + buf[i + 1] + buf[i + 2] > 700) { sx += x; n++; } }
+    return n ? (sx / n / WIDTH) * 100 : null;
+  };
+  const early = await centreX(0.9);
+  const mid = await centreX(2.0);
+  const late = await centreX(3.5);
+  console.log(`  the set's centre: ${early.toFixed(1)}% → ${mid.toFixed(1)}% → ${late.toFixed(1)}% (keyframes 40% → 60%)`);
+  assert.ok(Math.abs(early - 40) < 2 && Math.abs(mid - 50) < 2 && Math.abs(late - 60) < 2, 'the export draws the set where its keyframes put it');
+  console.log('✓ position and size keyframes, through edits and in the export');
+}
+
 fs.rmSync(work, { recursive: true, force: true });
 console.log('\nAll list card checks passed.');
