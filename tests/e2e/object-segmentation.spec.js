@@ -195,7 +195,8 @@ test('reload: the mask is back from the saved file, not recomputed; asking again
     const q = indexedDB.open('bhynd');
     q.onsuccess = () => {
       const req = q.result.transaction('files').objectStore('files').getAllKeys();
-      req.onsuccess = () => { q.result.close(); resolve(req.result.filter((k) => String(k).startsWith('analysis:'))); };
+      // Files are kept per project since V2.8.0: `<projectId>|analysis:<key>`.
+      req.onsuccess = () => { q.result.close(); resolve(req.result.map((k) => String(k).split('|').slice(1).join('|')).filter((k) => k.startsWith('analysis:'))); };
     };
   }));
   expect(await analysisFiles()).toEqual([`analysis:${rec.key}`]);

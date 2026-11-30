@@ -13,7 +13,7 @@
  * Plain data out: { soundId, sourceTime, eventKey } per moment, in SOURCE
  * time (the editor maps it to the timeline, so cuts and speed are honoured).
  */
-import { isKnownSoundId } from '../soundRegistry.js';
+import { isKnownSoundId, getSoundDefinition } from '../soundRegistry.js';
 
 /** The gentle sounds offered, in the order shown. */
 export const GENTLE_SOUNDS = [
@@ -42,6 +42,15 @@ export const MIN_SOUND_GAP = 0.35;
 // Motion sounds sit under the voice: this share of a sound's own default level.
 export const MOTION_SOUND_LEVEL = 0.6;
 
+// WHOOSH INTO THE BIG MOMENT (V2.7.1): a soft whoosh that swells and PEAKS
+// as a caption's hero keyword lands — what reels do before the big word
+// appears (seen in the reference study). Its start is set so the swell's
+// height (about this far through the sound) meets the keyword.
+export const WHOOSH_SOUND = 'whoosh-airy';
+const WHOOSH_PEAK_AT = 0.7;
+// Not more often than this, so the swell stays special.
+export const WHOOSH_MIN_GAP = 1.2;
+
 /** The chosen set, cleaned: known gentle sounds only, never empty. */
 export function chosenGentleSounds(ids) {
   const clean = (Array.isArray(ids) ? ids : []).filter((id) => GENTLE_SOUNDS.includes(id));
@@ -52,7 +61,7 @@ export function chosenGentleSounds(ids) {
  * The sounds for these captions. `motions[i]` is caption i's motion
  * ({ keywordMark, … } — from auto-motion); `chosen` the creator's gentle set.
  */
-export function planMotionSounds(phrases, motions, chosen) {
+export function planMotionSounds(phrases, motions, chosen, { whoosh = false } = {}) {
   const set = chosenGentleSounds(chosen);
   const plain = set.filter((id) => !id.startsWith('writing-'));
   const rotation = plain.length ? plain : set;
@@ -75,5 +84,16 @@ export function planMotionSounds(phrases, motions, chosen) {
       out.push({ soundId: stroke || rotation[turn++ % rotation.length], sourceTime: m.time, eventKey: m.key });
     });
   });
+  if (whoosh && isKnownSoundId(WHOOSH_SOUND)) {
+    const lead = (getSoundDefinition(WHOOSH_SOUND).duration || 0.8) * WHOOSH_PEAK_AT;
+    let lastWhoosh = -Infinity;
+    (phrases || []).forEach((phrase) => {
+      const hero = (phrase.words || []).find((w) => w.isKeyword);
+      if (!hero || hero.start - lastWhoosh < WHOOSH_MIN_GAP) return;
+      lastWhoosh = hero.start;
+      out.push({ soundId: WHOOSH_SOUND, sourceTime: Math.max(0, hero.start - lead), eventKey: `whoosh:${hero.wordIndex ?? hero.start}`, whoosh: true });
+    });
+    out.sort((a, b) => a.sourceTime - b.sourceTime);
+  }
   return out;
 }

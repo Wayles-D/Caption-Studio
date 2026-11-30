@@ -79,6 +79,10 @@ export const STYLE_DEFAULTS = {
   captionLayout: "flow",
   emphasisSize: "medium",
   emphasisGrow: true,
+  // Hierarchy's small lines against the big keyword (V2.7.2): the words
+  // before it (above) and after it (below) — 'left' | 'center' | 'right'.
+  hierarchyLeadAlign: "left",
+  hierarchyTrailAlign: "right",
   // Build up's captions: how many lines each may take (1, 2 or 3) — see
   // shared/phraseGrouper.js's groupSentences.
   buildUpLines: 2,
@@ -101,6 +105,10 @@ export const STYLE_DEFAULTS = {
   // lands, from the creator's chosen set (shared/motion/motionSounds.js).
   soundsWithMotion: true,
   gentleSounds: ["micro-tick-sharp"],
+  // A soft whoosh peaking as each big keyword lands (V2.7.1).
+  motionWhoosh: false,
+  // The caption template last applied (shared/captionTemplates.js), or null.
+  captionTemplate: null,
   position: "bottom",
   marginV: 300,
   customPosX: 50,

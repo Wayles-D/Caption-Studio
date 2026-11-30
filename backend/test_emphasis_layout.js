@@ -88,6 +88,43 @@ assert.ok(huge[2].width > fits[2].width, '…but still grown');
 assert.deepStrictEqual(rects({ captionLayout: 'emphasis', enableKeywordHighlighting: false }, 2.8).map((r) => r.y), rects({ enableKeywordHighlighting: false }, 2.8).map((r) => r.y));
 console.log('✓ Grow off, Large, long keywords kept in frame, keywords off = flow');
 
+// 4b. Hierarchy (V2.7.1): lead-in small at the hero's LEFT edge above, trailing small at its RIGHT edge below.
+{
+  const h = make('to understand your value', 'understand');
+  const HERO = 1;
+  const flowH = rects({}, 3, h);
+  const hier = rects({ captionLayout: 'hierarchy' }, 3, h);
+  const hero = hier[HERO];
+  assert.ok(hero.width > flowH[HERO].width * 1.9 && hero.height > flowH[HERO].height * 1.4, `the hero is huge (${(hero.width / flowH[HERO].width).toFixed(2)}x wide)`); // its line packed tight (0.8)
+  assert.ok(hier[0].height < flowH[0].height, 'the other words are small');
+  assert.ok(hier[0].y + hier[0].height <= hero.y + 1, 'the lead-in is above');
+  assert.ok(Math.abs(hier[0].x - hero.x) < 1, "starting at the hero's left edge");
+  assert.ok(hier[2].y >= hero.y + hero.height - 1, 'the trailing words are below');
+  assert.ok(Math.abs((hier[3].x + hier[3].width) - (hero.x + hero.width)) < 1, "ending at the hero's right edge");
+  hier.forEach((a, i) => hier.forEach((b, j) => { if (i < j) assert.ok(!overlap(a, b), `hierarchy words ${i} and ${j} do not overlap`); }));
+  assert.ok(hier.every((r) => r.x >= 0 && r.x + r.width <= W));
+  // Forming as it is said: before, the plain line; part way, between.
+  const at = (t) => rects({ captionLayout: 'hierarchy' }, t, h);
+  assert.deepStrictEqual(at(h.words[HERO].start - 0.02).map((r) => r.y), flowH.map((r) => r.y), 'before the hero is said: a plain line');
+  const mid = at(h.words[HERO].start + EMPHASIS_GROW_SECONDS * 0.4);
+  const cy = (r) => r.y + r.height / 2;
+  assert.ok(Math.abs(cy(mid[0]) - cy(flowH[0])) > 1 && Math.abs(cy(mid[0]) - cy(hier[0])) > 1, 'part way: the lead-in moving between the two places');
+  assert.ok(rects({ captionLayout: 'hierarchy', emphasisGrow: false }, 1.05, h)[HERO].width > hero.width * 0.99, 'grow off: a hierarchy from the start');
+  // The small lines' alignment is the creator's (V2.7.2): left, centre or right of the hero.
+  const edge = (r) => ({ left: r.x, center: r.x + r.width / 2, right: r.x + r.width });
+  for (const lead of ['left', 'center', 'right']) {
+    for (const trail of ['left', 'center', 'right']) {
+      const r = rects({ captionLayout: 'hierarchy', hierarchyLeadAlign: lead, hierarchyTrailAlign: trail }, 3, h);
+      const heroEdges = edge(r[HERO]);
+      const leadLine = { x: r[0].x, width: r[0].width };
+      const trailLine = { x: r[2].x, width: r[3].x + r[3].width - r[2].x };
+      assert.ok(Math.abs(edge(leadLine)[lead] - heroEdges[lead]) < 1, `words above: ${lead}`);
+      assert.ok(Math.abs(edge(trailLine)[trail] - heroEdges[trail]) < 1, `words below: ${trail}`);
+    }
+  }
+  console.log('✓ Hierarchy: hero huge in the middle, lead-in small at its left edge above, trailing small at its right edge below; forms as said; every alignment');
+}
+
 // 5. Export sampling.
 assert.deepStrictEqual(emphasisSpans({ captionLayout: 'emphasis', enableKeywordHighlighting: true }, phrase), [{ start: SAID, end: SAID + EMPHASIS_GROW_SECONDS }]);
 assert.deepStrictEqual(emphasisSpans({ captionLayout: 'emphasis', enableKeywordHighlighting: true, emphasisGrow: false }, phrase), []);

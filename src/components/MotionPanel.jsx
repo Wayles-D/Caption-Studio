@@ -25,11 +25,8 @@ import { TEXT_MOTION_STYLES, TEXT_MOTION_EXITS, TEXT_MOTION_LOOPS } from '../../
 import { KEYWORD_MARKS, KEYWORD_MARK_COLOURS, KEYWORD_MARK_THICKNESSES } from '../../shared/motion/keywordMarks.js';
 import { LINE_STYLES, LINE_STYLE_LABELS } from '../../shared/annotationStrokes.js';
 import { AUTO_MOTION_ENERGIES } from '../../shared/motion/autoMotion.js';
-import { applyAutoMotion, clearAutoMotion, captionsWithOwnMotion, setCaptionMotion, captionMotion, setMotionSounds, motionSoundCount } from '../js/components/autoMotion.js';
-import { GENTLE_SOUNDS, chosenGentleSounds } from '../../shared/motion/motionSounds.js';
-import { getSoundDefinition } from '../../shared/soundRegistry.js';
-import { previewSound } from '../js/components/audioEngine.js';
-import { ToggleSwitch } from './ToggleSwitch.jsx';
+import { applyAutoMotion, clearAutoMotion, captionsWithOwnMotion, setCaptionMotion, captionMotion, motionSoundCount } from '../js/components/autoMotion.js';
+import { MotionSounds } from './MotionSounds.jsx';
 import { CARD, SECTION_TITLE, HINT, GROUP_LABEL, PRIMARY_BTN, SECONDARY_BTN, TOGGLE_BTN_BASE, TOGGLE_BTN_ON, TOGGLE_BTN_OFF } from './LayerInspectorControls.jsx';
 import { MotionThumb } from './MotionThumb.jsx';
 
@@ -152,62 +149,6 @@ function useCaptionSelection() {
       const own = id ? appState.captionTransforms?.[`event:${id}`] || null : null;
       return `${id}|${captionsWithOwnMotion()}|${motionSoundCount()}|${JSON.stringify(own)}`;
     }
-  );
-}
-
-/**
- * SOUNDS WITH MOTION (V2.6.9): gentle sounds placed where auto-motion lands
- * — the creator picks which (play to hear one, tick to use it).
- */
-function MotionSounds() {
-  const on = useEditorStore((s) => s.soundsWithMotion) !== false;
-  const chosen = chosenGentleSounds(useEditorStore((s) => s.gentleSounds));
-  const [open, setOpen] = useState(false);
-  const count = motionSoundCount();
-  const toggle = (id) => {
-    const next = chosen.includes(id) ? chosen.filter((x) => x !== id) : [...chosen, id];
-    setMotionSounds({ gentleSounds: next.length ? next : chosen });
-  };
-  return (
-    <div className="flex flex-col gap-2" id="motion-sounds">
-      <div className="flex items-center justify-between gap-2">
-        <span className={GROUP_LABEL}>Sounds with motion</span>
-        <ToggleSwitch id="toggle-motion-sounds" checked={on} onChange={(e) => setMotionSounds({ soundsWithMotion: e.target.checked })} title="Gentle sounds where the motion lands" />
-      </div>
-      {on && (
-        <>
-          <p className={HINT}>
-            A gentle sound as each keyword lands, from the sounds you choose{count ? ` — ${count} on the timeline` : ''}. Underlines and circles get a pen or marker stroke if you pick one.
-          </p>
-          <button type="button" id="motion-sounds-choose" className={`${SECONDARY_BTN} px-3`} aria-expanded={open} onClick={() => setOpen((v) => !v)}>
-            {open ? 'Done choosing' : `Choose sounds (${chosen.length} chosen)`}
-          </button>
-          {open && (
-            <div className="flex flex-col gap-1 max-h-64 overflow-y-auto pr-1" role="group" aria-label="Gentle sounds" id="motion-sounds-list">
-              {GENTLE_SOUNDS.map((id) => {
-                const picked = chosen.includes(id);
-                const def = getSoundDefinition(id);
-                return (
-                  <div key={id} className="flex items-center gap-2" data-gentle-sound={id}>
-                    <button
-                      type="button" aria-label={`Play ${def.label}`} title={`Play ${def.label}`}
-                      className="shrink-0 w-6 h-6 flex items-center justify-center rounded-full border border-[var(--border-color)] text-[var(--text-secondary)] bg-transparent cursor-pointer hover:border-[var(--accent-color)] hover:text-[var(--accent-color)]"
-                      onClick={() => previewSound(id, def.defaultVolume)}
-                    >
-                      <svg width="9" height="9" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><polygon points="5,3 19,12 5,21" /></svg>
-                    </button>
-                    <label className="flex flex-1 items-center gap-2 cursor-pointer text-[12px] text-[var(--text-primary)]">
-                      <input type="checkbox" checked={picked} onChange={() => toggle(id)} className="accent-[var(--accent-color)]" />
-                      {def.label}
-                    </label>
-                  </div>
-                );
-              })}
-            </div>
-          )}
-        </>
-      )}
-    </div>
   );
 }
 

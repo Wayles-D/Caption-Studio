@@ -36,6 +36,19 @@ export function isPreviewing() {
   return active != null;
 }
 
+/**
+ * The value `key` has OUTSIDE any hover preview — `current` (the live,
+ * possibly previewed value) unless a preview is showing a different one.
+ * Panels lay themselves out by THIS, never by the previewed value: a section
+ * that appears or disappears with a setting must not move while you hover
+ * that setting's options, or the option under the pointer changes, which
+ * changes the preview, which moves the panel again — a flicker loop (the
+ * Shadow colour swatch above Shadow Mode's options did exactly that).
+ */
+export function committedValue(key, current) {
+  return active?.kind === 'state' && active.before && key in active.before ? active.before[key] : current;
+}
+
 /** Undoes the current preview, if any. Safe to call any number of times. */
 export function endPreview() {
   if (!active) return;
@@ -158,6 +171,8 @@ const RADIO_KEYS = {
   'caption-align': { key: 'textAlign' },
   'caption-layout': { key: 'captionLayout' },
   'emphasis-size': { key: 'emphasisSize' },
+  'hierarchy-lead-align': { key: 'hierarchyLeadAlign' },
+  'hierarchy-trail-align': { key: 'hierarchyTrailAlign' },
   'text-motion': { key: 'textMotion' },
   'text-motion-exit': { key: 'textMotionExit' },
   'text-motion-loop': { key: 'textMotionLoop' },

@@ -68,3 +68,65 @@ export function emphasisSpans(params, phrase) {
 export function scaleFontString(font, k) {
   return String(font).replace(/(\d+(?:\.\d+)?)px/, (_, px) => `${(parseFloat(px) * k).toFixed(2)}px`);
 }
+
+// ---------------------------------------------------------------------------
+// HIERARCHY LAYOUT (V2.7.1) — the staggered look of creator reels: the words
+// before a caption's keyword small on a line ending at the keyword's LEFT
+// edge, the keyword huge in the middle (the "hero"), the words after it small
+// on a line aligned to its RIGHT edge, stacked tight. "Grow when said" turns
+// the caption from a plain line into this as the hero is spoken.
+// ---------------------------------------------------------------------------
+
+/** The hero's size against the caption's own, by Keyword size; the small words' size. */
+export const HIERARCHY_SIZES = { medium: 2.0, large: 2.5 };
+export const HIERARCHY_SMALL = 0.72;
+
+export function isHierarchyLayout(params) {
+  const keywordsOn = !!params?.enableKeywordHighlighting && params.enableKeywordHighlighting !== 'false';
+  return params?.captionLayout === 'hierarchy' && keywordsOn;
+}
+
+export function hierarchyHeroScale(params) {
+  return HIERARCHY_SIZES[params?.emphasisSize] || HIERARCHY_SIZES.medium;
+}
+
+/** The caption's hero: its first keyword (its index in the caption), or -1. */
+export function hierarchyHero(phrase) {
+  return (phrase?.words || []).findIndex((w) => w.isKeyword);
+}
+
+/**
+ * How far the caption has turned into its hierarchy at `time`: 0 (a plain
+ * line, before the hero is said) → 1 (the hierarchy), eased; always 1 with
+ * Grow when said off.
+ */
+export function hierarchyProgress(params, phrase, time) {
+  const hero = hierarchyHero(phrase);
+  if (hero < 0) return 0;
+  if (!growsWhenSaid(params)) return 1;
+  const start = phrase.words[hero].start;
+  if (time < start) return 0;
+  const raw = (time - start) / EMPHASIS_GROW_SECONDS;
+  return raw >= 1 ? 1 : applyEasing(raw, 'ease-out');
+}
+
+/** Where a hierarchy is forming — what the exporter samples densely. */
+export function hierarchySpans(params, phrase) {
+  if (!isHierarchyLayout(params) || !growsWhenSaid(params)) return [];
+  const hero = hierarchyHero(phrase);
+  if (hero < 0) return [];
+  const start = phrase.words[hero].start;
+  return [{ start, end: Math.min(phrase.end, start + EMPHASIS_GROW_SECONDS) }].filter((s) => s.end > s.start);
+}
+
+/**
+ * Where a hierarchy's small lines sit against the hero (V2.7.2): the words
+ * BEFORE it ('lead', above) and AFTER it ('trail', below), each 'left',
+ * 'center' or 'right' — by default the staggered look, lead-in at the hero's
+ * left edge and trailing words at its right.
+ */
+export const HIERARCHY_ALIGNS = ['left', 'center', 'right'];
+export function hierarchyAlign(params, which) {
+  const value = which === 'lead' ? params?.hierarchyLeadAlign : params?.hierarchyTrailAlign;
+  return HIERARCHY_ALIGNS.includes(value) ? value : which === 'lead' ? 'left' : 'right';
+}

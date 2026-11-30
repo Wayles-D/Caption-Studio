@@ -119,7 +119,7 @@ function reconcileCaptionTransforms(prevEvents, nextEvents, { inherit = null, sh
  * SAME state update — two updateState calls would be two undo steps and would
  * leave a frame rendered from half-moved data in between.
  */
-function writeCaptionEvents(next, { recordHistory = true, wordPatches = null, inherit = null, shift = null, also = null, autoMotion = null } = {}) {
+function writeCaptionEvents(next, { recordHistory = true, wordPatches = null, inherit = null, shift = null, also = null, autoMotion = null, dryRun = false } = {}) {
   const sorted = next.slice().sort((a, b) => a.start - b.start);
   const updates = { ...also, captionEvents: sorted };
   const transforms = reconcileCaptionTransforms(getCaptionEvents(), sorted, { inherit, shift });
@@ -149,6 +149,9 @@ function writeCaptionEvents(next, { recordHistory = true, wordPatches = null, in
     updates.captionTransforms = map;
   }
 
+  // A dry run hands the update back to be combined with others (a caption
+  // template's style and sounds) into ONE update — one Undo.
+  if (dryRun) return updates;
   updateState(updates, { recordHistory });
 }
 
@@ -237,6 +240,21 @@ export function setCaptionAnimationMode(mode) {
   }
   const events = captionEventsFromPhrases(regrouped(phrases, into ? 'sentence' : 'short', appState.buildUpLines));
   writeCaptionEvents(events, { also: { animationMode: mode, selectedCaptionEventId: null }, autoMotion: autoMotionInUse() });
+}
+
+/**
+ * What switching the animation mode to `mode` changes in the captions: the
+ * regrouped captions (into or out of Build up) as an update to combine, or
+ * null when the grouping stays as it is. For a caption template, which applies
+ * its mode with everything else in one update.
+ */
+export function captionRegroupFor(mode) {
+  const into = mode === BUILD_UP;
+  const changesLength = into !== (appState.animationMode === BUILD_UP);
+  const phrases = appState.phrases || [];
+  if (!changesLength || !getCaptionEvents().length || !phrases.length) return null;
+  const events = captionEventsFromPhrases(regrouped(phrases, into ? 'sentence' : 'short', appState.buildUpLines));
+  return writeCaptionEvents(events, { also: { selectedCaptionEventId: null }, dryRun: true });
 }
 
 /**

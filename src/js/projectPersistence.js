@@ -1,35 +1,100 @@
 /**
- * Keeps the project across a reload.
+ * Keeps every project across a reload — a LIBRARY of them (V2.8.0).
  *
  * Before this, closing or reloading the tab lost everything — captions,
  * edits, sound effects, overlays, cinematic text — because the project only
  * ever lived in memory, and the preview played the video from an in-memory
- * blob URL that dies with the page.
+ * blob URL that dies with the page. V1 then kept ONE project; starting
+ * another threw it away. Now each upload is its own project, kept until it is
+ * deleted, and the app home (src/components/home/AppHome.jsx) lists them.
  *
- * What is saved, in this browser's IndexedDB:
- *   - the project document (state.js's getProjectSnapshot), re-saved a
- *     moment after every change;
- *   - the ORIGINAL video file and every imported audio file, as Blobs — the
- *     preview plays from these, and they can be sent back to the server if it
- *     has since deleted its copy (it purges uploads after 30 minutes; see
- *     ensureServerHasProjectFiles).
+ * What is saved, in this browser's IndexedDB (database `bhynd`, version 2):
+ *   - `projects`: a small card per project (name, dates, length, a preview
+ *     picture) — all the home screen reads, so it opens fast;
+ *   - `docs`: each project's document (state.js's getProjectSnapshot),
+ *     re-saved a moment after every change to the OPEN project;
+ *   - `files`: each project's ORIGINAL video, editing proxy, imported audio,
+ *     pictures and analysis masks, as Blobs, every key prefixed with its
+ *     project's id (`<id>|video:<baseName>`) — deleting one project removes
+ *     exactly its own files. The preview plays from these, and they can be
+ *     sent back to the server if it has since deleted its copy (it purges
+ *     uploads after 30 minutes; see ensureServerHasProjectFiles).
  *
- * One project is kept: the one being edited. Uploading a new video starts a
- * new one. IndexedDB rather than localStorage because a video is far too big
- * for localStorage, and because it stores Blobs natively.
+ * Version 1 kept the single project under `project/current`; opening the
+ * database upgrades it in place into the library's first project, its files
+ * re-keyed, nothing lost.
  *
- * Every call degrades to a no-op if IndexedDB is unavailable (a private
- * window, a blocked origin) — the editor works exactly as it did before, it
- * just doesn't remember.
+ * The open project is named in the address (`?project=<id>`), so a reload
+ * reopens it and Back returns to the home screen.
+ *
+ * IndexedDB rather than localStorage because a video is far too big for
+ * localStorage, and because it stores Blobs natively. Every call degrades to
+ * a no-op if IndexedDB is unavailable (a private window, a blocked origin) —
+ * the editor works exactly as it did before, it just doesn't remember.
  */
 import { appState, subscribe, getProjectSnapshot, restoreProjectSnapshot } from './state.js';
 
 const DB_NAME = 'bhynd';
-const DB_VERSION = 1;
-const DOC_STORE = 'project';
+const DB_VERSION = 2;
+const PROJECT_STORE = 'projects';
+const DOC_STORE = 'docs';
 const FILE_STORE = 'files';
-const DOC_KEY = 'current';
+// Version 1's single-project store, migrated and then removed.
+const LEGACY_DOC_STORE = 'project';
+const LEGACY_DOC_KEY = 'current';
 const SAVE_DELAY_MS = 600;
+// The card's preview picture is refreshed at most this often while editing
+// (and always when leaving the project).
+const THUMB_EVERY_MS = 15000;
+const THUMB_WIDTH = 360;
+export const NAME_MAX = 60;
+
+export const newProjectId = () => `p${Date.now().toString(36)}${Math.random().toString(36).slice(2, 8)}`;
+
+/** "My video.mp4" → "My video", trimmed to fit a project name. */
+export function nameFromFile(fileName) {
+  const name = String(fileName || '').replace(/\.[a-z0-9]{2,5}$/i, '').trim();
+  return (name || 'Untitled project').slice(0, NAME_MAX);
+}
+
+function cardFromDoc(id, doc) {
+  const at = doc.savedAt || Date.now();
+  return {
+    id,
+    name: nameFromFile(doc.uploadedFile?.name),
+    createdAt: at,
+    updatedAt: at,
+    duration: Number(doc.videoDuration) || null,
+    demo: !!doc.uploadedFile?.demo,
+    thumbnail: null
+  };
+}
+
+// VERSION 1 → 2: the one saved project becomes the library's first, inside
+// the upgrade's own transaction (so it is all-or-nothing), and its files are
+// re-keyed under its id. An empty version 1 simply drops its leftover files.
+function migrateLegacyProject(db, tx) {
+  const id = newProjectId();
+  const files = tx.objectStore(FILE_STORE);
+  const get = tx.objectStore(LEGACY_DOC_STORE).get(LEGACY_DOC_KEY);
+  get.onsuccess = () => {
+    const doc = get.result;
+    db.deleteObjectStore(LEGACY_DOC_STORE);
+    if (!doc?.baseName) { files.clear(); return; }
+    tx.objectStore(DOC_STORE).put(doc, id);
+    tx.objectStore(PROJECT_STORE).put(cardFromDoc(id, doc), id);
+    files.openCursor().onsuccess = (e) => {
+      const cursor = e.target.result;
+      if (!cursor) return;
+      const key = String(cursor.key);
+      if (!key.startsWith(`${id}|`)) {
+        files.put(cursor.value, `${id}|${key}`);
+        cursor.delete();
+      }
+      cursor.continue();
+    };
+  };
+}
 
 let dbPromise = null;
 function openDb() {
@@ -38,26 +103,35 @@ function openDb() {
     if (typeof indexedDB === 'undefined') return resolve(null);
     let req;
     try { req = indexedDB.open(DB_NAME, DB_VERSION); } catch { return resolve(null); }
-    req.onupgradeneeded = () => {
+    req.onupgradeneeded = (e) => {
       const db = req.result;
-      if (!db.objectStoreNames.contains(DOC_STORE)) db.createObjectStore(DOC_STORE);
-      if (!db.objectStoreNames.contains(FILE_STORE)) db.createObjectStore(FILE_STORE);
+      for (const name of [PROJECT_STORE, DOC_STORE, FILE_STORE]) {
+        if (!db.objectStoreNames.contains(name)) db.createObjectStore(name);
+      }
+      if (e.oldVersion >= 1 && db.objectStoreNames.contains(LEGACY_DOC_STORE)) migrateLegacyProject(db, req.transaction);
     };
-    req.onsuccess = () => resolve(req.result);
+    req.onsuccess = () => {
+      const db = req.result;
+      // Another tab opening a newer version: step aside rather than block it.
+      db.onversionchange = () => db.close();
+      resolve(db);
+    };
     req.onerror = () => resolve(null);
     req.onblocked = () => resolve(null);
   });
   return dbPromise;
 }
 
-function run(storeName, mode, fn) {
+/** One transaction over one or more stores; resolves with what `fn` returns (or the last request's result), null on any failure. */
+function run(storeNames, mode, fn) {
   return openDb().then((db) => new Promise((resolve) => {
     if (!db) return resolve(null);
     let result = null;
     try {
-      const tx = db.transaction(storeName, mode);
-      const req = fn(tx.objectStore(storeName));
-      if (req) req.onsuccess = () => { result = req.result; };
+      const tx = db.transaction(storeNames, mode);
+      const store = (name) => tx.objectStore(name);
+      const req = fn(Array.isArray(storeNames) ? store : store(storeNames), tx);
+      if (req && 'onsuccess' in req) req.onsuccess = () => { result = req.result; };
       tx.oncomplete = () => resolve(result);
       tx.onerror = () => resolve(null);
       tx.onabort = () => resolve(null);
@@ -66,6 +140,14 @@ function run(storeName, mode, fn) {
     }
   }));
 }
+
+// THE OPEN PROJECT — whose document autosave writes, and whose files the
+// put/get helpers below address.
+let currentId = null;
+export const currentProjectId = () => currentId;
+
+const prefixed = (id, key) => `${id}|${key}`;
+const projectRange = (id) => IDBKeyRange.bound(`${id}|`, `${id}|￿`);
 
 const videoKey = (baseName) => `video:${baseName}`;
 // The EDITING PROXY (backend/utils/proxyVideo.js): a browser-safe copy the
@@ -76,22 +158,106 @@ const proxyKey = (baseName) => `proxy:${baseName}`;
 const audioKey = (assetId) => `audio:${assetId}`;
 const imageKey = (assetId) => `image:${assetId}`;
 
-/** Saves a file Blob (the video, an imported audio file) under its key. */
+/** Saves a file Blob (the video, an imported audio file) under its key, in the open project. */
 function putFile(key, blob) {
-  return run(FILE_STORE, 'readwrite', (store) => store.put(blob, key));
+  if (!currentId) return Promise.resolve(null);
+  return run(FILE_STORE, 'readwrite', (store) => store.put(blob, prefixed(currentId, key)));
 }
 function getFile(key) {
-  return run(FILE_STORE, 'readonly', (store) => store.get(key));
+  if (!currentId) return Promise.resolve(null);
+  return run(FILE_STORE, 'readonly', (store) => store.get(prefixed(currentId, key)));
 }
 
+// ── THE LIBRARY ──────────────────────────────────────────────────────────
+
 /**
- * A NEW project has begun (a fresh upload): drop the previous one's files and
- * keep this video. Awaited by nobody on purpose — saving a large video takes
- * a moment and the editor must not wait on it.
+ * Every project's card, newest edit first. A project deleted on the home
+ * screen can be brought back until its Undo toast is gone; one left deleted
+ * by a closed tab is purged on the next visit (`purgeTrashed`, the first list).
  */
-export async function startProjectWithVideo(baseName, file) {
-  await run(FILE_STORE, 'readwrite', (store) => store.clear());
-  if (baseName && file) await putFile(videoKey(baseName), file);
+export async function listProjects({ purgeTrashed = false } = {}) {
+  const cards = (await run(PROJECT_STORE, 'readonly', (store) => store.getAll())) || [];
+  if (purgeTrashed) for (const card of cards.filter((c) => c.deletedAt)) await purgeProject(card.id);
+  return cards.filter((c) => !c.deletedAt).sort((a, b) => (b.updatedAt || 0) - (a.updatedAt || 0));
+}
+
+export function getProjectCard(id) {
+  return id ? run(PROJECT_STORE, 'readonly', (store) => store.get(id)) : Promise.resolve(null);
+}
+
+function patchCard(id, patch) {
+  return run(PROJECT_STORE, 'readwrite', (store) => {
+    const get = store.get(id);
+    get.onsuccess = () => { if (get.result) store.put({ ...get.result, ...patch }, id); };
+  });
+}
+
+export function renameProject(id, name) {
+  const clean = String(name || '').trim().slice(0, NAME_MAX);
+  return clean ? patchCard(id, { name: clean }) : Promise.resolve(null);
+}
+
+/** Hidden from the library at once; gone for good on purgeProject (or the next visit). */
+export const trashProject = (id) => patchCard(id, { deletedAt: Date.now() });
+export const untrashProject = (id) => patchCard(id, { deletedAt: null });
+
+/** Removes a project for good: its card, its document and every one of its files. */
+export function purgeProject(id) {
+  return run([PROJECT_STORE, DOC_STORE, FILE_STORE], 'readwrite', (store) => {
+    store(PROJECT_STORE).delete(id);
+    store(DOC_STORE).delete(id);
+    store(FILE_STORE).delete(projectRange(id));
+  });
+}
+
+/** A copy of a project — document, files and card — under a new id and "<name> copy". Returns the new card. */
+export async function duplicateProject(id) {
+  const card = await getProjectCard(id);
+  if (!card) return null;
+  const copyId = newProjectId();
+  const now = Date.now();
+  const copy = { ...card, id: copyId, name: `${card.name} copy`.slice(0, NAME_MAX), createdAt: now, updatedAt: now, deletedAt: null };
+  await run([PROJECT_STORE, DOC_STORE, FILE_STORE], 'readwrite', (store) => {
+    const doc = store(DOC_STORE).get(id);
+    doc.onsuccess = () => { if (doc.result) store(DOC_STORE).put(doc.result, copyId); };
+    store(FILE_STORE).openCursor(projectRange(id)).onsuccess = (e) => {
+      const cursor = e.target.result;
+      if (!cursor) return;
+      store(FILE_STORE).put(cursor.value, prefixed(copyId, String(cursor.key).slice(id.length + 1)));
+      cursor.continue();
+    };
+    store(PROJECT_STORE).put(copy, copyId);
+  });
+  return copy;
+}
+
+/** Asks the browser to keep this site's data when the disk runs low (best effort; some browsers ask the user, some decide on their own). */
+export function requestPersistentStorage() {
+  try { return navigator.storage?.persist?.() ?? Promise.resolve(false); } catch { return Promise.resolve(false); }
+}
+
+// ── THE OPEN PROJECT ─────────────────────────────────────────────────────
+
+/**
+ * A NEW project has begun (a fresh upload, or the demo): a new card in the
+ * library, made the open project, with its video kept. Returns its id, and
+ * whether the video could be stored.
+ * Awaited before the proxy is saved, so the proxy lands in this project.
+ */
+export async function startProjectWithVideo(baseName, file, { name, demo = false } = {}) {
+  const id = newProjectId();
+  const now = Date.now();
+  await run(PROJECT_STORE, 'readwrite', (store) => store.put({
+    id, name: (name || nameFromFile(file?.name)).slice(0, NAME_MAX), createdAt: now, updatedAt: now, duration: null, demo, thumbnail: null
+  }, id));
+  currentId = id;
+  discarded = false;
+  lastThumbAt = 0;
+  // A full disk fails this put (QuotaExceededError): the caller says so.
+  const videoSaved = !(baseName && file) || !!(await putFile(videoKey(baseName), file));
+  // The editor's state was set before this project existed; save it now.
+  scheduleSave();
+  return { id, videoSaved };
 }
 
 /** Keeps the editing proxy, so a reload plays it straight away instead of a video the browser may not decode. */
@@ -124,8 +290,8 @@ export function getSavedImageFile(assetId) {
 
 // ANALYSIS ARTIFACTS (object segmentation masks — objectSegmentation.js):
 // derived data too big for the project document, kept beside it in the
-// files store. Never uploaded; dropped with the project (a new video clears
-// the store) or when the analysis they belong to is replaced or goes stale.
+// files store. Never uploaded; dropped with the project or when the analysis
+// they belong to is replaced or goes stale.
 const analysisKey = (key) => `analysis:${key}`;
 export function putAnalysisFile(key, blob) {
   return key && blob ? putFile(analysisKey(key), blob) : Promise.resolve(null);
@@ -134,16 +300,62 @@ export function getAnalysisFile(key) {
   return key ? getFile(analysisKey(key)) : Promise.resolve(null);
 }
 export function deleteAnalysisFile(key) {
-  return key ? run(FILE_STORE, 'readwrite', (store) => store.delete(analysisKey(key))) : Promise.resolve(null);
+  if (!key || !currentId) return Promise.resolve(null);
+  return run(FILE_STORE, 'readwrite', (store) => store.delete(prefixed(currentId, analysisKey(key))));
+}
+
+// THE CARD'S PICTURE: the frame on screen, video and every overlay canvas
+// above it (captions, text, pictures), drawn small — what the creator last
+// saw. A cross-origin or not-yet-decoded video simply leaves the old picture.
+const THUMB_LAYERS = ['object-effects-canvas', 'images-under-canvas', 'captions-canvas', 'captions-keyword-canvas', 'text-elements-canvas'];
+async function captureThumbnail() {
+  // Mid-seek, the frame on screen is not yet the one asked for: wait for it (briefly).
+  const playing = document.getElementById('preview-video');
+  if (playing?.seeking) {
+    await new Promise((done) => {
+      const t = setTimeout(done, 800);
+      playing.addEventListener('seeked', () => { clearTimeout(t); requestAnimationFrame(() => done()); }, { once: true });
+    });
+  }
+  return new Promise((resolve) => {
+    try {
+      const video = document.getElementById('preview-video');
+      if (!video || video.readyState < 2 || !video.videoWidth) return resolve(null);
+      const frame = video.getBoundingClientRect();
+      if (!frame.width || !frame.height) return resolve(null);
+      const canvas = document.createElement('canvas');
+      canvas.width = THUMB_WIDTH;
+      canvas.height = Math.round(THUMB_WIDTH * frame.height / frame.width);
+      const ctx = canvas.getContext('2d');
+      ctx.drawImage(video, 0, 0, canvas.width, canvas.height);
+      for (const id of THUMB_LAYERS) {
+        const layer = document.getElementById(id);
+        if (!layer?.width || !layer.height) continue;
+        const r = layer.getBoundingClientRect();
+        ctx.drawImage(layer,
+          (r.left - frame.left) * canvas.width / frame.width, (r.top - frame.top) * canvas.height / frame.height,
+          r.width * canvas.width / frame.width, r.height * canvas.height / frame.height);
+      }
+      canvas.toBlob((blob) => resolve(blob), 'image/jpeg', 0.8);
+    } catch {
+      resolve(null);
+    }
+  });
 }
 
 let saveTimer = null;
-// Set by discardSavedProject: the project is being thrown away, and nothing
-// (a pending save, the page-hide flush) may write it back.
+let lastThumbAt = 0;
+// Set when the open project has been put away (deleted): nothing — a pending
+// save, the page-hide flush — may write it back.
 let discarded = false;
-function saveNow() {
+// THE EDITS FIRST, THE PICTURE AFTER. The document is written at once, in
+// this same task — the page may be going away (pagehide), and anything
+// awaited before the write could lose the last edits with it. The card's
+// picture is taken afterwards and written on its own, if there is still time.
+function saveNow({ thumbnail = false } = {}) {
   saveTimer = null;
-  if (discarded || !appState.isLoaded || !appState.baseName) return Promise.resolve(null);
+  const id = currentId;
+  if (!id || discarded || !appState.isLoaded || !appState.baseName) return Promise.resolve(null);
   let doc;
   try {
     // Structured-clone-safe: a JSON round trip drops anything that isn't
@@ -153,33 +365,44 @@ function saveNow() {
     return Promise.resolve(null);
   }
   doc.savedAt = Date.now();
-  return run(DOC_STORE, 'readwrite', (store) => store.put(doc, DOC_KEY));
+  const video = typeof document !== 'undefined' ? document.getElementById('preview-video') : null;
+  const duration = Number.isFinite(video?.duration) ? video.duration : null;
+  const written = run([DOC_STORE, PROJECT_STORE], 'readwrite', (store) => {
+    store(DOC_STORE).put(doc, id);
+    const get = store(PROJECT_STORE).get(id);
+    get.onsuccess = () => {
+      const card = get.result;
+      if (card) store(PROJECT_STORE).put({ ...card, updatedAt: doc.savedAt, duration: duration ?? card.duration }, id);
+    };
+  });
+  if (!thumbnail && Date.now() - lastThumbAt <= THUMB_EVERY_MS) return written;
+  const pictured = captureThumbnail().then((picture) => {
+    if (!picture || discarded) return null;
+    lastThumbAt = Date.now();
+    return patchCard(id, { thumbnail: picture });
+  });
+  return Promise.all([written, pictured]).then(([result]) => result);
 }
 function scheduleSave() {
   if (saveTimer) clearTimeout(saveTimer);
   saveTimer = setTimeout(saveNow, SAVE_DELAY_MS);
 }
-/**
- * NEW PROJECT: forgets the saved project — its document and every file
- * (video, audio, images) — so the next load starts empty. Saving stops for
- * the rest of this page's life; the caller reloads the page.
- */
-export async function discardSavedProject() {
+
+/** Writes any pending save immediately (tests, the page going away, leaving for the home screen). */
+export function flushProjectSave({ thumbnail = false } = {}) {
+  if (saveTimer) clearTimeout(saveTimer);
+  return saveNow({ thumbnail });
+}
+
+/** Stops saving the open project — it has just been deleted elsewhere. */
+export function forgetOpenProject() {
   discarded = true;
   if (saveTimer) clearTimeout(saveTimer);
   saveTimer = null;
-  await run(DOC_STORE, 'readwrite', (store) => store.delete(DOC_KEY));
-  await run(FILE_STORE, 'readwrite', (store) => store.clear());
-}
-
-/** Writes any pending save immediately (tests, and the page going away). */
-export function flushProjectSave() {
-  if (saveTimer) clearTimeout(saveTimer);
-  return saveNow();
 }
 
 let autosaveStarted = false;
-/** Re-saves the project a moment after any change. Idempotent. */
+/** Re-saves the open project a moment after any change. Idempotent. */
 export function startProjectAutosave() {
   if (autosaveStarted) return;
   autosaveStarted = true;
@@ -195,17 +418,20 @@ export function startProjectAutosave() {
 }
 
 /**
- * Opens the saved project, if there is one: restores the document and
- * returns the URL to play the video from (a fresh blob URL for an uploaded
- * video, the demo's own URL for the demo), or null when there is nothing to
- * restore or the video can no longer be found.
+ * Opens a saved project: makes it the open project, restores its document
+ * and returns the URL to play the video from (a fresh blob URL for an
+ * uploaded video, the demo's own URL for the demo), or null when there is no
+ * such project or its video can no longer be found.
  *
  * Imported audio tracks get fresh blob URLs too — the ones they were saved
  * with died with the page.
  */
-export async function restoreSavedProject({ demoVideoUrl }) {
-  const doc = await run(DOC_STORE, 'readonly', (store) => store.get(DOC_KEY));
-  if (!doc || !doc.baseName) return null;
+export async function openSavedProject(id, { demoVideoUrl }) {
+  const [card, doc] = await Promise.all([getProjectCard(id), run(DOC_STORE, 'readonly', (store) => store.get(id))]);
+  if (!card || card.deletedAt || !doc || !doc.baseName) return null;
+  currentId = id;
+  discarded = false;
+  lastThumbAt = card.thumbnail ? Date.now() : 0;
 
   let videoUrl = null;
   // Whether this reopened project still needs its proxy fetched (it was
@@ -218,7 +444,7 @@ export async function restoreSavedProject({ demoVideoUrl }) {
     // original is the fallback (and is always what an export is made from).
     const proxy = await getSavedProxyFile(doc.baseName);
     const blob = proxy || await getFile(videoKey(doc.baseName));
-    if (!blob) return null;
+    if (!blob) { currentId = null; return null; }
     videoUrl = URL.createObjectURL(blob);
     awaitingProxy = !proxy;
   }
@@ -230,7 +456,7 @@ export async function restoreSavedProject({ demoVideoUrl }) {
   }));
 
   restoreProjectSnapshot({ ...doc, audioTracks: tracks });
-  return { videoUrl, name: doc.uploadedFile?.name || null, savedAt: doc.savedAt || null, baseName: doc.baseName, awaitingProxy };
+  return { videoUrl, name: card.name, savedAt: doc.savedAt || null, baseName: doc.baseName, awaitingProxy };
 }
 
 /**

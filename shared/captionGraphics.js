@@ -58,7 +58,7 @@ import { chunkRawText } from './rollingStack.js';
 import { motionsFromParams, motionsFromWordOverride, evaluateMotions, isIdentityDelta, combineMotionDeltas } from './motion/motion.js';
 import { evaluateTextMotion, textMotionShowsEarly, textMotionHasLetters, evaluateTextMotionLetters, hasTextMotion, evaluateTextMotionExtras } from './motion/textMotion.js';
 import { hasKeywordMark, keywordMarkIsBehind, keywordMarkProgress, drawKeywordMark } from './motion/keywordMarks.js';
-import { isEmphasisLayout, emphasisScale, emphasisState, scaleFontString } from './emphasisLayout.js';
+import { isEmphasisLayout, emphasisScale, emphasisState, scaleFontString, isHierarchyLayout, hierarchyHeroScale, hierarchyHero, hierarchyProgress, hierarchyAlign, HIERARCHY_SMALL } from './emphasisLayout.js';
 
 /**
  * Applies a motion delta (shared/motion) to `ctx`, around the object's own
@@ -855,6 +855,78 @@ function computeSentenceLines(ctx, { activePhrase, currentTime, cssConfig, param
 
     return { lines, lineHeightPx, totalHeight, blockTop, blockWidth, centerX: anchorX, centerY: blockTop + totalHeight / 2 };
   };
+
+  // HIERARCHY LAYOUT (V2.7.1, shared/emphasisLayout.js): the caption's first
+  // keyword (the hero) huge in the middle; the words before it small on lines
+  // aligned to its LEFT edge, the words after it small on lines aligned to its
+  // RIGHT edge, stacked tight. While the hero is being said (Grow when said)
+  // the plain line and the hierarchy are both laid out and every word moves,
+  // and scales, from one to the other.
+  const hero = isHierarchyLayout(params) ? hierarchyHero(activePhrase) : -1;
+  if (hero >= 0) {
+    const progress = hierarchyProgress(params, activePhrase, currentTime);
+    if (progress <= 0) return place(wordUnits, breakAfterIndices);
+    const small = HIERARCHY_SMALL;
+    setCanvasFont(ctx, wordUnits[hero].font);
+    const heroBaseWidth = (ctx.measureText(wordUnits[hero].text).width - letterSpacingPx) * (wordUnits[hero].layoutScale || 1);
+    const heroScale = Math.max(1, Math.min(hierarchyHeroScale(params), (wrapWidthPx * 0.98) / Math.max(1, heroBaseWidth)));
+    const sized = wordUnits.map((unit, idx) => {
+      const k = idx === hero ? heroScale : small;
+      return { ...unit, font: scaleFontString(unit.font, k), ownFontSizePx: (unit.ownFontSizePx ?? fontSizePx) * k, emphasisScale: k };
+    });
+    const none = new Set();
+    const [heroLine] = layoutLines(ctx, [sized[hero]], { maxWidthPx: Infinity, wordSpacingPx, breakAfterIndices: none, letterSpacingPx });
+    // The small lines wrap no wider than the hero (or half the frame, for a short hero).
+    const groupWidth = Math.max(heroLine.width, wrapWidthPx * 0.55);
+    const smallLines = (units) => (units.length ? layoutLines(ctx, units, { maxWidthPx: groupWidth, wordSpacingPx: wordSpacingPx * small, breakAfterIndices: none, letterSpacingPx }) : []);
+    const rows = [
+      ...smallLines(sized.slice(0, hero)).map((line) => ({ line, height: lineHeightPx * small * 0.95, align: hierarchyAlign(params, 'lead'), gap: wordSpacingPx * small })),
+      { line: heroLine, height: lineHeightPx * heroScale * 0.8, align: 'center', gap: wordSpacingPx },
+      ...smallLines(sized.slice(hero + 1)).map((line) => ({ line, height: lineHeightPx * small * 0.95, align: hierarchyAlign(params, 'trail'), gap: wordSpacingPx * small }))
+    ];
+    const totalHeight = rows.reduce((sum, r) => sum + r.height, 0);
+    const blockTop = yEdge === 'top' ? anchorY : yEdge === 'center' ? anchorY - totalHeight / 2 : anchorY - totalHeight;
+    const heroLeft = anchorX - heroLine.width / 2;
+    const heroRight = anchorX + heroLine.width / 2;
+    let top = blockTop;
+    rows.forEach(({ line, height, align, gap }) => {
+      // A small line no wider than the hero hugs its chosen edge (or its
+      // centre); a wider one is centred.
+      let cursorX = line.width > heroLine.width ? anchorX - line.width / 2
+        : align === 'left' ? heroLeft : align === 'right' ? heroRight - line.width : anchorX - line.width / 2;
+      line.words.forEach((word) => {
+        word.x = cursorX;
+        word.y = top;
+        word.height = height;
+        word.centerX = cursorX + word.width / 2;
+        word.centerY = top + height / 2;
+        word.baselineY = top + height * 0.8;
+        cursorX += word.width + gap;
+      });
+      top += height;
+    });
+    const lines = rows.map((r) => r.line);
+    const blockWidth = Math.max(...lines.map((l) => l.width));
+    const hierarchy = { lines, lineHeightPx, totalHeight, blockTop, blockWidth, centerX: anchorX, centerY: blockTop + totalHeight / 2 };
+    if (progress >= 1) return hierarchy;
+    // Forming: each word from its place in the plain line, at its plain size.
+    const plain = place(wordUnits.map((u) => ({ ...u })), breakAfterIndices);
+    if (!plain) return hierarchy;
+    const was = new Map(plain.lines.flatMap((l) => l.words).map((w) => [w.originalIndex, w]));
+    hierarchy.lines.forEach((line) => line.words.forEach((word) => {
+      const from = was.get(word.originalIndex);
+      if (!from) return;
+      const dx = (from.centerX - word.centerX) * (1 - progress);
+      const dy = (from.centerY - word.centerY) * (1 - progress);
+      word.x += dx;
+      word.centerX += dx;
+      word.y += dy;
+      word.centerY += dy;
+      word.baselineY += dy;
+      word.reflowScale = 1 / word.emphasisScale + (1 - 1 / word.emphasisScale) * progress;
+    }));
+    return hierarchy;
+  }
 
   if (!isEmphasisLayout(params) || !activePhrase.words.some((w) => w.isKeyword)) return place(wordUnits, breakAfterIndices);
 

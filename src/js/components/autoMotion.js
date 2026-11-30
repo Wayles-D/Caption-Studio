@@ -26,14 +26,14 @@ import { getSoundDefinition } from '../../../shared/soundRegistry.js';
 import { timelineTimeAt } from '../timelineClock.js';
 
 /** The sound effects without the motion sounds auto-motion placed (an edited one stays). */
-const withoutMotionSounds = (events) => (events || []).filter((e) => e.source !== 'motion' || e.userModified);
+export const withoutMotionSounds = (events) => (events || []).filter((e) => e.source !== 'motion' || e.userModified);
 
 /**
  * Motion sounds for these captions (each with its motion), on the timeline
  * — a moment whose word has been cut away gets none.
  */
-function motionSoundEvents(phrases, motions, chosen = appState.gentleSounds) {
-  return planMotionSounds(phrases, motions, chosen).map(({ soundId, sourceTime, eventKey }) => {
+export function motionSoundEvents(phrases, motions, chosen = appState.gentleSounds, whoosh = !!appState.motionWhoosh) {
+  return planMotionSounds(phrases, motions, chosen, { whoosh }).map(({ soundId, sourceTime, eventKey }) => {
     const at = timelineTimeAt(sourceTime);
     if (at == null) return null;
     return createSoundEvent(soundId, at, {
@@ -44,7 +44,7 @@ function motionSoundEvents(phrases, motions, chosen = appState.gentleSounds) {
   }).filter(Boolean);
 }
 
-const byTime = (events) => events.slice().sort((a, b) => a.startTime - b.startTime);
+export const byTime = (events) => events.slice().sort((a, b) => a.startTime - b.startTime);
 
 /** Removes keys whose override would be empty, so a caption with nothing of its own has no entry. */
 function tidy(map) {
@@ -72,6 +72,20 @@ export function applyAutoMotion(energy = 'balanced') {
   return phrases.length;
 }
 
+/** `map` (captionTransforms) without any caption's own motion — the rest of each caption's settings kept. */
+export function withoutOwnMotion(source) {
+  const map = { ...(source || {}) };
+  Object.keys(map).forEach((key) => {
+    const override = map[key];
+    if (!override || typeof override !== 'object' || !(AUTO_MOTION_FIELDS.some((f) => f in override) || 'autoMotion' in override)) return;
+    const rest = { ...override };
+    AUTO_MOTION_FIELDS.forEach((f) => delete rest[f]);
+    delete rest.autoMotion;
+    map[key] = rest;
+  });
+  return tidy(map);
+}
+
 /** Every caption back to the project-wide text motion. */
 export function clearAutoMotion() {
   const map = { ...(appState.captionTransforms || {}) };
@@ -90,9 +104,9 @@ export function clearAutoMotion() {
   updateState(updates);
 }
 
-/** Whether auto-motion is on any caption (its sounds follow it). */
+/** Whether auto-motion is on any caption, or a caption template is applied (motion sounds follow either). */
 function autoMotionInUse() {
-  return Object.values(appState.captionTransforms || {}).some((o) => o && typeof o === 'object' && o.autoMotion);
+  return !!appState.captionTemplate || Object.values(appState.captionTransforms || {}).some((o) => o && typeof o === 'object' && o.autoMotion);
 }
 
 /**
@@ -107,7 +121,7 @@ export function setMotionSounds(patch) {
   if (next.soundsWithMotion !== false && autoMotionInUse()) {
     const phrases = (appState.phrases || []).filter((p) => p.captionEventId);
     const motions = phrases.map((p) => captionMotion(p.captionEventId));
-    updates.soundEvents = byTime([...kept, ...motionSoundEvents(phrases, motions, next.gentleSounds)]);
+    updates.soundEvents = byTime([...kept, ...motionSoundEvents(phrases, motions, next.gentleSounds, !!next.motionWhoosh)]);
   } else if (kept.length !== (appState.soundEvents || []).length) {
     updates.soundEvents = kept;
   }

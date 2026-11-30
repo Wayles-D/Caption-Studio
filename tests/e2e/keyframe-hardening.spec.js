@@ -21,7 +21,9 @@ const DEV_APP_URL = 'http://localhost:5173/?splash=0';
 
 async function openDemo(page, { clear = true, url = '/?splash=0' } = {}) {
   await page.setViewportSize({ width: 1400, height: 900 });
-  await page.goto(url);
+  // Carrying on (clear: false) stays on the open project's own address
+  // (?project=…, V2.8.0); the plain address is the projects home.
+  if (clear) await page.goto(url);
   if (clear) {
     await page.evaluate(() => new Promise((r) => { localStorage.clear(); const q = indexedDB.deleteDatabase('bhynd'); q.onsuccess = q.onerror = q.onblocked = () => r(); }));
     await page.reload();

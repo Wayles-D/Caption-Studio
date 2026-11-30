@@ -3,7 +3,7 @@
 // its section is chosen — exactly as for a person — so tests open it the way
 // a person does: section tab first, then the tool.
 export const TOOL_SECTIONS = {
-  Text: 'Captions', Style: 'Captions', Animate: 'Captions', Motion: 'Captions', Entrance: 'Captions', Position: 'Captions',
+  Templates: 'Captions', Text: 'Captions', Style: 'Captions', Animate: 'Captions', Motion: 'Captions', Entrance: 'Captions', Position: 'Captions',
   Keywords: 'Words', Highlight: 'Words', Word: 'Words',
   Overlay: 'Add', Image: 'Add', Shape: 'Add', Audio: 'Add',
   Layers: 'Scene', Objects: 'Scene', Canvas: 'Scene',

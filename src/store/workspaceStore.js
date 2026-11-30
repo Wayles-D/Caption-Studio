@@ -19,7 +19,13 @@ export const useWorkspaceStore = create(persist(
     setDockSection: (dockSection) => set({ dockSection }),
     // The last export size chosen ('hd' = 1080p, 'original'), preselected next time.
     exportSize: 'hd',
-    setExportSize: (exportSize) => set({ exportSize: exportSize === 'original' ? 'original' : 'hd' })
+    setExportSize: (exportSize) => set({ exportSize: exportSize === 'original' ? 'original' : 'hd' }),
+    // The projects home's order (V2.8.0): 'recent' | 'name' | 'created'.
+    homeSort: 'recent',
+    setHomeSort: (homeSort) => set({ homeSort }),
+    // Projects as a grid of cards or a list of rows (V2.8.1).
+    homeLayout: 'grid',
+    setHomeLayout: (homeLayout) => set({ homeLayout: homeLayout === 'list' ? 'list' : 'grid' })
   }),
-  { name: 'bhynd-workspace', storage: safeStorage, partialize: (s) => ({ dockSection: s.dockSection, exportSize: s.exportSize }) }
+  { name: 'bhynd-workspace', storage: safeStorage, partialize: (s) => ({ dockSection: s.dockSection, exportSize: s.exportSize, homeSort: s.homeSort, homeLayout: s.homeLayout }) }
 ));

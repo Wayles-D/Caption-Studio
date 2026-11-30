@@ -1,6 +1,7 @@
 import { defineConfig } from 'vite';
 import react from '@vitejs/plugin-react';
 import tailwindcss from '@tailwindcss/vite';
+import { VitePWA } from 'vite-plugin-pwa';
 
 // Vite previously ran with zero config (framework defaults only) — this file
 // adds React (for the incremental UI migration — see the migration plan) and
@@ -8,13 +9,63 @@ import tailwindcss from '@tailwindcss/vite';
 // stylesheets untouched by Tailwind's content scanning) without changing any
 // existing dev-server behavior otherwise.
 export default defineConfig({
-  plugins: [react(), tailwindcss()],
+  plugins: [
+    react(),
+    tailwindcss(),
+    // INSTALLABLE (V2.8.2): bhYnd as an app — its own window and home-screen
+    // icon (the manifest), and the app itself cached so it opens fast and
+    // offline (Workbox). Only the app's own files are cached: never a video,
+    // the AI models (fetched when used), the sound files, or anything from
+    // the backend (another origin, which the worker never touches anyway).
+    // A new version waits for the creator: src/components/PwaPrompts.jsx
+    // offers "Reload" in the app's own toast. Off in development, so a
+    // cache can never serve stale code while working on the app.
+    VitePWA({
+      registerType: 'prompt',
+      injectRegister: null,
+      includeAssets: ['favicon.svg', 'favicon-32.png', 'apple-touch-icon.png'],
+      manifest: {
+        id: '/',
+        name: 'bhYnd — video editor',
+        short_name: 'bhYnd',
+        description: 'Captions, text behind you, sound and cuts, for videos you talk in.',
+        start_url: '/',
+        scope: '/',
+        display: 'standalone',
+        background_color: '#050506',
+        theme_color: '#050506',
+        icons: [
+          { src: '/icon-192.png', sizes: '192x192', type: 'image/png' },
+          { src: '/icon-512.png', sizes: '512x512', type: 'image/png' },
+          { src: '/icon-maskable-512.png', sizes: '512x512', type: 'image/png', purpose: 'maskable' }
+        ]
+      },
+      workbox: {
+        globPatterns: ['**/*.{js,css,html,svg,png,webp,woff2}'],
+        globIgnores: ['models/**', 'sounds/**', 'demo-video.mp4', 'bhynd_intro.html'],
+        maximumFileSizeToCacheInBytes: 8 * 1024 * 1024,
+        navigateFallback: '/index.html',
+        runtimeCaching: [{
+          urlPattern: ({ url }) => url.origin === 'https://fonts.googleapis.com' || url.origin === 'https://fonts.gstatic.com',
+          handler: 'StaleWhileRevalidate',
+          options: { cacheName: 'google-fonts', expiration: { maxEntries: 30, maxAgeSeconds: 60 * 60 * 24 * 365 } }
+        }]
+      },
+      devOptions: { enabled: false }
+    })
+  ],
   // The object detector's and segmenter's runtimes are imported only inside
   // their Web Workers, so the dev server discovers them the first time a
   // worker starts — and RELOADS THE PAGE to re-optimise, mid-detection or
   // mid-segmentation. Declared up front, they are ready from the start.
   optimizeDeps: {
     include: ['onnxruntime-web/wasm', 'onnxruntime-web/webgpu']
+  },
+  // The production preview, opened on a phone through an HTTPS tunnel (an
+  // app can only be installed over HTTPS): Vite refuses unknown host names,
+  // so ngrok's are allowed here — for the preview only, not the dev server.
+  preview: {
+    allowedHosts: ['.ngrok-free.app', '.ngrok.app']
   },
   server: {
     watch: {

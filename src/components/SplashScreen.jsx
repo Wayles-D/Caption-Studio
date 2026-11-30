@@ -28,9 +28,11 @@ const FADE_MS = 450;
  * without waiting four seconds in all eighty-odd specs. The splash has its
  * own spec that omits the flag and drives the real thing.
  *
- * Starting a NEW PROJECT reloads the page (see Toolbar.jsx) — straight back
- * to the start screen, not through the intro again: it leaves a one-time
- * SKIP_SPLASH_ONCE mark, used up here.
+ * Leaving a project for the projects home reloads the page (see
+ * src/js/projectRoute.js) — straight to the home, not through the intro
+ * again: it leaves a one-time SKIP_SPLASH_ONCE mark, used up here. On a
+ * normal visit the intro hands over to the home, whose cards rise in as it
+ * fades (src/components/home/AppHome.jsx).
  */
 export const SKIP_SPLASH_ONCE = 'bhynd:skip-splash-once';
 

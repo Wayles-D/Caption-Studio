@@ -97,10 +97,6 @@ export function PreviewStage({
                 className="bg-[var(--accent-gradient)] border-0 text-[var(--text-on-accent)] font-bold px-5 py-2.5 rounded-[var(--radius-sm)]
                   cursor-pointer transition-[transform,background-color] duration-150 hover:bg-[var(--accent-hover)] hover:scale-[1.04]"
               >Select Video</button>
-              <div>
-                <span>or</span>
-                <button type="button" id="btn-use-demo" onClick={() => onUseDemo?.()} className="bg-transparent border-0 text-[var(--accent-color)] text-xs font-semibold cursor-pointer underline">Try Demo Video</button>
-              </div>
             </div>
           </div>
         </div>
