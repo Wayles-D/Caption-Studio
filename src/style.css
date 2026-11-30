@@ -1847,6 +1847,14 @@ body.light-theme .phone-frame.is-playing {
   box-shadow: var(--shadow-md);
 }
 
+.timeline-shape-menu-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 2px;
+  min-width: 300px;
+  overflow-y: auto;
+}
+
 .timeline-convert-menu-heading {
   padding: 4px 8px 6px;
   font-size: 9px;
@@ -3801,4 +3809,33 @@ body.light-theme { color-scheme: light; }
 
 .timeline-silence-mark.is-ticked {
   background: repeating-linear-gradient(135deg, rgba(220, 38, 38, 0.72) 0 5px, rgba(127, 29, 29, 0.72) 5px 10px);
+}
+
+/* DELETE (V2.8.7): the timeline's Delete button — what the Delete key does,
+   for phones, which have none. An icon and its word in a pill; red once
+   there is something to delete, greyed out until then. */
+.timeline-history-btn.timeline-delete-btn {
+  width: auto;
+  padding: 0 10px 0 8px;
+  gap: 5px;
+  border: 1px solid var(--border-color);
+  border-radius: 999px;
+  font-size: 12px;
+  font-weight: 600;
+  --delete-colour: #FF6B6B;
+}
+body.light-theme .timeline-history-btn.timeline-delete-btn { --delete-colour: #C62828; }
+.timeline-history-btn.timeline-delete-btn svg { flex-shrink: 0; }
+.timeline-history-btn.timeline-delete-btn:not(:disabled) {
+  color: var(--delete-colour);
+  border-color: color-mix(in srgb, var(--delete-colour) 45%, transparent);
+}
+.timeline-history-btn.timeline-delete-btn:hover:not(:disabled) {
+  color: var(--delete-colour);
+  background: color-mix(in srgb, var(--delete-colour) 12%, transparent);
+}
+/* The narrowest phones: the bin alone (it keeps its accessible name). */
+@media (max-width: 380px) {
+  .timeline-history-btn.timeline-delete-btn { padding: 0 7px; }
+  .timeline-delete-label { display: none; }
 }

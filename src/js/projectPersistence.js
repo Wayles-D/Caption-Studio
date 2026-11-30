@@ -481,7 +481,11 @@ export async function ensureServerHasProjectFiles(apiBase) {
     .filter((e) => e?.type === 'background' && e.enabled !== false && e.appearance?.mode === 'image')
     .map((e) => e.appearance.imageAssetId)
     .filter(Boolean);
-  const imageAssetIds = [...new Set([...(appState.imageLayers || []).map((img) => img?.assetId), ...backgroundAssetIds].filter(Boolean))];
+  // ...and a picture filling a shape (V2.8.6).
+  const shapeFillAssetIds = (appState.shapeLayers || []).map((s) => (s?.appearance?.fill?.kind === 'image' ? s.appearance.fill.assetId : null));
+  // ...and the pictures in list cards (V2.8.6).
+  (appState.lists || []).forEach((l) => (l?.items || []).forEach((it) => { if (it?.imageAssetId) shapeFillAssetIds.push(it.imageAssetId); }));
+  const imageAssetIds = [...new Set([...(appState.imageLayers || []).map((img) => img?.assetId), ...backgroundAssetIds, ...shapeFillAssetIds].filter(Boolean))];
   if (!baseName && !imageAssetIds.length) return;
   let status;
   try {

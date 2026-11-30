@@ -274,3 +274,40 @@ test('"Big … behind you" lifts the word out huge for its sentence and asks for
     overlays: (window.__appState.textElements || []).length
   }))).toEqual({ captions: [[0, 1, 2, 3, 4]], overlays: 0 });
 });
+
+// KEYWORD ICONS (V2.8.5): a keyword's own icon, picked in its Word panel —
+// Auto shows what its meaning suggests; one Undo.
+test('a keyword\'s Word panel picks its icon: Auto (suggested), None or one of the set; one Undo', async ({ page }) => {
+  await setup(page, ['SAVE', 'YOUR', 'MONEY']);
+  await page.evaluate(() => {
+    const words = window.__appState.words.map((w) => ({ ...w, isKeyword: w.wordIndex === 2 }));
+    const phrases = [{ ...window.__appState.phrases[0], words }];
+    window.__updateState({ words, phrases, keywordIcons: 'on' }, { recordHistory: false });
+    window.__captionEvents.captureCaptionEventsFromPhrases(phrases, { force: true });
+  });
+  const frame = await page.locator('#preview-video').boundingBox();
+  await seek(page, 1.4);
+  await page.waitForFunction(() => window.__debugWordScreenRect?.(2) != null);
+  const r = await page.evaluate(() => window.__debugWordScreenRect(2));
+  const pt = { x: frame.x + r.centerX, y: frame.y + r.centerY };
+  await page.mouse.click(pt.x, pt.y);
+  await page.mouse.click(pt.x, pt.y);
+  await openTool(page, 'Word');
+
+  await expect(page.locator('#word-icon-card')).toBeVisible();
+  await expect(page.locator('[data-word-icon="auto"]')).toHaveAttribute('aria-pressed', 'true');
+  await expect(page.locator('[data-word-icon="auto"] svg'), 'Auto shows the suggested icon (money)').toHaveCount(1);
+  await expect(page.locator('[data-word-icon]')).toHaveCount(62);
+
+  await page.locator('[data-word-icon="Clock"]').click();
+  expect(await page.evaluate(() => window.__appState.captionTransforms.w2?.style?.keywordIcon)).toBe('Clock');
+  await expect(page.locator('[data-word-icon="Clock"]')).toHaveAttribute('aria-pressed', 'true');
+  await page.locator('[data-word-icon="none"]').click();
+  expect(await page.evaluate(() => window.__appState.captionTransforms.w2?.style?.keywordIcon)).toBe('none');
+
+  await page.locator('body').click({ position: { x: 5, y: 5 } });
+  await page.keyboard.press('Control+z');
+  await expect.poll(() => page.evaluate(() => window.__appState.captionTransforms.w2?.style?.keywordIcon)).toBe('Clock');
+  await page.keyboard.press('Control+z');
+  await expect.poll(() => page.evaluate(() => window.__appState.captionTransforms.w2?.style?.keywordIcon ?? null)).toBeNull();
+});

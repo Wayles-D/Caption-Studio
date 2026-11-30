@@ -85,6 +85,10 @@ export const STYLE_DEFAULTS = {
   // The video on each keyword (V2.8.3, shared/motion/focusFlash.js): 'none' |
   // 'mono' | 'dim' | 'blur', for a beat as the word is said.
   focusFlash: "none",
+  // Icons that pop in on keywords (V2.8.5, shared/motion/keywordIcons.js):
+  // 'off' | 'on', placed 'beside' or 'above' the word.
+  keywordIcons: "off",
+  keywordIconPlace: "beside",
   hierarchyTrailAlign: "right",
   // Build up's captions: how many lines each may take (1, 2 or 3) — see
   // shared/phraseGrouper.js's groupSentences.

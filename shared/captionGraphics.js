@@ -58,6 +58,11 @@ import { chunkRawText } from './rollingStack.js';
 import { motionsFromParams, motionsFromWordOverride, evaluateMotions, isIdentityDelta, combineMotionDeltas } from './motion/motion.js';
 import { evaluateTextMotion, textMotionShowsEarly, textMotionHasLetters, evaluateTextMotionLetters, hasTextMotion, evaluateTextMotionExtras } from './motion/textMotion.js';
 import { hasKeywordMark, keywordMarkIsBehind, keywordMarkProgress, drawKeywordMark } from './motion/keywordMarks.js';
+import { resolveKeywordIcon, keywordIconProgress, drawKeywordIcon } from './motion/keywordIcons.js';
+
+// Path2D from an SVG path string: the browser's own, or the one the export
+// installs (backend/utils/frameCanvas.js). Without one, icons are skipped.
+const makeIconPath = (d) => (typeof globalThis.Path2D === 'function' ? new globalThis.Path2D(d) : null);
 import { isEmphasisLayout, emphasisScale, emphasisState, scaleFontString, isHierarchyLayout, hierarchyHeroScale, hierarchyHero, hierarchyProgress, hierarchyAlign, HIERARCHY_SMALL } from './emphasisLayout.js';
 
 /**
@@ -1152,6 +1157,19 @@ function paintSentenceComposite(targetCtx, { lines, centerX, centerY, computed, 
       if (letters?.active) paintLetters(targetCtx, word, letters.letters, textStyle, fontSizePx);
       else paintText(targetCtx, word.text, word.centerX + (letterSpacingPx * (word.scale || 1)) / 2, word.baselineY, textStyle);
       if (mark && !keywordMarkIsBehind(params)) drawKeywordMark(targetCtx, params, mark);
+      // KEYWORD ICONS (V2.8.5): an icon pops in beside the keyword as it is
+      // said, in the word's own colour, moving with it.
+      const iconName = resolveKeywordIcon(params, sourceWord, rawOverride);
+      if (iconName) {
+        drawKeywordIcon(targetCtx, params, {
+          name: iconName,
+          box: { x: word.x, y: word.y, width: word.width, height: word.height },
+          fontSizePx: word.ownFontSizePx ?? fontSizePx,
+          colour: textStyle.color,
+          progress: keywordIconProgress(sourceWord, currentTime),
+          makePath: makeIconPath
+        });
+      }
 
       if (reflowing) targetCtx.restore();
       if (moving) targetCtx.restore();

@@ -13,9 +13,12 @@ import { create } from 'zustand';
 export const SHAPE_LAYER_DEFAULTS = {
   shapeLayers: [],
   selectedShapeLayerId: null,
-  layerOrder: null
+  layerOrder: null,
+  // List cards (V2.8.6, shared/listCards.js): each list's recipe — its
+  // items, layout and look; the cards themselves are ordinary layers above.
+  lists: []
 };
 
-export const SHAPE_LAYER_DOCUMENT_KEYS = ['shapeLayers', 'layerOrder'];
+export const SHAPE_LAYER_DOCUMENT_KEYS = ['shapeLayers', 'layerOrder', 'lists'];
 
 export const useShapeLayerStore = create(() => ({ ...SHAPE_LAYER_DEFAULTS }));

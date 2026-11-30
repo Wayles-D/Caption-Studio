@@ -15,7 +15,7 @@
  * container; rebuilds its own children imperatively.
  */
 import * as keyframeEngine from './keyframeEngine.js';
-import { undo, redo, getHistoryState, appState, updateState, getStyleParams } from '../state.js';
+import { undo, redo, getHistoryState, appState, updateState, getStyleParams, subscribe } from '../state.js';
 import { resolveTextElementParams } from '../../../shared/textElement.js';
 import { entranceFromParams, normalizeMotion } from '../../../shared/motion/motion.js';
 import {
@@ -49,6 +49,7 @@ import { splitSelectedAtPlayhead, canSplitSelected } from './splitClip.js';
 import { captionIdOfOverrideKey } from '../../../shared/captionTransform.js';
 import { getTimelineTime, getTimelineDuration, seekTimeline, seekSource, isCrossingCut, getSegments, isUncut, sourceTimeAt, timelineTimeAt, getSourceDuration } from '../timelineClock.js';
 import * as videoEditing from './videoEditing.js';
+import { deleteSelection, deletableSelection, selectedKeyframe, setSelectedKeyframe, onKeyframeSelection } from './deleteSelection.js';
 import { useSilenceStore } from '../../store/silenceStore.js';
 import { sourceSpanToTimeline, MIN_SEGMENT_SECONDS } from '../../../shared/timelineMap.js';
 
@@ -110,7 +111,6 @@ let laneEls = {}; // key -> { track, inputs: { property: inputEl } }
 let activeOptions = null; // see initTimelinePanel's options param
 let rafId = null;
 let dragMarker = null; // { fromTime }
-let selectedMarkerTime = null;
 let lastTargetHostKey = null;
 let advancedExpanded = false;
 
@@ -530,6 +530,27 @@ function buildDom(container, options) {
   splitBtn.addEventListener('click', () => splitSelectedAtPlayhead(getTimelineTime()));
   playbackRow.appendChild(splitBtn);
 
+  // DELETE what is selected (deleteSelection.js) — the Delete key's own
+  // action, as a button: a phone has no Delete key. Greyed out, and named
+  // for what it would remove, as the selection changes.
+  const deleteBtn = document.createElement('button');
+  deleteBtn.type = 'button';
+  deleteBtn.className = 'timeline-history-btn timeline-delete-btn';
+  deleteBtn.id = 'timeline-delete-btn';
+  deleteBtn.innerHTML = '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 6h18" /><path d="M8 6V4h8v2" /><path d="M19 6l-1 14H6L5 6" /><path d="M10 11v6M14 11v6" /></svg><span class="timeline-delete-label">Delete</span>';
+  deleteBtn.addEventListener('click', () => deleteSelection());
+  const refreshDeleteBtn = () => {
+    const what = deletableSelection();
+    deleteBtn.disabled = !what;
+    const name = what ? `Delete the selected ${what}` : 'Select something to delete it';
+    deleteBtn.title = what ? `${name} (Delete)` : name;
+    deleteBtn.setAttribute('aria-label', name);
+  };
+  refreshDeleteBtn();
+  subscribe('stateChanged', refreshDeleteBtn);
+  onKeyframeSelection(refreshDeleteBtn);
+  playbackRow.appendChild(deleteBtn);
+
   header.appendChild(playbackRow);
 
   // Only meaningful on desktop where both rows sit inline (separates the
@@ -583,7 +604,7 @@ function buildDom(container, options) {
   // CapCut's toggle: on a keyframe it removes it, anywhere else it adds one.
   addBtn.addEventListener('click', () => {
     keyframeEngine.toggleKeyframeAtPlayhead();
-    selectedMarkerTime = null;
+    setSelectedKeyframe(null);
   });
   controlsRow.appendChild(addBtn);
 
@@ -1294,7 +1315,7 @@ function buildMarker(entry, span, role) {
   // gets role=null too (refreshLanes never marks it 'end' — nothing to
   // distinguish it FROM).
   if (role === 'end') marker.classList.add('marker-end');
-  if (selectedMarkerTime != null && Math.abs(entry.t - selectedMarkerTime) <= 0.03) marker.classList.add('selected');
+  if (selectedKeyframe() != null && Math.abs(entry.t - selectedKeyframe()) <= 0.03) marker.classList.add('selected');
   const left = markerLeft(entry.t, span);
   if (left == null) marker.hidden = true; // in footage that was cut away
   else marker.style.left = left;
@@ -1334,7 +1355,7 @@ function buildMarker(entry, span, role) {
       const x = Math.max(0, Math.min(rect.width, e.clientX - rect.left));
       const newTime = spanTimeFor(span.start + (x / rect.width) * (span.end - span.start), span);
       keyframeEngine.moveKeyframeAt(dragMarker.fromTime, newTime);
-      selectedMarkerTime = newTime;
+      setSelectedKeyframe(newTime);
     }
     dragMarker = null;
   });
@@ -1344,7 +1365,7 @@ function buildMarker(entry, span, role) {
     const host = keyframeEngine.getActiveTargetHost();
     if (host && host.kind !== 'video' && host.kind !== 'text') seekSource(entry.t);
     else seekTimeline(entry.t);
-    selectedMarkerTime = entry.t;
+    setSelectedKeyframe(entry.t);
   });
   marker.addEventListener('keydown', (e) => {
     if (e.key === 'Delete' || e.key === 'Backspace') {
@@ -1354,7 +1375,7 @@ function buildMarker(entry, span, role) {
       // whatever object was selected (a cinematic card, with its keyframe).
       e.stopPropagation();
       keyframeEngine.deleteKeyframeAt(entry.t);
-      selectedMarkerTime = null;
+      setSelectedKeyframe(null);
     }
   });
 
@@ -1377,56 +1398,12 @@ document.addEventListener('keydown', (e) => {
     || focused.isContentEditable
   )) return;
 
-  // A SELECTED KEYFRAME comes first. Its diamonds only show on the object
-  // that is selected, so that object is always selected too — and checking
-  // the object first made Backspace on a cinematic card's keyframe delete the
-  // whole card. The keyframe selection can't go stale: it is cleared the
-  // moment the user moves on (a clip pressed, empty lane pressed, a
-  // different target selected, the keyframe button pressed).
-  if (selectedMarkerTime != null) {
-    e.preventDefault();
-    keyframeEngine.deleteKeyframeAt(selectedMarkerTime);
-    selectedMarkerTime = null;
-    return;
-  }
-
-  // A selected piece of the VIDEO (V2.5.0), as in CapCut: Delete removes it
-  // and closes the gap, everything after it moving up. Shift+Delete leaves a
-  // gap instead (black, silent; Shift+Delete again brings the footage back).
-  if (appState.selectedVideoSegmentId) {
-    e.preventDefault();
-    videoEditing.deleteSelectedVideoSegment({ keepGap: e.shiftKey });
-    return;
-  }
-
-  // A selected AUDIO clip next: selecting a clip is a more specific intent
-  // than the object a stale selection might still point at.
-  if (appState.selectedAudioClipId) {
-    audioTimeline.removeSelectedClip();
-    return;
-  }
-
-  // Same precedence rung, for the same reason: a selected text clip is what
-  // the user is looking at, so Delete means that one — not a keyframe they
-  // stopped thinking about. Removes no caption and no other clip.
-  if (appState.selectedTextElementId) {
-    textElements.removeSelectedTextElement();
-    return;
-  }
-
-  // A selected CAPTION clip. It was missing from this chain, so Backspace on
-  // a caption did nothing and the only way to be rid of one was to drag it
-  // off screen — where it still flashed by in playback. Removing it takes
-  // only that caption: every other caption keeps its own time, the words stay
-  // in the transcript, and one Undo puts it back.
-  if (appState.selectedCaptionEventId) {
-    captionEvents.removeSelectedCaptionEvent();
-    return;
-  }
-
-  if (imageLayers.removeSelectedImageLayer()) return;
-  if (shapeLayers.removeSelectedShapeLayer()) return;
-  objectEffects.removeSelectedObjectEffect();
+  // Whatever is selected goes — the same rule as the Delete button
+  // (deleteSelection.js, which keeps the order: a keyframe before its
+  // object, a piece of the video, an audio clip, a text, a caption, an
+  // image, a shape, an object effect). Shift+Delete leaves a gap where a
+  // piece of the video was.
+  if (deleteSelection({ keepGap: e.shiftKey })) e.preventDefault();
 });
 
 // Signature of "what markers should exist right now" (entry times + values +
@@ -1557,7 +1534,7 @@ function refreshLanes(duration) {
           const role = entries.length < 2 ? null : idx === 0 ? 'start' : idx === lastIdx ? 'end' : null;
           layer.appendChild(buildMarker(entry, active.span, role));
         });
-      }, JSON.stringify({ a: entries, s: selectedMarkerTime, span: active.span }));
+      }, JSON.stringify({ a: entries, s: selectedKeyframe(), span: active.span }));
     }
     passive.forEach((host) => {
       const times = [...host.times].sort((a, b) => a - b);
@@ -1712,7 +1689,7 @@ function attachClipPointerHandlers(el, clip, kind, mode) {
     e.stopPropagation();
     el.setPointerCapture(e.pointerId);
     // Pressing a clip moves on from any selected keyframe: Delete now means the clip.
-    selectedMarkerTime = null;
+    setSelectedKeyframe(null);
     // Each clip family owns its own selection key, so selecting a text clip
     // never leaves a stale audio selection behind that Delete would hit
     // first (and vice versa).
@@ -2051,12 +2028,12 @@ function buildSoundClip(event, duration, isSelected) {
   if (!event.enabled) el.classList.add('disabled');
   // An automatically-placed effect is marked so the user can tell at a glance
   // what came from the transcript analysis and what they placed themselves.
-  if (event.source === 'ai' || event.source === 'motion') el.classList.add('auto');
+  if (event.source === 'ai' || event.source === 'motion' || event.source === 'list') el.classList.add('auto');
   el.style.left = `${timeToPercent(event.startTime, duration)}%`;
   el.dataset.clipId = event.id;
 
   const definition = getSoundDefinition(event.soundId);
-  el.title = `${definition.label} @ ${event.startTime.toFixed(2)}s${event.source === 'ai' ? ' (auto)' : event.source === 'motion' ? ' (motion)' : ''} — drag to retime, click to jump, Delete to remove`;
+  el.title = `${definition.label} @ ${event.startTime.toFixed(2)}s${event.source === 'ai' ? ' (auto)' : event.source === 'motion' ? ' (motion)' : event.source === 'list' ? ' (list)' : ''} — drag to retime, click to jump, Delete to remove`;
   el.tabIndex = 0;
 
   const dot = document.createElement('span');
@@ -2412,7 +2389,8 @@ function toggleShapeMenu(anchor) {
   if (document.getElementById('timeline-shape-menu')) { closeShapeMenu(); return; }
   const menu = document.createElement('div');
   menu.id = 'timeline-shape-menu';
-  menu.className = 'timeline-convert-menu';
+  // The shape library (V2.8.6) is long: two columns, scrolling, kept on screen.
+  menu.className = 'timeline-convert-menu timeline-shape-menu-grid';
   SHAPE_KINDS.forEach((kind) => {
     const item = document.createElement('button');
     item.type = 'button';
@@ -2429,8 +2407,19 @@ function toggleShapeMenu(anchor) {
   document.body.appendChild(menu);
   const r = anchor.getBoundingClientRect();
   menu.style.position = 'fixed';
-  menu.style.left = `${Math.round(r.left)}px`;
-  menu.style.top = `${Math.round(r.bottom + 4)}px`;
+  menu.style.left = `${Math.round(Math.min(r.left, window.innerWidth - menu.offsetWidth - 8))}px`;
+  // Opens on whichever side of its button has more room (the timeline is at
+  // the bottom of the screen), as tall as that room allows, scrolling inside.
+  const below = window.innerHeight - r.bottom - 12;
+  const above = r.top - 12;
+  if (below >= menu.offsetHeight || below >= above) {
+    menu.style.top = `${Math.round(r.bottom + 4)}px`;
+    menu.style.maxHeight = `${Math.max(120, below)}px`;
+  } else {
+    const height = Math.min(menu.offsetHeight, above);
+    menu.style.top = `${Math.round(r.top - 4 - height)}px`;
+    menu.style.maxHeight = `${Math.max(120, above)}px`;
+  }
   setTimeout(() => document.addEventListener('pointerdown', function away(ev) {
     if (!menu.contains(ev.target)) { closeShapeMenu(); document.removeEventListener('pointerdown', away, true); }
   }, true), 0);
@@ -3242,11 +3231,11 @@ function tick() {
   const hostKey = host ? `${host.kind}|${host.id ?? ''}|${host.phrase?.start ?? ''}|${(host.wordIndexes || []).join(',')}` : '';
   if (hostKey !== lastTargetHostKey) {
     lastTargetHostKey = hostKey;
-    selectedMarkerTime = null;
+    setSelectedKeyframe(null);
   }
   if (targetKind !== lastTargetKind) {
     lastTargetKind = targetKind;
-    selectedMarkerTime = null;
+    setSelectedKeyframe(null);
     if (targetKind) refreshRangesForTarget(targetKind);
   }
 
@@ -3503,7 +3492,7 @@ export function initTimelinePanel(container, options = {}) {
     // has no stale target left over from an earlier selection.
     const onEmptyTrack = e.target.classList?.contains('timeline-lane-track');
     if (e.target === els.scroll || onEmptyTrack) {
-      selectedMarkerTime = null;
+      setSelectedKeyframe(null);
       audioTimeline.selectClip(null);
     }
     if (onEmptyTrack && e.button === 0) {

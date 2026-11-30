@@ -227,3 +227,30 @@ test('keyword focus: the video goes black and white for a beat on the keyword; h
   await expect.poll(() => page.evaluate(() => window.__appState.focusFlash)).toBe('none');
   expect(await filterAt(2.1)).toBe('');
 });
+
+// KEYWORD ICONS (V2.8.5): an icon pops in on the keyword as it is said,
+// picked from its meaning; a word can have its own, or none. Caption pixels.
+test('keyword icons: one pops in on the keyword as it is said; a word can choose none or its own', async ({ page }) => {
+  await setup(page);
+  // "software" (said at 1.8 s) suggests the Code icon.
+  await showTool(page, 'Motion');
+  await page.locator('label', { has: page.locator('input[name="keyword-icons"][value="on"]') }).click();
+  expect(await page.evaluate(() => [window.__appState.keywordIcons, window.__appState.keywordIconPlace])).toEqual(['on', 'beside']);
+  await expect(page.locator('input[name="keyword-icon-place"][value="beside"]')).toBeChecked();
+
+  const withIcon = await inkAt(page, 2.4);
+  await page.evaluate(() => window.__updateState({ keywordIcons: 'off' }, { recordHistory: false }));
+  const without = await inkAt(page, 2.4);
+  await page.evaluate(() => window.__updateState({ keywordIcons: 'on' }, { recordHistory: false }));
+  expect(withIcon.count, 'the icon adds ink beside the keyword').toBeGreaterThan(without.count + 40);
+  expect((await inkAt(page, 1.5)).count, 'nothing before the keyword is said').toBe((await page.evaluate(() => window.__updateState({ keywordIcons: 'off' }, { recordHistory: false })).then(() => inkAt(page, 1.5))).count);
+  await page.evaluate(() => window.__updateState({ keywordIcons: 'on' }, { recordHistory: false }));
+
+  // This word: none — then its own (a clock), which draws differently.
+  await page.evaluate(() => window.__updateState({ captionTransforms: { w2: { style: { keywordIcon: 'none' } } } }, { recordHistory: false }));
+  expect((await inkAt(page, 2.4)).count, 'none: no icon').toBe(without.count);
+  await page.evaluate(() => window.__updateState({ captionTransforms: { w2: { style: { keywordIcon: 'Clock' } } } }, { recordHistory: false }));
+  const clock = await inkAt(page, 2.4);
+  expect(clock.count).toBeGreaterThan(without.count + 40);
+  expect(clock.count, 'a different icon').not.toBe(withIcon.count);
+});

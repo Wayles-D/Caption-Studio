@@ -87,6 +87,7 @@ export function Toggle({ id, label, on, onChange }) {
 /** A colour that commits when its picker closes (see TextInspector's TextElementColorField for why). */
 export function ColorRow({ id, label, value, openField, setOpenField, apply }) {
   const pickedRef = useRef(null);
+  const openedWithRef = useRef(value);
   return (
     <div className="flex items-center justify-between gap-3">
       <span className={GROUP_LABEL}>{label}</span>
@@ -97,10 +98,13 @@ export function ColorRow({ id, label, value, openField, setOpenField, apply }) {
         opacity={null}
         open={openField === id}
         onOpenChange={(isOpen) => {
-          if (isOpen) pickedRef.current = null;
-          else if (pickedRef.current) {
+          if (isOpen) { pickedRef.current = null; openedWithRef.current = value; } else if (pickedRef.current) {
             const picked = pickedRef.current;
-            setTimeout(() => apply(picked, { recordHistory: true }), 0);
+            const before = openedWithRef.current;
+            // The live writes while dragging kept no history, so the colour it
+            // opened with goes back first (unrecorded): the commit's Undo then
+            // returns to it, not to the last live colour.
+            setTimeout(() => { apply(before, { recordHistory: false }); apply(picked, { recordHistory: true }); }, 0);
           }
           setOpenField(isOpen ? id : null);
         }}

@@ -1,6 +1,7 @@
 import { Router } from 'express';
 import path from 'path';
 import { uploadVideo, uploadAudio, uploadImage } from '../utils/multerConfig.js';
+import { analyzeLists } from '../services/listAnalysisService.js';
 import { uploadAndExtractAudio, workspaceCleanup, regenerateCaptions, uploadAudioAsset, analyzeContent, sessionStatus, restoreVideo, restoreAudio, uploadImageAsset, restoreImage, proxyStatus, videoInfo, prerender, audioEnergy } from '../controllers/uploadController.js';
 
 const router = Router();
@@ -38,6 +39,23 @@ router.post(
  * @access  Public
  */
 router.post('/cleanup', workspaceCleanup);
+
+/**
+ * @route   POST /api/upload/lists
+ * @desc    The AI's list pass (V2.8.6): spoken lists in a transcript — where
+ *          each is announced, its count, and where each item starts, with a
+ *          card title. Body: { words: [{ word, start, end }] }.
+ * @access  Public
+ */
+router.post('/lists', async (req, res) => {
+  const words = Array.isArray(req.body?.words) ? req.body.words.slice(0, 20000) : [];
+  try {
+    res.json({ success: true, lists: await analyzeLists(words) });
+  } catch (err) {
+    console.warn('[ListAnalysis]', err.message);
+    res.status(err.code === 'not_configured' ? 503 : 502).json({ success: false, code: err.code || null, message: err.message });
+  }
+});
 
 // The editing proxy's status (utils/proxyVideo.js) — polled by the editor after an upload.
 router.get('/proxy/:baseName', proxyStatus);

@@ -21,7 +21,8 @@ export function getLayerStack() {
     layerOrder: appState.layerOrder,
     textElements: appState.textElements || [],
     imageLayers: appState.imageLayers || [],
-    shapeLayers: appState.shapeLayers || []
+    shapeLayers: appState.shapeLayers || [],
+    lists: appState.lists || []
   });
 }
 
@@ -82,6 +83,7 @@ export function describeLayerEntry(entry) {
   if (entry.id === CAPTIONS_LAYER_ID) return { badge: 'CAP', label: 'Captions (transcript)' };
   if (entry.type === 'image') return { badge: 'IMG', label: entry.item.name || 'Image' };
   if (entry.type === 'shape') return { badge: 'SHP', label: SHAPE_LABELS[entry.item.kind] || 'Shape' };
+  if (entry.type === 'list') return { badge: 'LST', label: entry.item.name ? `List · ${entry.item.name}` : 'List' };
   const text = String(entry.item.text || '').replace(/\s+/g, ' ').trim();
   return { badge: entry.item.kind === 'interlude' ? 'CIN' : entry.item.kind === 'caption' ? 'MAN' : 'TXT', label: text || TEXT_KIND_LABEL[entry.item.kind] || 'Text' };
 }

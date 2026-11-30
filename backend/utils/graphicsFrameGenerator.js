@@ -31,6 +31,8 @@ import { resolvePhraseParams, resolveWordOverride, getPhraseTransformKey } from 
 import { motionsFromParams, motionsFromWordOverride, motionActiveSpans } from '../../shared/motion/motion.js';
 import { textMotionActiveSpans, textMotionExtrasSpans } from '../../shared/motion/textMotion.js';
 import { keywordMarkSpans } from '../../shared/motion/keywordMarks.js';
+import { keywordIconSpans } from '../../shared/motion/keywordIcons.js';
+import { normalizeListList, listBoundaryTimes, listMotionSpans, drawListLayer } from '../../shared/listCards.js';
 import { emphasisSpans, hierarchySpans } from '../../shared/emphasisLayout.js';
 import { getInterpolatedKeyframeTimeRange, getSteppedKeyframeTimes } from '../../shared/keyframes.js';
 import {
@@ -317,7 +319,7 @@ export async function generatePhraseCaptionFrames(phrase, params, canvasWidth, c
   });
   // The Motion tool's style moving the words (V2.6.0): sampled densely while
   // any word is moving, exactly where the painter moves it.
-  [...textMotionActiveSpans(staticPhraseParams.textMotion, phrase), ...textMotionExtrasSpans(staticPhraseParams.textMotionExit, staticPhraseParams.textMotionLoop, phrase), ...keywordMarkSpans(staticPhraseParams, phrase), ...emphasisSpans(staticPhraseParams, phrase), ...hierarchySpans(staticPhraseParams, phrase)].forEach((span) => {
+  [...textMotionActiveSpans(staticPhraseParams.textMotion, phrase), ...textMotionExtrasSpans(staticPhraseParams.textMotionExit, staticPhraseParams.textMotionLoop, phrase), ...keywordMarkSpans(staticPhraseParams, phrase), ...keywordIconSpans(staticPhraseParams, phrase), ...emphasisSpans(staticPhraseParams, phrase), ...hierarchySpans(staticPhraseParams, phrase)].forEach((span) => {
     slices = subdivideSlicesForAnimation(slices, span.start, span.end);
   });
   // Real timeline keyframes on the PHRASE itself (position/scale/rotation/
@@ -619,12 +621,14 @@ async function buildRunSegments(entries, params, canvasWidth, canvasHeight, vide
     type === 'text' ? isTextElementRenderable(item)
       : type === 'image' ? item.enabled !== false && !!imageSources?.has(item.assetId)
         : type === 'shape' ? item.enabled !== false
-          : false
+          : type === 'list' ? item.enabled !== false && !!item.t
+            : false
   ));
   if (!drawable.length) return [];
   const active = drawable.filter((e) => e.type === 'text').map((e) => e.item);
   const activeImages = drawable.filter((e) => e.type === 'image').map((e) => e.item);
   const activeShapes = drawable.filter((e) => e.type === 'shape').map((e) => e.item);
+  const activeLists = drawable.filter((e) => e.type === 'list').map((e) => e.item);
 
   registerBackendCanvasFonts();
 
@@ -634,6 +638,7 @@ async function buildRunSegments(entries, params, canvasWidth, canvasHeight, vide
   getTextElementBoundaryTimes(active).forEach(addCut);
   getImageLayerBoundaryTimes(activeImages).forEach(addCut);
   getShapeLayerBoundaryTimes(activeShapes).forEach(addCut);
+  activeLists.forEach((list) => listBoundaryTimes(list).forEach(addCut));
 
   // ...plus dense sample points wherever an element is actually MOVING. Each
   // segment is one static PNG drawn at its own start time, so a stretch cut
@@ -693,6 +698,8 @@ async function buildRunSegments(entries, params, canvasWidth, canvasHeight, vide
   activeShapes.forEach((shape) => {
     shapeLayerMotionSpans(shape).forEach((span) => addSamples(Math.max(span.start, shape.start), Math.min(span.end, shape.end)));
   });
+  // A list's pops, reveals, pulses and leavings (V2.8.6).
+  activeLists.forEach((list) => listMotionSpans(list).forEach((span) => addSamples(span.start, span.end)));
 
   const boundaries = Array.from(cuts).sort((a, b) => a - b);
   const segments = [];
@@ -722,7 +729,10 @@ async function buildRunSegments(entries, params, canvasWidth, canvasHeight, vide
     // opaque and full-frame, so when two overlap, the upper one covers the
     // lower exactly as V1.3's "only the latest-starting card" did — the
     // default stack puts the latest-starting one on top.)
-    const visible = drawable.filter(({ item }) => item.start < end && item.end > start);
+    // (A list keeps its span on its timeline times, t.announce → t.end.)
+    const visible = drawable.filter(({ type, item }) => (type === 'list'
+      ? item.t.announce < end && item.t.end > start
+      : item.start < end && item.end > start));
     if (!visible.length) {
       // Nothing on screen — the shared fully-transparent frame, exactly as
       // the caption stream fills its own gaps.
@@ -741,7 +751,11 @@ async function buildRunSegments(entries, params, canvasWidth, canvasHeight, vide
         return;
       }
       if (type === 'shape') {
-        drawShapeLayer(ctx, element, { canvasWidth, canvasHeight, time: start, createOffscreenCanvas: (w, h) => createCanvas(w, h) });
+        drawShapeLayer(ctx, element, { canvasWidth, canvasHeight, time: start, createOffscreenCanvas: (w, h) => createCanvas(w, h), getPicture: (id) => imageSources?.get(id) });
+        return;
+      }
+      if (type === 'list') {
+        drawListLayer(ctx, element, { canvasWidth, canvasHeight, time: start, createOffscreenCanvas: (w, h) => createCanvas(w, h), getPicture: (id) => imageSources?.get(id) });
         return;
       }
       // A cinematic interlude's full-frame background: an OPAQUE PNG for this
@@ -1101,7 +1115,8 @@ async function buildFullTimelineSegmentsOnGrid(phrases, params, canvasWidth, can
     layerOrder: Array.isArray(params.layerOrder) ? params.layerOrder : safeJsonList(params.layerOrder),
     textElements: allElements,
     imageLayers: normalizeImageLayerList(params.imageLayers),
-    shapeLayers: normalizeShapeLayerList(params.shapeLayers)
+    shapeLayers: normalizeShapeLayerList(params.shapeLayers),
+    lists: normalizeListList(Array.isArray(params.lists) ? params.lists : safeJsonList(params.lists))
   });
   // V2.2 DYNAMIC OCCLUSION: each relationship's SUBJECT takes its place in
   // the stack, above the layers it hides. Every relationship is inserted (not
