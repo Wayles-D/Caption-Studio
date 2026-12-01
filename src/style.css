@@ -533,6 +533,16 @@ body.light-theme .phone-frame.is-playing {
 .caption-transform-handle.tr { top: 0; left: 100%; cursor: nesw-resize; }
 .caption-transform-handle.bl { top: 100%; left: 0; cursor: nesw-resize; }
 .caption-transform-handle.br { top: 100%; left: 100%; cursor: nwse-resize; }
+/* Side handles (V2.9.10): stretch a whole text or caption sideways. Shown only
+   when one is selected (canvasTransform.js sets .can-stretch). A tall pill, with
+   a wider invisible grab area for a finger. */
+.caption-transform-handle.stretch { display: none; top: 50%; width: 8px; height: 22px; margin: -11px -4px; border-radius: 4px; cursor: ew-resize; }
+.caption-transform-handle.stretch::after { content: ""; position: absolute; inset: -4px -12px; }
+/* The corners stay on top of the side handles, so a short text's corners are never covered. */
+.caption-transform-handle[data-handle] { z-index: 2; }
+.caption-transform-handle.stretch.ml { left: 0; }
+.caption-transform-handle.stretch.mr { left: 100%; }
+.caption-transform-box.can-stretch .caption-transform-handle.stretch { display: block; }
 
 .caption-transform-rotate-line {
   position: absolute;

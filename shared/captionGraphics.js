@@ -445,6 +445,10 @@ function resolveGeometry(cssConfig, params, canvasWidth, canvasHeight, cssPixelW
   // since the anchor is often a block EDGE (e.g. bottom position), not its
   // visual center, and the feature spec requires rotation around center.
   const rotationDeg = parseFloat(params.rotation) || 0;
+  // STRETCH (V2.9.10): the text made wider (or narrower) without growing
+  // taller — a horizontal scale of the whole block in its own direction
+  // (after the rotation, so a turned text stretches along its line). 1 = none.
+  const stretchX = clampStretch(params.textStretch);
 
   // Boxed background (e.g. Boxed Black) — cssConfig.text.padding/borderRadius
   // are the SAME CSS values the legacy DOM renderer already applies to
@@ -461,8 +465,19 @@ function resolveGeometry(cssConfig, params, canvasWidth, canvasHeight, cssPixelW
   const borderRadiusPx = (parseFloat(cssConfig.text.borderRadius) || 0) * pxScale;
   const backgroundColor = cssConfig.backgroundColor;
 
-  return { pxScale, cssPxScale, fontSizePx, wordSpacingPx, maxWidthPx, lineHeightPx, letterSpacingPx, textAlign, outlineWidthPx, outlineColor, hasShadow, shadowBlurPx, shadowOffsetXPx, shadowOffsetYPx, shadowColor, anchorX, anchorY, yEdge, rotationDeg, isBoxed, boxPadXPx, boxPadYPx, borderRadiusPx, backgroundColor };
+  return { pxScale, cssPxScale, fontSizePx, wordSpacingPx, maxWidthPx, lineHeightPx, letterSpacingPx, textAlign, outlineWidthPx, outlineColor, hasShadow, shadowBlurPx, shadowOffsetXPx, shadowOffsetYPx, shadowColor, anchorX, anchorY, yEdge, rotationDeg, stretchX, isBoxed, boxPadXPx, boxPadYPx, borderRadiusPx, backgroundColor };
 }
+
+export const TEXT_STRETCH_MIN = 0.3;
+export const TEXT_STRETCH_MAX = 4;
+/** A stretch value made safe: a number in [TEXT_STRETCH_MIN, TEXT_STRETCH_MAX], 1 when unset. */
+export function clampStretch(value) {
+  const v = parseFloat(value);
+  return Number.isFinite(v) && v > 0 ? Math.max(TEXT_STRETCH_MIN, Math.min(TEXT_STRETCH_MAX, v)) : 1;
+}
+
+/** A rect [x, x+width] stretched by `s` about `centerX` (the same transform the paint applies). */
+const stretchRect = (r, centerX, s) => (s === 1 ? r : { ...r, x: centerX + (r.x - centerX) * s, width: r.width * s });
 
 /**
  * Sets the canvas's letter spacing for a block, and resets it to none for a
@@ -996,16 +1011,17 @@ function computeSentenceLines(ctx, { activePhrase, currentTime, cssConfig, param
  * paintComposite/renderRollingStackResolvedFrame split.
  */
 function paintSentenceComposite(targetCtx, { lines, centerX, centerY, computed, activePhrase, params, currentTime, canvasWidth, canvasHeight, geometry }) {
-  const { fontSizePx, outlineWidthPx, outlineColor, hasShadow, shadowBlurPx, shadowOffsetXPx, shadowOffsetYPx, shadowColor, rotationDeg, letterSpacingPx = 0 } = geometry;
+  const { fontSizePx, outlineWidthPx, outlineColor, hasShadow, shadowBlurPx, shadowOffsetXPx, shadowOffsetYPx, shadowColor, rotationDeg, stretchX = 1, letterSpacingPx = 0 } = geometry;
 
   targetCtx.save();
   // Painted onto whichever surface this is — the live canvas or the Unified
   // shadow's offscreen one — so it has to be set here, not only where the
   // lines were measured.
   applyLetterSpacing(targetCtx, letterSpacingPx);
-  if (rotationDeg) {
+  if (rotationDeg || stretchX !== 1) {
     targetCtx.translate(centerX, centerY);
-    targetCtx.rotate((rotationDeg * Math.PI) / 180);
+    if (rotationDeg) targetCtx.rotate((rotationDeg * Math.PI) / 180);
+    if (stretchX !== 1) targetCtx.scale(stretchX, 1);
     targetCtx.translate(-centerX, -centerY);
   }
 
@@ -1339,8 +1355,9 @@ export function measureSentenceFrame(ctx, opts) {
   // (its position in the ENTIRE flat transcript — see
   // shared/captionTransform.js's getWordTransformKey), not its position
   // within this one phrase/line.
+  const s = geometry.stretchX || 1;
   const words = computed.lines.flatMap((line) =>
-    line.words.filter((w) => w.visible !== false).map((w) => ({
+    line.words.filter((w) => w.visible !== false).map((w) => stretchRect({
       wordIndex: activePhrase.words[w.originalIndex]?.wordIndex,
       // isKeyword: needed by the on-canvas keyword scope UI (see
       // src/js/components/canvasTransform.js) — read straight off the
@@ -1354,16 +1371,16 @@ export function measureSentenceFrame(ctx, opts) {
       y: w.y,
       width: w.width,
       height: w.height
-    }))
+    }, computed.centerX, s))
   );
   // Boxed background (e.g. Boxed Black): report the PADDED box — the same
   // one fillBoxBackground draws and the user actually sees — so the
   // selection overlay covers the visible box, not just the unpadded text.
   // Per-word rects above stay unpadded (real glyph positions for hit-testing).
-  const outerRect = getBoxFillRect(
+  const outerRect = stretchRect(getBoxFillRect(
     { x: computed.centerX - computed.blockWidth / 2, y: computed.blockTop, width: computed.blockWidth, height: computed.totalHeight },
     geometry
-  );
+  ), computed.centerX, s);
   return {
     x: outerRect.x,
     y: outerRect.y,
@@ -1982,11 +1999,12 @@ function renderRollingStackResolvedFrame(ctx, { canvasWidth, canvasHeight, windo
 
   const shadowMode = resolveShadowMode(params);
 
-  const { rotationDeg } = geometry;
+  const { rotationDeg, stretchX = 1 } = geometry;
   const applyRotation = (targetCtx, centerX, centerY) => {
-    if (!rotationDeg) return;
+    if (!rotationDeg && stretchX === 1) return;
     targetCtx.translate(centerX, centerY);
-    targetCtx.rotate((rotationDeg * Math.PI) / 180);
+    if (rotationDeg) targetCtx.rotate((rotationDeg * Math.PI) / 180);
+    if (stretchX !== 1) targetCtx.scale(stretchX, 1);
     targetCtx.translate(-centerX, -centerY);
   };
 
@@ -2088,20 +2106,21 @@ export function measureRollingStackFrame(ctx, opts) {
   // normal isKeyword flip typically lands on one word at a time), but when
   // several consecutive same-isKeyword words share one chunk/line, `words`
   // still resolves each one individually by its own stable wordIndex.
-  const chunks = layout.lines.map((line, chunkIndex) => ({
+  const s = geometry.stretchX || 1;
+  const chunks = layout.lines.map((line, chunkIndex) => stretchRect({
     chunkIndex,
     x: line.textAlign === 'left' ? line.x : line.textAlign === 'right' ? line.x - line.width : line.x - line.width / 2,
     y: line.top,
     width: line.width,
     height: line.lineHeightPx,
-    words: line.words
-  }));
+    words: s === 1 ? line.words : (line.words || []).map((w) => (w && Number.isFinite(w.x) && Number.isFinite(w.width) ? stretchRect(w, layout.centerX, s) : w))
+  }, layout.centerX, s));
   // Boxed background: report the padded box, same as measureSentenceFrame —
   // per-chunk/word rects above stay unpadded (real glyph positions).
-  const outerRect = getBoxFillRect(
+  const outerRect = stretchRect(getBoxFillRect(
     { x: layout.centerX - layout.blockWidth / 2, y: layout.blockTop, width: layout.blockWidth, height: layout.totalHeight },
     geometry
-  );
+  ), layout.centerX, s);
   return {
     x: outerRect.x,
     y: outerRect.y,

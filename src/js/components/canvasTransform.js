@@ -96,6 +96,7 @@ import { useMultiSelectStore, multiRefs } from '../../store/multiSelectStore.js'
 import { makeRef, parseRef, withGroups, isLocked, groupOf, groupRefs, ungroupRefs, toggleLock, deleteRefs } from './objectGroups.js';
 import { keyframeLayerAtPlayhead } from './layerKeyframeTarget.js';
 import { cardAtTime } from '../../../shared/listCards.js';
+import { clampStretch } from '../../../shared/captionGraphics.js';
 
 /** Current playhead position — the single source of "what time is it" every keyframe read/write in this module uses. */
 // Caption and caption-word keyframes are kept in SOURCE time (V2.5.0): they
@@ -1419,6 +1420,8 @@ function clampRotateHandleToViewport() {
 function positionBoxElement() {
   const box = getDisplayBox();
   if (!boxEl || !box) return;
+  // The side handles stretch a whole text or caption (V2.9.10).
+  boxEl.classList.toggle('can-stretch', !!stretchTarget());
   const scale = box.cssPxScale || 1;
   const cssX = box.x / scale;
   const cssY = box.y / scale;
@@ -2242,6 +2245,66 @@ export function nudgeEnd() {
   nudge = null;
   commitAsOneUndo(n.before);
   refreshMultiBox();
+}
+
+/*
+ * STRETCH (V2.9.10) — the side handles make a whole text or caption wider or
+ * narrower WITHOUT making it taller: its textStretch (shared/captionGraphics.js
+ * scales the block horizontally, in its own direction, about its centre). The
+ * corners still size it evenly. Live; one Undo per drag.
+ */
+function stretchTarget() {
+  if (multiRefs().length) return null;
+  if (selectedTextElementId && selectedTextWordIndex == null && getTextElement(selectedTextElementId)) return { type: 'text', id: selectedTextElementId };
+  if (!selectedGraphicId && !selectedTextElementId && selected && selectedWordIndex == null && currentBox?.phrase
+    && (selectedGroupId == null || isFullPhraseGroup(selectedGroupId))) return { type: 'caption', phrase: currentBox.phrase };
+  return null;
+}
+
+function currentStretch(target) {
+  if (target.type === 'text') return clampStretch(getTextElement(target.id)?.style?.textStretch);
+  return clampStretch(appState.captionTransforms?.[getPhraseTransformKey(target.phrase)]?.textStretch);
+}
+
+/** How far a point is from the box's centre along the box's own width axis (CSS px). */
+function alongWidth(box, x, y) {
+  const s = box.cssPxScale || 1;
+  const a = ((box.rotationDeg || 0) * Math.PI) / 180;
+  return (x - box.centerX / s) * Math.cos(a) + (y - box.centerY / s) * Math.sin(a);
+}
+
+function beginStretch(e) {
+  const target = stretchTarget();
+  const box = getDisplayBox();
+  if (!target || !box) return;
+  if (currentSingleRef() && isLocked(currentSingleRef())) return;
+  const { x, y } = clientToCssPoint(e.clientX, e.clientY);
+  const u0 = alongWidth(box, x, y);
+  if (Math.abs(u0) < 2) return;
+  drag = { kind: 'stretch', stretch: true, pointerId: e.pointerId, target, box, u0, s0: currentStretch(target), before: captureDocument() };
+  e.target.setPointerCapture(e.pointerId);
+}
+
+function onStretchMove(e) {
+  if (!drag.moved) {
+    const origin = drag.pressClient || (drag.pressClient = pressClient || { x: e.clientX, y: e.clientY });
+    if (Math.hypot(e.clientX - origin.x, e.clientY - origin.y) < DRAG_DEAD_ZONE_PX) return;
+    drag.moved = true;
+  }
+  const { x, y } = clientToCssPoint(e.clientX, e.clientY);
+  const u = alongWidth(drag.box, x, y);
+  // The side being dragged follows the finger; the other moves the same way out (about the centre).
+  const ratio = Math.max(0, u / drag.u0);
+  const value = Math.round(clampStretch(drag.s0 * ratio) * 100) / 100;
+  const o = { recordHistory: false };
+  if (drag.target.type === 'text') updateTextElementStyle(drag.target.id, { textStretch: value }, o);
+  else writePhraseFields(drag.target.phrase, { textStretch: value }, o);
+}
+
+function endStretch(d) {
+  if (!d.moved) return;
+  commitAsOneUndo(d.before);
+  positionBoxElement();
 }
 
 /** ◆ on every member — a keyframe at the playhead holding how each looks now. One Undo. */
@@ -3298,6 +3361,7 @@ function rotationNow(d, e) {
 }
 
 function onPointerMove(e) {
+  if (drag && drag.stretch) { onStretchMove(e); return; }
   if (drag && drag.marquee) { onMarqueeMove(e); return; }
   if (drag && drag.multi) { onMultiPointerMove(e); return; }
   if (drag && drag.graphicId) { onGraphicPointerMove(e); return; }
@@ -3426,6 +3490,7 @@ function endDrag() {
   const { kind, phrase, wordIndex, groupMembers, textElementId } = drag;
   drag = null;
 
+  if (finished.stretch) { endStretch(finished); return; }
   if (finished.marquee) { endMarquee(finished); return; }
   if (finished.multi) { endMultiDrag(finished); return; }
   if (finished.graphicId) {
@@ -4012,6 +4077,13 @@ export function initCanvasTransform() {
       }
     }
     beginMove(e);
+  });
+
+  boxEl.querySelectorAll('.caption-transform-handle[data-stretch]').forEach((handle) => {
+    handle.addEventListener('pointerdown', (e) => {
+      e.stopPropagation();
+      beginStretch(e);
+    });
   });
 
   boxEl.querySelectorAll('.caption-transform-handle[data-handle]').forEach((handle) => {

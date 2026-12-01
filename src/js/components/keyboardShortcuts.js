@@ -41,6 +41,15 @@ export const SHORTCUTS = [
   ['Ctrl+D', 'Duplicate the selected image or shape'],
   ['Delete  ·  Backspace', 'Delete the selection (a part of the video: the rest moves up)'],
   ['Shift+Delete', 'Delete the selected part of the video and leave a gap (again: bring it back)'],
+  // Several at once (V2.9.8).
+  ['Shift+click  ·  Ctrl+click', 'Add to the selection, or take out (on the video or the timeline)'],
+  ['Drag on empty video', 'Select everything the box touches'],
+  ['Press and hold (phone)', 'Add to the selection, or take out'],
+  ['Ctrl+G', 'Group the selection (a click on one then selects them all)'],
+  ['Ctrl+Shift+G', 'Ungroup'],
+  ['Double-click a grouped item', 'Select just that one'],
+  ['Ctrl+Shift+L', 'Lock or unlock the selection'],
+  ['Drag a side handle', 'Stretch a text or caption wider or narrower'],
   ['Esc', 'Deselect'],
   ['?', 'Show these shortcuts']
 ];

@@ -18,6 +18,7 @@
  * syncTextElementsCanvas and backend/utils/graphicsFrameGenerator.js's
  * composite pass), so the two cannot disagree.
  */
+import { clampStretch, TEXT_STRETCH_MIN, TEXT_STRETCH_MAX } from '../../shared/captionGraphics.js';
 import { createContext, useContext, useEffect, useRef, useState } from 'react';
 import { appState, subscribe } from '../js/state.js';
 import * as textElements from '../js/components/textElements.js';
@@ -135,7 +136,7 @@ function InheritButton({ show, onClick }) {
 }
 
 /** Labelled slider that also has an unset ("inherit") state. */
-function StyleSlider({ id, label, value, min, max, step = 1, unit = '', onChange, onClear }) {
+function StyleSlider({ id, label, value, min, max, step = 1, unit = '', onChange, onClear, defaultValue = null }) {
   const isSet = value != null;
   return (
     <div className="flex flex-col gap-1.5">
@@ -146,12 +147,29 @@ function StyleSlider({ id, label, value, min, max, step = 1, unit = '', onChange
       <div className="flex items-center gap-2">
         <input
           id={id} type="range" min={min} max={max} step={step} className={SLIDER}
-          value={isSet ? value : min}
+          value={isSet ? value : (defaultValue ?? min)}
           onChange={(e) => onChange(Number(e.target.value))}
         />
-        <span className={VALUE_BADGE}>{isSet ? `${value}${unit}` : 'auto'}</span>
+        <span className={VALUE_BADGE}>{isSet ? `${value}${unit}` : defaultValue != null ? `${defaultValue}${unit}` : 'auto'}</span>
       </div>
     </div>
+  );
+}
+
+/**
+ * STRETCH (V2.9.10): the text wider or narrower without growing taller — the
+ * same value the side handles on the video set. Stored as a factor (1 = as
+ * typed), shown as a percentage.
+ */
+function StretchSlider({ id, style, apply }) {
+  const value = style.textStretch != null ? Math.round(clampStretch(style.textStretch) * 100) : null;
+  return (
+    <StyleSlider
+      id={id} label="Stretch" value={value} defaultValue={100}
+      min={Math.round(TEXT_STRETCH_MIN * 100)} max={Math.round(TEXT_STRETCH_MAX * 100)} step={1} unit="%"
+      onChange={(v) => apply({ textStretch: v === 100 ? null : v / 100 })}
+      onClear={() => apply({ textStretch: null })}
+    />
   );
 }
 
@@ -389,6 +407,7 @@ function InterludeLayout({ element, apply }) {
           ))}
         </div>
       </div>
+      <StretchSlider id="interlude-stretch" style={style} apply={apply} />
       <StyleSlider
         id="interlude-letter-spacing" label="Letter spacing" value={style.letterSpacing}
         min={-2} max={20} step={0.5} unit="px"
@@ -593,6 +612,7 @@ function TextElementStyle({ element }) {
           onChange={(v) => apply({ wordSpacing: v })}
           onClear={() => apply({ wordSpacing: null })}
         />
+        <StretchSlider id="textel-stretch" style={style} apply={apply} />
 
         {/* Italic/underline are plain on/off: neither has a caption-level
             value to inherit, so "off" and "inherit" are the same state. */}

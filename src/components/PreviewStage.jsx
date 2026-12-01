@@ -280,6 +280,9 @@ export function PreviewStage({
               <div className="caption-transform-handle tr" data-handle="tr" />
               <div className="caption-transform-handle bl" data-handle="bl" />
               <div className="caption-transform-handle br" data-handle="br" />
+              {/* Side handles: stretch a text or caption wider or narrower without making it taller (V2.9.10). */}
+              <div className="caption-transform-handle stretch ml" data-stretch="ml" title="Drag to stretch" />
+              <div className="caption-transform-handle stretch mr" data-stretch="mr" title="Drag to stretch" />
             </div>
           </div>
           {/* On-canvas VIDEO transform overlay — see src/js/components/

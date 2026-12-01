@@ -126,6 +126,8 @@ export function resolvePhraseParams(baseParams, phrase, currentTime) {
   const rotation = resolveAnimatableField(override, 'rotation', currentTime, override.rotation);
   if (rotation != null) merged.rotation = rotation;
   if (override.fontSize != null) merged.fontSize = override.fontSize;
+  // This caption's own stretch (V2.9.10).
+  if (override.textStretch != null) merged.textStretch = override.textStretch;
   merged.captionScaleMultiplier = resolveAnimatableField(override, 'scale', currentTime, override.captionScaleMultiplier != null ? override.captionScaleMultiplier : 1);
   merged.opacity = resolveAnimatableField(override, 'opacity', currentTime, override.opacity != null ? override.opacity : 100);
 
