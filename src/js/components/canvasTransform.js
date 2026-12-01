@@ -3547,6 +3547,12 @@ function endDrag() {
     endTextDrag(finished);
     return;
   }
+  // A TAP on one caption word (V2.9.13): its options — Keyword, Sound, Case,
+  // Hide — open in the Word panel (App.jsx), so a word never has to be found
+  // in the transcript first. A drag moved it instead, and opens nothing.
+  if (!finished.moved && kind === 'move' && wordIndex != null && selectedWordIndex === wordIndex) {
+    window.dispatchEvent(new CustomEvent('bhynd:canvas-word-picked', { detail: { wordIndex } }));
+  }
   // A click, not a drag: nothing moved, so there is nothing to commit (see
   // DRAG_DEAD_ZONE_PX).
   if (!finished.moved) return;
@@ -3651,6 +3657,8 @@ if (import.meta.env.DEV) {
   window.__debugSelectedShapeId = () => (selectedGraphicType === 'shape' ? selectedGraphicId : null);
   // Several at once (V2.9.8): the selected refs, and each one's box on screen (CSS px in the frame).
   window.__debugMultiRefs = () => useMultiSelectStore.getState().refs;
+  // The caption on screen: each word's centre (CSS px in the frame; an unturned caption).
+  window.__debugCaptionWords = () => { const b = currentBox; if (!b) return []; const s = b.cssPxScale || 1; return getWordCandidates(b).map((w) => ({ wordIndex: w.wordIndex, centerX: (w.x + w.width / 2) / s, centerY: (w.y + w.height / 2) / s })); };
   window.__debugRefBox = (ref) => { const b = memberBox(ref); if (!b) return null; const s = b.cssPxScale || 1; return { centerX: b.centerX / s, centerY: b.centerY / s, width: b.width / s, height: b.height / s }; };
 
   window.__debugWordScreenRect = (wordIndex) => {

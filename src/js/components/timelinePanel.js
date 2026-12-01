@@ -58,6 +58,7 @@ import { useListSelectionStore } from '../../store/listSelectionStore.js';
 import { useMultiSelectStore, multiRefs } from '../../store/multiSelectStore.js';
 import { getSelectedRefs, toggleLockSelection, onSelectionChange, toggleRefInSelection } from './canvasTransform.js';
 import { isLocked, makeRef, parseRef } from './objectGroups.js';
+import { iconSvg } from '../icons.js';
 
 /** The object a timeline clip (or a list card's mark) stands for, as a ref (objectGroups.js), or null. */
 function refFromClip(target) {
@@ -682,7 +683,7 @@ function buildDom(container, options) {
   addBtn.type = 'button';
   addBtn.className = 'timeline-add-keyframe-btn';
   addBtn.id = 'timeline-add-keyframe-btn';
-  addBtn.innerHTML = '<span aria-hidden="true">◆</span><span class="timeline-btn-label"> Keyframe</span>';
+  addBtn.innerHTML = `${iconSvg('keyframe-add', { size: 14 })}<span class="timeline-btn-label">Keyframe</span>`;
   addBtn.dataset.state = 'add';
   addBtn.setAttribute('aria-label', 'Add a keyframe');
   // CapCut's toggle: on a keyframe it removes it, anywhere else it adds one.
@@ -3700,8 +3701,8 @@ function tick() {
       els.addBtn.dataset.state = state;
       // The glyph alone on a phone (the word is hidden there: style.css's .timeline-btn-label).
       els.addBtn.innerHTML = onKeyframe
-        ? '<span aria-hidden="true">◇</span><span class="timeline-btn-label"> Remove keyframe</span>'
-        : '<span aria-hidden="true">◆</span><span class="timeline-btn-label"> Keyframe</span>';
+        ? `${iconSvg('keyframe-remove', { size: 14 })}<span class="timeline-btn-label">Remove keyframe</span>`
+        : `${iconSvg('keyframe-add', { size: 14 })}<span class="timeline-btn-label">Keyframe</span>`;
       els.addBtn.title = onKeyframe ? 'Remove the keyframe at the playhead' : 'Add a keyframe at the playhead';
       els.addBtn.setAttribute('aria-label', onKeyframe ? 'Remove the keyframe' : 'Add a keyframe');
     }

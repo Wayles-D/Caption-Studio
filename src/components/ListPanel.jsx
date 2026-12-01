@@ -36,6 +36,7 @@ import { usePlayheadTime } from '../lib/usePlayheadTime.js';
 import { listAtTime, hasListKeyframes, cardAtTime, hasCardKeyframes } from '../../shared/listCards.js';
 import { LayerOrderControls } from './LayerControls.jsx';
 import { useListSelectionStore } from '../store/listSelectionStore.js';
+import { Icon } from './Icon.jsx';
 
 const subscribeWords = (cb) => subscribe('words', cb);
 const getWords = () => appState.words;
@@ -124,7 +125,7 @@ function SoundPicker({ id, label, value, onChange }) {
             </optgroup>
           ))}
         </select>
-        <button type="button" className={BTN} aria-label={`Play ${value ? getSoundDefinition(value).label : 'sound'}`} disabled={!value} onClick={() => value && previewSound(value)}>▶</button>
+        <button type="button" className={BTN} aria-label={`Play ${value ? getSoundDefinition(value).label : 'sound'}`} disabled={!value} onClick={() => value && previewSound(value)}><Icon name="play" size={14} /></button>
       </div>
     </Field>
   );
@@ -186,11 +187,11 @@ function CardLook({ list, items, index }) {
       <Range id={`card-${index}-rotation`} label="Turn" value={shown.rotation} min={-180} max={180} format={(v) => `${Math.round(v)}°`} onLive={(v, o) => set({ rotation: v }, o)} />
       <Range id={`card-${index}-opacity`} label="Opacity" value={shown.opacity} min={0} max={100} format={(v) => `${Math.round(v)}%`} onLive={(v, o) => set({ opacity: v }, o)} />
       <span className="text-[12px] text-[var(--text-secondary)]" id={`card-${index}-animation`}>
-        {many ? (animated ? 'Some of these cards are animated' : 'Not animated — ◆ to start')
-          : animated ? `Animated · ${item.keyframes.length} keyframe${item.keyframes.length === 1 ? '' : 's'}` : 'Not animated — ◆ to start'}
+        {many ? (animated ? 'Some of these cards are animated' : 'Not animated — Keyframe to start')
+          : animated ? `Animated · ${item.keyframes.length} keyframe${item.keyframes.length === 1 ? '' : 's'}` : 'Not animated — Keyframe to start'}
       </span>
       <div className="flex flex-wrap gap-1.5">
-        <button type="button" className={`${CHIP} whitespace-nowrap`} data-card-keyframe={index} onClick={() => listApi.keyframeCardsAtPlayhead(list.id, ids)}>{many ? '◆ Keyframe these cards' : '◆ Keyframe this card'}</button>
+        <button type="button" className={`${CHIP} whitespace-nowrap`} data-card-keyframe={index} onClick={() => listApi.keyframeCardsAtPlayhead(list.id, ids)}><span className="inline-flex items-center gap-1"><Icon name="keyframe-add" size={13} />{many ? 'Keyframe these cards' : 'Keyframe this card'}</span></button>
         {animated && <button type="button" className={`${CHIP} whitespace-nowrap`} data-card-keyframes-clear={index} onClick={() => listApi.clearCardsKeyframes(list.id, ids)}>Stop animating</button>}
         <button type="button" className={`${CHIP} whitespace-nowrap`} data-card-reset={index} onClick={() => listApi.resetCardsLook(list.id, ids)}>Back to the list's look</button>
       </div>
@@ -256,7 +257,7 @@ function CardRow({ list, item, index }) {
       </div>
       {problem && <p className={HINT} role="alert">{problem}</p>}
       <button type="button" className={`${CHIP} self-start`} data-card-look-toggle={index} aria-expanded={lookOpen} onClick={() => setLookOpen((o) => !o)}>
-        {lookOpen ? 'Hide look & animation' : 'Look & animate'}{hasCardKeyframes(item) ? ' ◆' : ''}
+        <span className="inline-flex items-center gap-1">{lookOpen ? 'Hide look & animation' : 'Look & animate'}{hasCardKeyframes(item) && <Icon name="keyframe" size={12} />}</span>
       </button>
       {lookOpen && <CardLook list={list} items={[item]} index={index} />}
     </div>
@@ -381,7 +382,7 @@ export function ListPanel() {
                 {animated ? `Animated · ${list.keyframes.length} keyframe${list.keyframes.length === 1 ? '' : 's'}` : 'Animate position and size'}
               </span>
               <div className="flex gap-1.5">
-                <button type="button" className={`${BTN} flex-1 whitespace-nowrap`} id="list-keyframe" onClick={() => listApi.keyframeListAtPlayhead(list.id)}>◆ Keyframe</button>
+                <button type="button" className={`${BTN} flex-1 whitespace-nowrap`} id="list-keyframe" onClick={() => listApi.keyframeListAtPlayhead(list.id)}><span className="inline-flex items-center justify-center gap-1"><Icon name="keyframe-add" size={14} />Keyframe</span></button>
                 {animated && <button type="button" className={`${BTN} flex-1 whitespace-nowrap`} id="list-keyframes-clear" onClick={() => listApi.clearListKeyframes(list.id)}>Stop animating</button>}
               </div>
             </div>

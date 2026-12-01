@@ -1,5 +1,5 @@
 import { test, expect } from '@playwright/test';
-import { openTool } from './helpers/dock.js';
+import { openTool, showTool } from './helpers/dock.js';
 
 // CAPTION WORD CONTROLS — the three things a creator needs when a caption
 // word has to be different from the rest of its caption:
@@ -206,7 +206,7 @@ test('"Put behind someone" lifts one caption word out as an overlay, in one Undo
   await page.mouse.click(pt.x, pt.y);
   await page.mouse.click(pt.x, pt.y);
   expect(r).toBeTruthy();
-  await openTool(page, 'Word');
+  await showTool(page, 'Word');
   await page.locator('#word-to-overlay').click();
 
   const out = await page.evaluate(() => ({
@@ -240,7 +240,7 @@ test('"Big … behind you" lifts the word out huge for its sentence and asks for
   const pt = { x: frame.x + r.centerX, y: frame.y + r.centerY };
   await page.mouse.click(pt.x, pt.y);
   await page.mouse.click(pt.x, pt.y);
-  await openTool(page, 'Word');
+  await showTool(page, 'Word');
   await expect(page.locator('#word-big-behind')).toHaveText('Big “BEHIND” behind you');
   await page.locator('#word-big-behind').click();
   // Sized once Anton has loaded and the word is measured: a moment after the click.
@@ -292,7 +292,7 @@ test('a keyword\'s Word panel picks its icon: Auto (suggested), None or one of t
   const pt = { x: frame.x + r.centerX, y: frame.y + r.centerY };
   await page.mouse.click(pt.x, pt.y);
   await page.mouse.click(pt.x, pt.y);
-  await openTool(page, 'Word');
+  await showTool(page, 'Word');
 
   await expect(page.locator('#word-icon-card')).toBeVisible();
   await expect(page.locator('[data-word-icon="auto"]')).toHaveAttribute('aria-pressed', 'true');

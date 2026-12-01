@@ -35,6 +35,7 @@ import { RhythmCard } from './RhythmCard.jsx';
 import { seekSource } from '../js/timelineClock.js';
 import { usePlayheadTime } from '../lib/usePlayheadTime.js';
 import { hasVolumeKeyframes, volumeAt } from '../../shared/audioKeyframes.js';
+import { Icon } from './Icon.jsx';
 
 /**
  * The library as <option>s, grouped by section and family. A flat list stopped
@@ -161,7 +162,7 @@ function VolumeSlider({ clip, get, update }) {
         onChange={(e) => update(clip.id, { volume: Number(e.target.value) / 100 }, { recordHistory: !startRef.current })}
       />
       <span className="text-[11px] font-semibold text-[var(--text-secondary)] w-9 text-right shrink-0" title={keyed ? 'Keyframed: the level at the playhead' : undefined}>
-        {keyed && <span aria-hidden="true" className="text-[var(--accent-color)]">◆</span>}{Math.round(shown * 100)}%
+        {keyed && <span className="text-[var(--accent-color)] inline-flex"><Icon name="keyframe" size={12} /></span>}{Math.round(shown * 100)}%
       </span>
     </>
   );
