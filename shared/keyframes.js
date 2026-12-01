@@ -75,12 +75,18 @@ export const LAYER_NUMBER_KEYFRAME_PROPERTIES = ['width', 'height', 'borderWidth
 export const AUDIO_NUMBER_KEYFRAME_PROPERTIES = ['volume'];
 // An object effect's look (shared/objects/effectKeyframes.js, V2.9.1).
 export const EFFECT_NUMBER_KEYFRAME_PROPERTIES = ['thickness', 'intensity', 'radius', 'strength', 'feather', 'padding'];
+/**
+ * A text's or caption's STRETCH (V2.9.12, field textStretch): eased like a
+ * number. Kept out of KEYFRAME_PROPERTIES on purpose — that list is shared
+ * with the video and single words, which have no stretch.
+ */
+export const TEXT_NUMBER_KEYFRAME_PROPERTIES = ['stretch'];
 export const COLOUR_KEYFRAME_PROPERTIES = ['textColor', 'fillColor', 'borderColor', 'shadowColor', 'iconColor', 'effectColor'];
 
 /** How a property moves between keyframes: 'number' | 'angle' | 'colour' | 'step'. */
 export function interpolationOf(property) {
   if (property === 'rotation') return 'angle';
-  if (KEYFRAME_PROPERTIES.includes(property) || TRANSFORM_3D_KEYFRAME_PROPERTIES.includes(property) || LAYER_NUMBER_KEYFRAME_PROPERTIES.includes(property) || AUDIO_NUMBER_KEYFRAME_PROPERTIES.includes(property) || EFFECT_NUMBER_KEYFRAME_PROPERTIES.includes(property)) return 'number';
+  if (KEYFRAME_PROPERTIES.includes(property) || TRANSFORM_3D_KEYFRAME_PROPERTIES.includes(property) || LAYER_NUMBER_KEYFRAME_PROPERTIES.includes(property) || AUDIO_NUMBER_KEYFRAME_PROPERTIES.includes(property) || EFFECT_NUMBER_KEYFRAME_PROPERTIES.includes(property) || TEXT_NUMBER_KEYFRAME_PROPERTIES.includes(property)) return 'number';
   if (COLOUR_KEYFRAME_PROPERTIES.includes(property)) return 'colour';
   return 'step';
 }
@@ -130,7 +136,9 @@ export const PHRASE_FIELD_TO_PROPERTY = {
   customPosY: 'positionY',
   rotation: 'rotation',
   captionScaleMultiplier: 'scale',
-  opacity: 'opacity'
+  opacity: 'opacity',
+  // A changed stretch on an animated text or caption is a keyframe at the playhead (V2.9.12).
+  textStretch: 'stretch'
 };
 
 export const WORD_FIELD_TO_PROPERTY = {
@@ -256,6 +264,8 @@ export function routeFieldsThroughKeyframes(existing, fields, fieldToProperty, t
   KEYFRAME_PROPERTIES.forEach((property) => {
     valuesPatch[property] = property in touchedValues ? touchedValues[property] : readCurrentValue(property);
   });
+  // A property outside that shared list (a text's stretch, V2.9.12) is keyed too when it is the one being changed.
+  Object.entries(touchedValues).forEach(([property, value]) => { if (!(property in valuesPatch)) valuesPatch[property] = value; });
 
   const nextKeyframes = upsertKeyframeEntry(existing?.keyframes, time, valuesPatch);
   return { remainingFields, nextKeyframes };

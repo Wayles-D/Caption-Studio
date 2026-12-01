@@ -31,6 +31,7 @@ import { CAPTION_TEMPLATES } from '../../../shared/captionTemplates.js';
 import { BrandMark, LiveMark } from '../BrandMark.jsx';
 import { TemplateThumb } from '../TemplatesPanel.jsx';
 import { ProjectCollection, SortMenu, LayoutSwitch, sortProjects, useProjectActions } from './ProjectLibrary.jsx';
+import { APP_VERSION } from '../../appVersion.js';
 
 const RECENT_COUNT = 12;
 
@@ -233,6 +234,11 @@ function AccountMenu({ compact = false }) {
           <span>Plan</span>
           <span className="px-2 py-0.5 rounded-full border border-[var(--border-color)] font-semibold text-[var(--text-primary)]" id="account-plan">{user.plan}</span>
         </div>
+        {/* Which bhYnd this is (V2.9.12). */}
+        <div className="flex items-center justify-between px-2 pb-2 text-[12px] text-[var(--text-secondary)]">
+          <span>Version</span>
+          <span className="font-mono text-[11.5px] text-[var(--text-primary)]" id="account-version">v{APP_VERSION}</span>
+        </div>
         <div className="h-px bg-[var(--border-color)] mx-1 mb-1" />
         <button type="button" id="account-logout" onClick={signOut}
           className="w-full h-9 px-2 rounded-lg border-0 bg-transparent text-left text-[13px] font-medium text-[var(--text-primary)] cursor-pointer hover:bg-[var(--bg-hover)]">
@@ -387,7 +393,9 @@ export function AppHome({ ready, onNewProject, onFileDropped, onOpen, onDemo }) 
         <nav aria-label="Home sections" className="flex flex-col gap-0.5">
           {NAV.map(([key, label, icon]) => <SidebarItem key={key} id={`home-nav-${key}`} icon={icon} label={label} active={view === key} onClick={() => setView(key)} />)}
         </nav>
-        <div className="mt-auto flex flex-col gap-0.5 pt-3 border-t border-[var(--border-subtle)]">
+        {/* The version, quietly, just above the divider — where editors keep it (V2.9.12). */}
+        <p className="m-0 mt-auto px-2 pb-2 text-[11px] text-[var(--text-muted)] font-mono" id="sidebar-version">bhYnd v{APP_VERSION}</p>
+        <div className="flex flex-col gap-0.5 pt-3 border-t border-[var(--border-subtle)]">
           {canInstall && <SidebarItem id="btn-install-app" icon={Icon.install} label="Install app" onClick={install} />}
           <SidebarItem id="btn-use-demo" icon={Icon.play} label="Try Demo Video" onClick={onDemo} />
           <ThemeItem />

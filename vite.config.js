@@ -2,6 +2,20 @@ import { defineConfig } from 'vite';
 import react from '@vitejs/plugin-react';
 import tailwindcss from '@tailwindcss/vite';
 import { VitePWA } from 'vite-plugin-pwa';
+import { readFileSync } from 'node:fs';
+
+// THE VERSION (V2.9.12): package.json's, the one number every release tag
+// matches. Built into the app (shown in the account menu and the sidebar),
+// and published beside it as /version.json — never cached by the service
+// worker (not in its globPatterns) — so an installed copy that hears of an
+// update can say which version is waiting.
+const APP_VERSION = JSON.parse(readFileSync(new URL('./package.json', import.meta.url), 'utf8')).version;
+const versionFile = {
+  name: 'bhynd-version-file',
+  generateBundle() {
+    this.emitFile({ type: 'asset', fileName: 'version.json', source: JSON.stringify({ version: APP_VERSION }) });
+  }
+};
 
 // Vite previously ran with zero config (framework defaults only) — this file
 // adds React (for the incremental UI migration — see the migration plan) and
@@ -9,7 +23,9 @@ import { VitePWA } from 'vite-plugin-pwa';
 // stylesheets untouched by Tailwind's content scanning) without changing any
 // existing dev-server behavior otherwise.
 export default defineConfig({
+  define: { __APP_VERSION__: JSON.stringify(APP_VERSION) },
   plugins: [
+    versionFile,
     react(),
     tailwindcss(),
     // INSTALLABLE (V2.8.2): bhYnd as an app — its own window and home-screen

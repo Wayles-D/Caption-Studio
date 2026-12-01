@@ -52,9 +52,10 @@ import { getTimelineTime, getTimelineDuration } from '../timelineClock.js';
 // is, so the timeline's lanes and ranges apply unchanged.
 const STATIC_FIELD_BY_PROPERTY = {
   positionX: 'customPosX', positionY: 'customPosY',
-  rotation: 'rotation', scale: 'captionScaleMultiplier', opacity: 'opacity'
+  rotation: 'rotation', scale: 'captionScaleMultiplier', opacity: 'opacity',
+  stretch: 'textStretch'
 };
-const KEYFRAME_PROPERTY_DEFAULTS = { positionX: 50, positionY: 50, rotation: 0, scale: 1, opacity: 100 };
+const KEYFRAME_PROPERTY_DEFAULTS = { positionX: 50, positionY: 50, rotation: 0, scale: 1, opacity: 100, stretch: 1 };
 
 /** The playhead — the same `#preview-video` every other part of the editor treats as the single source of time. */
 export function getPlayheadTime() {
@@ -585,7 +586,8 @@ export function addOrUpdateTextElementKeyframeAtPlayhead(id = getSelectedId()) {
   const element = id ? getTextElement(id) : null;
   if (!element) return;
   const valuesPatch = {};
-  KEYFRAME_PROPERTIES.forEach((property) => { valuesPatch[property] = getCurrentTextElementValue(property, id); });
+  // Its stretch is held too (V2.9.12), so it can animate from here.
+  [...KEYFRAME_PROPERTIES, 'stretch'].forEach((property) => { valuesPatch[property] = getCurrentTextElementValue(property, id); });
   // With 3D on, the snapshot holds its tilt too (V2.4.0).
   Object.assign(valuesPatch, keyframeSnapshot3d(element, getPlayheadTime()));
   updateTextElement(id, {

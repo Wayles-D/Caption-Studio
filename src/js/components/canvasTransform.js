@@ -2304,9 +2304,11 @@ function stretchTarget() {
   return null;
 }
 
+/** The stretch drawn now — keyframed or not. */
 function currentStretch(target) {
-  if (target.type === 'text') return clampStretch(getTextElement(target.id)?.style?.textStretch);
-  return clampStretch(appState.captionTransforms?.[getPhraseTransformKey(target.phrase)]?.textStretch);
+  if (target.type === 'text') return clampStretch(getCurrentTextElementValue('stretch', target.id));
+  const read = getKeyframeOverrideEntries({ phrase: target.phrase })[0]?.readCurrentValue;
+  return clampStretch(read ? read('stretch') : 1);
 }
 
 /** How far a point is from the box's centre along the box's own width axis (CSS px). */
@@ -2340,7 +2342,8 @@ function onStretchMove(e) {
   const ratio = Math.max(0, u / drag.u0);
   const value = Math.round(clampStretch(drag.s0 * ratio) * 100) / 100;
   const o = { recordHistory: false };
-  if (drag.target.type === 'text') updateTextElementStyle(drag.target.id, { textStretch: value }, o);
+  // Through the keyframe routing: an animated text takes it as a keyframe at the playhead (V2.9.12).
+  if (drag.target.type === 'text') setTextElementValues({ stretch: value }, { ...o, id: drag.target.id });
   else writePhraseFields(drag.target.phrase, { textStretch: value }, o);
 }
 
@@ -4534,8 +4537,8 @@ function notifySelectionChangedIfNeeded() {
 }
 
 const WORD_STATIC_FIELD_BY_PROPERTY = { positionX: 'offsetXPx', positionY: 'offsetYPx', rotation: 'rotationDeg', scale: 'fontScale', opacity: 'opacity' };
-const PHRASE_STATIC_FIELD_BY_PROPERTY = { positionX: 'customPosX', positionY: 'customPosY', rotation: 'rotation', scale: 'captionScaleMultiplier', opacity: 'opacity' };
-const KEYFRAME_PROPERTY_DEFAULTS = { positionX: 0, positionY: 0, rotation: 0, scale: 1, opacity: 100 };
+const PHRASE_STATIC_FIELD_BY_PROPERTY = { positionX: 'customPosX', positionY: 'customPosY', rotation: 'rotation', scale: 'captionScaleMultiplier', opacity: 'opacity', stretch: 'textStretch' };
+const KEYFRAME_PROPERTY_DEFAULTS = { positionX: 0, positionY: 0, rotation: 0, scale: 1, opacity: 100, stretch: 1 };
 
 /**
  * Every per-target override object a keyframe read/write should touch, for
@@ -4569,6 +4572,8 @@ function getKeyframeOverrideEntries(target) {
     const key = getPhraseTransformKey(target.phrase);
     return [{
       key,
+      // A whole caption has a stretch to hold too (V2.9.12); a word does not.
+      extraProperties: ['stretch'],
       readCurrentValue: (property) => {
         const list = appState.captionTransforms[key]?.keyframes;
         const kfValue = evaluatePropertyAtTime(list, property, time);
@@ -4612,10 +4617,10 @@ function keyframeEntriesAtPlayhead(entries) {
   const time = getPlayheadTime();
 
   let nextTransforms = appState.captionTransforms;
-  entries.forEach(({ key, readCurrentValue }) => {
+  entries.forEach(({ key, readCurrentValue, extraProperties }) => {
     const existing = nextTransforms[key] || {};
     const valuesPatch = {};
-    KEYFRAME_PROPERTIES.forEach((property) => { valuesPatch[property] = readCurrentValue(property); });
+    [...KEYFRAME_PROPERTIES, ...(extraProperties || [])].forEach((property) => { valuesPatch[property] = readCurrentValue(property); });
     const nextKeyframes = upsertKeyframeEntry(existing.keyframes, time, valuesPatch);
     nextTransforms = { ...nextTransforms, [key]: { ...existing, keyframes: nextKeyframes } };
   });
