@@ -109,3 +109,91 @@ test('the List panel sliders change the cards live while they move; one Undo per
   await page.keyboard.press('Control+z');
   await expect.poll(async () => (await list(page)).layout.size).toBe(size0);
 });
+
+// ON THE VIDEO (V2.9.6): a card drags, resizes from a corner and turns from the
+// rotate handle, like a picture — one Undo per gesture; ticked cards move together.
+test('a card moves, resizes and turns on the video; ticked cards move together; one Undo per gesture', async ({ page }) => {
+  const errs = [];
+  page.on('pageerror', (e) => errs.push(e.message));
+  await setup(page);
+  const l0 = await list(page);
+  const at = l0.t.items[4] + 0.6;
+  await seek(page, at);
+  const frame = await page.locator('#preview-video').boundingBox();
+  const centre = async (i) => {
+    const l = await list(page);
+    const shown = listAtTime(normalizeList(l), at);
+    const b = cardBoxes({ ...shown, items: shown.items.map((it) => cardAtTime(shown, it, at)) }, frame.width, frame.height)[i];
+    return { x: frame.x + b.cx, y: frame.y + b.cy };
+  };
+  const card = async (i) => (await list(page)).items[i];
+
+  // Move card 2 by pressing on it and dragging.
+  let c = await centre(1);
+  await page.mouse.move(c.x, c.y);
+  await page.mouse.down();
+  await page.mouse.move(c.x + 60, c.y + 30, { steps: 8 });
+  // Still held: it has already moved.
+  expect((await card(1)).dx).toBeGreaterThan(2);
+  await page.mouse.up();
+  expect((await card(1)).dy).toBeGreaterThan(1);
+  await expect.poll(() => page.evaluate(() => window.__listSelection?.())).toEqual({ listId: l0.id, itemIds: [l0.items[1].id] });
+
+  // Resize from a corner.
+  const corner = page.locator('#caption-transform-box .caption-transform-handle[data-handle="br"]');
+  await expect(corner).toBeVisible();
+  const cb = await corner.boundingBox();
+  await page.mouse.move(cb.x + cb.width / 2, cb.y + cb.height / 2);
+  await page.mouse.down();
+  await page.mouse.move(cb.x + cb.width / 2 + 40, cb.y + cb.height / 2 + 30, { steps: 6 });
+  await page.mouse.up();
+  expect((await card(1)).scale).toBeGreaterThan(1.15);
+
+  // Turn it.
+  const rb = await page.locator('#caption-transform-handle-rotate').boundingBox();
+  await page.mouse.move(rb.x + rb.width / 2, rb.y + rb.height / 2);
+  await page.mouse.down();
+  await page.mouse.move(rb.x + rb.width / 2 + 70, rb.y + rb.height / 2 + 40, { steps: 6 });
+  await page.mouse.up();
+  expect(Math.abs((await card(1)).rotation)).toBeGreaterThan(10);
+  // Nothing else moved.
+  expect((await card(0)).dx).toBe(0);
+
+  // One Undo per gesture, newest first.
+  await page.keyboard.press('Control+z');
+  await expect.poll(async () => (await card(1)).rotation).toBe(0);
+  await page.keyboard.press('Control+z');
+  await expect.poll(async () => (await card(1)).scale).toBe(1);
+  await page.keyboard.press('Control+z');
+  await expect.poll(async () => (await card(1)).dx).toBe(0);
+
+  // Card 2 still selected, its handles reaching over card 1: a press on card 1 grabs card 1.
+  c = await centre(0);
+  await page.mouse.move(c.x, c.y);
+  await page.mouse.down();
+  await page.mouse.move(c.x, c.y + 40, { steps: 6 });
+  await page.mouse.up();
+  expect((await card(0)).dy).toBeGreaterThan(2);
+  expect((await card(1)).dy).toBe(0);
+  await page.keyboard.press('Control+z');
+  await expect.poll(async () => (await card(0)).dy).toBe(0);
+  await page.locator('[data-card-select="1"]').check();
+
+  // Cards 1 and 3 ticked: dragging card 3 moves both, each from where it was.
+  await page.locator('[data-card-select="0"]').check();
+  await page.locator('[data-card-select="2"]').check();
+  await page.locator('[data-card-select="1"]').uncheck();
+  await expect.poll(() => page.evaluate(() => window.__listSelection?.()?.itemIds.length)).toBe(2);
+  c = await centre(2);
+  await page.mouse.move(c.x, c.y);
+  await page.mouse.down();
+  await page.mouse.move(c.x - 50, c.y, { steps: 8 });
+  await page.mouse.up();
+  const [a, b, d] = [await card(0), await card(1), await card(2)];
+  expect(a.dx).toBeLessThan(-2);
+  expect(d.dx).toBeCloseTo(a.dx, 5);
+  expect(b.dx).toBe(0);
+  await page.keyboard.press('Control+z');
+  await expect.poll(async () => [(await card(0)).dx, (await card(2)).dx]).toEqual([0, 0]);
+  expect(errs).toEqual([]);
+});

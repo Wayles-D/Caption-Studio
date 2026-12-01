@@ -142,11 +142,19 @@ export const clearListKeyframes = (id) => updateList(id, { keyframes: [] });
  * to its look as a keyframe at the playhead.
  */
 export function updateListItems(id, itemIds, patch, options) {
+  return updateListItemsEach(id, Object.fromEntries(itemIds.map((itemId) => [itemId, patch])), options);
+}
+
+/** Each card its OWN patch ({ itemId: patch }), in one write — a group of cards dragged on the video (V2.9.6). */
+export function updateListItemsEach(id, patches, options) {
   const list = getList(id);
   if (!list) return null;
-  const ids = new Set(itemIds);
   const t = getTimelineTime();
-  return updateList(id, { items: list.items.map((it) => (!ids.has(it.id) ? it : 'keyframes' in patch ? { ...it, ...patch } : routeCardEdit(list, it, { ...it, ...patch }, t))) }, options);
+  return updateList(id, { items: list.items.map((it) => {
+    const patch = patches[it.id];
+    if (!patch) return it;
+    return 'keyframes' in patch ? { ...it, ...patch } : routeCardEdit(list, it, { ...it, ...patch }, t);
+  }) }, options);
 }
 
 export const updateListItem = (id, itemId, patch, options) => updateListItems(id, [itemId], patch, options);

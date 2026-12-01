@@ -91,6 +91,8 @@ import { cssMatrix3d, invertHomography, projectPoint } from '../../../shared/tra
 import { getSourceTime, getTimelineTime } from '../timelineClock.js';
 import { layerAtTime } from '../../../shared/layerKeyframes.js';
 import { useListSelectionStore } from '../../store/listSelectionStore.js';
+import { getList, listsSnapshot, updateListItemsEach } from './listCards.js';
+import { cardAtTime } from '../../../shared/listCards.js';
 
 /** Current playhead position — the single source of "what time is it" every keyframe read/write in this module uses. */
 // Caption and caption-word keyframes are kept in SOURCE time (V2.5.0): they
@@ -206,8 +208,82 @@ let selectedGraphicType = null;
 /** Per graphic type: how to read, write and select it — the one place this file names them. */
 const GRAPHICS = {
   image: { get: getImageLayer, update: updateImageLayer, patchTransform: (id, f, o) => patchImageLayer(id, 'transform', f, o), select: selectImageLayer, stateKey: 'selectedImageLayerId' },
-  shape: { get: getShapeLayer, update: updateShapeLayer, patchTransform: (id, f, o) => patchShapeLayer(id, 'transform', f, o), select: selectShapeLayer, stateKey: 'selectedShapeLayerId' }
+  shape: { get: getShapeLayer, update: updateShapeLayer, patchTransform: (id, f, o) => patchShapeLayer(id, 'transform', f, o), select: selectShapeLayer, stateKey: 'selectedShapeLayerId' },
+  listcard: { get: getListCardGraphic, update: (id, g, o) => updateState({ lists: g.snapshot.lists, soundEvents: g.snapshot.soundEvents }, o), patchTransform: patchListCards, select: selectListCard }
 };
+
+// A LIST CARD on the video (V2.9.6) is a graphic too: id "<listId>|<itemId>",
+// its transform its nudge (dx, dy — % of the frame, as x, y), scale and turn.
+// Every ticked card of that list moves with the one grabbed, each from where
+// it was. Its "layer" carries the lists as they were, so a gesture is one Undo.
+const listCardKey = (listId, itemId) => `${listId}|${itemId}`;
+const parseListCardKey = (key) => { const i = key.indexOf('|'); return { listId: key.slice(0, i), itemId: key.slice(i + 1) }; };
+const cardTransform = (card) => ({ x: card.dx ?? 0, y: card.dy ?? 0, scale: card.scale ?? 1, rotation: card.rotation ?? 0 });
+
+/** The cards a gesture on this one moves: every ticked card of its list when it is among them. */
+function listCardGroup(listId, itemId) {
+  const s = useListSelectionStore.getState();
+  return s.listId === listId && s.itemIds.includes(itemId) ? s.itemIds : [itemId];
+}
+
+function getListCardGraphic(key) {
+  const { listId, itemId } = parseListCardKey(key);
+  const list = getList(listId);
+  if (!list?.items.some((it) => it.id === itemId)) return null;
+  const t = getTimelineTime();
+  const group = listCardGroup(listId, itemId);
+  const cards = Object.fromEntries(list.items.filter((it) => group.includes(it.id)).map((it) => [it.id, cardTransform(cardAtTime(list, it, t))]));
+  return { id: key, transform: cards[itemId], cards, snapshot: listsSnapshot() };
+}
+
+/** Moves / scales / turns the grabbed card's group by the gesture so far — each card from its own start. */
+function patchListCards(key, fields, options, d) {
+  const { listId } = parseListCardKey(key);
+  const start = d?.startLayer?.cards;
+  const base = d?.base;
+  if (!start || !base) return;
+  const patches = {};
+  Object.entries(start).forEach(([itemId, c]) => {
+    const p = {};
+    if (fields.x !== undefined) p.dx = Math.max(-100, Math.min(100, c.x + (fields.x - base.x)));
+    if (fields.y !== undefined) p.dy = Math.max(-100, Math.min(100, c.y + (fields.y - base.y)));
+    if (fields.scale !== undefined) p.scale = Math.max(0.2, Math.min(3, c.scale * (fields.scale / (base.scale || 1))));
+    if (fields.rotation !== undefined) p.rotation = Math.max(-360, Math.min(360, c.rotation + (fields.rotation - base.rotation)));
+    patches[itemId] = p;
+  });
+  updateListItemsEach(listId, patches, options);
+}
+
+/** Selecting a card on the video selects it in the List panel too — a ticked group stays ticked. */
+function selectListCard(key) {
+  const store = useListSelectionStore.getState();
+  if (!key) { if (store.listId) store.clear(); return; }
+  const { listId, itemId } = parseListCardKey(key);
+  updateState({ selectedTextElementId: null, selectedCaptionEventId: null, selectedAudioClipId: null, selectedImageLayerId: null, selectedShapeLayerId: null, selectedObjectEffectId: null }, { recordHistory: false });
+  if (store.listId === listId && store.itemIds.includes(itemId)) return;
+  store.select(listId, [itemId]);
+}
+
+/** A graphic's published box by id; a list card's from its list's entry. */
+function graphicBoxById(id) {
+  const flat = graphicBoxes.find((b) => b.id === id);
+  if (flat || !id || !id.includes('|')) return flat || null;
+  const { listId, itemId } = parseListCardKey(id);
+  return graphicBoxes.find((b) => b.id === listId)?.cards?.find((c) => c.itemId === itemId) || null;
+}
+
+/** Cards picked on the lane or in the List panel get the handles on the video too; let go there, they go. */
+function syncListCardSelection(s) {
+  if (drag) return;
+  if (s.listId && s.itemIds.length) {
+    const held = selectedGraphicType === 'listcard' && s.itemIds.some((i) => listCardKey(s.listId, i) === selectedGraphicId);
+    if (!held) selectGraphicTarget('listcard', listCardKey(s.listId, s.itemIds[0]), { fromState: true });
+    if (boxEl && graphicBoxById(selectedGraphicId)) { boxEl.hidden = false; positionBoxElement(); }
+  } else if (selectedGraphicType === 'listcard') {
+    clearGraphicSelection({ fromState: true });
+  }
+}
+useListSelectionStore.subscribe(syncListCardSelection);
 const graphicApi = (type = selectedGraphicType) => GRAPHICS[type] || GRAPHICS.image;
 
 /**
@@ -1251,7 +1327,7 @@ function getTextElementDisplayBox() {
 
 function getDisplayBox() {
   if (selectedGraphicId) {
-    const entry = graphicBoxes.find((b) => b.id === selectedGraphicId);
+    const entry = graphicBoxById(selectedGraphicId);
     return entry ? ensureMinimumGrabBox(inflateBox(entry.box, CAPTION_SELECTION_PADDING_CSS_PX)) : null;
   }
   // Checked BEFORE currentBox: a text element is independent of the
@@ -1785,7 +1861,10 @@ export function setGraphicBoxes(boxes) {
   graphicBoxes = Array.isArray(boxes) ? boxes : [];
   const stateType = appState.selectedImageLayerId ? 'image' : appState.selectedShapeLayerId ? 'shape' : null;
   const stateId = stateType ? appState[GRAPHICS[stateType].stateKey] : null;
-  if (stateId !== selectedGraphicId || (stateId && stateType !== selectedGraphicType)) {
+  // A list card's selection lives in the list selection store (see syncListCardSelection).
+  if (!stateId && selectedGraphicType === 'listcard') {
+    // nothing — kept
+  } else if (stateId !== selectedGraphicId || (stateId && stateType !== selectedGraphicType)) {
     if (stateId) selectGraphicTarget(stateType, stateId, { fromState: true });
     else clearGraphicSelection({ fromState: true });
   }
@@ -1796,7 +1875,7 @@ export function setGraphicBoxes(boxes) {
   }
   if (!selectedGraphicId || drag) return;
   // Selected but not on screen this instant: hide the handles, keep the selection.
-  if (!graphicBoxes.some((b) => b.id === selectedGraphicId)) {
+  if (!graphicBoxById(selectedGraphicId)) {
     boxEl.hidden = true;
     return;
   }
@@ -1806,6 +1885,8 @@ export function setGraphicBoxes(boxes) {
 
 function selectGraphicTarget(type, id, { fromState = false } = {}) {
   if (selectedTextElementId) clearTextElementSelection();
+  // Another graphic grabbed: the list's cards let go.
+  if (type !== 'listcard' && !fromState && useListSelectionStore.getState().listId) useListSelectionStore.getState().clear();
   resetKeywordScopeState();
   selected = true;
   selectedWordIndex = null;
@@ -2021,8 +2102,9 @@ function beginGraphicDrag(e, kind, captureEl = e.target) {
     graphicType: selectedGraphicType,
     startLayer: JSON.parse(JSON.stringify(layer)),
     // Where it is DRAWN now — for a keyframed layer (V2.9.0) not its resting
-    // place — so the drag starts from what you grabbed.
-    base: layerAtTime(layer, getTimelineTime()).transform,
+    // place — so the drag starts from what you grabbed. (A list card's
+    // transform is already the one drawn now.)
+    base: selectedGraphicType === 'listcard' ? layer.transform : layerAtTime(layer, getTimelineTime()).transform,
     startPointerXPct: (x / rect.width) * 100,
     startPointerYPct: (y / rect.height) * 100,
     startDist: Math.hypot(x - box.centerX / s, y - box.centerY / s) || 1
@@ -2053,7 +2135,7 @@ function onGraphicPointerMove(e) {
   } else {
     fields = { rotation: rotationNow(drag, e) };
   }
-  graphicApi(drag.graphicType).patchTransform(drag.graphicId, fields, { recordHistory: false });
+  graphicApi(drag.graphicType).patchTransform(drag.graphicId, fields, { recordHistory: false }, drag);
 }
 
 /** One undo step per gesture; a press that never moved changes nothing. */
@@ -2209,8 +2291,10 @@ function selectTextElementTarget(id) {
   selectedWordIndex = null;
   selectedGroupId = null;
   explicitCaptionSelectionKey = null;
+  const hadCards = selectedGraphicType === 'listcard';
   selectedGraphicId = null;
   selectedGraphicType = null;
+  if (hadCards) useListSelectionStore.getState().clear();
   selectedTextElementId = id;
   selectedTextWordIndex = null;
   textSelectedOnCanvas = false;
@@ -3051,11 +3135,10 @@ export function initCanvasTransform() {
     if (top && (top.type === 'image' || top.type === 'shape')) { pressGraphic(e, top.type, top.hit); return; }
     // A list's card tapped on the video (V2.9.5): that card selected — its
     // look opens in the List panel; everything else let go.
+    // Pressed and dragged, it moves — with every other ticked card (V2.9.6).
     if (top && top.type === 'list') {
-      deselectVideoTarget();
-      if (selectedGraphicId) clearGraphicSelection();
-      updateState({ selectedTextElementId: null, selectedCaptionEventId: null, selectedAudioClipId: null, selectedImageLayerId: null, selectedShapeLayerId: null, selectedObjectEffectId: null }, { recordHistory: false });
-      useListSelectionStore.getState().select(top.listId, [top.itemId]);
+      if (selectedGraphicId && selectedGraphicType !== 'listcard') clearGraphicSelection();
+      pressGraphic(e, 'listcard', { id: listCardKey(top.listId, top.itemId) });
       return;
     }
 
@@ -3260,6 +3343,13 @@ export function initCanvasTransform() {
   boxEl.addEventListener('pointerdown', (e) => {
     if (e.target.closest('.caption-transform-handle') || e.target.closest('.caption-transform-toolbar')) return;
 
+    // A small card's handles reach over its neighbour: a press on that
+    // neighbour grabs it, not the selected card (V2.9.6).
+    if (selectedGraphicType === 'listcard') {
+      const top = topmostHitAt(e.clientX, e.clientY);
+      const key = top?.type === 'list' ? listCardKey(top.listId, top.itemId) : null;
+      if (key && key !== selectedGraphicId) { pressGraphic(e, 'listcard', { id: key }); return; }
+    }
     if (selectedGraphicId) { beginGraphicDrag(e, 'move', hitAreaEl); return; }
     // A selected text element's box sits on top of hitAreaEl, so this is
     // where its own re-drag starts — and where its second click lands, the
