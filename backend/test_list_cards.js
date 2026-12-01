@@ -224,5 +224,41 @@ console.log('\n[6] Keyframes (V2.9.1): the set glides and grows as the list goes
   console.log('✓ position and size keyframes, through edits and in the export');
 }
 
+console.log('\n[7] One card animated on its own (V2.9.4): a card already said turns red');
+{
+  const { cardAtTime, routeCardEdit, keyframeCardNow, normalizeList: norm } = await import('../shared/listCards.js');
+  let list = withTimeline(normalizeList({
+    id: 'lst_card', count: 2, announceAt: 0.5, cardColour: '#FFFFFF', layout: { arrangement: 'row', x: 50, y: 50 },
+    items: [{ id: 'a', title: 'ONE', at: 0.8 }, { id: 'b', title: 'TWO', at: 1.6 }], states: { upcoming: 'plain', current: 'plain', done: 'stay' }, hold: 3
+  }), (t) => t, 4);
+  let a = list.items[0];
+  a = { ...a, keyframes: keyframeCardNow(list, a, 1.0) };
+  const red = routeCardEdit(list, a, { ...a, cardColour: '#FF0000' }, 2.0);
+  assert.strictEqual(red.cardColour, undefined, 'the card keeps following the list at rest…');
+  assert.deepStrictEqual(red.keyframes.map((k) => [+k.t.toFixed(2), k.values.fillColor]), [[0.5, '#FFFFFF'], [1.5, '#FF0000']], '…its new colour is a keyframe at the playhead');
+  list = withTimeline(norm({ ...list, items: [{ ...red, keyframes: red.keyframes.map((k) => ({ ...k, easing: 'linear' })) }, list.items[1]] }), (t) => t, 4);
+  assert.strictEqual(cardAtTime(list, list.items[0], 1.5).cardColour, '#808080'.replace('808080', 'FF8080'), 'half way: half way to red');
+  assert.strictEqual(cardAtTime(list, list.items[1], 1.5), list.items[1], 'the other card is untouched');
+  const s = cardAtTime(list, { ...list.items[0], keyframes: [{ t: 0, values: { scale: 1, rotation: 0, opacity: 100, positionX: 0 } }, { t: 2, easing: 'linear', values: { scale: 2, rotation: 90, opacity: 0, positionX: 20 } }] }, 1.5);
+  assert.deepStrictEqual([s.scale, s.rotation, s.opacity, s.dx], [1.5, 45, 50, 10], 'size, turn, opacity and position animate too');
+
+  const out3 = path.join(work, 'list-card.mp4');
+  assert.strictEqual(await tryRenderCaptionsWithGraphics(src, [], { preset: 'caps-white', fontFamily: 'Poppins', fontSize: '20', position: 'bottom', captionMode: 'sentence', lists: [list] }, out3, path.join(work, 'frames3')), true);
+  const box = cardBoxes(list, WIDTH, HEIGHT)[0];
+  const colourAt = async (time) => {
+    const raw = path.join(work, `card-${Math.round(time * 1000)}.raw`);
+    await run(['-y', '-ss', String(time), '-i', out3, '-frames:v', '1', '-f', 'rawvideo', '-pix_fmt', 'rgb24', raw]);
+    const buf = fs.readFileSync(raw);
+    const i = (Math.round(box.cy + box.h * 0.38) * WIDTH + Math.round(box.cx - box.w * 0.3)) * 3;
+    return [buf[i], buf[i + 1], buf[i + 2]];
+  };
+  const before = await colourAt(0.9);
+  const after = await colourAt(2.5);
+  console.log(`  card 1 in the export: ${JSON.stringify(before)} → ${JSON.stringify(after)}`);
+  assert.ok(before[0] > 220 && before[1] > 220, 'white while it is said');
+  assert.ok(after[0] > 200 && after[1] < 70 && after[2] < 70, 'red once the list has moved on');
+  console.log('✓ one card keyframed alone — colour, size, turn, opacity, position — in the editor and the export');
+}
+
 fs.rmSync(work, { recursive: true, force: true });
 console.log('\nAll list card checks passed.');

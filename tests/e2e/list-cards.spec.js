@@ -226,3 +226,31 @@ test('a list keyframed in the List panel: ◆, then moving the set later is a se
   await expect(page.locator('#list-animation-state')).toHaveText('Animate position and size');
   expect((await list()).keyframes).toBeUndefined();
 });
+
+test('one card animated on its own: ◆ on the card, later a new colour — a keyframe for that card only; back to the list look; the list can go behind someone', async ({ page }) => {
+  await setup(page);
+  await page.locator('[data-add-found="0"]').click();
+  const list = async () => (await state(page)).list;
+  const t = (await list()).t;
+  // The list has its layer order and "Behind a subject", like any layer.
+  await expect(page.locator('#list-behind-pick, #list-behind-repick').first()).toBeVisible();
+
+  await page.locator('[data-card-look-toggle="0"]').click();
+  await seek(page, t.items[0] + 0.2);
+  await page.locator('[data-card-keyframe="0"]').click();
+  await expect(page.locator('#card-0-animation')).toHaveText('Animated · 1 keyframe');
+  await seek(page, t.items[2]);
+  await page.locator('#card-0-colour').click();
+  await page.locator('[data-radix-popper-content-wrapper] input').first().fill('FF2D2D');
+  await page.getByRole('button', { name: 'Apply', exact: true }).click();
+  await expect.poll(async () => (await list()).items[0].keyframes?.length).toBe(2);
+  const card = (await list()).items[0];
+  expect(card.keyframes[1].values.fillColor).toBe('#FF2D2D');
+  expect(card.cardColour).toBeUndefined();
+  expect((await list()).items[1].keyframes).toBeUndefined();
+
+  // Back to the list's look: its own colour, size and animation gone.
+  await page.locator('[data-card-reset="0"]').click();
+  await expect.poll(async () => (await list()).items[0].keyframes).toBeUndefined();
+  expect((await list()).items[0].cardColour).toBeUndefined();
+});

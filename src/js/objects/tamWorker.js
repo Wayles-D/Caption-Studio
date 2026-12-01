@@ -19,6 +19,20 @@
  *   {id, op:'prompt', models, pixels, box, grid, margin} -> the first mask
  *   {id, op:'track',  pixels, grid, margin}              -> the next mask
  *   {id, op:'reset'}                                     -> forget everything
+ *   {id, op:'matte',  url, rgba, width, height, coarse, coarseWidth, coarseHeight}
+ *                                                        -> the edge, finely (V2.9.3)
+ *
+ * THE FINE EDGE (V2.9.3): EdgeTAM says WHICH pixels are the person, on a
+ * coarse grid — a hair strand is far smaller than one of its cells, so hair,
+ * ear rims and fingertips were cut and a band of background stayed round the
+ * outline (the "halo"). 'matte' runs a MATTING model (ViTMatte) on the frame
+ * itself, at its own resolution, in a band around that outline: inside the
+ * band it decides how much of each pixel is the person — loose strands kept,
+ * see-through where they are. Outside the band EdgeTAM's answer stands, so
+ * the matte can never pick up anything else in the picture.
+ * LICENCE: the ViTMatte weights used (Xenova/vitmatte-small-distinctions-646)
+ * were trained on a research dataset — fine for personal use; swap for a
+ * commercially licensed matting model before BHYND is sold.
  * Each reply carries a compact box-relative alpha grid rather than the raw
  * 1024x1024 logits: a megabyte and a half a frame of transfer saved, and it is
  * already the shape shared/objects/segmentation.js stores.
@@ -46,6 +60,83 @@ let gpuNote = null;
 let bankParams = null;
 
 const T = (data, dims, type = 'float32') => new ort.Tensor(type, data, dims);
+
+let matteSession = null;
+/** The matting model, opened once, on the same backend the segmenter got. */
+async function loadMatte(url) {
+  if (matteSession) return matteSession;
+  if (backend === 'gpu') {
+    try { matteSession = await ort.InferenceSession.create(url, { executionProviders: ['webgpu', 'wasm'] }); return matteSession; } catch { /* the CPU, below */ }
+  }
+  matteSession = await ort.InferenceSession.create(url, { executionProviders: ['wasm'] });
+  return matteSession;
+}
+
+/** Mean over a (2r+1)² square, edges clamped — for growing and shrinking a mask. */
+function boxMean(src, w, h, r) {
+  const tmp = new Float32Array(w * h);
+  const out = new Float32Array(w * h);
+  for (let y = 0; y < h; y++) {
+    let s = 0;
+    for (let x = -r; x <= r; x++) s += src[y * w + Math.min(w - 1, Math.max(0, x))];
+    for (let x = 0; x < w; x++) { tmp[y * w + x] = s / (2 * r + 1); s += src[y * w + Math.min(w - 1, x + r + 1)] - src[y * w + Math.max(0, x - r)]; }
+  }
+  for (let x = 0; x < w; x++) {
+    let s = 0;
+    for (let y = -r; y <= r; y++) s += tmp[Math.min(h - 1, Math.max(0, y)) * w + x];
+    for (let y = 0; y < h; y++) { out[y * w + x] = s / (2 * r + 1); s += tmp[Math.min(h - 1, y + r + 1) * w + x] - tmp[Math.max(0, y - r) * w + x]; }
+  }
+  return out;
+}
+
+/**
+ * The fine edge (see the header). `rgba` is the frame crop (width x height),
+ * `coarse` EdgeTAM's alpha on its own grid over the SAME crop. Returns the
+ * alpha at the crop's size: 255 inside, 0 outside, the matte in the band.
+ */
+async function matte({ url, rgba, width: w, height: h, coarse, coarseWidth: cw, coarseHeight: ch }) {
+  const session = await loadMatte(url);
+  const n = w * h;
+  // EdgeTAM's answer at the crop's size (bilinear), then the trimap: sure
+  // inside (shrunk), sure outside (grown), the band between to be worked out.
+  const solid = new Float32Array(n);
+  for (let y = 0; y < h; y++) {
+    const gy = Math.max(0, Math.min(ch - 1, ((y + 0.5) / h) * ch - 0.5));
+    const y0 = Math.floor(gy); const y1 = Math.min(ch - 1, y0 + 1); const fy = gy - y0;
+    for (let x = 0; x < w; x++) {
+      const gx = Math.max(0, Math.min(cw - 1, ((x + 0.5) / w) * cw - 0.5));
+      const x0 = Math.floor(gx); const x1 = Math.min(cw - 1, x0 + 1); const fx = gx - x0;
+      const v = (coarse[y0 * cw + x0] * (1 - fx) + coarse[y0 * cw + x1] * fx) * (1 - fy) + (coarse[y1 * cw + x0] * (1 - fx) + coarse[y1 * cw + x1] * fx) * fy;
+      solid[y * w + x] = v > 127 ? 1 : 0;
+    }
+  }
+  const long = Math.max(w, h);
+  const inside = boxMean(solid, w, h, Math.max(3, Math.round(long * 0.012)));
+  const grown = boxMean(solid, w, h, Math.max(6, Math.round(long * 0.03)));
+  const tri = new Uint8Array(n); // 0 outside, 1 band, 2 inside
+  let band = 0;
+  for (let i = 0; i < n; i++) { tri[i] = inside[i] > 0.999 ? 2 : grown[i] < 0.001 ? 0 : 1; if (tri[i] === 1) band++; }
+  const out = new Uint8Array(n);
+  if (!band) { for (let i = 0; i < n; i++) out[i] = tri[i] === 2 ? 255 : 0; return out; }
+  // The model wants sides in multiples of 32: the crop padded at its edges.
+  const pw = Math.ceil(w / 32) * 32; const ph = Math.ceil(h / 32) * 32; const pn = pw * ph;
+  const input = new Float32Array(4 * pn);
+  for (let y = 0; y < ph; y++) {
+    const sy = Math.min(h - 1, y);
+    for (let x = 0; x < pw; x++) {
+      const sx = Math.min(w - 1, x); const si = sy * w + sx; const di = y * pw + x;
+      for (let c = 0; c < 3; c++) input[c * pn + di] = (rgba[si * 4 + c] / 255 - 0.5) / 0.5;
+      input[3 * pn + di] = tri[si] / 2;
+    }
+  }
+  const result = await session.run({ [session.inputNames[0]]: new ort.Tensor('float32', input, [1, 4, ph, pw]) });
+  const a = result[session.outputNames[0]].data;
+  for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
+    const i = y * w + x;
+    out[i] = tri[i] === 2 ? 255 : tri[i] === 0 ? 0 : Math.round(255 * Math.max(0, Math.min(1, a[y * pw + x])));
+  }
+  return out;
+}
 
 async function load(models) {
   if (sessions) return sessions;
@@ -217,6 +308,12 @@ self.onmessage = async (e) => {
     if (op === 'reset') {
       promptMemory = null; recent = []; pointers = [];
       self.postMessage({ id, ok: true });
+      return;
+    }
+    if (op === 'matte') {
+      const t0 = performance.now();
+      const alpha = await matte(e.data);
+      self.postMessage({ id, alpha, ms: Math.round(performance.now() - t0) }, [alpha.buffer]);
       return;
     }
     const s = await load(models);

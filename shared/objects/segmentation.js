@@ -987,6 +987,15 @@ export function getMaskAtTime(reader, boxAt, time) {
     // anti-aliased over a cell. At a keyframe itself, that keyframe exactly.
     if (f < 1e-6 || f > 1 - 1e-6) {
       alpha = reader.mask(f < 0.5 ? lo : hi);
+    } else if (record.config?.matte) {
+      // A MATTED record (V2.9.3) holds soft, fine edges — strands of hair,
+      // see-through where they are. A morph cuts its outline at zero and
+      // would make them hard again, so the two are CROSS-FADED: frames are a
+      // sixth of a second apart, close enough for a person to have barely moved.
+      const A = reader.mask(lo);
+      const B = reader.mask(hi);
+      alpha = new Uint8Array(A.length);
+      for (let i = 0; i < A.length; i++) alpha[i] = Math.round(A[i] * (1 - f) + B[i] * f);
     } else {
       const A = reader.sdf(lo);
       const B = reader.sdf(hi);

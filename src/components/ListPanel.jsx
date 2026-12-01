@@ -33,7 +33,8 @@ import { ShapeGlyph } from './ShapeInspector.jsx';
 import { KeywordIconGlyph } from './KeywordIconGlyph.jsx';
 import { Popover, PopoverTrigger, PopoverContent } from './ui/popover.jsx';
 import { usePlayheadTime } from '../lib/usePlayheadTime.js';
-import { listAtTime, hasListKeyframes } from '../../shared/listCards.js';
+import { listAtTime, hasListKeyframes, cardAtTime, hasCardKeyframes } from '../../shared/listCards.js';
+import { LayerOrderControls } from './LayerControls.jsx';
 
 const subscribeWords = (cb) => subscribe('words', cb);
 const getWords = () => appState.words;
@@ -122,7 +123,45 @@ function TitleField({ listId, item, index }) {
   );
 }
 
+/**
+ * ONE CARD'S OWN LOOK, AND ITS ANIMATION (V2.9.4) — its colour and text
+ * colour, a nudge, size, turn and opacity, on top of the list's look and its
+ * automatic states. ◆ keyframes this card alone: set one, move the playhead,
+ * change it — e.g. a card already said turns red while the next one glows.
+ * Shown as it is at the playhead while it animates.
+ */
+function CardLook({ list, item, index }) {
+  const [openField, setOpenField] = useState(null);
+  const animated = hasCardKeyframes(item);
+  const playhead = usePlayheadTime(animated);
+  const shown = cardAtTime(list, item, playhead);
+  const set = (patch, o) => listApi.updateListItem(list.id, item.id, patch, o);
+  const colourRow = (id, label, value, field) => (
+    <ColorRow id={id} label={label} value={value} openField={openField} setOpenField={setOpenField} apply={(hex, o) => set({ [field]: hex }, o)} />
+  );
+  return (
+    <div className="flex flex-col gap-2.5 pt-2 border-t border-[var(--border-subtle)]" data-card-look={index}>
+      {colourRow(`card-${index}-colour`, 'Card colour', shown.cardColour || list.cardColour, 'cardColour')}
+      {colourRow(`card-${index}-text-colour`, 'Text colour', shown.textColour || list.textColour, 'textColour')}
+      <Range id={`card-${index}-dx`} label="Move across" value={shown.dx} min={-50} max={50} step={0.5} format={(v) => `${Math.round(v)}%`} onCommit={(v) => set({ dx: v })} />
+      <Range id={`card-${index}-dy`} label="Move up and down" value={shown.dy} min={-50} max={50} step={0.5} format={(v) => `${Math.round(v)}%`} onCommit={(v) => set({ dy: v })} />
+      <Range id={`card-${index}-scale`} label="Size" value={shown.scale} min={0.2} max={3} step={0.05} format={(v) => `${Math.round(v * 100)}%`} onCommit={(v) => set({ scale: v })} />
+      <Range id={`card-${index}-rotation`} label="Turn" value={shown.rotation} min={-180} max={180} format={(v) => `${Math.round(v)}°`} onCommit={(v) => set({ rotation: v })} />
+      <Range id={`card-${index}-opacity`} label="Opacity" value={shown.opacity} min={0} max={100} format={(v) => `${Math.round(v)}%`} onCommit={(v) => set({ opacity: v })} />
+      <span className="text-[12px] text-[var(--text-secondary)]" id={`card-${index}-animation`}>
+        {animated ? `Animated · ${item.keyframes.length} keyframe${item.keyframes.length === 1 ? '' : 's'}` : 'Not animated — ◆ to start'}
+      </span>
+      <div className="flex flex-wrap gap-1.5">
+        <button type="button" className={`${CHIP} whitespace-nowrap`} data-card-keyframe={index} onClick={() => listApi.keyframeCardAtPlayhead(list.id, item.id)}>◆ Keyframe this card</button>
+        {animated && <button type="button" className={`${CHIP} whitespace-nowrap`} data-card-keyframes-clear={index} onClick={() => listApi.clearCardKeyframes(list.id, item.id)}>Stop animating</button>}
+        <button type="button" className={`${CHIP} whitespace-nowrap`} data-card-reset={index} onClick={() => listApi.resetCardLook(list.id, item.id)}>Back to the list's look</button>
+      </div>
+    </div>
+  );
+}
+
 function CardRow({ list, item, index }) {
+  const [lookOpen, setLookOpen] = useState(false);
   const fileRef = useRef(null);
   const [busy, setBusy] = useState(false);
   const [problem, setProblem] = useState(null);
@@ -167,6 +206,10 @@ function CardRow({ list, item, index }) {
         {(item.imageAssetId || item.icon) && <button type="button" className={CHIP} data-list-fill-clear={index} onClick={() => listApi.clearListItemFill(list.id, item.id)}>Colour only</button>}
       </div>
       {problem && <p className={HINT} role="alert">{problem}</p>}
+      <button type="button" className={`${CHIP} self-start`} data-card-look-toggle={index} aria-expanded={lookOpen} onClick={() => setLookOpen((o) => !o)}>
+        {lookOpen ? 'Hide look & animation' : 'Look & animate'}{hasCardKeyframes(item) ? ' ◆' : ''}
+      </button>
+      {lookOpen && <CardLook list={list} item={item} index={index} />}
     </div>
   );
 }
@@ -260,6 +303,9 @@ export function ListPanel() {
             {colour('list-text-colour', 'Text colour', list.textColour, (hex) => ({ textColour: hex }))}
             <Switch id="list-numbers" label="Numbers" checked={list.numbers} onChange={(v) => set({ numbers: v })} />
           </div>
+
+          {/* Where it sits among the other layers, and BEHIND A PERSON (V2.9.4) — the same controls text, images and shapes have. */}
+          <LayerOrderControls id={list.id} idPrefix="list" />
 
           <div className={CARD} id="list-layout">
             <span className={SECTION_TITLE}>Layout</span>

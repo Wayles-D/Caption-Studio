@@ -86,7 +86,16 @@ export function normalizeList(raw) {
         ? { imageAssetId: it.imageAssetId, imageWidth: num(it.imageWidth, 1, 1, 1e5), imageHeight: num(it.imageHeight, 1, 1, 1e5) }
         : isKeywordIcon(it.icon) ? { icon: it.icon } : {}),
       dx: num(it.dx, 0, -100, 100),
-      dy: num(it.dy, 0, -100, 100)
+      dy: num(it.dy, 0, -100, 100),
+      // THIS CARD'S OWN LOOK (V2.9.4) — absent: the list's. Its size, turn
+      // and opacity on top of the list's own; its keyframes animate any of
+      // them (and its nudge) over time.
+      ...(typeof it.cardColour === 'string' && /^#[0-9a-f]{6}$/i.test(it.cardColour) ? { cardColour: it.cardColour.toUpperCase() } : {}),
+      ...(typeof it.textColour === 'string' && /^#[0-9a-f]{6}$/i.test(it.textColour) ? { textColour: it.textColour.toUpperCase() } : {}),
+      scale: num(it.scale, 1, 0.2, 3),
+      rotation: num(it.rotation, 0, -360, 360),
+      opacity: num(it.opacity, 100, 0, 100),
+      ...listKeyframesField(it.keyframes)
     };
   });
   const cardColour = hex(raw.cardColour, '#FFFFFF');
@@ -157,6 +166,54 @@ export function normalizeList(raw) {
 // the words that announce it, so that is its own start).
 
 const LIST_KEYFRAME_FIELDS = { positionX: 'x', positionY: 'y', scale: 'scale' };
+
+// ONE CARD's keyframes (V2.9.4): its colours, its nudge, size, turn and
+// opacity — the shared engine, times from the list's announcement.
+export const CARD_KEYFRAME_FIELDS = { fillColor: 'cardColour', textColor: 'textColour', positionX: 'dx', positionY: 'dy', scale: 'scale', rotation: 'rotation', opacity: 'opacity' };
+const CARD_RANGES = { dx: [-100, 100], dy: [-100, 100], scale: [0.2, 3], rotation: [-360, 360], opacity: [0, 100] };
+/** A card's value for a keyframed field: its own, else the list's (its colours). */
+const cardValue = (list, item, field) => item[field] ?? (field === 'cardColour' ? list.cardColour : field === 'textColour' ? list.textColour : undefined);
+export const hasCardKeyframes = (item) => Array.isArray(item?.keyframes) && item.keyframes.length > 0;
+
+/** One card as it is at timeline `time`. The same card back when it has no keyframes. */
+export function cardAtTime(list, item, time) {
+  if (!hasCardKeyframes(item) || !Number.isFinite(time)) return item;
+  const t = time - listOrigin(list);
+  const out = { ...item };
+  Object.entries(CARD_KEYFRAME_FIELDS).forEach(([property, field]) => {
+    const v = evaluatePropertyAtTime(item.keyframes, property, t);
+    if (v === undefined) return;
+    out[field] = CARD_RANGES[field] ? Math.max(CARD_RANGES[field][0], Math.min(CARD_RANGES[field][1], v)) : v;
+  });
+  return out;
+}
+
+/** ◆ on one card: a keyframe at `time` holding how that card looks now. */
+export function keyframeCardNow(list, item, time) {
+  const shown = cardAtTime(list, item, time);
+  const values = {};
+  Object.entries(CARD_KEYFRAME_FIELDS).forEach(([property, field]) => { values[property] = cardValue(list, shown, field); });
+  return upsertKeyframeEntry(item.keyframes, time - listOrigin(list), values);
+}
+
+/** A change to a keyframed card's look becomes a keyframe at `time`; its own resting look stays. */
+export function routeCardEdit(list, item, next, time) {
+  if (!hasCardKeyframes(item) || !next) return next;
+  const shown = cardAtTime(list, item, time);
+  const changed = {};
+  Object.entries(CARD_KEYFRAME_FIELDS).forEach(([property, field]) => {
+    if (!(field in next)) return;
+    const now = next[field];
+    if (now !== undefined && now !== item[field] && now !== shown[field]) changed[property] = now;
+  });
+  if (!Object.keys(changed).length) return next;
+  const out = { ...next };
+  Object.entries(CARD_KEYFRAME_FIELDS).forEach(([property, field]) => {
+    if (!(property in changed)) return;
+    if (field in item) out[field] = item[field]; else delete out[field];
+  });
+  return { ...out, keyframes: upsertKeyframeEntry(item.keyframes, time - listOrigin(list), changed) };
+}
 const LIST_KEYFRAME_RANGES = { x: [0, 100], y: [0, 100], scale: [0.2, 3] };
 
 function listKeyframesField(raw) {
@@ -354,6 +411,11 @@ export function listMotionSpans(list) {
   // Its keyframes move it (V2.9.1).
   const kf = hasListKeyframes(list) ? getInterpolatedKeyframeTimeRange(list) : null;
   if (kf) spans.push({ start: list.t.announce + kf.min, end: list.t.announce + kf.max });
+  // ...and each card's own keyframes (V2.9.4).
+  list.items.forEach((item) => {
+    const r = hasCardKeyframes(item) ? getInterpolatedKeyframeTimeRange(item) : null;
+    if (r) spans.push({ start: list.t.announce + r.min, end: list.t.announce + r.max });
+  });
   list.items.forEach((_, i) => {
     const p = popTime(list, i);
     spans.push({ start: p, end: p + POP_SECONDS });
@@ -476,6 +538,8 @@ export function drawListLayer(ctx, list, { canvasWidth: W, canvasHeight: H, time
   if (!isListActive(list, time) || !createOffscreenCanvas) return null;
   // Where the set is and how big at this moment of its keyframes (V2.9.1).
   list = listAtTime(list, time);
+  // ...and each card as it is now (V2.9.4): its own colours, nudge, size, turn, opacity.
+  list = { ...list, items: list.items.map((item) => cardAtTime(list, item, time)) };
   const boxes = cardBoxes(list, W, H);
   const states = list.items.map((_, i) => cardStateAt(list, i, time));
   const visible = states.map((s) => !!s);
@@ -491,19 +555,22 @@ export function drawListLayer(ctx, list, { canvasWidth: W, canvasHeight: H, time
   list.items.forEach((item, i) => {
     const s = states[i];
     if (!s) return;
-    const b = boxes[i];
+    const b = { ...boxes[i], rotation: (boxes[i].rotation || 0) + (item.rotation || 0) };
+    // This card's own colours, else the list's.
+    const cardColour = item.cardColour || list.cardColour;
+    const textColour = item.textColour || list.textColour;
     const revealedFill = s.revealed && (item.imageAssetId || item.icon);
     const fill = revealedFill && item.imageAssetId
-      ? { enabled: true, color: list.cardColour, kind: 'image', assetId: item.imageAssetId, naturalWidth: item.imageWidth, naturalHeight: item.imageHeight }
+      ? { enabled: true, color: cardColour, kind: 'image', assetId: item.imageAssetId, naturalWidth: item.imageWidth, naturalHeight: item.imageHeight }
       : revealedFill && item.icon
-        ? { enabled: true, color: list.cardColour, kind: 'icon', icon: item.icon, iconColor: list.textColour }
-        : { enabled: true, color: list.cardColour };
+        ? { enabled: true, color: cardColour, kind: 'icon', icon: item.icon, iconColor: textColour }
+        : { enabled: true, color: cardColour };
     const current = s.state === 'current';
     const glow = current && list.states.current === 'glow';
     // The current card stands out: a lift, or a slow pulse.
-    let scale = 1;
-    if (current && list.states.current === 'grow') scale = 1 + 0.12 * s.revealProgress;
-    if (current && list.states.current === 'pulse') scale = 1 + 0.05 * (0.5 - 0.5 * Math.cos(((time - list.t.items[i]) / 1.1) * Math.PI * 2));
+    let scale = item.scale ?? 1;
+    if (current && list.states.current === 'grow') scale *= 1 + 0.12 * s.revealProgress;
+    if (current && list.states.current === 'pulse') scale *= 1 + 0.05 * (0.5 - 0.5 * Math.cos(((time - list.t.items[i]) / 1.1) * Math.PI * 2));
     const shape = normalizeShapeLayer({
       id: `${list.id}-card${i}`,
       kind: list.shape,
@@ -522,7 +589,7 @@ export function drawListLayer(ctx, list, { canvasWidth: W, canvasHeight: H, time
     });
     if (!shape) return;
     ctx.save();
-    let alpha = s.leave;
+    let alpha = s.leave * ((item.opacity ?? 100) / 100);
     if (s.state === 'upcoming' && list.states.upcoming === 'dim') alpha *= 0.42;
     if (s.state === 'done' && list.states.done === 'dim') alpha *= 0.55;
     ctx.globalAlpha *= alpha;
@@ -543,7 +610,7 @@ export function drawListLayer(ctx, list, { canvasWidth: W, canvasHeight: H, time
       if (!titled) {
         if (list.numbers) {
           const fit = fitText(ctx, `${i + 1}`, inside.w, inside.h, Math.min(b.w, b.h) * 0.5, FONT);
-          drawLines(ctx, fit.lines, fit.size, 0, 0, list.textColour, FONT);
+          drawLines(ctx, fit.lines, fit.size, 0, 0, textColour, FONT);
         }
       } else if (revealedFill) {
         // A picture or an icon fills the card: the title goes beneath it.
@@ -555,8 +622,8 @@ export function drawListLayer(ctx, list, { canvasWidth: W, canvasHeight: H, time
         const numberSize = list.numbers ? Math.min(b.w, b.h) * 0.16 : 0;
         const fit = fitText(ctx, item.title, inside.w, inside.h - numberSize * 1.3, Math.min(titleSize, Math.min(b.w, b.h) * 0.3), FONT);
         const block = fit.lines.length * fit.size * 1.12 + (numberSize ? numberSize * 1.3 : 0);
-        if (numberSize) drawLines(ctx, [`${i + 1}`], numberSize, 0, -block / 2 + numberSize * 0.55, list.textColour, FONT);
-        drawLines(ctx, fit.lines, fit.size, 0, numberSize ? -block / 2 + numberSize * 1.3 + (fit.lines.length * fit.size * 1.12) / 2 : 0, list.textColour, FONT);
+        if (numberSize) drawLines(ctx, [`${i + 1}`], numberSize, 0, -block / 2 + numberSize * 0.55, textColour, FONT);
+        drawLines(ctx, fit.lines, fit.size, 0, numberSize ? -block / 2 + numberSize * 1.3 + (fit.lines.length * fit.size * 1.12) / 2 : 0, textColour, FONT);
       }
     }
     ctx.restore();
