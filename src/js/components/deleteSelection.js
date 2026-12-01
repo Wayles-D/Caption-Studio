@@ -24,6 +24,8 @@ import * as captionEvents from './captionEvents.js';
 import * as imageLayers from './imageLayers.js';
 import * as shapeLayers from './shapeLayers.js';
 import * as objectEffects from './objectEffects.js';
+import * as listCards from './listCards.js';
+import { useListSelectionStore } from '../../store/listSelectionStore.js';
 
 // The selected keyframe (its time), kept here so the Delete button can see it.
 let selectedKeyframeTime = null;
@@ -50,6 +52,8 @@ export function deletableSelection() {
   if (appState.selectedImageLayerId) return 'image';
   if (appState.selectedShapeLayerId) return 'shape';
   if (appState.selectedObjectEffectId) return 'effect';
+  // A list selected on its lane (V2.9.5) — the whole list.
+  if (useListSelectionStore.getState().listId && listCards.getList(useListSelectionStore.getState().listId)) return 'list';
   return null;
 }
 
@@ -66,5 +70,6 @@ export function deleteSelection({ keepGap = false } = {}) {
   else if (what === 'image') imageLayers.removeSelectedImageLayer();
   else if (what === 'shape') shapeLayers.removeSelectedShapeLayer();
   else if (what === 'effect') objectEffects.removeSelectedObjectEffect();
+  else if (what === 'list') { listCards.removeList(useListSelectionStore.getState().listId); useListSelectionStore.getState().clear(); }
   return what;
 }

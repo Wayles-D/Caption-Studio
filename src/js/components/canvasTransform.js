@@ -90,6 +90,7 @@ import {
 import { cssMatrix3d, invertHomography, projectPoint } from '../../../shared/transform3d.js';
 import { getSourceTime, getTimelineTime } from '../timelineClock.js';
 import { layerAtTime } from '../../../shared/layerKeyframes.js';
+import { useListSelectionStore } from '../../store/listSelectionStore.js';
 
 /** Current playhead position — the single source of "what time is it" every keyframe read/write in this module uses. */
 // Caption and caption-word keyframes are kept in SOURCE time (V2.5.0): they
@@ -1979,6 +1980,12 @@ function topmostHitAt(clientX, clientY) {
       continue;
     }
     const g = graphicBoxes.find((gb) => gb.id === entry.id);
+    // A list (V2.9.5): one of its cards, the topmost drawn first.
+    if (entry.type === 'list') {
+      const card = g?.cards ? [...g.cards].reverse().find((c) => pointInPublishedBox(clientX, clientY, c.box)) : null;
+      if (card) return { type: 'list', listId: entry.id, itemId: card.itemId };
+      continue;
+    }
     if (g && pointInPublishedBox(clientX, clientY, g.box)) return { type: entry.type, hit: g };
   }
   return null;
@@ -2863,7 +2870,7 @@ if (import.meta.env.DEV) {
     needs: selectionNeedsOptionsPanel(), selected, selectedWordIndex, selectedGroupId, selectedTextElementId, selectedTextWordIndex
   });
   // Image boxes (CSS px in the video frame) and the selected image.
-  window.__debugImageRects = () => graphicBoxes.filter((g) => g.type !== 'shape').map(({ id, box }) => {
+  window.__debugImageRects = () => graphicBoxes.filter((g) => g.type === 'image').map(({ id, box }) => {
     const s = box.cssPxScale || 1;
     return { id, centerX: box.centerX / s, centerY: box.centerY / s, width: box.width / s, height: box.height / s, rotationDeg: box.rotationDeg };
   });
@@ -3042,6 +3049,15 @@ export function initCanvasTransform() {
     // type (see topmostHitAt).
     const top = topmostHitAt(e.clientX, e.clientY);
     if (top && (top.type === 'image' || top.type === 'shape')) { pressGraphic(e, top.type, top.hit); return; }
+    // A list's card tapped on the video (V2.9.5): that card selected — its
+    // look opens in the List panel; everything else let go.
+    if (top && top.type === 'list') {
+      deselectVideoTarget();
+      if (selectedGraphicId) clearGraphicSelection();
+      updateState({ selectedTextElementId: null, selectedCaptionEventId: null, selectedAudioClipId: null, selectedImageLayerId: null, selectedShapeLayerId: null, selectedObjectEffectId: null }, { recordHistory: false });
+      useListSelectionStore.getState().select(top.listId, [top.itemId]);
+      return;
+    }
 
     const textHit = top && top.type === 'text' ? top.hit : null;
     if (textHit) {

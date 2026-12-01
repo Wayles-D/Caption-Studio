@@ -35,6 +35,7 @@ import { Popover, PopoverTrigger, PopoverContent } from './ui/popover.jsx';
 import { usePlayheadTime } from '../lib/usePlayheadTime.js';
 import { listAtTime, hasListKeyframes, cardAtTime, hasCardKeyframes } from '../../shared/listCards.js';
 import { LayerOrderControls } from './LayerControls.jsx';
+import { useListSelectionStore } from '../store/listSelectionStore.js';
 
 const subscribeWords = (cb) => subscribe('words', cb);
 const getWords = () => appState.words;
@@ -66,16 +67,35 @@ function Field({ label, children }) {
   return <div className="flex flex-col gap-1.5"><span className={GROUP_LABEL}>{label}</span>{children}</div>;
 }
 
-/** A slider that saves when let go (one Undo per drag), showing its value as it moves. */
-function Range({ id, label, value, min, max, step = 1, format = (v) => v, onCommit }) {
-  const [draft, setDraft] = useState(null);
-  const shown = draft ?? value;
-  const commit = () => { if (draft != null && draft !== value) onCommit(draft); setDraft(null); };
+/**
+ * A slider that changes the cards LIVE as it moves (V2.9.5 — it used to wait
+ * until let go, so you could not see what you were choosing). One Undo per
+ * drag: the lists as they were when the drag began are put back (no history)
+ * and the final value recorded once — the pattern every other panel's
+ * sliders use. The keyboard (arrows) records each step.
+ */
+function Range({ id, label, value, min, max, step = 1, format = (v) => v, onLive }) {
+  const startRef = useRef(null);
+  const lastRef = useRef(null);
+  const finish = () => {
+    const start = startRef.current;
+    startRef.current = null;
+    if (!start || lastRef.current == null) return;
+    listApi.restoreListsSnapshot(start);
+    onLive(lastRef.current, { recordHistory: true });
+    lastRef.current = null;
+  };
   return (
     <div className="flex flex-col gap-1">
-      <div className="flex justify-between text-[12px]"><label htmlFor={id} className="text-[var(--text-secondary)]">{label}</label><span className="text-[var(--text-primary)] tabular-nums">{format(shown)}</span></div>
-      <input id={id} type="range" min={min} max={max} step={step} value={shown}
-        onChange={(e) => setDraft(Number(e.target.value))} onPointerUp={commit} onKeyUp={commit} onBlur={commit}
+      <div className="flex justify-between text-[12px]"><label htmlFor={id} className="text-[var(--text-secondary)]">{label}</label><span className="text-[var(--text-primary)] tabular-nums">{format(value)}</span></div>
+      <input id={id} type="range" min={min} max={max} step={step} value={value}
+        onPointerDown={() => { startRef.current = listApi.listsSnapshot(); lastRef.current = null; }}
+        onPointerUp={finish} onPointerCancel={finish}
+        onChange={(e) => {
+          const v = Number(e.target.value);
+          if (startRef.current) lastRef.current = v;
+          onLive(v, { recordHistory: !startRef.current });
+        }}
         className="w-full accent-[var(--accent-color)]" />
     </div>
   );
@@ -130,31 +150,49 @@ function TitleField({ listId, item, index }) {
  * change it — e.g. a card already said turns red while the next one glows.
  * Shown as it is at the playhead while it animates.
  */
-function CardLook({ list, item, index }) {
+function CardLook({ list, items, index }) {
+  const item = items[0];
+  const ids = items.map((it) => it.id);
+  const many = items.length > 1;
   const [openField, setOpenField] = useState(null);
-  const animated = hasCardKeyframes(item);
+  const animated = items.some(hasCardKeyframes);
   const playhead = usePlayheadTime(animated);
   const shown = cardAtTime(list, item, playhead);
-  const set = (patch, o) => listApi.updateListItem(list.id, item.id, patch, o);
+  // The same change on every card in hand (one card, or the selected ones) — one Undo.
+  const set = (patch, o) => listApi.updateListItems(list.id, ids, patch, o);
+  const shapeNow = item.shape || list.shape;
   const colourRow = (id, label, value, field) => (
     <ColorRow id={id} label={label} value={value} openField={openField} setOpenField={setOpenField} apply={(hex, o) => set({ [field]: hex }, o)} />
   );
   return (
     <div className="flex flex-col gap-2.5 pt-2 border-t border-[var(--border-subtle)]" data-card-look={index}>
+      {/* Its own shape (V2.9.5): a hexagon among circles, if you like. */}
+      <div className="flex flex-col gap-1.5">
+        <span className={GROUP_LABEL}>Shape</span>
+        <div className="grid grid-cols-6 gap-1.5" role="radiogroup" aria-label={many ? 'Shape of the selected cards' : `Card ${index + 1} shape`}>
+          {CARD_SHAPES.map((k) => (
+            <button key={k} type="button" role="radio" aria-checked={shapeNow === k} title={SHAPE_LABELS[k]} data-card-shape={k} onClick={() => set({ shape: k })}
+              className={`h-8 rounded-[var(--radius-sm)] border grid place-items-center cursor-pointer ${shapeNow === k ? 'border-[var(--accent-color)] text-[var(--text-primary)] bg-[var(--bg-card-hover)]' : 'border-[var(--border-color)] text-[var(--text-secondary)] hover:text-[var(--text-primary)]'}`}>
+              <ShapeGlyph kind={k} size={15} />
+            </button>
+          ))}
+        </div>
+      </div>
       {colourRow(`card-${index}-colour`, 'Card colour', shown.cardColour || list.cardColour, 'cardColour')}
       {colourRow(`card-${index}-text-colour`, 'Text colour', shown.textColour || list.textColour, 'textColour')}
-      <Range id={`card-${index}-dx`} label="Move across" value={shown.dx} min={-50} max={50} step={0.5} format={(v) => `${Math.round(v)}%`} onCommit={(v) => set({ dx: v })} />
-      <Range id={`card-${index}-dy`} label="Move up and down" value={shown.dy} min={-50} max={50} step={0.5} format={(v) => `${Math.round(v)}%`} onCommit={(v) => set({ dy: v })} />
-      <Range id={`card-${index}-scale`} label="Size" value={shown.scale} min={0.2} max={3} step={0.05} format={(v) => `${Math.round(v * 100)}%`} onCommit={(v) => set({ scale: v })} />
-      <Range id={`card-${index}-rotation`} label="Turn" value={shown.rotation} min={-180} max={180} format={(v) => `${Math.round(v)}°`} onCommit={(v) => set({ rotation: v })} />
-      <Range id={`card-${index}-opacity`} label="Opacity" value={shown.opacity} min={0} max={100} format={(v) => `${Math.round(v)}%`} onCommit={(v) => set({ opacity: v })} />
+      <Range id={`card-${index}-dx`} label="Move across" value={shown.dx} min={-50} max={50} step={0.5} format={(v) => `${Math.round(v)}%`} onLive={(v, o) => set({ dx: v }, o)} />
+      <Range id={`card-${index}-dy`} label="Move up and down" value={shown.dy} min={-50} max={50} step={0.5} format={(v) => `${Math.round(v)}%`} onLive={(v, o) => set({ dy: v }, o)} />
+      <Range id={`card-${index}-scale`} label="Size" value={shown.scale} min={0.2} max={3} step={0.05} format={(v) => `${Math.round(v * 100)}%`} onLive={(v, o) => set({ scale: v }, o)} />
+      <Range id={`card-${index}-rotation`} label="Turn" value={shown.rotation} min={-180} max={180} format={(v) => `${Math.round(v)}°`} onLive={(v, o) => set({ rotation: v }, o)} />
+      <Range id={`card-${index}-opacity`} label="Opacity" value={shown.opacity} min={0} max={100} format={(v) => `${Math.round(v)}%`} onLive={(v, o) => set({ opacity: v }, o)} />
       <span className="text-[12px] text-[var(--text-secondary)]" id={`card-${index}-animation`}>
-        {animated ? `Animated · ${item.keyframes.length} keyframe${item.keyframes.length === 1 ? '' : 's'}` : 'Not animated — ◆ to start'}
+        {many ? (animated ? 'Some of these cards are animated' : 'Not animated — ◆ to start')
+          : animated ? `Animated · ${item.keyframes.length} keyframe${item.keyframes.length === 1 ? '' : 's'}` : 'Not animated — ◆ to start'}
       </span>
       <div className="flex flex-wrap gap-1.5">
-        <button type="button" className={`${CHIP} whitespace-nowrap`} data-card-keyframe={index} onClick={() => listApi.keyframeCardAtPlayhead(list.id, item.id)}>◆ Keyframe this card</button>
-        {animated && <button type="button" className={`${CHIP} whitespace-nowrap`} data-card-keyframes-clear={index} onClick={() => listApi.clearCardKeyframes(list.id, item.id)}>Stop animating</button>}
-        <button type="button" className={`${CHIP} whitespace-nowrap`} data-card-reset={index} onClick={() => listApi.resetCardLook(list.id, item.id)}>Back to the list's look</button>
+        <button type="button" className={`${CHIP} whitespace-nowrap`} data-card-keyframe={index} onClick={() => listApi.keyframeCardsAtPlayhead(list.id, ids)}>{many ? '◆ Keyframe these cards' : '◆ Keyframe this card'}</button>
+        {animated && <button type="button" className={`${CHIP} whitespace-nowrap`} data-card-keyframes-clear={index} onClick={() => listApi.clearCardsKeyframes(list.id, ids)}>Stop animating</button>}
+        <button type="button" className={`${CHIP} whitespace-nowrap`} data-card-reset={index} onClick={() => listApi.resetCardsLook(list.id, ids)}>Back to the list's look</button>
       </div>
     </div>
   );
@@ -162,6 +200,14 @@ function CardLook({ list, item, index }) {
 
 function CardRow({ list, item, index }) {
   const [lookOpen, setLookOpen] = useState(false);
+  const picked = useListSelectionStore((s) => s.listId === list.id && s.itemIds.includes(item.id));
+  const onlyThis = useListSelectionStore((s) => s.listId === list.id && s.itemIds.length === 1 && s.itemIds[0] === item.id);
+  const rowRef = useRef(null);
+  // Picked on its own — its mark on the timeline, or the card itself on the
+  // video: its look opens and the panel brings it into view.
+  const [openedFor, setOpenedFor] = useState(false);
+  if (onlyThis && !openedFor) { setOpenedFor(true); setLookOpen(true); }
+  if (!onlyThis && openedFor) setOpenedFor(false);
   const fileRef = useRef(null);
   const [busy, setBusy] = useState(false);
   const [problem, setProblem] = useState(null);
@@ -173,9 +219,12 @@ function CardRow({ list, item, index }) {
     setBusy(false);
   };
   return (
-    <div className="flex flex-col gap-2 p-2.5 rounded-[var(--radius-sm)] border border-[var(--border-color)]" data-list-item={index}>
+    <div ref={(el) => { rowRef.current = el; if (el && onlyThis) el.scrollIntoView({ block: 'nearest', behavior: 'smooth' }); }}
+      className={`flex flex-col gap-2 p-2.5 rounded-[var(--radius-sm)] border ${picked ? 'border-[var(--accent-color)]' : 'border-[var(--border-color)]'}`} data-list-item={index}>
       <div className="flex items-center gap-2">
-        <span className="h-8 w-6 grid place-items-center text-[12px] font-bold text-[var(--text-secondary)]">{index + 1}</span>
+        <input type="checkbox" checked={picked} onChange={() => useListSelectionStore.getState().toggleItem(list.id, item.id)}
+          aria-label={`Select card ${index + 1}`} data-card-select={index} className="h-4 w-4 shrink-0 accent-[var(--accent-color)] cursor-pointer" />
+        <span className="h-8 w-4 grid place-items-center text-[12px] font-bold text-[var(--text-secondary)]">{index + 1}</span>
         <TitleField listId={list.id} item={item} index={index} />
       </div>
       <div className="flex flex-wrap items-center gap-1.5">
@@ -209,7 +258,7 @@ function CardRow({ list, item, index }) {
       <button type="button" className={`${CHIP} self-start`} data-card-look-toggle={index} aria-expanded={lookOpen} onClick={() => setLookOpen((o) => !o)}>
         {lookOpen ? 'Hide look & animation' : 'Look & animate'}{hasCardKeyframes(item) ? ' ◆' : ''}
       </button>
-      {lookOpen && <CardLook list={list} item={item} index={index} />}
+      {lookOpen && <CardLook list={list} items={[item]} index={index} />}
     </div>
   );
 }
@@ -245,7 +294,9 @@ function FoundLists({ onAdded }) {
 
 export function ListPanel() {
   const lists = normalizeListList(useShapeLayerStore((s) => s.lists));
-  const [selectedId, setSelectedId] = useState(null);
+  const selectedId = useListSelectionStore((s) => s.listId);
+  const pickedIds = useListSelectionStore((s) => s.itemIds);
+  const setSelectedId = (id) => useListSelectionStore.getState().select(id, []);
   const [asking, setAsking] = useState(false);
   const [openField, setOpenField] = useState(null);
   // A colour from the picker: shown live while dragging, saved (one Undo) when the picker closes.
@@ -258,7 +309,7 @@ export function ListPanel() {
   const animated = hasListKeyframes(list);
   const playhead = usePlayheadTime(animated);
   const shownLayout = list ? listAtTime(list, playhead).layout : null;
-  const set = (patch) => listApi.updateList(list.id, patch);
+  const set = (patch, o) => listApi.updateList(list.id, patch, o);
   const pct = (v) => `${Math.round(v)}%`;
 
   return (
@@ -296,7 +347,7 @@ export function ListPanel() {
               </div>
             </Field>
             {ROUNDABLE_KINDS.includes(list.shape) && (
-              <Range id="list-corners" label="Corners" value={list.cornerRadius} min={0} max={50} format={(v) => (v === 0 ? 'Sharp' : `${v}%`)} onCommit={(v) => set({ cornerRadius: v })} />
+              <Range id="list-corners" label="Corners" value={list.cornerRadius} min={0} max={50} format={(v) => (v === 0 ? 'Sharp' : `${v}%`)} onLive={(v, o) => set({ cornerRadius: v }, o)} />
             )}
             {/* The text follows the card (light on dark) until you pick your own. */}
             {colour('list-card-colour', 'Card colour', list.cardColour, (hex) => ({ cardColour: hex, ...(list.textColour === textColourFor(list.cardColour) ? { textColour: textColourFor(hex) } : {}) }))}
@@ -311,19 +362,19 @@ export function ListPanel() {
             <span className={SECTION_TITLE}>Layout</span>
             <Radios name="list-arrangement" value={list.layout.arrangement} options={LIST_ARRANGEMENTS} onChange={(arrangement) => set({ layout: { arrangement } })} />
             {list.layout.arrangement === 'grid' && (
-              <Range id="list-columns" label="Columns" value={list.layout.columns} min={1} max={Math.max(2, list.count)} onCommit={(v) => set({ layout: { columns: v } })} />
+              <Range id="list-columns" label="Columns" value={list.layout.columns} min={1} max={Math.max(2, list.count)} onLive={(v, o) => set({ layout: { columns: v } }, o)} />
             )}
             <div className="flex items-center justify-between gap-2">
               <span className="text-[12px] text-[var(--text-secondary)]">Size</span>
               <button type="button" className={BTN} id="list-size-auto" aria-pressed={list.layout.size == null} onClick={() => set({ layout: { size: null } })}>{list.layout.size == null ? 'Fitted' : 'Fit again'}</button>
             </div>
-            <Range id="list-size" label="Card width" value={list.layout.size ?? 24} min={6} max={90} format={pct} onCommit={(v) => set({ layout: { size: v } })} />
-            <Range id="list-ratio" label="Proportions" value={list.layout.ratio} min={0.4} max={2} step={0.05} format={(v) => (v < 0.9 ? 'Wide' : v > 1.1 ? 'Tall' : 'Square')} onCommit={(v) => set({ layout: { ratio: v } })} />
-            <Range id="list-gap" label="Gap" value={list.layout.gap} min={0} max={15} step={0.5} format={pct} onCommit={(v) => set({ layout: { gap: v } })} />
+            <Range id="list-size" label="Card width" value={list.layout.size ?? 24} min={6} max={90} format={pct} onLive={(v, o) => set({ layout: { size: v } }, o)} />
+            <Range id="list-ratio" label="Proportions" value={list.layout.ratio} min={0.4} max={2} step={0.05} format={(v) => (v < 0.9 ? 'Wide' : v > 1.1 ? 'Tall' : 'Square')} onLive={(v, o) => set({ layout: { ratio: v } }, o)} />
+            <Range id="list-gap" label="Gap" value={list.layout.gap} min={0} max={15} step={0.5} format={pct} onLive={(v, o) => set({ layout: { gap: v } }, o)} />
             <Field label="Align"><Radios name="list-align" value={list.layout.align} options={LIST_ALIGNS} onChange={(align) => set({ layout: { align } })} columns={3} /></Field>
-            <Range id="list-x" label="Across" value={shownLayout.x} min={0} max={100} format={pct} onCommit={(v) => set({ layout: { x: v } })} />
-            <Range id="list-y" label="Up and down" value={shownLayout.y} min={0} max={100} format={pct} onCommit={(v) => set({ layout: { y: v } })} />
-            <Range id="list-scale" label="Size" value={shownLayout.scale} min={0.2} max={3} step={0.05} format={(v) => `${Math.round(v * 100)}%`} onCommit={(v) => set({ layout: { scale: v } })} />
+            <Range id="list-x" label="Across" value={shownLayout.x} min={0} max={100} format={pct} onLive={(v, o) => set({ layout: { x: v } }, o)} />
+            <Range id="list-y" label="Up and down" value={shownLayout.y} min={0} max={100} format={pct} onLive={(v, o) => set({ layout: { y: v } }, o)} />
+            <Range id="list-scale" label="Size" value={shownLayout.scale} min={0.2} max={3} step={0.05} format={(v) => `${Math.round(v * 100)}%`} onLive={(v, o) => set({ layout: { scale: v } }, o)} />
             {/* KEYFRAMES (V2.9.1): the set glides and grows as the list goes on. */}
             <div className="flex flex-col gap-2 pt-1">
               <span className="text-[12px] text-[var(--text-secondary)]" id="list-animation-state">
@@ -347,9 +398,9 @@ export function ListPanel() {
             )}
             <Field label="Already said"><Radios name="list-done" value={list.states.done} options={DONE_LOOKS} onChange={(done) => set({ states: { done } })} columns={3} /></Field>
             {list.states.done === 'leave' && (
-              <Range id="list-done-after" label="Each leaves after" value={list.states.doneAfter} min={0.5} max={15} step={0.5} format={(v) => `${v}s`} onCommit={(v) => set({ states: { doneAfter: v } })} />
+              <Range id="list-done-after" label="Each leaves after" value={list.states.doneAfter} min={0.5} max={15} step={0.5} format={(v) => `${v}s`} onLive={(v, o) => set({ states: { doneAfter: v } }, o)} />
             )}
-            <Range id="list-hold" label="Stays after the last" value={list.hold} min={0.5} max={15} step={0.5} format={(v) => `${v}s`} onCommit={(v) => set({ hold: v })} />
+            <Range id="list-hold" label="Stays after the last" value={list.hold} min={0.5} max={15} step={0.5} format={(v) => `${v}s`} onLive={(v, o) => set({ hold: v }, o)} />
           </div>
 
           <div className={CARD} id="list-sounds">
@@ -366,7 +417,7 @@ export function ListPanel() {
                 <Radios name="list-connector-style" value={list.connectors.style} options={CONNECTOR_STYLES} onChange={(style) => set({ connectors: { style } })} columns={3} />
                 <Radios name="list-connector-place" value={list.connectors.place} options={[{ id: 'behind', label: 'Behind the cards' }, { id: 'front', label: 'In front' }]} onChange={(place) => set({ connectors: { place } })} columns={2} />
                 <Switch id="list-connector-arrows" label="Arrows" checked={list.connectors.arrows} onChange={(arrows) => set({ connectors: { arrows } })} />
-                <Range id="list-connector-width" label="Thickness" value={list.connectors.width} min={1} max={12} onCommit={(width) => set({ connectors: { width } })} />
+                <Range id="list-connector-width" label="Thickness" value={list.connectors.width} min={1} max={12} onLive={(width, o) => set({ connectors: { width } }, o)} />
                 {colour('list-connector-colour', 'Line colour', list.connectors.colour, (c) => ({ connectors: { colour: c } }))}
               </>
             )}
@@ -375,6 +426,21 @@ export function ListPanel() {
           <div className={CARD} id="list-items">
             <span className={SECTION_TITLE}>Each card</span>
             <p className={HINT}>Titles are filled in for you — change any. A card fills in when it is said; “Not said” keeps it waiting.</p>
+            {(() => {
+              // SEVERAL CARDS AT ONCE (V2.9.5): tick them, then change their shape,
+              // colours, size, turn, opacity or animation together.
+              const chosen = list.items.filter((it) => selectedId === list.id && pickedIds.includes(it.id));
+              if (chosen.length < 2) return null;
+              return (
+                <div className="flex flex-col gap-2 p-2.5 rounded-[var(--radius-sm)] border border-[var(--accent-color)]" id="list-selected-cards">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-[12.5px] font-semibold text-[var(--text-primary)]">{chosen.length} cards selected</span>
+                    <button type="button" className={CHIP} id="list-selected-clear" onClick={() => useListSelectionStore.getState().select(list.id, [])}>Clear</button>
+                  </div>
+                  <CardLook list={list} items={chosen} index="selected" />
+                </div>
+              );
+            })()}
             {list.items.map((item, i) => <CardRow key={item.id} list={list} item={item} index={i} />)}
             <button type="button" id="list-remove" className={BTN} onClick={() => setAsking(true)}>Remove list</button>
           </div>

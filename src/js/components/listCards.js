@@ -122,6 +122,11 @@ export function updateList(id, patch, { recordHistory = true } = {}) {
   return getList(id);
 }
 
+/** The lists and their sounds as they are — taken when a slider drag begins (V2.9.5). */
+export const listsSnapshot = () => ({ lists: appState.lists, soundEvents: appState.soundEvents });
+/** Back to that snapshot, with no Undo step of its own: the drag's single step comes after. */
+export const restoreListsSnapshot = (snap) => updateState({ lists: snap.lists, soundEvents: snap.soundEvents }, { recordHistory: false });
+
 /** ◆ — a keyframe at the playhead holding where the set is and how big (V2.9.1). */
 export function keyframeListAtPlayhead(id) {
   const list = getList(id);
@@ -131,31 +136,38 @@ export function keyframeListAtPlayhead(id) {
 /** No more animation: back to its resting place and size. */
 export const clearListKeyframes = (id) => updateList(id, { keyframes: [] });
 
-export function updateListItem(id, itemId, patch, options) {
+/**
+ * Changes SEVERAL cards at once (V2.9.5) — the same patch on each, in one
+ * write, so one Undo. A card with its own keyframes (V2.9.4) takes a change
+ * to its look as a keyframe at the playhead.
+ */
+export function updateListItems(id, itemIds, patch, options) {
   const list = getList(id);
   if (!list) return null;
-  // A card with its own keyframes (V2.9.4): a change to its look becomes a keyframe at the playhead.
+  const ids = new Set(itemIds);
   const t = getTimelineTime();
-  return updateList(id, { items: list.items.map((it) => (it.id !== itemId ? it : 'keyframes' in patch ? { ...it, ...patch } : routeCardEdit(list, it, { ...it, ...patch }, t))) }, options);
+  return updateList(id, { items: list.items.map((it) => (!ids.has(it.id) ? it : 'keyframes' in patch ? { ...it, ...patch } : routeCardEdit(list, it, { ...it, ...patch }, t))) }, options);
 }
 
-/** ◆ on one card (V2.9.4): a keyframe at the playhead holding how it looks now. */
-export function keyframeCardAtPlayhead(id, itemId) {
+export const updateListItem = (id, itemId, patch, options) => updateListItems(id, [itemId], patch, options);
+
+/** ◆ on these cards: each one a keyframe at the playhead holding how it looks now. One Undo. */
+export function keyframeCardsAtPlayhead(id, itemIds) {
   const list = getList(id);
-  const item = list?.items.find((it) => it.id === itemId);
-  if (item) updateListItem(id, itemId, { keyframes: keyframeCardNow(list, item, getTimelineTime()) });
+  if (!list) return;
+  const ids = new Set(itemIds);
+  const t = getTimelineTime();
+  updateList(id, { items: list.items.map((it) => (ids.has(it.id) ? { ...it, keyframes: keyframeCardNow(list, it, t) } : it)) });
 }
+export const keyframeCardAtPlayhead = (id, itemId) => keyframeCardsAtPlayhead(id, [itemId]);
 
-/** That card stops animating: back to its own resting look. */
-export const clearCardKeyframes = (id, itemId) => updateListItem(id, itemId, { keyframes: [] });
+/** These cards stop animating: back to their own resting look. */
+export const clearCardsKeyframes = (id, itemIds) => updateListItems(id, itemIds, { keyframes: [] });
+export const clearCardKeyframes = (id, itemId) => clearCardsKeyframes(id, [itemId]);
 
-/** That card back to the list's look (its own colours, size, turn and opacity dropped). */
-export function resetCardLook(id, itemId) {
-  const list = getList(id);
-  const item = list?.items.find((it) => it.id === itemId);
-  if (!item) return;
-  updateListItem(id, itemId, { cardColour: undefined, textColour: undefined, scale: 1, rotation: 0, opacity: 100, dx: 0, dy: 0, keyframes: [] });
-}
+/** These cards back to the list's look — their own colours, shape, size, turn, opacity and animation dropped. */
+export const resetCardsLook = (id, itemIds) => updateListItems(id, itemIds, { cardColour: undefined, textColour: undefined, shape: undefined, scale: 1, rotation: 0, opacity: 100, dx: 0, dy: 0, keyframes: [] });
+export const resetCardLook = (id, itemId) => resetCardsLook(id, [itemId]);
 
 /** How many cards: more are added unsaid (waiting); fewer drop from the end. */
 export function setListCount(id, count) {

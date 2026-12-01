@@ -463,10 +463,22 @@ function syncTextElementsCanvas(currentTime, baseStyleParams) {
         graphicBoxes.push(paintShapeLayer(prepped.ctx, item, currentTime, prepped));
       } else if (type === 'list') {
         // A list of cards (V2.8.6) draws itself, as the exporter draws it.
-        drawListLayer(prepped.ctx, item, {
+        const cards = drawListLayer(prepped.ctx, item, {
           canvasWidth: prepped.targetW, canvasHeight: prepped.targetH, time: currentTime,
           createOffscreenCanvas: makeOffscreenCanvas, getPicture: getImagePicture
         });
+        // Its cards, so one can be tapped on the video (V2.9.5).
+        if (cards) {
+          const s = prepped.targetW / prepped.cssPixelWidth;
+          graphicBoxes.push({
+            id: item.id,
+            type: 'list',
+            cards: cards.filter((c) => c.onScreen).map((c) => ({
+              itemId: c.itemId,
+              box: { x: c.cx - (c.w * c.scale) / 2, y: c.cy - (c.h * c.scale) / 2, width: c.w * c.scale, height: c.h * c.scale, centerX: c.cx, centerY: c.cy, rotationDeg: c.rotation || 0, cssPxScale: s }
+            }))
+          });
+        }
       }
     });
     canvas.classList.add('active');
