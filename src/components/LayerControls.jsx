@@ -87,8 +87,11 @@ function BehindSubjectControl({ id, idPrefix }) {
   const selection = tamSeg.followableSelection();
   const current = relation && relation.mode === 'behind' ? relation.trackKey : '';
   const span = layerStack.getLayerStack().find((e) => e.id === id)?.item;
-  const spanText = span && Number.isFinite(span.start) && Number.isFinite(span.end)
-    ? `${span.start.toFixed(1)}s – ${span.end.toFixed(1)}s`
+  // A list of cards (V2.9.4) keeps its times on its timeline (announcement → end).
+  const spanStart = span?.t ? span.t.announce : span?.start;
+  const spanEnd = span?.t ? span.t.end : span?.end;
+  const spanText = Number.isFinite(spanStart) && Number.isFinite(spanEnd)
+    ? `${spanStart.toFixed(1)}s – ${spanEnd.toFixed(1)}s`
     : '';
   const myJob = job?.layerId === id ? job : null;
   const myProblem = problem?.layerId === id ? problem.message : null;

@@ -179,6 +179,15 @@ console.log('\n[Test 4] Reading a mask at any time: follows the track, morphs be
   assert.strictEqual(getMaskAtTime(reader, boxAt, 2.3), null, 'after the track: nothing');
   // Where the track is unsure, so is the mask.
   assert.ok(getMaskAtTime(reader, boxAt, 1.0).confidence < getMaskAtTime(reader, boxAt, 0.6).confidence);
+  // A MATTED record (V2.9.3): its fine, soft edges (hair, see-through strands)
+  // are CROSS-FADED between keyframes — a morph would cut them hard again.
+  const softEdge = (m) => m.map((v) => (v === 255 ? 255 : v ? 128 : 0)); // a soft band where a strand is half there
+  const matted = buildSegmentation({ track: t, trackKey: 'km', config: { step: 0.4, matte: { model: 'vitmatte-small', tamGrid: { width: 20, height: 48 } } }, grid, keyframes: kfs });
+  const mReader = createMaskReader(matted, masks.map((m) => encodeRLE(Uint8Array.from(softEdge(Array.from(m))))));
+  const mMid = getMaskAtTime(mReader, boxAt, 0.2);
+  const SA = softEdge(Array.from(A)); const SB = softEdge(Array.from(B));
+  assert.ok(Array.from(mMid.alpha).every((v, i) => Math.abs(v - Math.round(SA[i] * 0.5 + SB[i] * 0.5)) <= 1), 'matted: half way, each pixel half of each keyframe');
+  assert.deepStrictEqual(Array.from(getMaskAtTime(mReader, boxAt, 0.4).alpha), SB, 'matted: at a keyframe, that keyframe exactly');
   // Rasterized onto a frame: inside the box, nothing far away.
   const cov = rasterizeMask(m0, 320, 180);
   const b = boxAt(0.4).box;

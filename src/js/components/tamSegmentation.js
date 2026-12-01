@@ -59,6 +59,37 @@ const STD = [0.229, 0.224, 0.225];
 const MIN_OBJECT_SCORE = 0;
 /** Frames per second followed. Six is ample for occlusion (the reader morphs between frames) and keeps a 5s effect around a minute on weak graphics. */
 export const FOLLOW_FPS = 6;
+
+/**
+ * THE FINE EDGE (V2.9.3) — every followed frame is also MATTED (ViTMatte, in
+ * the same worker): the frame itself, at up to MATTE_SCALE times EdgeTAM's
+ * grid (never past the video's own pixels), worked out in a band round the
+ * outline — hair, ears and fingers kept, no halo. The record stores that fine
+ * alpha (its grid is the fine one) and says so (config.matte), so the reader
+ * cross-fades between frames instead of morphing a hard outline.
+ */
+const MATTE_MODEL_URL = '/models/vitmatte/vitmatte-small.onnx';
+const MATTE_SCALE = 3;
+
+/** The fine grid for a span: EdgeTAM's grid scaled up to the video's own detail around the object. */
+function matteGridFor(grid, box, margin, video) {
+  const nativeLong = Math.max(box.width * (1 + 2 * margin) * (video.videoWidth || 0), box.height * (1 + 2 * margin) * (video.videoHeight || 0));
+  const k = Math.max(1, Math.min(MATTE_SCALE, nativeLong / Math.max(grid.width, grid.height)));
+  return { width: Math.round(grid.width * k), height: Math.round(grid.height * k) };
+}
+
+/** The frame inside a mask's frame rect (its box widened by `margin`), drawn at the fine grid's size. */
+function cropPixels(video, box, margin, size, canvas) {
+  canvas.width = size.width;
+  canvas.height = size.height;
+  const ctx = canvas.getContext('2d', { willReadFrequently: true });
+  const W = video.videoWidth; const H = video.videoHeight;
+  const fx = (box.x - margin * box.width) * W; const fy = (box.y - margin * box.height) * H;
+  const fw = box.width * (1 + 2 * margin) * W; const fh = box.height * (1 + 2 * margin) * H;
+  ctx.clearRect(0, 0, size.width, size.height);
+  ctx.drawImage(video, fx, fy, fw, fh, 0, 0, size.width, size.height);
+  return ctx.getImageData(0, 0, size.width, size.height).data;
+}
 /** A run of "not seen" frames this short, next to seen ones, is the model losing its nerve — not the person leaving. It keeps the nearest good mask. */
 export const HOLD_GAP_SECONDS = 0.8;
 /** Coverage slack: a layer edge this close to the processed span needs no more frames. */
@@ -241,8 +272,9 @@ function exclusive(job) {
  * The model's memory has no sense of direction, so a reversed feed propagates
  * just as well — the box can be drawn at any moment, not only the first.
  */
-async function runSpan(video, { box, point = null, start, end, boxTime, fps, grid, margin, onFrame }) {
+async function runSpan(video, { box, point = null, start, end, boxTime, fps, grid, margin, matteGrid = null, onFrame }) {
   const scratch = document.createElement('canvas');
+  const matteCanvas = matteGrid ? document.createElement('canvas') : null;
   scratch.width = INPUT;
   scratch.height = INPUT;
   const clampEnd = Math.min(end, video.duration);
@@ -287,6 +319,15 @@ async function runSpan(video, { box, point = null, start, end, boxTime, fps, gri
       const seen = reply.box && reply.score > MIN_OBJECT_SCORE;
       const confidence = seen ? Math.max(0, Math.min(1, reply.iou)) : 0;
       if (seen) lastBox = reply.box;
+      // The fine edge, on the frame's own pixels round where it was found.
+      let mask = seen ? reply.alpha : null;
+      if (seen && matteGrid) {
+        const rgba = cropPixels(video, reply.box, margin, matteGrid, matteCanvas);
+        const matted = await ask({ op: 'matte', url: MATTE_MODEL_URL, rgba, width: matteGrid.width, height: matteGrid.height, coarse: reply.alpha, coarseWidth: grid.width, coarseHeight: grid.height }, [rgba.buffer]);
+        mask = matted.alpha;
+        perFrame = (performance.now() - frameStart) / 1000;
+      }
+      const stored = matteGrid || grid;
       rows.set(time, {
         keyframe: {
           time,
@@ -295,7 +336,7 @@ async function runSpan(video, { box, point = null, start, end, boxTime, fps, gri
           state: seen ? 'tracked' : 'uncertain',
           ...(seen ? {} : { hidden: true })
         },
-        mask: seen ? reply.alpha : new Uint8Array(grid.width * grid.height),
+        mask: seen ? mask : new Uint8Array(stored.width * stored.height),
         // The track's box IS the mask's own bounds — the silhouette's
         // account of where it is; the whole reason there is no tracker.
         sample: { time, box: { ...lastBox }, confidence: seen ? confidence : 0.1, state: seen ? 'tracked' : 'uncertain' }
@@ -350,7 +391,7 @@ export function holdShortGaps(ordered, maxGap = HOLD_GAP_SECONDS) {
 }
 
 /** Stores rows as a track + segmentation every consumer reads. */
-async function storeRows(rows, { detection, cacheKey, grid, segConfig, fps, t0 }) {
+async function storeRows(rows, { detection, cacheKey, grid, segConfig, fps, t0, matte = null }) {
   const ordered = holdShortGaps([...rows.keys()].sort((a, b) => a - b).map((t) => rows.get(t)));
   const samples = ordered.map((r) => r.sample);
   if (samples.filter((s) => s.state === 'tracked').length < 2) return null;
@@ -367,7 +408,7 @@ async function storeRows(rows, { detection, cacheKey, grid, segConfig, fps, t0 }
     trackKey,
     // The lookup's own config, so the record is findable; the truth about
     // this engine rides alongside, outside the key (see the header).
-    config: { ...segConfig, engine: 'edgetam', engineFps: fps },
+    config: { ...segConfig, engine: 'edgetam', engineFps: fps, ...(matte ? { matte } : {}) },
     grid,
     keyframes: ordered.map((r) => r.keyframe)
   });
@@ -413,10 +454,11 @@ export function tamSegmentSpan({ box, point = null, alternatives = [], start, en
     // mask does not.
     const chosen = point ? await pickUnderPoint(video, { box, label }, alternatives, point, at, segConfig.margin) : { box, label };
     const grid = gridFor(chosen.box, source.width, source.height, segConfig.gridLongSide);
-    const rows = await runSpan(video, { box: chosen.box, point, start, end, boxTime: at, fps, grid, margin: segConfig.margin, onFrame: onProgress });
+    const matteGrid = matteGridFor(grid, chosen.box, segConfig.margin, video);
+    const rows = await runSpan(video, { box: chosen.box, point, start, end, boxTime: at, fps, grid, margin: segConfig.margin, matteGrid, onFrame: onProgress });
     if (!rows) return null;
     const detection = { id: `tam_${Date.now().toString(36)}`, class: MANUAL_CLASS, label: chosen.label, time: at };
-    return storeRows(rows, { detection, cacheKey, grid, segConfig, fps, t0 });
+    return storeRows(rows, { detection, cacheKey, grid: matteGrid, segConfig, fps, t0, matte: { model: 'vitmatte-small', tamGrid: grid } });
   });
 }
 
@@ -504,7 +546,10 @@ export function extendFollow(trackKey, start, end, { onProgress = null } = {}) {
         start: leg.from,
         end: leg.to,
         fps,
-        grid: record.grid,
+        // A matted follow (V2.9.3) grows matted: EdgeTAM on its own grid, the
+        // fine edge on the stored one. An older follow grows as it was made.
+        grid: record.config.matte?.tamGrid || record.grid,
+        matteGrid: record.config.matte ? record.grid : null,
         margin: segConfig.margin,
         onFrame: ({ done, secondsLeft }) => onProgress?.({ done: doneBefore + done, total: frames, secondsLeft })
       });
@@ -515,7 +560,7 @@ export function extendFollow(trackKey, start, end, { onProgress = null } = {}) {
       doneBefore += rows.size;
     }
     const detection = { id: track.sourceObjectId, class: track.class, label: track.label, time: track.startTime };
-    return storeRows(merged, { detection, cacheKey: track.source?.detectionCacheKey || getCacheKey(), grid: record.grid, segConfig, fps, t0 });
+    return storeRows(merged, { detection, cacheKey: track.source?.detectionCacheKey || getCacheKey(), grid: record.grid, segConfig, fps, t0, matte: record.config.matte || null });
   });
 }
 
@@ -536,12 +581,12 @@ export function followableSelection() {
   return { box: sel.box, time: sel.timestamp, label: sel.label || 'Subject', point: sel.point || null, alternatives: sel.alternatives || [] };
 }
 
-/** A layer's time on screen, or null. */
+/** A layer's time on screen, or null. A list of cards (V2.9.4) is on screen from its announcement to its end. */
 function layerSpan(layerId) {
   const item = getLayerStack().find((e) => e.id === layerId)?.item;
-  return item && Number.isFinite(item.start) && Number.isFinite(item.end) && item.end > item.start
-    ? { start: item.start, end: item.end }
-    : null;
+  const start = item?.t ? item.t.announce : item?.start;
+  const end = item?.t ? item.t.end : item?.end;
+  return Number.isFinite(start) && Number.isFinite(end) && end > start ? { start, end } : null;
 }
 
 /** The span a relationship should cover: every one of its layers' time on screen. */
@@ -711,5 +756,5 @@ let following = false;
 export function initFollowAlongLayers() {
   if (following) return;
   following = true;
-  ['textElements', 'imageLayers', 'shapeLayers', 'occlusions'].forEach((key) => subscribe(key, scheduleReconcile));
+  ['textElements', 'imageLayers', 'shapeLayers', 'lists', 'occlusions'].forEach((key) => subscribe(key, scheduleReconcile));
 }

@@ -9,7 +9,7 @@
  */
 import { create } from 'zustand';
 import { appState, updateState } from '../state.js';
-import { normalizeList, normalizeListList, listFromFound, withTimeline, listSoundPlan, createListId, MAX_LIST_ITEMS, routeListLayoutEdit, keyframeListNow } from '../../../shared/listCards.js';
+import { normalizeList, normalizeListList, listFromFound, withTimeline, listSoundPlan, createListId, MAX_LIST_ITEMS, routeListLayoutEdit, keyframeListNow, routeCardEdit, keyframeCardNow } from '../../../shared/listCards.js';
 import { detectLists } from '../../../shared/listDetection.js';
 import { createSoundEvent } from '../../../shared/audioTimeline.js';
 import { getSoundDefinition } from '../../../shared/soundRegistry.js';
@@ -134,7 +134,27 @@ export const clearListKeyframes = (id) => updateList(id, { keyframes: [] });
 export function updateListItem(id, itemId, patch, options) {
   const list = getList(id);
   if (!list) return null;
-  return updateList(id, { items: list.items.map((it) => (it.id === itemId ? { ...it, ...patch } : it)) }, options);
+  // A card with its own keyframes (V2.9.4): a change to its look becomes a keyframe at the playhead.
+  const t = getTimelineTime();
+  return updateList(id, { items: list.items.map((it) => (it.id !== itemId ? it : 'keyframes' in patch ? { ...it, ...patch } : routeCardEdit(list, it, { ...it, ...patch }, t))) }, options);
+}
+
+/** ◆ on one card (V2.9.4): a keyframe at the playhead holding how it looks now. */
+export function keyframeCardAtPlayhead(id, itemId) {
+  const list = getList(id);
+  const item = list?.items.find((it) => it.id === itemId);
+  if (item) updateListItem(id, itemId, { keyframes: keyframeCardNow(list, item, getTimelineTime()) });
+}
+
+/** That card stops animating: back to its own resting look. */
+export const clearCardKeyframes = (id, itemId) => updateListItem(id, itemId, { keyframes: [] });
+
+/** That card back to the list's look (its own colours, size, turn and opacity dropped). */
+export function resetCardLook(id, itemId) {
+  const list = getList(id);
+  const item = list?.items.find((it) => it.id === itemId);
+  if (!item) return;
+  updateListItem(id, itemId, { cardColour: undefined, textColour: undefined, scale: 1, rotation: 0, opacity: 100, dx: 0, dy: 0, keyframes: [] });
 }
 
 /** How many cards: more are added unsaid (waiting); fewer drop from the end. */
