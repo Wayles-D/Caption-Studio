@@ -1317,10 +1317,11 @@ export function App() {
           />
           {!isDesktop && selectionOptionsActive && !mobileOptionsOpen && (
             <button type="button" id="mobile-selection-options-btn" onClick={() => { closeMobilePanel(); setMobileOptionsOpen(true); }}
-              className="absolute top-3 right-3 z-30 h-9 pl-3 pr-3.5 rounded-full border border-[var(--border-color)] bg-[var(--bg-raised)] text-[var(--text-primary)]
-                text-[13px] font-semibold flex items-center gap-1.5 shadow-[var(--shadow-md)] cursor-pointer">
-              <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" aria-hidden="true"><path d="M4 7h10M18 7h2M4 17h4M12 17h8" /><circle cx="16" cy="7" r="2" /><circle cx="10" cy="17" r="2" /></svg>
-              Options
+              aria-label="Options" title="Options"
+              className="absolute top-3 right-3 z-30 w-9 h-9 rounded-full border border-[var(--border-color)] bg-[var(--bg-raised)] text-[var(--text-primary)]
+                flex items-center justify-center shadow-[var(--shadow-md)] cursor-pointer">
+              {/* The icon alone: on a phone it says enough (V2.9.11). */}
+              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" aria-hidden="true"><path d="M4 7h10M18 7h2M4 17h4M12 17h8" /><circle cx="16" cy="7" r="2" /><circle cx="10" cy="17" r="2" /></svg>
             </button>
           )}
           {/* Arrows that move the selection a pixel at a time — touch screens only (V2.9.9). */}

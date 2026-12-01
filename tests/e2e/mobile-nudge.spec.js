@@ -101,3 +101,86 @@ test('a sideways swipe moves the lanes only: the names stay put, nothing drifts;
   expect((await state()).left).toBe(s1.left);
   await ctx.close();
 });
+
+test('the arrows also move ONE WORD inside a text (the inner selection), not only the whole', async ({ browser }) => {
+  const { ctx, page, touch } = await phone(browser);
+  const id = await page.evaluate(() => {
+    const el = window.__textElements.addTextElement({ text: 'working together', start: 0 });
+    window.__textElements.updateTextElementStyle(el.id, { position: 'manual', customPosX: 50, customPosY: 40, fontSize: 40 }, { recordHistory: false });
+    return el.id;
+  });
+  await seek(page, 1);
+  const f = await page.locator('#preview-video').boundingBox();
+  const b = await page.evaluate((r) => window.__debugRefBox(r), `text:${id}`);
+  // First tap: the whole text. Second tap, on its first word: that word.
+  const wx = f.x + b.centerX - b.width * 0.3; const wy = f.y + b.centerY;
+  await touch('touchStart', wx, wy); await touch('touchEnd'); await page.waitForTimeout(250);
+  await touch('touchStart', wx, wy); await touch('touchEnd'); await page.waitForTimeout(250);
+  const right = page.locator('.nudge-pad-right');
+  await expect(right).toBeEnabled();
+  const word = () => page.evaluate((i) => Object.values(window.__appState.textElements.find((t) => t.id === i).wordTransforms || {})[0] || null, id);
+  const pos0 = await page.evaluate((i) => window.__appState.textElements.find((t) => t.id === i).style.customPosX, id);
+  const rb = await right.boundingBox();
+  for (let i = 0; i < 4; i++) { await touch('touchStart', rb.x + rb.width / 2, rb.y + rb.height / 2); await touch('touchEnd'); }
+  const w = await word();
+  expect(w?.offsetXPx).toBeGreaterThan(0);
+  // The whole text stayed where it was.
+  expect(await page.evaluate((i) => window.__appState.textElements.find((t) => t.id === i).style.customPosX, id)).toBe(pos0);
+  await ctx.close();
+});
+
+test('the controls row shows an arrow where there is more to see, and hides it at that end', async ({ browser }) => {
+  const { ctx, page } = await phone(browser);
+  const row = page.locator('.timeline-header-row--controls');
+  const right = page.locator('.timeline-scroll-hint.is-right');
+  const left = page.locator('.timeline-scroll-hint.is-left');
+  await expect(right).toBeVisible();
+  await expect(left).toBeHidden();
+  // Scrolled to the end: the right arrow goes, the left one comes.
+  await row.evaluate((el) => { el.scrollLeft = el.scrollWidth; });
+  await expect(right).toBeHidden();
+  await expect(left).toBeVisible();
+  // Tapping the left arrow scrolls back.
+  const before = await row.evaluate((el) => el.scrollLeft);
+  await left.click();
+  await expect.poll(() => row.evaluate((el) => el.scrollLeft)).toBeLessThan(before);
+  // The buttons that say enough with an icon show only the icon here.
+  await expect(page.locator('#timeline-video-chip .timeline-btn-label')).toBeHidden();
+  await expect(page.locator('#timeline-add-keyframe-btn .timeline-btn-label')).toBeHidden();
+  await ctx.close();
+});
+
+test('on a computer the arrow keys move what is selected (Shift: 10 px); with nothing selected, ← → step frames', async ({ page }) => {
+  await page.setViewportSize({ width: 1400, height: 900 });
+  await page.goto(APP_URL);
+  await page.getByText('Try Demo Video').click();
+  await page.waitForFunction(() => document.getElementById('preview-video')?.readyState >= 2);
+  const id = await page.evaluate(() => {
+    const el = window.__textElements.addTextElement({ text: 'working', start: 0 });
+    window.__textElements.updateTextElementStyle(el.id, { position: 'manual', customPosX: 50, customPosY: 40 }, { recordHistory: false });
+    return el.id;
+  });
+  await seek(page, 1);
+  // Nothing selected (a new text arrives selected — let it go): → steps a frame.
+  await page.keyboard.press('Escape');
+  await page.mouse.click(5, 300);
+  const t0 = await page.evaluate(() => document.getElementById('preview-video').currentTime);
+  await page.keyboard.press('ArrowRight');
+  await expect.poll(() => page.evaluate(() => document.getElementById('preview-video').currentTime)).toBeGreaterThan(t0);
+  await seek(page, 1);
+  const f = await page.locator('#preview-video').boundingBox();
+  const b = await page.evaluate((r) => window.__debugRefBox(r), `text:${id}`);
+  await page.mouse.click(f.x + b.centerX, f.y + b.centerY);
+  const style = () => page.evaluate((i) => window.__appState.textElements.find((t) => t.id === i).style, id);
+  const s0 = await style();
+  for (let i = 0; i < 3; i++) await page.keyboard.press('ArrowRight');
+  await page.keyboard.press('Shift+ArrowDown');
+  const s1 = await style();
+  expect((s1.customPosX - s0.customPosX) * (f.width / 100)).toBeCloseTo(3, 0);
+  expect((s1.customPosY - s0.customPosY) * (f.height / 100)).toBeCloseTo(10, 0);
+  // The playhead did not move while nudging.
+  expect(await page.evaluate(() => document.getElementById('preview-video').currentTime)).toBeCloseTo(1, 2);
+  // Each key press is one Undo.
+  await page.keyboard.press('Control+z');
+  await expect.poll(async () => (await style()).customPosY).toBeCloseTo(s0.customPosY, 4);
+});
