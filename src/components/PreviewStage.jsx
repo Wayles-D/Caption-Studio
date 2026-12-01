@@ -183,7 +183,17 @@ export function PreviewStage({
               spellCheck="false"
               hidden
             />
+            {/* The drag box on empty video that picks several objects (V2.9.8). */}
+            <div className="canvas-marquee" id="canvas-marquee" hidden />
             <div className="caption-transform-box" id="caption-transform-box" hidden>
+              {/* Several objects selected (V2.9.8): what they can do together. */}
+              <div className="caption-transform-toolbar multi-select-bar" id="multi-select-bar" role="toolbar" aria-label="Selected objects" hidden>
+                <span className="multi-select-count" data-multi="count" />
+                <button type="button" className="caption-transform-scope-btn" data-multi="group">Group</button>
+                <button type="button" className="caption-transform-scope-btn" data-multi="lock" aria-label="Lock (Ctrl+Shift+L)">Lock</button>
+                <button type="button" className="caption-transform-scope-btn" data-multi="keyframe" aria-label="Keyframe every selected object at the playhead">◆ Keyframe</button>
+                <button type="button" className="caption-transform-scope-btn multi-select-delete" data-multi="delete">Delete</button>
+              </div>
               <div className="caption-transform-toolbar" id="caption-transform-toolbar">
                 {/* In a panel (desktop's side panel, a phone's options sheet)
                     each group is headed, so the two sets of "This / All"

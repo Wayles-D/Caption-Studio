@@ -33,6 +33,13 @@ export function selectedLayerTarget() {
 
 const now = () => getTimelineTime();
 
+/** ◆ on one picture or shape by id (V2.9.8 — a member of a multi-selection). */
+export function keyframeLayerAtPlayhead(type, id) {
+  const api = TARGETS[type];
+  const layer = api ? api.get(id) : null;
+  if (layer) api.update(id, { keyframes: keyframeLayerNow(layer, type, now()) }, { recordHistory: true });
+}
+
 /** ◆ — one keyframe at the playhead holding how it looks right now (or that keyframe refreshed). */
 export function addOrUpdateLayerKeyframeAtPlayhead() {
   const target = selectedLayerTarget();

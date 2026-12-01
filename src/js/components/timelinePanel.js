@@ -42,7 +42,8 @@ import { phase } from '../debug/hangWatch.js';
 import * as rhythm from './rhythm.js';
 import { getWaveformPeaks, drawWaveform } from './audioWaveform.js';
 import { toggleShortcutsDialog } from './keyboardShortcuts.js';
-import { soundEventDuration, isSoundEventTrimmed } from '../../../shared/audioTimeline.js';
+import { soundEventDuration, isSoundEventTrimmed, silencedSoundIds } from '../../../shared/audioTimeline.js';
+import { soundingListSpans } from '../../../shared/listCards.js';
 import { resolveSoundUrl } from '../../../shared/soundRegistry.js';
 
 // Where the sound files are served from — the same base the audio engine uses.
@@ -54,6 +55,48 @@ import * as videoEditing from './videoEditing.js';
 import * as audioKeyframeTarget from './audioKeyframeTarget.js';
 import * as listCards from './listCards.js';
 import { useListSelectionStore } from '../../store/listSelectionStore.js';
+import { useMultiSelectStore, multiRefs } from '../../store/multiSelectStore.js';
+import { getSelectedRefs, toggleLockSelection, onSelectionChange, toggleRefInSelection } from './canvasTransform.js';
+import { isLocked, makeRef } from './objectGroups.js';
+
+/** The object a timeline clip (or a list card's mark) stands for, as a ref (objectGroups.js), or null. */
+function refFromClip(target) {
+  const mark = target.closest('.timeline-list-card-mark');
+  if (mark) {
+    const list = listCards.getList(mark.closest('.timeline-text-clip.is-list')?.dataset.clipId);
+    const item = list?.items[Number(mark.dataset.listCard)];
+    return item ? makeRef('listcard', `${list.id}|${item.id}`) : null;
+  }
+  const clip = target.closest('.timeline-text-clip');
+  const id = clip?.dataset.clipId;
+  if (!id || clip.classList.contains('is-list')) return null;
+  if (clip.classList.contains('is-image')) return makeRef('image', id);
+  if (clip.classList.contains('is-shape')) return makeRef('shape', id);
+  if (clip.classList.contains('is-transcript')) return makeRef('caption', id);
+  return makeRef('text', id);
+}
+
+// Locked clips show a lock; clips in a multi-selection are outlined (V2.9.8).
+// Lanes rebuild only when their data changes, so this pass runs on its own,
+// a few times a second, and only touches a clip whose state changed.
+let lastClipMarkPass = 0;
+function markClipStates() {
+  const now = performance.now();
+  if (now - lastClipMarkPass < 200 || !els?.scroll) return;
+  lastClipMarkPass = now;
+  const many = new Set(multiRefs());
+  els.scroll.querySelectorAll('.timeline-text-clip, .timeline-list-card-mark').forEach((el) => {
+    if (el.classList.contains('is-list')) return;
+    const ref = refFromClip(el);
+    if (!ref) return;
+    const locked = isLocked(ref);
+    if (el.classList.contains('is-locked') !== locked) {
+      el.classList.toggle('is-locked', locked);
+      if (locked) el.setAttribute('data-locked', 'true'); else el.removeAttribute('data-locked');
+    }
+    el.classList.toggle('is-multi-selected', many.has(ref));
+  });
+}
 import { deleteSelection, deletableSelection, selectedKeyframe, setSelectedKeyframe, onKeyframeSelection } from './deleteSelection.js';
 import { useSilenceStore } from '../../store/silenceStore.js';
 import { sourceSpanToTimeline, MIN_SEGMENT_SECONDS } from '../../../shared/timelineMap.js';
@@ -558,6 +601,36 @@ function buildDom(container, options) {
   useListSelectionStore.subscribe(() => { refreshDeleteBtn(); lastListSignature = null; });
   onKeyframeSelection(refreshDeleteBtn);
   playbackRow.appendChild(deleteBtn);
+
+  // LOCK what is selected (V2.9.8) — it can no longer be picked or moved on
+  // the video; its clip here still selects it, and this unlocks it.
+  const lockBtn = document.createElement('button');
+  lockBtn.type = 'button';
+  lockBtn.className = 'timeline-history-btn timeline-lock-btn';
+  lockBtn.id = 'timeline-lock-btn';
+  lockBtn.addEventListener('click', () => toggleLockSelection());
+  const LOCK_ICON = '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="5" y="11" width="14" height="10" rx="2" /><path d="M8 11V7a4 4 0 0 1 8 0v4" /></svg>';
+  const UNLOCK_ICON = '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="5" y="11" width="14" height="10" rx="2" /><path d="M8 11V7a4 4 0 0 1 7.5-2" /></svg>';
+  let lockState = null;
+  const refreshLockBtn = () => {
+    const refs = getSelectedRefs();
+    const locked = refs.length > 0 && refs.every(isLocked);
+    const state = `${refs.length > 0}|${locked}`;
+    if (state === lockState) return;
+    lockState = state;
+    lockBtn.disabled = !refs.length;
+    lockBtn.innerHTML = `${locked ? UNLOCK_ICON : LOCK_ICON}<span class="timeline-delete-label">${locked ? 'Unlock' : 'Lock'}</span>`;
+    const name = !refs.length ? 'Select something to lock it' : locked ? 'Unlock the selection (Ctrl+Shift+L)' : 'Lock the selection so it cannot be moved on the video (Ctrl+Shift+L)';
+    lockBtn.title = name;
+    lockBtn.setAttribute('aria-label', name);
+    lockBtn.setAttribute('aria-pressed', String(locked));
+  };
+  refreshLockBtn();
+  subscribe('stateChanged', refreshLockBtn);
+  useListSelectionStore.subscribe(refreshLockBtn);
+  useMultiSelectStore.subscribe(() => { refreshDeleteBtn(); refreshLockBtn(); });
+  onSelectionChange(refreshLockBtn);
+  playbackRow.appendChild(lockBtn);
 
   header.appendChild(playbackRow);
 
@@ -2185,11 +2258,13 @@ function paintSoundWaveform(el, event) {
   });
 }
 
-function buildSoundClip(event, duration, isSelected) {
+function buildSoundClip(event, duration, isSelected, isCovered = false) {
   const el = document.createElement('div');
   el.className = 'timeline-sfx-clip';
   if (isSelected) el.classList.add('selected');
   if (!event.enabled) el.classList.add('disabled');
+  // Silent: another automatic sound plays at this moment (V2.9.7).
+  if (isCovered) el.classList.add('is-covered');
   // An automatically-placed effect is marked so the user can tell at a glance
   // what came from the transcript analysis and what they placed themselves.
   if (event.source === 'ai' || event.source === 'motion' || event.source === 'list') el.classList.add('auto');
@@ -2197,7 +2272,7 @@ function buildSoundClip(event, duration, isSelected) {
   el.dataset.clipId = event.id;
 
   const definition = getSoundDefinition(event.soundId);
-  el.title = `${definition.label} @ ${event.startTime.toFixed(2)}s${event.source === 'ai' ? ' (auto)' : event.source === 'motion' ? ' (motion)' : event.source === 'list' ? ' (list)' : ''} — drag to retime, click to jump, Delete to remove`;
+  el.title = `${definition.label} @ ${event.startTime.toFixed(2)}s${event.source === 'ai' ? ' (auto)' : event.source === 'motion' ? ' (motion)' : event.source === 'list' ? ' (list)' : ''}${isCovered ? ' — SILENT: another sound plays at this moment (move it to hear it)' : ''} — drag to retime, click to jump, Delete to remove`;
   el.tabIndex = 0;
 
   const dot = document.createElement('span');
@@ -2966,7 +3041,9 @@ function refreshAudioLanes(duration) {
   const soundEvents = appState.soundEvents || [];
   const audioTracks = appState.audioTracks || [];
   const selectedId = appState.selectedAudioClipId;
-  const signature = JSON.stringify({ soundEvents, audioTracks, selectedId, duration });
+  // Which sounds are silent changes with the lists too (V2.9.7).
+  const covered = silencedSoundIds(soundEvents, soundingListSpans(appState.lists));
+  const signature = JSON.stringify({ soundEvents, audioTracks, selectedId, duration, covered: [...covered] });
   if (signature === lastAudioSignature || dragClip) return;
   lastAudioSignature = signature;
 
@@ -2981,7 +3058,7 @@ function refreshAudioLanes(duration) {
   const sfxClips = [];
   const audioClips = [];
   soundEvents.forEach((event) => {
-    const clip = buildSoundClip(event, duration, event.id === selectedId);
+    const clip = buildSoundClip(event, duration, event.id === selectedId, covered.has(event.id));
     sfxClips.push(clip);
     els.sfxTrack.appendChild(clip);
   });
@@ -3442,6 +3519,7 @@ function tick() {
   refreshTextLane(duration);
   refreshImageLane(duration);
   refreshShapeLane(duration);
+  markClipStates();
   refreshListLane(duration);
   refreshEffectLane(duration);
   if (els.timeReadout) els.timeReadout.textContent = formatTime(currentTime);
@@ -3510,14 +3588,16 @@ function tick() {
   }
 
   if (els.videoChip) els.videoChip.classList.toggle('active', keyframeEngine.isVideoTargetSelected());
-  const targetText = target ? target.label : 'Select a caption/word or the Video chip to begin';
+  const severalCount = multiRefs().length;
+  const targetText = severalCount ? `${severalCount} objects selected` : target ? target.label : 'Select a caption/word or the Video chip to begin';
   if (els.targetLabel) els.targetLabel.textContent = targetText;
   if (els.targetTooltip) els.targetTooltip.textContent = targetText;
 
-  const hasTarget = !!target;
+  const hasTarget = !!target || severalCount > 0;
   if (els.addBtn) {
     els.addBtn.disabled = !hasTarget;
-    const onKeyframe = hasTarget && keyframeEngine.hasKeyframeAtPlayhead();
+    // Several selected: ◆ always adds (a keyframe on each).
+    const onKeyframe = !severalCount && hasTarget && keyframeEngine.hasKeyframeAtPlayhead();
     els.addBtn.classList.toggle('active', onKeyframe);
     // Says what the press will do.
     const label = onKeyframe ? '◇ Remove keyframe' : '◆ Keyframe';
@@ -3604,6 +3684,21 @@ export function initTimelinePanel(container, options = {}) {
     applyTimelineZoom(timelineZoom * (e.deltaY < 0 ? 1.12 : 1 / 1.12), e.clientX);
   };
   els.scroll.addEventListener('wheel', onWheel, { passive: false });
+
+  // Shift/Ctrl-click a clip (V2.9.8): it joins the selection of several (or
+  // leaves it) — the same selection as Shift-click on the video, so Group,
+  // Lock, ◆ and Delete act on all of them. Caught before the clip's own press.
+  const onModifierPress = (e) => {
+    if (!(e.shiftKey || e.ctrlKey || e.metaKey) || e.button !== 0) return;
+    const ref = refFromClip(e.target);
+    if (!ref) return;
+    e.preventDefault();
+    e.stopPropagation();
+    toggleRefInSelection(ref, { includeLocked: true });
+  };
+  els.scroll.addEventListener('pointerdown', onModifierPress, true);
+  // The click that follows must not select the clip alone.
+  els.scroll.addEventListener('click', (e) => { if ((e.shiftKey || e.ctrlKey || e.metaKey) && refFromClip(e.target)) e.stopPropagation(); }, true);
 
   const scrub = (clientX) => {
     const video = getVideo();

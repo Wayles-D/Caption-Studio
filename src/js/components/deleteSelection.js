@@ -26,6 +26,8 @@ import * as shapeLayers from './shapeLayers.js';
 import * as objectEffects from './objectEffects.js';
 import * as listCards from './listCards.js';
 import { useListSelectionStore } from '../../store/listSelectionStore.js';
+import { useMultiSelectStore, multiRefs } from '../../store/multiSelectStore.js';
+import { deleteRefs } from './objectGroups.js';
 
 // The selected keyframe (its time), kept here so the Delete button can see it.
 let selectedKeyframeTime = null;
@@ -45,6 +47,8 @@ export function onKeyframeSelection(fn) {
 /** What Delete would remove now, as a word for the button ("caption"), or null. */
 export function deletableSelection() {
   if (selectedKeyframeTime != null) return 'keyframe';
+  // Several objects selected on the video (V2.9.8) — all of them.
+  if (multiRefs().length) return 'objects';
   if (appState.selectedVideoSegmentId) return 'video piece';
   if (appState.selectedAudioClipId) return 'sound';
   if (appState.selectedTextElementId) return 'text';
@@ -63,6 +67,10 @@ export function deleteSelection({ keepGap = false } = {}) {
   if (what === 'keyframe') {
     keyframeEngine.deleteKeyframeAt(selectedKeyframeTime);
     setSelectedKeyframe(null);
+  } else if (what === 'objects') {
+    const refs = multiRefs();
+    useMultiSelectStore.getState().clear();
+    deleteRefs(refs);
   } else if (what === 'video piece') videoEditing.deleteSelectedVideoSegment({ keepGap });
   else if (what === 'sound') audioTimeline.removeSelectedClip();
   else if (what === 'text') textElements.removeSelectedTextElement();

@@ -521,8 +521,8 @@ export function isTextTargetSelected() {
  * Current resolved (static-or-keyframed) value for `property` at the
  * playhead — what the timeline panel's property inputs display.
  */
-export function getCurrentTextElementValue(property) {
-  const override = getOverride();
+export function getCurrentTextElementValue(property, id = getSelectedId()) {
+  const override = getOverride(id);
   if (!override) return KEYFRAME_PROPERTY_DEFAULTS[property];
   const kfValue = evaluatePropertyAtTime(override.keyframes, property, getPlayheadTime());
   if (kfValue !== undefined) return kfValue;
@@ -564,8 +564,7 @@ export function setTextElementValue(property, value, { recordHistory = true } = 
  * animation — where the edit would appear to do nothing, because the
  * keyframe track wins on the read side.
  */
-export function setTextElementValues(valuesByProperty, { recordHistory = true } = {}) {
-  const id = getSelectedId();
+export function setTextElementValues(valuesByProperty, { recordHistory = true, id = getSelectedId() } = {}) {
   const element = id ? getTextElement(id) : null;
   if (!element) return;
   const fields = {};
@@ -573,7 +572,7 @@ export function setTextElementValues(valuesByProperty, { recordHistory = true } 
     fields[STATIC_FIELD_BY_PROPERTY[property]] = value;
   });
   const { remainingFields, nextKeyframes } = routeFieldsThroughKeyframes(
-    getOverride(id), fields, PHRASE_FIELD_TO_PROPERTY, getPlayheadTime(), getCurrentTextElementValue
+    getOverride(id), fields, PHRASE_FIELD_TO_PROPERTY, getPlayheadTime(), (property) => getCurrentTextElementValue(property, id)
   );
   const patch = { style: { ...(element.style || {}), ...remainingFields } };
   if (remainingFields.customPosX != null || remainingFields.customPosY != null) patch.style.position = 'manual';
@@ -582,12 +581,11 @@ export function setTextElementValues(valuesByProperty, { recordHistory = true } 
 }
 
 /** Snapshots every animatable property's CURRENT value into one entry at the playhead. */
-export function addOrUpdateTextElementKeyframeAtPlayhead() {
-  const id = getSelectedId();
+export function addOrUpdateTextElementKeyframeAtPlayhead(id = getSelectedId()) {
   const element = id ? getTextElement(id) : null;
   if (!element) return;
   const valuesPatch = {};
-  KEYFRAME_PROPERTIES.forEach((property) => { valuesPatch[property] = getCurrentTextElementValue(property); });
+  KEYFRAME_PROPERTIES.forEach((property) => { valuesPatch[property] = getCurrentTextElementValue(property, id); });
   // With 3D on, the snapshot holds its tilt too (V2.4.0).
   Object.assign(valuesPatch, keyframeSnapshot3d(element, getPlayheadTime()));
   updateTextElement(id, {

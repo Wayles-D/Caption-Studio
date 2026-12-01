@@ -699,6 +699,27 @@ body.light-theme .phone-frame.is-playing {
   white-space: nowrap;
 }
 
+/* SEVERAL AT ONCE (V2.9.8): the drag box on empty video, and the bar over the
+   selected objects. Theme tokens only, so both colour modes follow. */
+.canvas-marquee {
+  position: absolute;
+  z-index: 4;
+  border: 1px dashed var(--accent-color);
+  background: color-mix(in srgb, var(--accent-color) 12%, transparent);
+  pointer-events: none;
+}
+.canvas-marquee[hidden] { display: none; }
+.multi-select-bar { flex-wrap: nowrap; white-space: nowrap; }
+.multi-select-count {
+  padding: 0 4px;
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--text-primary);
+}
+.multi-select-bar .caption-transform-scope-btn { color: var(--text-primary); border-color: var(--border-color); }
+.multi-select-bar .caption-transform-scope-btn:hover { background: var(--bg-hover, color-mix(in srgb, var(--text-primary) 8%, transparent)); }
+.multi-select-bar .multi-select-delete { color: var(--delete-colour, var(--error)); }
+
 .caption-transform-scope-btn.active {
   background: var(--accent-color);
   color: var(--text-on-accent);
@@ -1603,6 +1624,12 @@ body.light-theme .phone-frame.is-playing {
   opacity: 0.4;
 }
 
+/* Silent: another automatic sound plays at this moment (V2.9.7). */
+.timeline-sfx-clip.is-covered {
+  opacity: 0.35;
+  border-style: dashed;
+}
+
 .timeline-sfx-clip-dot {
   width: 5px;
   height: 5px;
@@ -1792,6 +1819,25 @@ body.light-theme .phone-frame.is-playing {
 .timeline-text-clip.is-interlude .timeline-text-clip-handle {
   background: var(--text-secondary);
 }
+
+/* V2.9.8: a clip in a selection of several, and a locked one (its lock in the corner). */
+.timeline-text-clip.is-multi-selected, .timeline-list-card-mark.is-multi-selected {
+  box-shadow: 0 0 0 2px var(--accent-color);
+}
+.timeline-text-clip.is-locked { cursor: not-allowed; }
+.timeline-text-clip.is-locked::after, .timeline-list-card-mark.is-locked::after {
+  content: "";
+  position: absolute;
+  top: 2px;
+  right: 3px;
+  width: 10px;
+  height: 10px;
+  background: currentColor;
+  -webkit-mask: var(--lock-glyph) center / contain no-repeat;
+  mask: var(--lock-glyph) center / contain no-repeat;
+  pointer-events: none;
+}
+:root { --lock-glyph: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2.4' stroke-linecap='round' stroke-linejoin='round'%3E%3Crect x='5' y='11' width='14' height='10' rx='2'/%3E%3Cpath d='M8 11V7a4 4 0 0 1 8 0v4'/%3E%3C/svg%3E"); }
 
 .timeline-text-clip.selected {
   box-shadow: 0 0 0 2px var(--accent-color);
@@ -3830,10 +3876,25 @@ body.light-theme .timeline-history-btn.timeline-delete-btn { --delete-colour: #C
   color: var(--delete-colour);
   background: color-mix(in srgb, var(--delete-colour) 12%, transparent);
 }
-/* The narrowest phones: the bin alone (it keeps its accessible name). */
-@media (max-width: 380px) {
-  .timeline-history-btn.timeline-delete-btn { padding: 0 7px; }
+/* LOCK (V2.9.8): beside Delete, the same pill, in the theme's own text colour. */
+.timeline-history-btn.timeline-lock-btn {
+  width: auto;
+  padding: 0 10px 0 8px;
+  gap: 5px;
+  border: 1px solid var(--border-color);
+  border-radius: 999px;
+  font-size: 12px;
+  font-weight: 600;
+}
+.timeline-history-btn.timeline-lock-btn svg { flex-shrink: 0; }
+.timeline-history-btn.timeline-lock-btn:not(:disabled) { color: var(--text-primary); }
+.timeline-history-btn.timeline-lock-btn[aria-pressed="true"] { color: var(--accent-color); border-color: var(--accent-color); }
+/* Phones: the bin and the lock alone (each keeps its accessible name), so the
+   row fits — at phone width it ran off the right edge (V2.9.8). */
+@media (max-width: 600px) {
+  .timeline-history-btn.timeline-delete-btn, .timeline-history-btn.timeline-lock-btn { padding: 0 7px; }
   .timeline-delete-label { display: none; }
+  .timeline-header-row--playback { gap: 4px; }
 }
 
 /* ACCOUNTS (V2.8.8): the form error colour — readable on each theme's background. */
