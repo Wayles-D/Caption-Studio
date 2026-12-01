@@ -36,7 +36,8 @@ import {
   getKeyframeEntriesForCurrentSelection as getCanvasKeyframeEntries,
   deleteAllKeyframesAt as deleteCanvasKeyframeAt,
   moveAllKeyframesAt as moveCanvasKeyframeAt,
-  deselectCanvasSelection
+  deselectCanvasSelection,
+  keyframeMultiSelection
 } from './canvasTransform.js';
 import {
   isVideoTargetSelected,
@@ -146,6 +147,8 @@ export function addOrUpdateKeyframeAtPlayhead() {
  * first press.
  */
 export function toggleKeyframeAtPlayhead() {
+  // Several objects selected (V2.9.8): a keyframe on each, one Undo.
+  if (keyframeMultiSelection()) return;
   if (!hasKeyframeAtPlayhead()) {
     addOrUpdateKeyframeAtPlayhead();
     return;

@@ -52,11 +52,11 @@
  * this — they still always go through the plain applyWordTransformFields
  * exactly as before this feature existed. See applyKeywordScopedTransformFields.
  */
-import { appState, updateState, getStyleParams } from '../state.js';
+import { appState, updateState, getStyleParams, captureDocument, commitAsOneUndo, asOneUndo } from '../state.js';
 import { getPhraseTransformKey, getWordTransformKey } from '../../../shared/captionTransform.js';
 import { setWordKeyword } from './transcriptEditorState.js';
 import { deselectVideoTarget } from './videoTransform.js';
-import { getTextElement, updateTextElement, updateTextElementStyle, setTextElementValues, selectTextElement } from './textElements.js';
+import { getTextElement, updateTextElement, updateTextElementStyle, setTextElementValues, selectTextElement, getCurrentTextElementValue, addOrUpdateTextElementKeyframeAtPlayhead } from './textElements.js';
 import { textElementToPhrase } from '../../../shared/textElement.js';
 import { getImageLayer, updateImageLayer, patchImageLayer, selectImageLayer } from './imageLayers.js';
 import { getShapeLayer, updateShapeLayer, patchShapeLayer, selectShapeLayer } from './shapeLayers.js';
@@ -91,7 +91,10 @@ import { cssMatrix3d, invertHomography, projectPoint } from '../../../shared/tra
 import { getSourceTime, getTimelineTime } from '../timelineClock.js';
 import { layerAtTime } from '../../../shared/layerKeyframes.js';
 import { useListSelectionStore } from '../../store/listSelectionStore.js';
-import { getList, listsSnapshot, updateListItemsEach } from './listCards.js';
+import { getList, listsSnapshot, updateListItemsEach, keyframeCardsAtPlayhead } from './listCards.js';
+import { useMultiSelectStore, multiRefs } from '../../store/multiSelectStore.js';
+import { makeRef, parseRef, withGroups, isLocked, groupOf, groupRefs, ungroupRefs, toggleLock, deleteRefs } from './objectGroups.js';
+import { keyframeLayerAtPlayhead } from './layerKeyframeTarget.js';
 import { cardAtTime } from '../../../shared/listCards.js';
 
 /** Current playhead position — the single source of "what time is it" every keyframe read/write in this module uses. */
@@ -1326,6 +1329,10 @@ function getTextElementDisplayBox() {
 }
 
 function getDisplayBox() {
+  if (multiRefs().length) {
+    const many = multiBox();
+    return many ? inflateBox(many, CAPTION_SELECTION_PADDING_CSS_PX) : null;
+  }
   if (selectedGraphicId) {
     const entry = graphicBoxById(selectedGraphicId);
     return entry ? ensureMinimumGrabBox(inflateBox(entry.box, CAPTION_SELECTION_PADDING_CSS_PX)) : null;
@@ -1796,7 +1803,9 @@ export function updateCanvasTransformOverlay(box, phrase, mode) {
   if (isSelectingKeywords) renderKeywordMultiSelectMarkers();
   if (isSelectingGroup) renderGroupMultiSelectMarkers();
 
-  if (selected && !drag) {
+  if (multiRefs().length) {
+    refreshMultiBox();
+  } else if (selected && !drag) {
     boxEl.hidden = false;
     positionBoxElement();
     updateScopeButtons();
@@ -1833,7 +1842,7 @@ export function hideCanvasTransformOverlay() {
   // moment the last element scrolls off is harmless.
   const keepForText = textElementBoxes.length > 0 || graphicBoxes.length > 0;
   if (overlayEl && !keepForText) overlayEl.classList.remove('active');
-  if (boxEl && !selectedTextElementId && !selectedGraphicId) boxEl.hidden = true;
+  if (boxEl && !selectedTextElementId && !selectedGraphicId && !multiRefs().length) boxEl.hidden = true;
 }
 
 function clientToCssPoint(clientX, clientY) {
@@ -1873,6 +1882,7 @@ export function setGraphicBoxes(boxes) {
     overlayEl.classList.add('active');
     syncOverlayToContentRect(overlayEl);
   }
+  if (multiRefs().length) { refreshMultiBox(); return; }
   if (!selectedGraphicId || drag) return;
   // Selected but not on screen this instant: hide the handles, keep the selection.
   if (!graphicBoxById(selectedGraphicId)) {
@@ -1881,6 +1891,491 @@ export function setGraphicBoxes(boxes) {
   }
   boxEl.hidden = false;
   positionBoxElement();
+}
+
+
+/* =========================================================================
+ * SEVERAL AT ONCE (V2.9.8) — captions, text, pictures, shapes and list cards
+ * picked together (Shift/Ctrl-click, a drag box on empty video, or a group
+ * clicked) move, size and turn as one around their shared centre, live, one
+ * Undo per gesture. Each member is written through its own module, so a
+ * keyframed member takes the change as a keyframe at the playhead, exactly as
+ * when it is dragged alone. Only members on screen now take part in a gesture.
+ * Locked objects (objectGroups.js) cannot be picked here.
+ * ====================================================================== */
+let multiBarEl = null;
+let marqueeEl = null;
+
+/** The ref of whatever a press hit (see topmostHitAt), or null. */
+function refForHit(top) {
+  if (!top) return null;
+  if (top.type === 'image' || top.type === 'shape') return makeRef(top.type, top.hit.id);
+  if (top.type === 'list') return makeRef('listcard', listCardKey(top.listId, top.itemId));
+  if (top.type === 'text') return makeRef('text', top.hit.id);
+  if (top.type === 'captions') { const id = currentBox?.phrase?.captionEventId; return id ? makeRef('caption', id) : null; }
+  return null;
+}
+
+/** The ordinary single selection as a ref, or null. */
+function currentSingleRef() {
+  if (selectedGraphicId) return makeRef(selectedGraphicType, selectedGraphicId);
+  if (selectedTextElementId) return makeRef('text', selectedTextElementId);
+  if (selected && selectedWordIndex == null && currentBox?.phrase?.captionEventId
+    && (selectedGroupId == null || isFullPhraseGroup(selectedGroupId))) return makeRef('caption', currentBox.phrase.captionEventId);
+  return null;
+}
+
+/** What is selected, as refs: the several, else the one (canvas first, then the timeline's). */
+export function getSelectedRefs() {
+  const many = multiRefs();
+  if (many.length) return many;
+  const one = currentSingleRef();
+  if (one) return [one];
+  if (appState.selectedImageLayerId) return [makeRef('image', appState.selectedImageLayerId)];
+  if (appState.selectedShapeLayerId) return [makeRef('shape', appState.selectedShapeLayerId)];
+  if (appState.selectedTextElementId) return [makeRef('text', appState.selectedTextElementId)];
+  if (appState.selectedCaptionEventId) return [makeRef('caption', appState.selectedCaptionEventId)];
+  const cards = useListSelectionStore.getState();
+  if (cards.listId && cards.itemIds.length) return cards.itemIds.map((i) => makeRef('listcard', listCardKey(cards.listId, i)));
+  return [];
+}
+
+/** A member's box on screen now (canvas px), or null when it is not on screen. */
+function memberBox(ref) {
+  const { type, id } = parseRef(ref);
+  if (type === 'image' || type === 'shape') return graphicBoxes.find((b) => b.id === id && b.type === type)?.box || null;
+  if (type === 'listcard') return graphicBoxById(id)?.box || null;
+  if (type === 'text') return textElementBoxes.find((b) => b.id === id)?.box || null;
+  if (type === 'caption') return currentBox && currentBox.phrase?.captionEventId === id ? currentBox : null;
+  return null;
+}
+
+/** The four corners of a (turned) box, canvas px. */
+function boxCorners(b) {
+  const cx = b.centerX ?? b.x + b.width / 2;
+  const cy = b.centerY ?? b.y + b.height / 2;
+  const a = ((b.rotationDeg || 0) * Math.PI) / 180;
+  const c = Math.cos(a); const s = Math.sin(a);
+  return [[-1, -1], [1, -1], [1, 1], [-1, 1]].map(([sx, sy]) => {
+    const dx = (sx * b.width) / 2; const dy = (sy * b.height) / 2;
+    return [cx + dx * c - dy * s, cy + dx * s + dy * c];
+  });
+}
+
+/** One upright box around every member on screen (canvas px), or null. */
+function multiBox(refs = multiRefs()) {
+  const boxes = refs.map(memberBox).filter(Boolean);
+  if (!boxes.length) return null;
+  let x0 = Infinity; let y0 = Infinity; let x1 = -Infinity; let y1 = -Infinity;
+  boxes.forEach((b) => boxCorners(b).forEach(([x, y]) => { x0 = Math.min(x0, x); y0 = Math.min(y0, y); x1 = Math.max(x1, x); y1 = Math.max(y1, y); }));
+  return { x: x0, y: y0, width: x1 - x0, height: y1 - y0, centerX: (x0 + x1) / 2, centerY: (y0 + y1) / 2, rotationDeg: 0, cssPxScale: boxes[0].cssPxScale || 1 };
+}
+
+/** Shows the frame around the several (and its bar), or hides it. */
+function refreshMultiBox() {
+  if (!boxEl) return;
+  const refs = multiRefs();
+  if (!refs.length) {
+    if (multiBarEl && !multiBarEl.hidden) {
+      multiBarEl.hidden = true;
+      if (!selectedGraphicId && !selectedTextElementId && !selected) boxEl.hidden = true;
+    }
+    return;
+  }
+  if (drag) return;
+  const box = multiBox(refs);
+  boxEl.hidden = !box;
+  if (box) positionBoxElement();
+  renderMultiBar(refs);
+}
+
+function renderMultiBar(refs) {
+  if (!multiBarEl) return;
+  multiBarEl.hidden = false;
+  if (toolbarEl) toolbarEl.hidden = true;
+  const grouped = refs.length >= 2 && refs.every((r) => groupOf(r)?.refs.every((m) => refs.includes(m)));
+  multiBarEl.querySelector('[data-multi="count"]').textContent = `${refs.length} selected`;
+  const groupBtn = multiBarEl.querySelector('[data-multi="group"]');
+  groupBtn.textContent = grouped ? 'Ungroup' : 'Group';
+  groupBtn.setAttribute('aria-label', grouped ? 'Ungroup (Ctrl+Shift+G)' : 'Group (Ctrl+G)');
+}
+
+/** Lets go of every single selection — the several take over. */
+function dropSingleSelection() {
+  if (inlineEditingId) endInlineEdit(true);
+  if (selectedGraphicId) clearGraphicSelection();
+  if (selectedTextElementId) clearTextElementSelection();
+  deselectCanvasSelection();
+  if (useListSelectionStore.getState().listId) useListSelectionStore.getState().clear();
+  updateState({ selectedTextElementId: null, selectedCaptionEventId: null, selectedImageLayerId: null, selectedShapeLayerId: null, selectedObjectEffectId: null, selectedAudioClipId: null }, { recordHistory: false });
+}
+
+/** Makes these refs THE selection: several → the frame; one → that object alone. */
+export function selectRefs(refs, { includeLocked = false } = {}) {
+  const list = withGroups(includeLocked ? refs : refs.filter((r) => !isLocked(r)));
+  if (list.length >= 2) {
+    dropSingleSelection();
+    useMultiSelectStore.getState().setRefs(list);
+    refreshMultiBox();
+    notifySelectionChangedIfNeeded();
+    return;
+  }
+  useMultiSelectStore.getState().clear();
+  if (list.length === 1) selectSingleRef(list[0]);
+}
+
+/** One object selected on the video, as a click on it would. */
+function selectSingleRef(ref) {
+  const { type, id } = parseRef(ref);
+  if (type === 'image' || type === 'shape' || type === 'listcard') {
+    selectGraphicTarget(type, id);
+    if (boxEl && graphicBoxById(id)) { boxEl.hidden = false; positionBoxElement(); }
+  } else if (type === 'text') {
+    selectTextElementTarget(id);
+    selectTextElement(id);
+    textSelectedOnCanvas = true;
+    if (boxEl) { boxEl.hidden = false; positionBoxElement(); }
+  } else if (type === 'caption') {
+    updateState({ selectedCaptionEventId: id }, { recordHistory: false });
+  }
+  updateScopeButtons();
+}
+
+export function clearMultiSelection() {
+  if (!multiRefs().length && !useMultiSelectStore.getState().refs.length) return;
+  useMultiSelectStore.getState().clear();
+  if (boxEl && !selectedGraphicId && !selectedTextElementId && !selected) boxEl.hidden = true;
+  if (multiBarEl) multiBarEl.hidden = true;
+  if (toolbarEl) toolbarEl.hidden = !!(selectedGraphicId || selectedTextElementId);
+  notifySelectionChangedIfNeeded();
+}
+
+/** Each member's own values as it is drawn now — where a gesture starts from. */
+function memberStart(ref, box, rect) {
+  const { type, id } = parseRef(ref);
+  const s = box.cssPxScale || 1;
+  const m = { ref, type, id, cx: box.centerX / s, cy: box.centerY / s };
+  const t = getTimelineTime();
+  if (type === 'image' || type === 'shape') {
+    const layer = GRAPHICS[type].get(id);
+    if (!layer) return null;
+    m.t = { ...layerAtTime(layer, t).transform };
+  } else if (type === 'listcard') {
+    const { listId, itemId } = parseListCardKey(id);
+    const list = getList(listId);
+    const item = list?.items.find((it) => it.id === itemId);
+    if (!item) return null;
+    m.listId = listId; m.itemId = itemId;
+    m.t = cardTransform(cardAtTime(list, item, t));
+  } else if (type === 'text') {
+    if (!getTextElement(id)) return null;
+    m.px = (m.cx / rect.width) * 100;
+    m.py = (m.cy / rect.height) * 100;
+    m.rotation = getCurrentTextElementValue('rotation', id) || 0;
+    m.fontSize = effectiveTextElementValue(id, 'fontSize', appState.fontSize);
+  } else if (type === 'caption') {
+    const phrase = currentBox?.phrase;
+    if (!phrase || phrase.captionEventId !== id) return null;
+    m.phrase = phrase;
+    const read = getKeyframeOverrideEntries({ phrase })[0]?.readCurrentValue;
+    m.px = (m.cx / rect.width) * 100;
+    m.py = (m.cy / rect.height) * 100;
+    m.rotation = read ? read('rotation') || 0 : 0;
+    m.scale = read ? read('scale') || 1 : 1;
+  } else return null;
+  return m;
+}
+
+function beginMultiDrag(e, kind, captureEl = hitAreaEl) {
+  const refs = multiRefs().filter((r) => !isLocked(r));
+  const box = multiBox(refs);
+  if (!box) return;
+  const { x, y, rect } = clientToCssPoint(e.clientX, e.clientY);
+  const members = refs.map((ref) => { const b = memberBox(ref); return b ? memberStart(ref, b, rect) : null; }).filter(Boolean);
+  if (!members.length) return;
+  const s = box.cssPxScale || 1;
+  const gx = box.centerX / s; const gy = box.centerY / s;
+  drag = {
+    kind, multi: true, pointerId: e.pointerId, members, rect, gx, gy,
+    startX: x, startY: y,
+    startDist: Math.hypot(x - gx, y - gy) || 1,
+    angle0: (Math.atan2(y - gy, x - gx) * 180) / Math.PI, turned: 0, lastAngle: null,
+    before: captureDocument()
+  };
+  drag.lastAngle = drag.angle0;
+  captureEl.setPointerCapture(e.pointerId);
+}
+
+function onMultiPointerMove(e) {
+  if (!drag.moved) {
+    const origin = drag.pressClient || (drag.pressClient = pressClient || { x: e.clientX, y: e.clientY });
+    if (Math.hypot(e.clientX - origin.x, e.clientY - origin.y) < DRAG_DEAD_ZONE_PX) return;
+    drag.moved = true;
+  }
+  const { x, y } = clientToCssPoint(e.clientX, e.clientY);
+  const d = drag;
+  let mx = 0; let my = 0; let ratio = 1; let rot = 0;
+  if (d.kind === 'move') { mx = x - d.startX; my = y - d.startY; }
+  else if (d.kind === 'resize') ratio = Math.max(0.05, Math.min(20, (Math.hypot(x - d.gx, y - d.gy) || 1) / d.startDist));
+  else {
+    // Turned around the group's own centre, which stays put for the whole gesture.
+    const a = (Math.atan2(y - d.gy, x - d.gx) * 180) / Math.PI;
+    let step = a - d.lastAngle;
+    if (step > 180) step -= 360;
+    if (step < -180) step += 360;
+    d.lastAngle = a; d.turned += step;
+    rot = e.shiftKey ? Math.round(d.turned / 15) * 15 : Math.round(d.turned);
+  }
+  const rad = (rot * Math.PI) / 180;
+  const cos = Math.cos(rad); const sin = Math.sin(rad);
+  const cards = {};
+  d.members.forEach((m) => {
+    const vx = m.cx - d.gx; const vy = m.cy - d.gy;
+    const nx = d.gx + ratio * (vx * cos - vy * sin) + mx;
+    const ny = d.gy + ratio * (vx * sin + vy * cos) + my;
+    const dx = ((nx - m.cx) / d.rect.width) * 100;
+    const dy = ((ny - m.cy) / d.rect.height) * 100;
+    writeMember(m, d.kind, dx, dy, ratio, rot, cards);
+  });
+  Object.entries(cards).forEach(([listId, patches]) => updateListItemsEach(listId, patches, { recordHistory: false }));
+}
+
+const clampTo = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
+
+function writeMember(m, kind, dx, dy, ratio, rot, cards) {
+  const o = { recordHistory: false };
+  if (m.type === 'image' || m.type === 'shape') {
+    const f = { x: m.t.x + dx, y: m.t.y + dy };
+    if (kind === 'resize') f.scale = clampTo(m.t.scale * ratio, 0.05, 20);
+    if (kind === 'rotate') f.rotation = m.t.rotation + rot;
+    GRAPHICS[m.type].patchTransform(m.id, f, o);
+  } else if (m.type === 'listcard') {
+    const p = { dx: clampTo(m.t.x + dx, -100, 100), dy: clampTo(m.t.y + dy, -100, 100) };
+    if (kind === 'resize') p.scale = clampTo(m.t.scale * ratio, 0.2, 3);
+    if (kind === 'rotate') p.rotation = clampTo(m.t.rotation + rot, -360, 360);
+    (cards[m.listId] ||= {})[m.itemId] = p;
+  } else if (m.type === 'text') {
+    const v = { positionX: clampTo(m.px + dx, 0, 100), positionY: clampTo(m.py + dy, 0, 100) };
+    if (kind === 'rotate') v.rotation = m.rotation + rot;
+    setTextElementValues(v, { ...o, id: m.id });
+    if (kind === 'resize') updateTextElementStyle(m.id, { fontSize: clampTo(Math.round(m.fontSize * ratio), 6, 150) }, o);
+  } else if (m.type === 'caption') {
+    const f = { customPosX: clampTo(m.px + dx, 0, 100), customPosY: clampTo(m.py + dy, 0, 100) };
+    if (kind === 'resize') f.captionScaleMultiplier = clampTo(m.scale * ratio, 0.1, 10);
+    if (kind === 'rotate') f.rotation = m.rotation + rot;
+    writePhraseFields(m.phrase, f, o);
+  }
+}
+
+/** One Undo for the whole gesture; a press that never moved changes nothing. */
+function endMultiDrag(d) {
+  if (!d.moved) return;
+  commitAsOneUndo(d.before);
+  refreshMultiBox();
+}
+
+/** ◆ on every member — a keyframe at the playhead holding how each looks now. One Undo. */
+export function keyframeMultiSelection() {
+  const refs = multiRefs();
+  if (!refs.length) return false;
+  asOneUndo(() => {
+    const cards = {};
+    refs.forEach((ref) => {
+      const { type, id } = parseRef(ref);
+      if (type === 'image' || type === 'shape') keyframeLayerAtPlayhead(type, id);
+      else if (type === 'text') addOrUpdateTextElementKeyframeAtPlayhead(id);
+      else if (type === 'listcard') { const { listId, itemId } = parseListCardKey(id); (cards[listId] ||= []).push(itemId); }
+      else if (type === 'caption') {
+        const phrase = (appState.phrases || []).find((p) => p.captionEventId === id);
+        if (phrase) keyframePhraseAtPlayhead(phrase);
+      }
+    });
+    Object.entries(cards).forEach(([listId, itemIds]) => keyframeCardsAtPlayhead(listId, itemIds));
+  });
+  return true;
+}
+
+/** Groups the selection, or ungroups it when it is one group already. */
+export function toggleGroupSelection() {
+  const refs = getSelectedRefs();
+  if (refs.length < 2) return false;
+  const grouped = refs.every((r) => groupOf(r)?.refs.every((m) => refs.includes(m)));
+  if (grouped) ungroupRefs(refs); else groupRefs(refs);
+  renderMultiBar(refs);
+  return true;
+}
+
+/** Locks the selection (or unlocks it). A locked object lets go of the selection. */
+export function toggleLockSelection() {
+  const refs = getSelectedRefs();
+  if (!refs.length) return false;
+  const nowLocked = toggleLock(refs);
+  if (nowLocked) { clearMultiSelection(); dropSingleSelection(); if (boxEl) boxEl.hidden = true; }
+  return true;
+}
+
+/** Deletes the several (one Undo). */
+export function deleteMultiSelection() {
+  const refs = multiRefs();
+  if (!refs.length) return false;
+  clearMultiSelection();
+  deleteRefs(refs);
+  return true;
+}
+
+// The drag box on empty video (mouse and pen): everything it touches is picked.
+function beginMarquee(e) {
+  const { x, y } = clientToCssPoint(e.clientX, e.clientY);
+  drag = { kind: 'marquee', marquee: true, pointerId: e.pointerId, x0: x, y0: y, x1: x, y1: y, add: e.shiftKey || e.ctrlKey || e.metaKey };
+  hitAreaEl.setPointerCapture(e.pointerId);
+}
+
+function onMarqueeMove(e) {
+  const { x, y } = clientToCssPoint(e.clientX, e.clientY);
+  drag.x1 = x; drag.y1 = y;
+  if (!drag.moved && Math.hypot(x - drag.x0, y - drag.y0) < DRAG_DEAD_ZONE_PX) return;
+  drag.moved = true;
+  if (!marqueeEl) return;
+  marqueeEl.hidden = false;
+  Object.assign(marqueeEl.style, { left: `${Math.min(drag.x0, x)}px`, top: `${Math.min(drag.y0, y)}px`, width: `${Math.abs(x - drag.x0)}px`, height: `${Math.abs(y - drag.y0)}px` });
+}
+
+/** Every object on screen now, as refs — what a drag box can pick from. */
+function onScreenRefs() {
+  const refs = [];
+  graphicBoxes.forEach((g) => {
+    if (g.type === 'image' || g.type === 'shape') refs.push(makeRef(g.type, g.id));
+    if (g.type === 'list') (g.cards || []).forEach((c) => refs.push(makeRef('listcard', listCardKey(g.id, c.itemId))));
+  });
+  textElementBoxes.forEach((b) => refs.push(makeRef('text', b.id)));
+  if (currentBox?.phrase?.captionEventId) refs.push(makeRef('caption', currentBox.phrase.captionEventId));
+  return refs.filter((r) => !isLocked(r));
+}
+
+function endMarquee(d) {
+  if (marqueeEl) marqueeEl.hidden = true;
+  if (!d.moved) return;
+  const x0 = Math.min(d.x0, d.x1); const x1 = Math.max(d.x0, d.x1);
+  const y0 = Math.min(d.y0, d.y1); const y1 = Math.max(d.y0, d.y1);
+  const hit = onScreenRefs().filter((ref) => {
+    const b = memberBox(ref);
+    if (!b) return false;
+    const s = b.cssPxScale || 1;
+    const pts = boxCorners(b).map(([px, py]) => [px / s, py / s]);
+    const bx0 = Math.min(...pts.map((p) => p[0])); const bx1 = Math.max(...pts.map((p) => p[0]));
+    const by0 = Math.min(...pts.map((p) => p[1])); const by1 = Math.max(...pts.map((p) => p[1]));
+    return bx0 < x1 && bx1 > x0 && by0 < y1 && by1 > y0;
+  });
+  const base = d.add ? getSelectedRefs() : [];
+  selectRefs([...base, ...hit]);
+}
+
+/**
+ * Shift/Ctrl-click: this object joins the selection (or leaves it). From the
+ * timeline a locked object can be picked too (to unlock it, delete it…).
+ */
+export function toggleRefInSelection(ref, { includeLocked = false } = {}) {
+  const current = getSelectedRefs();
+  const these = withGroups([ref]);
+  const on = these.every((r) => current.includes(r));
+  const next = on ? current.filter((r) => !these.includes(r)) : [...current, ...these];
+  selectRefs(next, { includeLocked });
+  if (!next.length) clearMultiSelection();
+}
+
+/**
+ * The press handler's first word (V2.9.8). Returns true when it dealt with
+ * the press: a modifier-click adds/removes, a press on a member of the
+ * several (or of a group) moves them all, a press on nothing starts a drag box.
+ */
+const HOLD_TO_ADD_MS = 450;
+
+/**
+ * A finger has no Shift key: pressing and HOLDING an object (still) adds it
+ * to the selection — or takes it out. The press goes on as usual meanwhile;
+ * a finger that moves first was a drag, and the hold never fires.
+ */
+function armHoldToAdd(e, ref) {
+  const x0 = e.clientX; const y0 = e.clientY;
+  // What was selected BEFORE this press (the press itself selects what it lands on).
+  const before = getSelectedRefs();
+  let timer = 0;
+  const stop = () => {
+    clearTimeout(timer);
+    window.removeEventListener('pointermove', onMove, true);
+    window.removeEventListener('pointerup', stop, true);
+    window.removeEventListener('pointercancel', stop, true);
+  };
+  const onMove = (ev) => { if (Math.hypot(ev.clientX - x0, ev.clientY - y0) >= DRAG_DEAD_ZONE_PX) stop(); };
+  timer = setTimeout(() => {
+    stop();
+    // The press's own (still unmoved) gesture is dropped: nothing changed.
+    if (drag && !drag.moved) {
+      const pointerId = drag.pointerId;
+      drag = null;
+      try { hitAreaEl.releasePointerCapture(pointerId); } catch { /* not captured */ }
+    }
+    const these = withGroups([ref]);
+    const on = these.every((r) => before.includes(r)) && before.length > 1;
+    selectRefs(on ? before.filter((r) => !these.includes(r)) : [...before, ...these]);
+    try { navigator.vibrate?.(12); } catch { /* not supported */ }
+  }, HOLD_TO_ADD_MS);
+  window.addEventListener('pointermove', onMove, true);
+  window.addEventListener('pointerup', stop, true);
+  window.addEventListener('pointercancel', stop, true);
+}
+
+function handleMultiPress(e, top) {
+  const ref = refForHit(top);
+  const modifier = e.shiftKey || e.ctrlKey || e.metaKey;
+  if (ref && e.pointerType === 'touch') armHoldToAdd(e, ref);
+  if (modifier && ref) { toggleRefInSelection(ref); return true; }
+  const many = multiRefs();
+  if (ref && many.includes(ref)) { boxEl.hidden = false; beginMultiDrag(e, 'move'); return true; }
+  // A group member pressed (not the second press of a double-click, which
+  // reaches inside the group to that one object): the whole group, moving.
+  const group = ref && e.detail < 2 ? groupOf(ref) : null;
+  if (group) { selectRefs(group.refs); beginMultiDrag(e, 'move'); return true; }
+  if (many.length) clearMultiSelection();
+  if (!ref && !top && e.pointerType !== 'touch' && !isSelectingKeywords && !isSelectingGroup) {
+    beginMarquee(e);
+    if (modifier) return true;
+  }
+  return false;
+}
+
+function onMultiKeyDown(e) {
+  const focused = document.activeElement;
+  if (focused && (focused.tagName === 'INPUT' || focused.tagName === 'TEXTAREA' || focused.tagName === 'SELECT' || focused.isContentEditable)) return;
+  const mod = e.ctrlKey || e.metaKey;
+  const key = e.key.toLowerCase();
+  if (mod && key === 'g') {
+    if (toggleGroupSelection()) e.preventDefault();
+  } else if (mod && e.shiftKey && key === 'l') {
+    if (toggleLockSelection()) e.preventDefault();
+  } else if (e.key === 'Escape' && multiRefs().length) {
+    clearMultiSelection();
+  }
+}
+
+function initMultiSelection() {
+  multiBarEl = document.getElementById('multi-select-bar');
+  marqueeEl = document.getElementById('canvas-marquee');
+  if (multiBarEl) {
+    multiBarEl.addEventListener('pointerdown', (e) => e.stopPropagation());
+    multiBarEl.addEventListener('click', (e) => {
+      const btn = e.target.closest('[data-multi]');
+      if (!btn) return;
+      const what = btn.dataset.multi;
+      if (what === 'group') toggleGroupSelection();
+      else if (what === 'lock') toggleLockSelection();
+      else if (what === 'keyframe') keyframeMultiSelection();
+      else if (what === 'delete') deleteMultiSelection();
+    });
+  }
+  document.addEventListener('keydown', onMultiKeyDown);
+  // Objects deleted or undone away leave the selection.
+  useMultiSelectStore.subscribe(() => refreshMultiBox());
 }
 
 function selectGraphicTarget(type, id, { fromState = false } = {}) {
@@ -2049,9 +2544,12 @@ function topmostHitAt(clientX, clientY) {
   for (let i = stack.length - 1; i >= 0; i--) {
     const entry = stack[i];
     if (entry.type === 'captions') {
+      const captionId = currentBox?.phrase?.captionEventId;
+      if (captionId && isLocked(makeRef('caption', captionId))) continue;
       if (pointHitsCaption(clientX, clientY)) return { type: 'captions' };
       continue;
     }
+    if ((entry.type === 'image' || entry.type === 'shape' || entry.type === 'text') && isLocked(makeRef(entry.type, entry.id))) continue;
     if (entry.type === 'text') {
       const b = textElementBoxes.find((tb) => tb.id === entry.id);
       const textHit = b ? textElementHitAt(b, clientX, clientY) : null;
@@ -2063,7 +2561,7 @@ function topmostHitAt(clientX, clientY) {
     const g = graphicBoxes.find((gb) => gb.id === entry.id);
     // A list (V2.9.5): one of its cards, the topmost drawn first.
     if (entry.type === 'list') {
-      const card = g?.cards ? [...g.cards].reverse().find((c) => pointInPublishedBox(clientX, clientY, c.box)) : null;
+      const card = g?.cards ? [...g.cards].reverse().find((c) => !isLocked(makeRef('listcard', listCardKey(entry.id, c.itemId))) && pointInPublishedBox(clientX, clientY, c.box)) : null;
       if (card) return { type: 'list', listId: entry.id, itemId: card.itemId };
       continue;
     }
@@ -2728,6 +3226,8 @@ function rotationNow(d, e) {
 }
 
 function onPointerMove(e) {
+  if (drag && drag.marquee) { onMarqueeMove(e); return; }
+  if (drag && drag.multi) { onMultiPointerMove(e); return; }
   if (drag && drag.graphicId) { onGraphicPointerMove(e); return; }
   // Checked before the currentBox guard: a text element can be dragged on a
   // frame with no caption on screen, where currentBox is null.
@@ -2854,6 +3354,8 @@ function endDrag() {
   const { kind, phrase, wordIndex, groupMembers, textElementId } = drag;
   drag = null;
 
+  if (finished.marquee) { endMarquee(finished); return; }
+  if (finished.multi) { endMultiDrag(finished); return; }
   if (finished.graphicId) {
     endGraphicDrag(finished);
     return;
@@ -2964,6 +3466,9 @@ if (import.meta.env.DEV) {
     return { id, centerX: box.centerX / s, centerY: box.centerY / s, width: box.width / s, height: box.height / s, rotationDeg: box.rotationDeg };
   });
   window.__debugSelectedShapeId = () => (selectedGraphicType === 'shape' ? selectedGraphicId : null);
+  // Several at once (V2.9.8): the selected refs, and each one's box on screen (CSS px in the frame).
+  window.__debugMultiRefs = () => useMultiSelectStore.getState().refs;
+  window.__debugRefBox = (ref) => { const b = memberBox(ref); if (!b) return null; const s = b.cssPxScale || 1; return { centerX: b.centerX / s, centerY: b.centerY / s, width: b.width / s, height: b.height / s }; };
 
   window.__debugWordScreenRect = (wordIndex) => {
     if (!currentBox) return null;
@@ -3132,6 +3637,8 @@ export function initCanvasTransform() {
     // The topmost object under the press, by the layer stack — whatever its
     // type (see topmostHitAt).
     const top = topmostHitAt(e.clientX, e.clientY);
+    // Several at once, groups, the drag box (V2.9.8).
+    if (handleMultiPress(e, top)) return;
     if (top && (top.type === 'image' || top.type === 'shape')) { pressGraphic(e, top.type, top.hit); return; }
     // A list's card tapped on the video (V2.9.5): that card selected — its
     // look opens in the List panel; everything else let go.
@@ -3343,6 +3850,17 @@ export function initCanvasTransform() {
   boxEl.addEventListener('pointerdown', (e) => {
     if (e.target.closest('.caption-transform-handle') || e.target.closest('.caption-transform-toolbar')) return;
 
+    // The several (V2.9.8): Shift/Ctrl-click inside the frame adds or removes
+    // what is under it; a plain press moves them all.
+    if (multiRefs().length) {
+      const ref = refForHit(topmostHitAt(e.clientX, e.clientY));
+      if ((e.shiftKey || e.ctrlKey || e.metaKey) && ref) { toggleRefInSelection(ref); return; }
+      if (ref && !multiRefs().includes(ref) && !isLocked(ref)) { clearMultiSelection(); onCanvasPointerDown(e); return; }
+      beginMultiDrag(e, 'move');
+      return;
+    }
+    // A locked object (selected from its timeline clip) does not move.
+    if (currentSingleRef() && isLocked(currentSingleRef())) return;
     // A small card's handles reach over its neighbour: a press on that
     // neighbour grabs it, not the selected card (V2.9.6).
     if (selectedGraphicType === 'listcard') {
@@ -3427,6 +3945,8 @@ export function initCanvasTransform() {
   boxEl.querySelectorAll('.caption-transform-handle[data-handle]').forEach((handle) => {
     handle.addEventListener('pointerdown', (e) => {
       e.stopPropagation();
+      if (multiRefs().length) { beginMultiDrag(e, 'resize', e.target); return; }
+      if (currentSingleRef() && isLocked(currentSingleRef())) return;
       if (selectedGraphicId) beginGraphicDrag(e, 'resize');
       else if (selectedTextElementId) beginTextResize(e, handle.dataset.handle);
       else beginResize(e, handle.dataset.handle);
@@ -3436,6 +3956,8 @@ export function initCanvasTransform() {
   if (rotateHandleEl) {
     rotateHandleEl.addEventListener('pointerdown', (e) => {
       e.stopPropagation();
+      if (multiRefs().length) { beginMultiDrag(e, 'rotate', e.target); return; }
+      if (currentSingleRef() && isLocked(currentSingleRef())) return;
       if (selectedGraphicId) beginGraphicDrag(e, 'rotate');
       else if (selectedTextElementId) beginTextRotate(e);
       else beginRotate(e);
@@ -3445,6 +3967,7 @@ export function initCanvasTransform() {
 
   window.addEventListener('pointermove', onPointerMove);
   window.addEventListener('pointerup', endDrag);
+  initMultiSelection();
   window.addEventListener('pointercancel', endDrag);
 
   // A selection changes on a press, a release or a key — but it was only
@@ -3809,7 +4332,9 @@ export function onSelectionChange(cb) {
 
 function notifySelectionChangedIfNeeded() {
   const target = getKeyframeTarget();
-  const signature = selectedGraphicId
+  const signature = multiRefs().length
+    ? `multi:${multiRefs().join(',')}`
+    : selectedGraphicId
     ? `${selectedGraphicType}:${selectedGraphicId}`
     : selectedTextElementId
     ? `text:${selectedTextElementId}:${selectedTextWordIndex ?? ''}`
@@ -3886,9 +4411,16 @@ function getKeyframeOverrideEntries(target) {
  * sometimes exactly what's wanted (e.g. re-asserting "still centered" at a
  * new time before nudging just one property).
  */
+/** ◆ on one caption by its phrase (V2.9.8 — a member of a multi-selection). */
+function keyframePhraseAtPlayhead(phrase) {
+  keyframeEntriesAtPlayhead(getKeyframeOverrideEntries({ phrase }));
+}
+
 export function addOrUpdateKeyframeAtPlayhead() {
-  const target = getKeyframeTarget();
-  const entries = getKeyframeOverrideEntries(target);
+  keyframeEntriesAtPlayhead(getKeyframeOverrideEntries(getKeyframeTarget()));
+}
+
+function keyframeEntriesAtPlayhead(entries) {
   if (!entries.length) return;
   const time = getPlayheadTime();
 

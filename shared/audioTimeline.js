@@ -319,7 +319,14 @@ export function normalizeAudioTimeline(raw) {
     .map(normalizeAudioTrack)
     .filter(Boolean)
     .sort((a, b) => a.startTime - b.startTime);
-  return { soundEvents, audioTracks, video: normalizeVideoAudio(value?.video) };
+  return { soundEvents, audioTracks, video: normalizeVideoAudio(value?.video), listSpans: normalizeListSpans(value?.listSpans) };
+}
+
+/** The lists that make their own sounds, as { start, end } on the timeline (see silencedSoundIds). */
+function normalizeListSpans(raw) {
+  return (Array.isArray(raw) ? raw : [])
+    .filter((s) => s && Number.isFinite(s.start) && Number.isFinite(s.end) && s.end > s.start)
+    .map((s) => ({ start: s.start, end: s.end }));
 }
 
 /**
@@ -338,11 +345,50 @@ export function hasAnyAudio(timeline) {
     || !isDefaultVideoAudio(timeline.video);
 }
 
+/**
+ * WHEN AUTOMATIC SOUNDS CLASH (V2.9.7). Keyword sounds ('ai'), the template's
+ * motion sounds ('motion') and a list's card sounds ('list') are each placed
+ * by their own feature, so two can land on the same instant — a doubled tick.
+ * Within SOUND_CLASH_SECONDS of each other, only the one tied to what is on
+ * screen plays: a card's sound over a motion sound over a keyword sound. A
+ * sound the creator placed or changed outranks them all and is never silenced.
+ * And while a list with its own sounds is on the video (`listSpans`), the
+ * analysis's sounds for that list (its whoosh, a tick per item) are silent:
+ * the cards already sound those moments.
+ * Nothing is deleted — take the list away and the keyword sound is back.
+ */
+export const SOUND_CLASH_SECONDS = 0.3;
+const AUTO_SOUND_RANK = { ai: 1, motion: 2, list: 3 };
+const soundRank = (e) => (e.userModified ? Infinity : AUTO_SOUND_RANK[e.source] ?? Infinity);
+
+const LIST_EVENT_TYPES = new Set(['list_start', 'list_item']);
+const LIST_LEAD_SECONDS = 0.5;
+
+/** Ids of the enabled sounds a higher-ranked sound (or a sounding list) covers — heard by neither the preview nor the export. */
+export function silencedSoundIds(events, listSpans = []) {
+  const on = (events || []).filter((e) => e && e.enabled);
+  const silenced = new Set();
+  on.forEach((e) => {
+    const rank = soundRank(e);
+    if (rank === Infinity) return;
+    if (e.source === 'ai' && LIST_EVENT_TYPES.has(e.eventType)
+      && listSpans.some((s) => e.startTime >= s.start - LIST_LEAD_SECONDS && e.startTime <= s.end)) { silenced.add(e.id); return; }
+    if (on.some((o) => o !== e && soundRank(o) > rank && Math.abs(o.startTime - e.startTime) < SOUND_CLASH_SECONDS)) silenced.add(e.id);
+  });
+  return silenced;
+}
+
+/** The sound effects actually heard: enabled, and not covered by a clashing one or a sounding list. */
+export function audibleSoundEvents(events, listSpans = []) {
+  const silenced = silencedSoundIds(events, listSpans);
+  return (events || []).filter((e) => e && e.enabled && !silenced.has(e.id));
+}
+
 /** Only the clips that should actually be heard — the one definition of "enabled" both runtimes use. */
 export function getActiveAudio(timeline) {
   const normalized = timeline && timeline.soundEvents ? timeline : normalizeAudioTimeline(timeline);
   return {
-    soundEvents: normalized.soundEvents.filter((e) => e.enabled),
+    soundEvents: audibleSoundEvents(normalized.soundEvents, normalized.listSpans || []),
     audioTracks: normalized.audioTracks.filter((t) => t.enabled && (t.assetId || t.url)),
     video: normalizeVideoAudio(normalized.video)
   };

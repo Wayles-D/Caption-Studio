@@ -197,3 +197,35 @@ test('a card moves, resizes and turns on the video; ticked cards move together; 
   await expect.poll(async () => [(await card(0)).dx, (await card(2)).dx]).toEqual([0, 0]);
   expect(errs).toEqual([]);
 });
+
+// ONE SOUND PER MOMENT (V2.9.7): the analysis puts a whoosh on a list's start
+// and a tick on each item; a list on the video already sounds its cards — so
+// inside it those are silent (shown faded on the lane), in the preview and
+// in the export alike. Switch the list's sounds off and they play again.
+test("a list's own sounds win: the analysis's list ticks inside it go silent, preview and export alike", async ({ page }) => {
+  await setup(page);
+  const l = await list(page);
+  await page.evaluate(({ t }) => {
+    window.__audioTimeline.applySemanticEvents([
+      { type: 'list_start', timestamp: t.announce, word: 'five' },
+      ...t.items.map((at, i) => ({ type: 'list_item', index: i + 1, timestamp: at, word: 'one' }))
+    ]);
+  }, l);
+  const analysis = await page.evaluate(() => window.__appState.soundEvents.filter((e) => e.source === 'ai').length);
+  expect(analysis).toBe(6);
+  const covered = page.locator('.timeline-sfx-clip.is-covered');
+  await expect(covered).toHaveCount(6);
+  await expect(covered.first()).toHaveAttribute('title', /SILENT/);
+
+  // The export is sent the list's span and mixes none of the analysis's list sounds.
+  const { getActiveAudio, normalizeAudioTimeline } = await import('../../shared/audioTimeline.js');
+  let audio = await page.evaluate(() => window.__getStyleParams().audio);
+  expect(audio.listSpans).toHaveLength(1);
+  expect(getActiveAudio(normalizeAudioTimeline(audio)).soundEvents.filter((e) => e.source === 'ai')).toHaveLength(0);
+
+  // The list's sounds off: the analysis's sounds are heard again.
+  await page.evaluate((id) => window.__listCards.updateList(id, { sounds: { pop: null, reveal: null } }), l.id);
+  await expect(covered).toHaveCount(0);
+  audio = await page.evaluate(() => window.__getStyleParams().audio);
+  expect(getActiveAudio(normalizeAudioTimeline(audio)).soundEvents.filter((e) => e.source === 'ai')).toHaveLength(6);
+});

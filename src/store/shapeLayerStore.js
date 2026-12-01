@@ -16,9 +16,13 @@ export const SHAPE_LAYER_DEFAULTS = {
   layerOrder: null,
   // List cards (V2.8.6, shared/listCards.js): each list's recipe — its
   // items, layout and look; the cards themselves are ordinary layers above.
-  lists: []
+  lists: [],
+  // Groups (V2.9.8): [{ id, refs: ["image:abc", "caption:xyz", …] }] — clicked as one.
+  objectGroups: [],
+  // Locked objects (V2.9.8): refs that cannot be picked or moved on the video.
+  lockedObjects: []
 };
 
-export const SHAPE_LAYER_DOCUMENT_KEYS = ['shapeLayers', 'layerOrder', 'lists'];
+export const SHAPE_LAYER_DOCUMENT_KEYS = ['shapeLayers', 'layerOrder', 'lists', 'objectGroups', 'lockedObjects'];
 
 export const useShapeLayerStore = create(() => ({ ...SHAPE_LAYER_DEFAULTS }));

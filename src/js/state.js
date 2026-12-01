@@ -23,6 +23,7 @@ import { useCompositionStore, COMPOSITION_STORE_DEFAULTS, COMPOSITION_DOCUMENT_K
 import { useRhythmStore, RHYTHM_DEFAULTS, RHYTHM_DOCUMENT_KEYS, RHYTHM_PROJECT_KEYS } from '../store/rhythmStore.js';
 import { useObjectStore, OBJECT_DEFAULTS, OBJECT_DOCUMENT_KEYS, OBJECT_PROJECT_KEYS } from '../store/objectStore.js';
 import { migrateProjectDocument } from '../../shared/projectMigration.js';
+import { soundingListSpans } from '../../shared/listCards.js';
 
 export const MOCK_SUBTITLES = [
   { start: 0.0, end: 2.2, text: "WELCOME TO BHYND." },
@@ -261,6 +262,38 @@ export function updateState(updates, options = { recordHistory: true }) {
 }
 
 /**
+ * SEVERAL CHANGES, ONE UNDO (V2.9.8). captureDocument() before; make the
+ * changes with history off (or on — anything pushed meanwhile is dropped);
+ * then commitAsOneUndo(captured): the document rewinds to what was captured
+ * with no history and the result is written back as a single step.
+ */
+export function captureDocument() {
+  const before = {};
+  UNDO_TRACKED_KEYS.forEach((k) => { before[k] = appState[k]; });
+  return { values: before, depth: historyStack.length };
+}
+
+export function commitAsOneUndo(captured) {
+  if (!captured) return false;
+  // Steps pushed by the changes themselves are folded into this one.
+  historyStack.length = Math.min(historyStack.length, captured.depth);
+  const changed = UNDO_TRACKED_KEYS.filter((k) => appState[k] !== captured.values[k]);
+  if (!changed.length) { notify('history', { canUndo: historyStack.length > 0, canRedo: redoStack.length > 0 }); return false; }
+  const after = {};
+  const rewind = {};
+  changed.forEach((k) => { after[k] = appState[k]; rewind[k] = captured.values[k]; });
+  updateState(rewind, { recordHistory: false });
+  updateState(after, { recordHistory: true });
+  return true;
+}
+
+/** Runs fn and records everything it changed as one Undo. */
+export function asOneUndo(fn) {
+  const captured = captureDocument();
+  try { fn(); } finally { commitAsOneUndo(captured); }
+}
+
+/**
  * Undo style state change
  */
 export function undo() {
@@ -431,7 +464,9 @@ export function getStyleParams() {
       // The source video's own soundtrack level — the third voice in the mix
       // (see shared/audioTimeline.js's VIDEO_AUDIO_DEFAULTS). Carried here so
       // the exporter applies the SAME level the preview is playing at.
-      video: { volume: appState.videoVolume, muted: appState.videoMuted }
+      video: { volume: appState.videoVolume, muted: appState.videoMuted },
+      // The lists that sound their own moments (V2.9.7) — the analysis's list sounds inside them stay silent.
+      listSpans: soundingListSpans(appState.lists)
     },
     // Manually placed captions and text overlays (see shared/textElement.js).
     // Rides in the same canonical snapshot for the same reason the audio

@@ -175,6 +175,11 @@ export const CARD_KEYFRAME_FIELDS = { fillColor: 'cardColour', textColor: 'textC
 const CARD_RANGES = { dx: [-100, 100], dy: [-100, 100], scale: [0.2, 3], rotation: [-360, 360], opacity: [0, 100] };
 /** A card's value for a keyframed field: its own, else the list's (its colours). */
 const cardValue = (list, item, field) => item[field] ?? (field === 'cardColour' ? list.cardColour : field === 'textColour' ? list.textColour : undefined);
+
+/** The lists on the video that make their own sounds, as { start, end } — their moments are theirs (shared/audioTimeline.js silencedSoundIds). */
+export const soundingListSpans = (lists) => (Array.isArray(lists) ? lists : [])
+  .filter((l) => l && l.enabled !== false && l.t && (l.sounds?.pop !== null || l.sounds?.reveal))
+  .map((l) => ({ start: l.t.announce, end: Number.isFinite(l.t.end) ? l.t.end : 1e9 }));
 export const hasCardKeyframes = (item) => Array.isArray(item?.keyframes) && item.keyframes.length > 0;
 
 /** One card as it is at timeline `time`. The same card back when it has no keyframes. */

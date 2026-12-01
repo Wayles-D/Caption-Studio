@@ -30,7 +30,8 @@
 import { hasVolumeKeyframes, volumeEnvelope } from '../../../shared/audioKeyframes.js';
 import { appState, subscribe } from '../state.js';
 import { resolveSoundUrl } from '../../../shared/soundRegistry.js';
-import { getAudioTrackDuration } from '../../../shared/audioTimeline.js';
+import { getAudioTrackDuration, audibleSoundEvents } from '../../../shared/audioTimeline.js';
+import { soundingListSpans } from '../../../shared/listCards.js';
 import { getTimelineTime, isCrossingCut, isBlankAt, getTimelineRate } from '../timelineClock.js';
 
 // Where sound assets are fetched from. Local (`/sounds`) by default; point
@@ -316,8 +317,8 @@ function reschedule() {
   /** Video-timeline seconds -> AudioContext seconds. The whole synchronization contract, in one line. */
   const toContextTime = (t) => anchor + (t - videoTime) / rate;
 
-  (appState.soundEvents || []).forEach((event) => {
-    if (!event.enabled) return;
+  // The same "heard" rule the export uses — clashing automatic sounds play once (V2.9.7).
+  audibleSoundEvents(appState.soundEvents, soundingListSpans(appState.lists)).forEach((event) => {
     const url = resolveSoundUrl(event.soundId, SOUNDS_BASE_URL);
     loadBuffer(url).then((buffer) => {
       // The schedule this buffer was requested for may have been torn down

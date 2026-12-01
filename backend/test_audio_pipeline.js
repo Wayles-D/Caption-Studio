@@ -21,7 +21,9 @@ import {
   createAudioTrack,
   getAudioTrackDuration,
   hasAnyAudio,
-  isDefaultVideoAudio
+  isDefaultVideoAudio,
+  getActiveAudio,
+  silencedSoundIds
 } from '../shared/audioTimeline.js';
 import { SOUND_REGISTRY, SOUND_IDS, PROMPT_SOUND_IDS, SOUND_SECTIONS, listSoundSections, resolveSoundUrl, getSoundDefinition, describeSoundLibraryForPrompt } from '../shared/soundRegistry.js';
 import { PACK_SOUNDS, PACK_FAMILIES, packFileName, USAGE_WORD } from '../shared/soundPack.js';
@@ -652,5 +654,39 @@ for (const c of SFX_SOUND_CATEGORIES) {
 assert.strictEqual(resolveCategorySound('impact'), 'impact-punch', 'An impact on one word is a real impact');
 assert.strictEqual(resolveCategorySound('impact', { run: true }), 'pop-punch', '...and on a run of words, the dry punch');
 console.log(`✓ ${PACK_SOUNDS.length} pack sounds registered, on disk, measured, under speech; runs resolve to word-safe sounds`);
+
+// V2.9.7: automatic sounds that land together play once — a card over a motion over a keyword; the creator's own always plays.
+{
+  const id = SOUND_IDS[0];
+  const kw = createSoundEvent(id, 3.4, { source: 'ai' });
+  const card = createSoundEvent(id, 3.5, { source: 'list' });
+  const motion = createSoundEvent(id, 3.3, { source: 'motion' });
+  const later = createSoundEvent(id, 4.2, { source: 'ai' });
+  const mine = createSoundEvent(id, 3.45, { source: 'manual' });
+  const touched = createSoundEvent(id, 4.25, { source: 'ai', userModified: true });
+  let ids = silencedSoundIds([kw, card, motion, later]);
+  assert.deepStrictEqual([...ids].sort(), [kw.id, motion.id].sort(), 'A card sound covers the keyword and motion sounds at its moment');
+  assert.ok(!ids.has(later.id), 'A keyword sound 0.7 s away still plays');
+  ids = silencedSoundIds([kw, card, mine]);
+  assert.ok(ids.has(card.id) && !ids.has(mine.id), 'A sound the creator placed always plays and outranks automatic ones');
+  assert.ok(!silencedSoundIds([touched, later]).has(touched.id), "A changed keyword sound is the creator's: it plays");
+  assert.ok(silencedSoundIds([touched, later]).has(later.id), '...and covers an untouched one beside it');
+  assert.strictEqual(silencedSoundIds([{ ...card, enabled: false }, kw]).size, 0, 'A switched-off card sound covers nothing');
+  const heard = getActiveAudio(normalizeAudioTimeline({ soundEvents: [kw, card, later] })).soundEvents.map((e) => e.id);
+  assert.deepStrictEqual(heard.sort(), [card.id, later.id].sort(), 'The export mixes only the sounds that are heard');
+  // A list with its own sounds on the video: the analysis's whoosh and per-item ticks inside it are silent.
+  const whoosh = createSoundEvent(id, 2.6, { source: 'ai', eventType: 'list_start' });
+  const tick = createSoundEvent(id, 7.18, { source: 'ai', eventType: 'list_item' });
+  const outside = createSoundEvent(id, 20, { source: 'ai', eventType: 'list_item' });
+  const kept = createSoundEvent(id, 7.2, { source: 'ai', eventType: 'list_item', userModified: true });
+  const spans = [{ start: 3, end: 12 }];
+  ids = silencedSoundIds([whoosh, tick, outside, kept], spans);
+  assert.ok(ids.has(whoosh.id) && ids.has(tick.id), 'The list owns its moments (its whoosh just before it, too)');
+  assert.ok(!ids.has(outside.id) && !ids.has(kept.id), 'A list sound outside it, or one the creator changed, still plays');
+  assert.strictEqual(silencedSoundIds([whoosh, tick], []).size, 0, 'With no sounding list, the analysis list sounds play');
+  const viaExport = getActiveAudio(normalizeAudioTimeline({ soundEvents: [whoosh, tick, outside], listSpans: spans })).soundEvents.map((e) => e.id);
+  assert.deepStrictEqual(viaExport, [outside.id], 'The export applies the same rule from the spans it is sent');
+  console.log("✓ clashing automatic sounds play once; the creator's own always play");
+}
 
 console.log('\n=== ALL AUDIO TIMELINE TESTS PASSED SUCCESSFULLY! ===\n');
