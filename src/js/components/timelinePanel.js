@@ -52,6 +52,8 @@ import { captionIdOfOverrideKey } from '../../../shared/captionTransform.js';
 import { getTimelineTime, getTimelineDuration, seekTimeline, seekSource, isCrossingCut, getSegments, isUncut, sourceTimeAt, timelineTimeAt, getSourceDuration } from '../timelineClock.js';
 import * as videoEditing from './videoEditing.js';
 import * as audioKeyframeTarget from './audioKeyframeTarget.js';
+import * as listCards from './listCards.js';
+import { useListSelectionStore } from '../../store/listSelectionStore.js';
 import { deleteSelection, deletableSelection, selectedKeyframe, setSelectedKeyframe, onKeyframeSelection } from './deleteSelection.js';
 import { useSilenceStore } from '../../store/silenceStore.js';
 import { sourceSpanToTimeline, MIN_SEGMENT_SECONDS } from '../../../shared/timelineMap.js';
@@ -553,6 +555,7 @@ function buildDom(container, options) {
   };
   refreshDeleteBtn();
   subscribe('stateChanged', refreshDeleteBtn);
+  useListSelectionStore.subscribe(() => { refreshDeleteBtn(); lastListSignature = null; });
   onKeyframeSelection(refreshDeleteBtn);
   playbackRow.appendChild(deleteBtn);
 
@@ -901,6 +904,13 @@ function buildDom(container, options) {
   const shapesLane = buildAudioLane('shapes', 'Shapes', 'Add a shape at the playhead');
   shapesLane.row.hidden = true;
   lanesEl.appendChild(shapesLane.row);
+  // LISTS OF CARDS (V2.9.5): their own lane, only once there is one — a list
+  // is one clip (one thing to select, delete, put behind someone), its cards
+  // marks on it at the moments they are said (each one tapped to edit it,
+  // dragged to change when it lights up).
+  const listsLane = buildAudioLane('lists', 'Lists', 'Add a list of cards at the playhead');
+  listsLane.row.hidden = true;
+  lanesEl.appendChild(listsLane.row);
   // OBJECT-AWARE EFFECTS: their own lane, only once there is one. They are
   // added from the Objects panel — an effect needs a tracked object — so the
   // lane has no "+" of its own.
@@ -1016,6 +1026,7 @@ function buildDom(container, options) {
     captionsTrack: captionsLane.track, interludeTrack: interludeLane.track, interludeRow: interludeLane.row, addInterludeBtn: interludeLane.addBtn,
     imagesTrack: imagesLane.track, imagesRow: imagesLane.row, addImagesLaneBtn: imagesLane.addBtn,
     shapesTrack: shapesLane.track, shapesRow: shapesLane.row, addShapesLaneBtn: shapesLane.addBtn,
+    listsTrack: listsLane.track, listsRow: listsLane.row, addListsLaneBtn: listsLane.addBtn,
     effectsTrack: effectsLane.track, effectsRow: effectsLane.row,
     addSoundBtn: sfxLane.addBtn, addAudioBtn: audioLane.addBtn, addTextBtn: textLane.addBtn,
     addCaptionBtn: captionsLane.addBtn, addVideoBtn,
@@ -1758,6 +1769,8 @@ function attachClipPointerHandlers(el, clip, kind, mode) {
   const selectThis = () => {
     // Pressing a clip moves on from any selected keyframe: Delete now means the clip.
     setSelectedKeyframe(null);
+    // ...and from a selected list (V2.9.5).
+    useListSelectionStore.getState().clear();
     // Each clip family owns its own selection key, so selecting a text clip
     // never leaves a stale audio selection behind that Delete would hit
     // first (and vice versa).
@@ -2456,6 +2469,111 @@ function buildShapeClip(shape, duration, isSelected) {
     el.appendChild(handle);
   });
   return el;
+}
+
+/**
+ * A LIST's clip (V2.9.5): from its announcement to its end, a mark for each
+ * card at the moment it is said. The clip selects the list; a mark selects
+ * that card (its look opens in the List panel) and, dragged, changes when it
+ * lights up — live, one Undo per drag.
+ */
+function buildListClip(list, duration, selection) {
+  const el = document.createElement('div');
+  el.className = 'timeline-text-clip is-list';
+  const selectedList = selection.listId === list.id;
+  if (selectedList) el.classList.add('selected');
+  const start = list.t.announce;
+  const end = list.t.end;
+  el.style.left = `${timeToPercent(start, duration)}%`;
+  el.style.width = `${Math.max(1, timeToPercent(end, duration) - timeToPercent(start, duration))}%`;
+  el.dataset.clipId = list.id;
+  el.tabIndex = 0;
+  el.title = `${list.name || 'List'} · ${list.count} cards — tap to edit the list, a mark to edit that card`;
+  const label = document.createElement('span');
+  label.className = 'timeline-text-clip-label';
+  label.textContent = `List · ${list.count}`;
+  el.appendChild(label);
+  el.addEventListener('pointerdown', (e) => {
+    e.stopPropagation();
+    selectListOnTimeline(list.id, []);
+  });
+  el.addEventListener('click', (e) => e.stopPropagation());
+  list.items.forEach((item, i) => {
+    const at = list.t.items[i];
+    if (at == null) return;
+    const mark = document.createElement('button');
+    mark.type = 'button';
+    mark.className = 'timeline-list-card-mark';
+    if (selectedList && selection.itemIds.includes(item.id)) mark.classList.add('selected');
+    mark.style.left = `${((at - start) / Math.max(1e-6, end - start)) * 100}%`;
+    mark.dataset.listCard = String(i);
+    mark.textContent = String(i + 1);
+    mark.title = `Card ${i + 1}${item.title ? ` · ${item.title}` : ''} — tap to edit it, drag to change when it lights up`;
+    mark.setAttribute('aria-label', `Card ${i + 1}`);
+    let press = null;
+    mark.addEventListener('pointerdown', (e) => {
+      e.stopPropagation();
+      mark.setPointerCapture(e.pointerId);
+      press = { x: e.clientX, moved: false, snapshot: listCards.listsSnapshot(), last: null };
+      // The lane must not be rebuilt under the finger mid-drag (the selection below would).
+      draggingListMark = true;
+      selectListOnTimeline(list.id, [item.id]);
+    });
+    mark.addEventListener('pointermove', (e) => {
+      if (!press) return;
+      if (!press.moved && Math.abs(e.clientX - press.x) < 4) return;
+      press.moved = true;
+      const rect = el.parentElement.getBoundingClientRect();
+      const t = Math.max(start, Math.min(end, xToTime(e.clientX - rect.left, rect.width, duration)));
+      press.last = sourceTimeAt(t);
+      listCards.updateListItem(list.id, item.id, { at: press.last }, { recordHistory: false });
+    });
+    const finish = () => {
+      if (!press) return;
+      const done = press;
+      press = null;
+      draggingListMark = false;
+      lastListSignature = null;
+      if (done.moved && done.last != null) {
+        listCards.restoreListsSnapshot(done.snapshot);
+        listCards.updateListItem(list.id, item.id, { at: done.last }, { recordHistory: true });
+      } else {
+        seekTimeline(at);
+      }
+    };
+    mark.addEventListener('pointerup', finish);
+    mark.addEventListener('pointercancel', finish);
+    mark.addEventListener('click', (e) => e.stopPropagation());
+    el.appendChild(mark);
+  });
+  return el;
+}
+
+/** A list (and some of its cards) selected from the timeline — every other selection let go, so Delete means the list. */
+function selectListOnTimeline(listId, itemIds) {
+  setSelectedKeyframe(null);
+  updateState({ selectedTextElementId: null, selectedCaptionEventId: null, selectedAudioClipId: null, selectedImageLayerId: null, selectedShapeLayerId: null, selectedObjectEffectId: null }, { recordHistory: false });
+  useListSelectionStore.getState().select(listId, itemIds);
+}
+
+let lastListSignature = null;
+let draggingListMark = false;
+function refreshListLane(duration) {
+  if (draggingListMark) return;
+  const lists = listCards.getLists().filter((l) => l.t);
+  const selection = useListSelectionStore.getState();
+  const signature = JSON.stringify({ lists: lists.map((l) => [l.id, l.count, l.name, l.t]), sel: [selection.listId, selection.itemIds], duration });
+  if (signature === lastListSignature || dragClip) return;
+  lastListSignature = signature;
+  clearClips(els.listsTrack);
+  els.listsRow.hidden = lists.length === 0;
+  if (!(duration > 0) || !lists.length) return;
+  const clips = lists.map((l) => {
+    const clip = buildListClip(l, duration, selection);
+    els.listsTrack.appendChild(clip);
+    return clip;
+  });
+  sizeLaneForRows(els.listsTrack, stackClips(els.listsTrack, clips));
 }
 
 let lastShapeSignature = null;
@@ -3324,6 +3442,7 @@ function tick() {
   refreshTextLane(duration);
   refreshImageLane(duration);
   refreshShapeLane(duration);
+  refreshListLane(duration);
   refreshEffectLane(duration);
   if (els.timeReadout) els.timeReadout.textContent = formatTime(currentTime);
   if (els.durationReadout) {
@@ -3645,6 +3764,7 @@ export function initTimelinePanel(container, options = {}) {
     if (e.target === els.scroll || onEmptyTrack) {
       setSelectedKeyframe(null);
       audioTimeline.selectClip(null);
+      useListSelectionStore.getState().clear();
     }
     // A FINGER on empty lane space (V2.9.1) is a SCROLL of the timeline; a tap
     // puts the playhead there (on letting go, below). Scrubbing on the press
@@ -3673,6 +3793,13 @@ export function initTimelinePanel(container, options = {}) {
   const endLaneScrub = () => { laneScrubTrack = null; laneTap = null; };
   els.scroll.addEventListener('pointerup', endLaneScrub);
   els.scroll.addEventListener('pointercancel', endLaneScrub);
+
+  // "+" on the Lists lane (V2.9.5): a new list of three cards at the playhead, selected.
+  els.addListsLaneBtn.addEventListener('click', (e) => {
+    e.stopPropagation();
+    const list = listCards.addListAtPlayhead(3);
+    if (list) selectListOnTimeline(list.id, []);
+  });
 
   // "+ Sound" opens the sound picker (audition, then place at the playhead);
   // "+ Audio" goes straight to the OS file picker, since choosing a file IS

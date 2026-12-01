@@ -30,6 +30,7 @@ import { useProjectsStore } from './store/projectsStore.js';
 import { AppHome } from './components/home/AppHome.jsx';
 import { AuthScreen } from './components/auth/AuthScreen.jsx';
 import { useAuthStore } from './store/authStore.js';
+import { useListSelectionStore } from './store/listSelectionStore.js';
 import { PwaPrompts } from './components/PwaPrompts.jsx';
 import { applyCaptionTemplate } from './js/components/captionTemplates.js';
 import * as captionEventsApi from './js/components/captionEvents.js';
@@ -722,6 +723,7 @@ export function App() {
       window.__tamSegmentation = tamSegmentationApi;
       window.__bigWordBehind = bigWordBehindApi;
       window.__listCards = listCardsApi;
+      window.__listSelection = () => { const { listId, itemIds } = useListSelectionStore.getState(); return { listId, itemIds }; };
       window.__captionEvents = captionEventsApi;
       // The timeline clock (V2.5.0): the editor's own instance, so a test reads
       // the same playhead — stand-in included — the editor does.
@@ -872,6 +874,14 @@ export function App() {
       if (id && isDesktopRef.current && desktopSidePanelRef.current !== 'layers') setDesktopSidePanel('objects');
     });
   }, []);
+
+  // A LIST or one of its cards selected — on its lane, or on the video
+  // (V2.9.5) — opens the List panel, on a phone too.
+  useEffect(() => useListSelectionStore.subscribe((s, prev) => {
+    if (!s.listId || (s.listId === prev.listId && s.itemIds.join() === prev.itemIds.join())) return;
+    if (isDesktopRef.current) setDesktopSidePanel('list-cards');
+    else setMobileActivePanel('list-cards');
+  }), []);
 
   // A failure the editor has to tell the user about from outside React (an
   // image that could not be imported — see imageLayers.js's promptForImageFile).

@@ -92,6 +92,8 @@ export function normalizeList(raw) {
       // them (and its nudge) over time.
       ...(typeof it.cardColour === 'string' && /^#[0-9a-f]{6}$/i.test(it.cardColour) ? { cardColour: it.cardColour.toUpperCase() } : {}),
       ...(typeof it.textColour === 'string' && /^#[0-9a-f]{6}$/i.test(it.textColour) ? { textColour: it.textColour.toUpperCase() } : {}),
+      // Its own shape (V2.9.5) — absent: the list's.
+      ...(CARD_SHAPES.includes(it.shape) ? { shape: it.shape } : {}),
       scale: num(it.scale, 1, 0.2, 3),
       rotation: num(it.rotation, 0, -360, 360),
       opacity: num(it.opacity, 100, 0, 100),
@@ -573,7 +575,7 @@ export function drawListLayer(ctx, list, { canvasWidth: W, canvasHeight: H, time
     if (current && list.states.current === 'pulse') scale *= 1 + 0.05 * (0.5 - 0.5 * Math.cos(((time - list.t.items[i]) / 1.1) * Math.PI * 2));
     const shape = normalizeShapeLayer({
       id: `${list.id}-card${i}`,
-      kind: list.shape,
+      kind: item.shape || list.shape,
       start: s.appears,
       end: list.t.end,
       transform: { x: (b.cx / W) * 100, y: (b.cy / H) * 100, width: (b.w / W) * 100, height: (b.h / W) * 100, rotation: b.rotation, scale },
@@ -630,5 +632,6 @@ export function drawListLayer(ctx, list, { canvasWidth: W, canvasHeight: H, time
   });
 
   if (list.connectors.enabled && list.connectors.place === 'front') drawConnectors(ctx, list, boxes, visible, W);
-  return boxes;
+  // Which card each box is, turned as drawn, and whether it is on screen now — the editor taps cards by these (V2.9.5).
+  return boxes.map((b, i) => ({ ...b, rotation: (b.rotation || 0) + (list.items[i].rotation || 0), scale: list.items[i].scale ?? 1, itemId: list.items[i].id, onScreen: visible[i] }));
 }
