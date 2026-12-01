@@ -50,6 +50,7 @@ import { setLayerBehind, getOcclusions, updateOcclusion } from './occlusion.js';
 import { getLayerStack } from './layerStack.js';
 import { useFollowStore } from '../../store/followStore.js';
 import { getTimelineTime, sourceTimeAt } from '../timelineClock.js';
+import { isModelGpuOff, rememberModelGpuOff } from '../objects/gpuPreference.js';
 
 /** The encoder's input square (tamWorker.js resizes every frame to this). */
 const INPUT = 1024;
@@ -182,7 +183,10 @@ function ask(message, transfer = []) {
       if (e.data?.id !== id) return;
       cleanup();
       if (e.data.error) reject(new Error(e.data.error));
-      else resolve(e.data);
+      else {
+        if (e.data.gpuFailed) rememberModelGpuOff();
+        resolve(e.data);
+      }
     };
     // A worker that dies (out of memory, a lost GPU) never answers: fail the
     // job in plain sight instead of waiting forever, and start fresh next time.
@@ -193,7 +197,7 @@ function ask(message, transfer = []) {
     };
     w.addEventListener('message', onMessage);
     w.addEventListener('error', onError);
-    w.postMessage({ id, ...message }, transfer);
+    w.postMessage({ id, noGpu: isModelGpuOff(), ...message }, transfer);
   });
 }
 

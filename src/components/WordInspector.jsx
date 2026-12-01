@@ -27,15 +27,12 @@ import {
   getSelectedWordStyleTarget,
   applyWordStyleFields,
   resetWordStyle,
-  onSelectionChange,
-  setWordStyleKeyframe,
-  getWordStyleKeyframeTimes,
-  clearWordStyleKeyframes
+  onSelectionChange
 } from '../js/components/canvasTransform.js';
 import { breakWordOutOfCaption, canBreakWordOutOfCaption } from '../js/components/captionEvents.js';
 import { wordToOverlay } from '../js/components/textElements.js';
 import { bigWordBehind, lastBehindPerson } from '../js/components/bigWordBehind.js';
-import { KEYWORD_ICON_SET, suggestKeywordIcon } from '../../shared/motion/keywordIcons.js';
+import { KEYWORD_ICON_SET, suggestKeywordIcon, searchIcons } from '../../shared/motion/keywordIcons.js';
 import { KeywordIconGlyph } from './KeywordIconGlyph.jsx';
 import { useEditorStore } from '../store/editorStore.js';
 import { isTranscriptWordHidden, setTranscriptWordHidden, getWordActionState, runWordActionFor } from '../js/components/transcriptEditorState.js';
@@ -89,9 +86,11 @@ function WordActions({ wordIndex }) {
  * THIS KEYWORD'S ICON (V2.8.5): Auto (what its meaning suggests), None, or
  * any icon in the set. Saved with the word's other style fields (one Undo).
  */
-function KeywordIconPicker({ text, value, onChoose }) {
+function KeywordIconPicker({ text, value, onChoose, isKeyword }) {
   const iconsOn = useEditorStore((s) => s.keywordIcons) === 'on';
   const suggested = suggestKeywordIcon(text);
+  const [query, setQuery] = useState('');
+  const found = searchIcons(query);
   const chip = (id, label, glyph) => (
     <button
       key={id} type="button" data-word-icon={id} aria-pressed={value === id} title={label}
@@ -104,15 +103,26 @@ function KeywordIconPicker({ text, value, onChoose }) {
     <div className={CARD} id="word-icon-card">
       <span className={SECTION_TITLE}>Icon</span>
       <p className={HINT}>
-        {iconsOn ? 'The icon that pops in on this keyword.' : 'Turn on Keyword icons in Captions › Motion to show icons on keywords.'}
-        {' '}Auto uses {suggested ? 'the one its meaning suggests' : 'none — no clear icon for this word'}.
+        Pick one and it pops in beside this word as it is said.
+        {' '}Auto {isKeyword && iconsOn ? (suggested ? 'uses the one its meaning suggests' : 'finds no clear icon for this word') : 'works on keywords while Keyword icons is on (Captions › Motion)'}.
       </p>
       <div className="grid grid-cols-2 gap-1.5">
         {chip('auto', 'Auto', <>Auto{suggested && <KeywordIconGlyph name={suggested} size={15} />}</>)}
         {chip('none', 'None', 'None')}
       </div>
+      {/* Any icon in the library, by name (V2.9.15). */}
+      <input
+        type="search" id="word-icon-search" value={query} onChange={(e) => setQuery(e.target.value)}
+        placeholder="Search 1,500 icons" aria-label="Search icons"
+        className="h-9 px-3 rounded-[var(--radius-sm)] border border-[var(--border-color)] bg-[var(--bg-input)] text-[13px] text-[var(--text-primary)] placeholder:text-[var(--text-muted)] outline-none focus:border-[var(--border-color-hover)]"
+      />
+      {query.trim() && !found.length && <p className={HINT}>No icon called that. Try a simpler word.</p>}
       <div className="grid grid-cols-6 gap-1.5" role="group" aria-label="Icons">
-        {KEYWORD_ICON_SET.map(([name, label]) => chip(name, label, <KeywordIconGlyph name={name} />))}
+        {(query.trim() ? found.map((name) => [name, name.replace(/([a-z0-9])([A-Z])/g, '$1 $2')]) : KEYWORD_ICON_SET)
+          .map(([name, label]) => chip(name, label, <KeywordIconGlyph name={name} />))}
+        {/* A chosen icon that is not among those shown stays visible, selected. */}
+        {value && value !== 'auto' && value !== 'none' && !query.trim() && !KEYWORD_ICON_SET.some(([n]) => n === value)
+          && chip(value, value, <KeywordIconGlyph name={value} />)}
       </div>
     </div>
   );
@@ -224,41 +234,6 @@ const WEIGHT_OPTIONS = [
  * clearer than a revert that depends on how the popover happened to be
  * dismissed.
  */
-/**
- * KEYFRAMING ONE WORD'S FONT — "from here on, this word looks like that".
- *
- * A font cannot be interpolated, so these keyframes HOLD: the font set at
- * one stays until the next and then changes outright. The first one also
- * pins the font the word appeared with, so the change happens where the
- * playhead is rather than reaching back over the whole caption.
- */
-function WordStyleKeyframeRow({ wordIndex, property, label, value }) {
-  const times = getWordStyleKeyframeTimes(wordIndex, property);
-  const on = times.length > 0;
-  return (
-    <div className="flex items-center gap-2 flex-wrap" id={`word-${property}-kf`}>
-      <button
-        type="button" id={`word-${property}-kf-add`}
-        className={`h-6 px-2 rounded-[3px] border text-[11px] font-bold cursor-pointer ${on ? 'border-[var(--accent-color)] text-[var(--accent-color)]' : 'border-[var(--border-color)] text-[var(--text-muted)]'}`}
-        title={`Change this word's ${label} from the playhead onwards`}
-        onClick={() => setWordStyleKeyframe(wordIndex, property, value ?? null)}
-      ><span className="inline-flex items-center gap-1"><Icon name="keyframe-add" size={13} />Change {label} here</span></button>
-      {on && (
-        <>
-          <span className="text-[11px] text-[var(--text-muted)]" id={`word-${property}-kf-times`}>
-            {times.map((t) => `${t.toFixed(2)}s`).join(', ')}
-          </span>
-          <button
-            type="button" id={`word-${property}-kf-clear`}
-            className="h-6 px-2 rounded-[3px] border border-[var(--border-color)] text-[11px] text-[var(--text-muted)] cursor-pointer"
-            onClick={() => clearWordStyleKeyframes(wordIndex, property)}
-          >Clear</button>
-        </>
-      )}
-    </div>
-  );
-}
-
 function WordColorField({ wordIndex, field, label, fallback, value, openField, setOpenField }) {
   const pickedRef = useRef(null);
 
@@ -438,9 +413,8 @@ export function WordInspector() {
         </div>
       )}
 
-      {isKeyword && (
-        <KeywordIconPicker text={text} value={style.keywordIcon || 'auto'} onChoose={(id) => set({ keywordIcon: id === 'auto' ? null : id })} />
-      )}
+      {/* Any word can carry an icon (V2.9.15); Auto is for keywords. */}
+      <KeywordIconPicker text={text} isKeyword={isKeyword} value={style.keywordIcon || 'auto'} onChoose={(id) => set({ keywordIcon: id === 'auto' ? null : id })} />
 
       {/* --- Typeface --- */}
       <div className={CARD}>
@@ -456,7 +430,6 @@ export function WordInspector() {
             onChange={(v) => set({ fontFamily: v || null })}
             onPreview={(v) => previewWordStyle(wordIndex, { fontFamily: v || null })}
           />
-          <WordStyleKeyframeRow wordIndex={wordIndex} property="fontFamily" label="font" value={style.fontFamily} />
         </div>
 
         <div className="flex flex-col gap-1.5">

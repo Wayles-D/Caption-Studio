@@ -1291,7 +1291,7 @@ export function App() {
         }}
       />
 
-      <header ref={headerRef} className="h-14 w-full bg-[var(--bg-toolbar)] backdrop-blur-xl border-b border-[var(--border-color)] flex items-center justify-between gap-3 px-3 sm:px-4 z-[100] relative">
+      <header ref={headerRef} className="editor-header h-14 w-full bg-[var(--bg-toolbar)] backdrop-blur-xl border-b border-[var(--border-color)] flex items-center justify-between gap-3 px-3 sm:px-4 z-[100] relative">
         <Toolbar onExportVideo={requestExport} />
       </header>
 
@@ -1304,7 +1304,7 @@ export function App() {
           bottom instead (see the sheet/dock below). The bottom padding
           reserves room for the fixed dock (--dock-h) so it never overlaps
           the timeline. */}
-      <div className="flex flex-col h-[calc(100dvh-56px)] w-screen overflow-hidden pb-[var(--dock-h)]">
+      <div className="editor-body flex flex-col h-[calc(100dvh-56px)] w-screen overflow-hidden pb-[var(--dock-h)]">
         {/* min-h-0 overrides the flex item's default min-height:auto, which
             otherwise refuses to shrink below the phone-frame's natural
             586px content size and silently overflows past the timeline
@@ -1347,7 +1347,7 @@ export function App() {
             simply renders nothing. */}
         <div
           ref={mobilePlaybackRowRef}
-          className="hidden max-lg:flex items-center px-3 py-1.5 bg-[var(--bg-toolbar)] border-t border-[var(--border-color)] empty:hidden"
+          className="editor-playback-row hidden max-lg:flex items-center px-3 py-1.5 bg-[var(--bg-toolbar)] border-t border-[var(--border-color)] empty:hidden"
         />
 
         <TimelinePanel

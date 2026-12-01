@@ -34,6 +34,8 @@ import {
 import {
   KEYFRAME_PROPERTIES,
   STYLE_KEYFRAME_PROPERTIES,
+  TEXT_STYLE_KEYFRAME_PROPERTIES,
+  KEYFRAME_INHERIT,
   getPropertyTrack,
   PHRASE_FIELD_TO_PROPERTY,
   routeFieldsThroughKeyframes,
@@ -307,10 +309,14 @@ export function updateTextElementStyle(id, styleFields, { recordHistory = true }
   // A property that is already KEYFRAMED is edited at the playhead, not
   // globally — otherwise changing the font while a font animation exists
   // would silently flatten it.
-  const keyed = Object.keys(styleFields).filter((f) => STYLE_KEYFRAME_PROPERTIES.includes(f)
-    && getPropertyTrack(element.keyframes, f).length > 0);
+  // Once the text is animated at all (V2.9.15), every look it can animate
+  // changes AT THE PLAYHEAD — the same rule its position and size follow —
+  // so a font, a colour, an outline can each change any number of times.
+  const animated = Array.isArray(element.keyframes) && element.keyframes.length > 0;
+  const keyed = Object.keys(styleFields).filter((f) => TEXT_STYLE_KEYFRAME_PROPERTIES.includes(f)
+    && (animated || getPropertyTrack(element.keyframes, f).length > 0));
   if (keyed.length) {
-    keyed.forEach((f) => setTextElementStyleKeyframe(f, styleFields[f], id));
+    keyed.forEach((f) => setTextElementStyleKeyframe(f, styleFields[f], id, { recordHistory }));
     const rest = { ...styleFields };
     keyed.forEach((f) => delete rest[f]);
     if (!Object.keys(rest).length) return getTextElement(id);
@@ -588,6 +594,11 @@ export function addOrUpdateTextElementKeyframeAtPlayhead(id = getSelectedId()) {
   const valuesPatch = {};
   // Its stretch is held too (V2.9.12), so it can animate from here.
   [...KEYFRAME_PROPERTIES, 'stretch'].forEach((property) => { valuesPatch[property] = getCurrentTextElementValue(property, id); });
+  // ...and every look it has set (V2.9.15), as it is at the playhead.
+  TEXT_STYLE_KEYFRAME_PROPERTIES.forEach((property) => {
+    const now = evaluatePropertyAtTime(element.keyframes, property, getPlayheadTime()) ?? element.style?.[property];
+    if (now != null) valuesPatch[property] = now;
+  });
   // With 3D on, the snapshot holds its tilt too (V2.4.0).
   Object.assign(valuesPatch, keyframeSnapshot3d(element, getPlayheadTime()));
   updateTextElement(id, {
@@ -618,25 +629,21 @@ export function setTextElementTransform3d(id, fields, { recordHistory = true } =
  * value at the element's own start, so the change happens where the user
  * put it rather than retroactively from the beginning of time.
  */
-export function setTextElementStyleKeyframe(property, value, id = getSelectedId()) {
+export function setTextElementStyleKeyframe(property, value, id = getSelectedId(), { recordHistory = true } = {}) {
   const element = id ? getTextElement(id) : null;
-  if (!element || !STYLE_KEYFRAME_PROPERTIES.includes(property)) return null;
+  if (!element || !TEXT_STYLE_KEYFRAME_PROPERTIES.includes(property)) return null;
   const at = getPlayheadTime();
-  // What the element is ACTUALLY wearing: its own style if it has one, else
-  // the caption style it inherits. An element that has never had its font
-  // touched still renders in SOME font, and that is what the first keyframe
-  // has to pin - a keyframe holding null is dropped by getPropertyTrack, so
-  // pinning null would make the first click do nothing at all.
-  const effective = element.style?.[property] ?? getStyleParams()?.[property] ?? null;
-  const target = value ?? effective;
-  if (target == null) return null;
+  // What the element wears before this property's first change: its own
+  // setting, else "as styled" (V2.9.15 — the caption style it inherits).
+  const effective = element.style?.[property] ?? KEYFRAME_INHERIT;
+  const target = value ?? KEYFRAME_INHERIT;
   let keyframes = element.keyframes;
   const existing = getPropertyTrack(keyframes, property);
-  if (!existing.length && at > element.start + 1e-3 && effective != null) {
+  if (!existing.length && at > element.start + 1e-3) {
     keyframes = upsertKeyframeEntry(keyframes, element.start, { [property]: effective });
   }
   keyframes = upsertKeyframeEntry(keyframes, at, { [property]: target });
-  return updateTextElement(id, { keyframes }, { recordHistory: true });
+  return updateTextElement(id, { keyframes }, { recordHistory });
 }
 
 /** Whether this property changes over time on the selected element. */

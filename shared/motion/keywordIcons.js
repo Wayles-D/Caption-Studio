@@ -33,7 +33,31 @@ export const KEYWORD_ICON_SET = [
 ].filter(([name]) => !!lucide[name]);
 
 const NAMES = new Set(KEYWORD_ICON_SET.map(([name]) => name));
-export const isKeywordIcon = (name) => NAMES.has(name);
+const CURATED_LABEL = new Map(KEYWORD_ICON_SET);
+
+/**
+ * THE WHOLE LUCIDE LIBRARY (V2.9.15) — about 1,500 icons, any of which can be
+ * put on a word by name (the Word panel searches them). The curated set above
+ * stays the quick picks and what Auto chooses from.
+ */
+const isLucideIcon = (name) => typeof name === 'string' && /^[A-Z]/.test(name) && Array.isArray(lucide[name]);
+let allNames = null;
+export const allIconNames = () => (allNames ||= Object.keys(lucide).filter(isLucideIcon).sort());
+export const isKeywordIcon = (name) => NAMES.has(name) || isLucideIcon(name);
+
+/** Icons whose name matches `query` ("money", "arrow up"), the closest first — at most `limit`. */
+export function searchIcons(query, limit = 48) {
+  const words = String(query || '').toLowerCase().split(/\s+/).filter(Boolean);
+  if (!words.length) return [];
+  const label = (name) => name.replace(/([a-z0-9])([A-Z])/g, '$1 $2').toLowerCase();
+  return allIconNames()
+    // Its name, and for the curated icons what they mean too ("money" finds the banknote).
+    .map((name) => ({ name, text: label(name), meaning: `${CURATED_LABEL.get(name) || ''} ${MEANINGS[name] || ''}`.toLowerCase() }))
+    .filter(({ text, meaning }) => words.every((w) => text.includes(w) || meaning.split(/\s+/).includes(w)))
+    .sort((a, b) => (a.text.startsWith(words[0]) ? 0 : 1) - (b.text.startsWith(words[0]) ? 0 : 1) || a.text.length - b.text.length)
+    .slice(0, limit)
+    .map(({ name }) => name);
+}
 
 // WHAT A WORD MEANS → which icon. Whole words, lower case; a word not here
 // gets no icon (better none than a wrong one).
@@ -125,11 +149,16 @@ export function suggestKeywordIcon(text) {
  * 'none'), else the one its meaning suggests — when icons are on.
  */
 export function resolveKeywordIcon(params, word, wordOverride) {
-  if (params?.keywordIcons !== 'on' || !word?.isKeyword) return null;
+  if (!word) return null;
   // A word's own choice lives with its other style fields (the Word panel's).
   const own = wordOverride?.style?.keywordIcon ?? wordOverride?.keywordIcon;
   if (own === 'none') return null;
+  // An icon picked for a word ALWAYS shows (V2.9.15) — on any word, whatever
+  // the caption-wide switch says: choosing it is the request. It used to be
+  // silently ignored unless Keyword icons was on and the word a keyword.
   if (isKeywordIcon(own)) return own;
+  // Auto: keywords only, with the switch on.
+  if (params?.keywordIcons !== 'on' || !word.isKeyword) return null;
   return suggestKeywordIcon(word.word ?? word.text);
 }
 
@@ -214,9 +243,11 @@ export function drawKeywordIcon(ctx, params, { name, box, fontSizePx, colour, pr
 
 /** Where icons are popping in in a caption — what the exporter samples densely. */
 export function keywordIconSpans(params, phrase) {
-  if (params?.keywordIcons !== 'on' || !phrase?.words?.length) return [];
+  if (!phrase?.words?.length) return [];
+  // Every word that will carry an icon — chosen ones included (resolveKeywordIcon).
+  const overrides = params?.captionTransforms || {};
   return phrase.words
-    .filter((w) => w.isKeyword)
+    .filter((w) => resolveKeywordIcon(params, w, overrides[`w${w.wordIndex}`]))
     .map((w) => ({ start: w.start, end: Math.min(phrase.end, w.start + ICON_POP_SECONDS) }))
     .filter((s) => s.end > s.start);
 }

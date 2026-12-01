@@ -34,7 +34,7 @@
  * is shared.
  */
 import { createClipId } from './audioTimeline.js';
-import { STYLE_KEYFRAME_PROPERTIES, resolveAnimatableField, shiftKeyframeTimes, normalizeKeyframeList } from './keyframes.js';
+import { STYLE_KEYFRAME_PROPERTIES, TEXT_STYLE_KEYFRAME_PROPERTIES, KEYFRAME_INHERIT, resolveAnimatableField, shiftKeyframeTimes, normalizeKeyframeList } from './keyframes.js';
 import { resolveTransform3d, pivotFor, rotatedBounds, transform3dField } from './transform3d.js';
 import { evaluateMotions, motionsFromParams } from './motion/motion.js';
 
@@ -593,9 +593,9 @@ export function resolveTextElementParams(baseParams, element, currentTime) {
   // STYLE_KEYFRAME_PROPERTIES), so the text simply changes at the keyframe
   // — which is what a font change has to do. Untouched properties keep the
   // element's own static style exactly as before.
-  STYLE_KEYFRAME_PROPERTIES.forEach((property) => {
+  TEXT_STYLE_KEYFRAME_PROPERTIES.forEach((property) => {
     const value = resolveAnimatableField(override, property, currentTime, undefined);
-    if (value !== undefined) merged[property] = value;
+    if (value !== undefined && value !== KEYFRAME_INHERIT) merged[property] = value;
   });
   return merged;
 }

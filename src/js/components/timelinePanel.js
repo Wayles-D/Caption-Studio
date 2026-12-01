@@ -3878,6 +3878,27 @@ export function initTimelinePanel(container, options = {}) {
   els.ruler.addEventListener('pointermove', (e) => { if (scrubbing) scrub(e.clientX); });
   els.ruler.addEventListener('pointerup', () => { scrubbing = false; });
 
+  // THE PLAYHEAD ITSELF (V2.9.15): on a touch screen its line can be taken
+  // anywhere down the timeline and dragged — not only on the ruler or the
+  // video strip. A finger swiping elsewhere still scrolls (and a tap still
+  // puts the playhead there).
+  const playheadEl = document.getElementById('timeline-playhead');
+  let playheadDrag = null;
+  if (playheadEl) {
+    playheadEl.addEventListener('pointerdown', (e) => {
+      if (e.pointerType !== 'touch') return;
+      e.stopPropagation();
+      e.preventDefault();
+      playheadDrag = e.pointerId;
+      playheadEl.setPointerCapture(e.pointerId);
+      getVideo()?.pause();
+    });
+    playheadEl.addEventListener('pointermove', (e) => { if (playheadDrag === e.pointerId) scrub(e.clientX); });
+    const endPlayheadDrag = (e) => { if (playheadDrag === e.pointerId) playheadDrag = null; };
+    playheadEl.addEventListener('pointerup', endPlayheadDrag);
+    playheadEl.addEventListener('pointercancel', endPlayheadDrag);
+  }
+
   // The filmstrip is a second view of the SAME axis, so it scrubs through the
   // same helper against its own track rect — it never becomes the source of
   // truth, it just writes #preview-video.currentTime like the ruler does.

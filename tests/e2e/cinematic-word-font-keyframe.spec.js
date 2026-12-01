@@ -77,35 +77,28 @@ test("a cinematic word's font keyframes on the element, at the element's own tim
   await seekTo(page, 8);
   await selectSecondWord(page, id);
 
-  await page.locator('#word-fontFamily-kf-add').waitFor();
+  // V2.9.15: the stopwatch is the diamond, then the font is simply picked later.
+  await seekTo(page, 8.5);
+  await page.locator('#timeline-add-keyframe-btn').click();
   await seekTo(page, 9.5);
-  await page.locator('#word-fontFamily-kf-add').click();
-  await page.waitForTimeout(300);
+  await pickOption(page, '#word-font-select', 'Anton');
+  await page.waitForTimeout(400);
 
   // On the ELEMENT, not the transcript — and nowhere near the transcript's 1.6s.
   expect(await page.evaluate(() => window.__appState.captionTransforms)).toEqual({});
   const onElement = () => page.evaluate((i) =>
     (window.__textElements.getTextElement(i).wordTransforms?.w1?.keyframes || [])
       .map((k) => [k.t, k.values.fontFamily]).filter((e) => e[1]), id);
-  const pinned = await onElement();
-  expect(pinned.map((e) => e[0])).toEqual([8, 9.5]);
-  await expect(page.locator('#word-fontFamily-kf-times')).toHaveText('8.00s, 9.50s');
-
-  // The new font lands on the playhead keyframe only.
-  await pickOption(page, '#word-font-select', 'Anton');
-  await page.waitForTimeout(400);
-  const after = await onElement();
-  expect(after[0][1]).toBe(pinned[0][1]);
-  expect(after[1]).toEqual([9.5, 'Anton']);
+  expect(await onElement()).toEqual([[8, 'inherit'], [9.5, 'Anton']]);
 });
 
 test('the cinematic word actually paints the keyframed font', async ({ page }) => {
   const id = await setup(page);
   await seekTo(page, 8);
   await selectSecondWord(page, id);
+  await seekTo(page, 8.5);
+  await page.locator('#timeline-add-keyframe-btn').click();
   await seekTo(page, 9.5);
-  await page.locator('#word-fontFamily-kf-add').click();
-  await page.waitForTimeout(250);
   await pickOption(page, '#word-font-select', 'Anton');
   await page.waitForFunction(() => document.fonts.check('40px Anton'));
   await page.waitForTimeout(900);

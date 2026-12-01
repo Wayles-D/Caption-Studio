@@ -16,7 +16,7 @@
  * the frontend sent (see src/main.js's regenerate call).
  */
 
-import { resolveAnimatableField, evaluatePropertyAtTime, isSteppedProperty } from './keyframes.js';
+import { resolveAnimatableField, evaluatePropertyAtTime, isSteppedProperty, WORD_STYLE_KEYFRAME_FIELDS, KEYFRAME_INHERIT } from './keyframes.js';
 
 /**
  * THE KEY A CAPTION'S OWN OVERRIDE (and its keyframes) LIVES UNDER in
@@ -327,14 +327,13 @@ export function resolveWordStyleOverrideAtTime(baseParams, wordIndex, currentTim
   const override = resolveWordOverride(baseParams, wordIndex);
   if (!Array.isArray(override?.keyframes) || !override.keyframes.length) return style;
   let out = style;
-  override.keyframes.forEach((entry) => {
-    Object.keys(entry?.values || {}).forEach((property) => {
-      if (!isSteppedProperty(property)) return;
-      const value = evaluatePropertyAtTime(override.keyframes, property, currentTime);
-      if (value === undefined) return;
-      if (out === style) out = { ...(style || {}) };
-      out[property] = value;
-    });
+  // Every look a word can animate (V2.9.15) — not only the stepped ones.
+  WORD_STYLE_KEYFRAME_FIELDS.forEach((property) => {
+    const value = evaluatePropertyAtTime(override.keyframes, property, currentTime);
+    // None, or "as styled": the word's own setting stands.
+    if (value === undefined || value === KEYFRAME_INHERIT) return;
+    if (out === style) out = { ...(style || {}) };
+    out[property] = value;
   });
   return out && Object.values(out).some((v) => v != null) ? out : null;
 }
@@ -350,7 +349,7 @@ export function hasWordOverride(baseParams, wordIndex) {
 /**
  * The whole caption-transform map with every word's STYLE resolved at
  * `currentTime` — the one call a renderer makes per frame so that each word
- * below it reads its font, weight, casing and colour for that instant
+ * below it reads its whole look (fonts, colours, outline, shadow) for that instant
  * without knowing anything about keyframes.
  *
  * Returns the SAME object when nothing is style-keyframed, so a project that
@@ -364,15 +363,14 @@ export function resolveCaptionTransformsAtTime(params, currentTime) {
   Object.keys(map).forEach((key) => {
     const entry = map[key];
     if (!entry || !Array.isArray(entry.keyframes) || !entry.keyframes.length) return;
-    const stepped = entry.keyframes.some((k) => Object.keys(k?.values || {}).some(isSteppedProperty));
-    if (!stepped) return;
+    // Every look a word can animate (V2.9.15): fonts step, colours blend, sizes ease.
+    const animatesLook = entry.keyframes.some((k) => Object.keys(k?.values || {}).some((p) => WORD_STYLE_KEYFRAME_FIELDS.includes(p)));
+    if (!animatesLook) return;
     const style = { ...(entry.style || {}) };
-    entry.keyframes.forEach((k) => {
-      Object.keys(k?.values || {}).forEach((property) => {
-        if (!isSteppedProperty(property)) return;
-        const value = evaluatePropertyAtTime(entry.keyframes, property, currentTime);
-        if (value !== undefined) style[property] = value;
-      });
+    WORD_STYLE_KEYFRAME_FIELDS.forEach((property) => {
+      const value = evaluatePropertyAtTime(entry.keyframes, property, currentTime);
+      // None, or "as styled": the word's own setting (or its caption's) stands.
+      if (value !== undefined && value !== KEYFRAME_INHERIT) style[property] = value;
     });
     if (!next) next = { ...map };
     next[key] = { ...entry, style };

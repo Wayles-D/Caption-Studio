@@ -2671,7 +2671,6 @@ body.light-theme .phone-frame.is-playing {
 /* The stage the canvas floats on: a faint dot grid, the way a design tool's
    artboard reads, lit from just above the canvas. */
 .bhynd-stage {
-  isolation: isolate;
   background-color: var(--bg-stage);
   background-image:
     radial-gradient(ellipse 60% 55% at 50% 42%, var(--bg-hover), transparent 70%),
@@ -3073,8 +3072,13 @@ body.light-theme .phone-frame.is-playing {
   transition: background-color var(--dur-fast) ease, color var(--dur-fast) ease;
 }
 
-.timeline-target-chip:hover {
-  color: var(--text-primary);
+/* Hover only where there is a pointer that hovers: on a phone a tap left the
+   chip "hovered", and its text colour then matched the selected chip's
+   background, so the Video icon vanished (V2.9.14). */
+@media (hover: hover) {
+  .timeline-target-chip:not(.active):hover {
+    color: var(--text-primary);
+  }
 }
 
 .timeline-target-label {
@@ -4106,7 +4110,6 @@ body.light-theme { --auth-error: #C62828; }
   content: "";
   position: absolute;
   inset: 0;
-  z-index: -1;
   pointer-events: none;
   background-image: radial-gradient(var(--stage-dot-glow) 1.5px, transparent 1.9px);
   background-size: 22px 22px;
@@ -4159,3 +4162,57 @@ body.light-theme { --auth-error: #C62828; }
 .bhynd-update-notice { animation: bhynd-notice-in 260ms cubic-bezier(0.2, 0.8, 0.2, 1); }
 @keyframes bhynd-notice-in { from { opacity: 0; transform: translateY(-8px); } to { opacity: 1; transform: none; } }
 @media (prefers-reduced-motion: reduce) { .bhynd-update-notice { animation: none; } }
+
+/* V2.9.14: two fingers pinch and twist the selected video (videoCanvasControls.js), not the page. */
+#video-transform-box { touch-action: none; }
+
+/* V2.9.15, touch screens: a clip's trim handles answer only once the clip is
+   selected — on a packed caption lane a swipe kept landing on an invisible
+   handle, so the timeline would not scroll and a caption could be trimmed by
+   accident. And the playhead's line can be taken anywhere and dragged. */
+@media (pointer: coarse) {
+  .timeline-text-clip:not(.selected) .timeline-text-clip-handle,
+  .timeline-audio-clip:not(.selected) .timeline-audio-clip-handle { pointer-events: none; }
+  .timeline-playhead { pointer-events: auto; touch-action: none; }
+  .timeline-playhead::after { content: ""; position: absolute; top: 0; bottom: 0; left: -13px; width: 28px; }
+}
+
+/* LANDSCAPE ON A PHONE OR A FOLDABLE (V2.9.15): a short, wide screen. Stacked
+   as in portrait, the timeline took the whole height and the video shrank to
+   nothing. Side by side instead, as CapCut does it: the video on the left,
+   the play controls and the timeline on the right, filling the height; the
+   header slimmer. Chosen by the screen's shape, not a device list, so any
+   phone or unfolded foldable turned sideways gets it. */
+@media (orientation: landscape) and (max-height: 560px) {
+  .editor-header { height: 44px; }
+  .editor-body {
+    height: calc(100dvh - 44px) !important;
+    display: grid !important;
+    grid-template-columns: minmax(0, 42fr) minmax(0, 58fr);
+    grid-template-rows: auto minmax(0, 1fr);
+  }
+  .editor-body > .bhynd-stage { grid-column: 1; grid-row: 1 / 3; padding: 8px; border-right: 1px solid var(--border-color); }
+  .editor-body > .editor-playback-row { grid-column: 2; grid-row: 1; }
+  .editor-body > .editor-timeline { grid-column: 2; grid-row: 2; min-height: 0; display: flex; flex-direction: column; }
+  .editor-timeline #timeline-panel-container { height: auto !important; flex: 1; min-height: 0; }
+  /* No height to drag here: the column is the height. */
+  .editor-timeline #timeline-resize-handle { display: none; }
+}
+
+/* ...and wide enough for the desktop side panel (an unfolded foldable): the
+   two columns make room for the panel instead of sitting under it. */
+@media (orientation: landscape) and (max-height: 560px) and (min-width: 1024px) {
+  .editor-body { padding-right: 380px; box-sizing: border-box; }
+  .editor-body > .bhynd-stage { padding-right: 8px !important; }
+  /* The timeline's one header row has no room here: its controls wrap to a second line. */
+  .editor-timeline .timeline-header { flex-wrap: wrap; row-gap: 6px; }
+  /* The video column is too narrow to hold the arrows beside the video: they
+     sit in the timeline column's bottom corner, left of the side panel. */
+  .nudge-pad { position: fixed; right: 392px; bottom: calc(var(--dock-h) + 10px); }
+}
+
+/* The video sits above the breathing dots (the dots are the stage's first
+   positioned layer; the preview, positioned after it, paints over it) —
+   without the stage becoming its own stacking layer, which trapped the
+   nudge arrows behind the timeline in the landscape layout. */
+.bhynd-stage > #preview-container { position: relative; }
