@@ -1,0 +1,36 @@
+/**
+ * THE APP'S ICONS (V2.9.13) — one place for them, from the Lucide set (the
+ * `lucide` package), so no button carries a text glyph (★ ♪ ◆) standing in
+ * for an icon. Plain JavaScript (the timeline, the transcript) takes an SVG
+ * string from iconSvg; React takes the same icon through components/Icon.jsx.
+ * An icon is decoration: the word beside it, or the button's accessible name,
+ * carries the meaning.
+ */
+import { Star, Music, CaseSensitive, Eye, EyeOff, Diamond, DiamondPlus, DiamondMinus, Play } from 'lucide';
+
+export const ICONS = {
+  keyword: Star,
+  sound: Music,
+  case: CaseSensitive,
+  show: Eye,
+  hide: EyeOff,
+  keyframe: Diamond,
+  'keyframe-add': DiamondPlus,
+  'keyframe-remove': DiamondMinus,
+  play: Play
+};
+
+/** An icon's SVG node: ['svg', attrs, children]. */
+export const iconNode = (name) => ICONS[name] || null;
+
+const attrs = (o) => Object.entries(o).map(([k, v]) => `${k}="${String(v).replace(/"/g, '&quot;')}"`).join(' ');
+
+/** An icon as SVG markup, sized `size` px, hidden from screen readers. */
+export function iconSvg(name, { size = 16, strokeWidth = 2, className = '' } = {}) {
+  const node = iconNode(name);
+  if (!node) return '';
+  const [, base, children = []] = node;
+  const own = { ...base, width: size, height: size, 'stroke-width': strokeWidth, 'aria-hidden': 'true', focusable: 'false', ...(className ? { class: className } : {}) };
+  const inner = children.map(([tag, a]) => `<${tag} ${attrs(a)}/>`).join('');
+  return `<svg ${attrs(own)}>${inner}</svg>`;
+}

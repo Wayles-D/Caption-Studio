@@ -879,6 +879,17 @@ export function App() {
 
   // A LIST or one of its cards selected — on its lane, or on the video
   // (V2.9.5) — opens the List panel, on a phone too.
+  // A caption word tapped on the video (V2.9.13): its Word panel opens —
+  // Keyword, Sound, Case and Hide at the top — on a phone as the sheet.
+  useEffect(() => {
+    const open = () => {
+      if (isDesktopRef.current) setDesktopSidePanel('word-style');
+      else setMobileActivePanel('word-style');
+    };
+    window.addEventListener('bhynd:canvas-word-picked', open);
+    return () => window.removeEventListener('bhynd:canvas-word-picked', open);
+  }, []);
+
   useEffect(() => useListSelectionStore.subscribe((s, prev) => {
     if (!s.listId || (s.listId === prev.listId && s.itemIds.join() === prev.itemIds.join())) return;
     if (isDesktopRef.current) setDesktopSidePanel('list-cards');

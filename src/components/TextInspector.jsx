@@ -22,6 +22,7 @@ import { clampStretch, TEXT_STRETCH_MIN, TEXT_STRETCH_MAX } from '../../shared/c
 import { createContext, useContext, useEffect, useRef, useState } from 'react';
 import { appState, subscribe } from '../js/state.js';
 import * as textElements from '../js/components/textElements.js';
+import { Icon } from './Icon.jsx';
 import { listFontOptions } from '../../shared/fontRegistry.js';
 import { ANIMATION_TYPES } from '../../shared/captionAnimation.js';
 import { ColorPickerField } from './ColorPickerField.jsx';
@@ -199,7 +200,7 @@ function StyleKeyframeRow({ id, property, label, elementId }) {
         className={`h-6 px-2 rounded-[3px] border text-[11px] font-bold cursor-pointer ${on ? 'border-[var(--accent-color)] text-[var(--accent-color)]' : 'border-[var(--border-color)] text-[var(--text-muted)]'}`}
         title={`Change the ${label} from the playhead onwards`}
         onClick={() => textElements.setTextElementStyleKeyframe(property, current ?? null, elementId)}
-      >◆ Change {label} here</button>
+      ><span className="inline-flex items-center gap-1"><Icon name="keyframe-add" size={13} />Change {label} here</span></button>
       {on && (
         <>
           <span className="text-[11px] text-[var(--text-muted)]" id={`${id}-times`}>

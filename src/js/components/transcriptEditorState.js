@@ -13,6 +13,7 @@
 import { appState, updateState, subscribe } from '../state.js';
 import { getWordTransformKey } from '../../../shared/captionTransform.js';
 import { getSourceTime, seekTimeline, timelineSpanAt } from '../timelineClock.js';
+import { iconSvg } from '../icons.js';
 
 // 'word-chip' itself carries no styling (kept only as a stable selector hook
 // for collectEditedWords below); its look is in style.css (.word-chip) — a
@@ -194,10 +195,10 @@ let actionWordIndex = null;
 let hideTimer = null;
 
 const ACTIONS = [
-  { key: 'keyword', icon: '★', label: 'Keyword' },
-  { key: 'sound', icon: '♪', label: 'Sound' },
-  { key: 'case', icon: 'Aa', label: 'Case' },
-  { key: 'hide', icon: '◉', label: 'Hide' }
+  { key: 'keyword', icon: 'keyword', label: 'Keyword' },
+  { key: 'sound', icon: 'sound', label: 'Sound' },
+  { key: 'case', icon: 'case', label: 'Case' },
+  { key: 'hide', icon: 'hide', label: 'Hide' }
 ];
 
 function chipFor(index) {
@@ -217,7 +218,7 @@ function buildActionBar() {
     btn.type = 'button';
     btn.className = 'word-actions-btn';
     btn.dataset.wordAction = a.key;
-    btn.innerHTML = `<span class="word-actions-icon" aria-hidden="true">${a.icon}</span><span class="word-actions-label">${a.label}</span>`;
+    btn.innerHTML = `<span class="word-actions-icon">${iconSvg(a.icon, { size: 15 })}</span><span class="word-actions-label">${a.label}</span>`;
     // Keeps the caret in the word: pressing an option must not end the edit.
     btn.addEventListener('mousedown', (e) => e.preventDefault());
     btn.addEventListener('click', (e) => {
@@ -242,15 +243,24 @@ function buildActionBar() {
 }
 
 function runWordAction(key, btn) {
-  const idx = actionWordIndex;
-  if (idx == null) return;
+  if (actionWordIndex == null) return;
+  runWordActionFor(actionWordIndex, key, btn);
+}
+
+/**
+ * One of a word's options — Keyword, Sound, Case, Hide — for transcript word
+ * `idx`, wherever it was asked for: the transcript's bar above the word, or
+ * the Word panel a word tapped on the video opens (V2.9.13). `anchor` is the
+ * button pressed (the Case menu opens under it).
+ */
+export function runWordActionFor(idx, key, anchor) {
   const wordObj = (appState.words || [])[idx];
   if (!wordObj) return;
   if (key === 'keyword') setWordKeyword(idx, !wordObj.isKeyword);
   else if (key === 'sound') {
     if (typeof wordObj.start !== 'number') return;
     window.dispatchEvent(new CustomEvent('bhynd:add-sound-at', { detail: { word: wordObj } }));
-  } else if (key === 'case') openWordCaseMenu(btn, idx);
+  } else if (key === 'case') openWordCaseMenu(anchor, idx);
   else if (key === 'hide') setTranscriptWordHidden(idx, !isTranscriptWordHidden(idx));
 }
 
@@ -282,6 +292,19 @@ function scheduleHideWordActions() {
   }, 120);
 }
 
+/** A word's options as they stand: keyword, has a sound, its own case (label), hidden. */
+export function getWordActionState(idx) {
+  const wordObj = (appState.words || [])[idx];
+  const ownCase = getTranscriptWordCase(idx);
+  return {
+    isKeyword: !!wordObj?.isKeyword,
+    hasSound: wordHasSound(wordObj),
+    ownCase: !!ownCase,
+    caseLabel: CASE_CHOICES.find((c) => c.value === ownCase)?.label || 'Same as caption',
+    hidden: isTranscriptWordHidden(idx)
+  };
+}
+
 /** The bar's buttons show the word's current state; the bar sits on its word. */
 function refreshWordActions() {
   if (!actionBar || actionBar.hidden || actionWordIndex == null) return;
@@ -301,7 +324,7 @@ function refreshWordActions() {
   set('sound', wordHasSound(wordObj), 'Sound', wordHasSound(wordObj) ? 'Add another sound effect on this word' : 'Add a sound effect on this word');
   set('case', !!ownCase, 'Case', `Case: ${caseLabel} — click to change`);
   set('hide', hidden, hidden ? 'Show' : 'Hide', hidden ? 'Hidden from the captions — click to show it again' : 'Hide this word from the captions');
-  actionBar.querySelector('[data-word-action="hide"] .word-actions-icon').textContent = hidden ? '◌' : '◉';
+  actionBar.querySelector('[data-word-action="hide"] .word-actions-icon').innerHTML = iconSvg(hidden ? 'show' : 'hide', { size: 15 });
   positionWordActions();
 }
 

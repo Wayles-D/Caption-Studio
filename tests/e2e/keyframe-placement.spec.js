@@ -164,7 +164,7 @@ test('the keyframe button toggles: pressed again on the same spot, it removes th
   await expect(btn).toHaveText(/Remove keyframe/);
   await btn.click();
   expect(await keyframes()).toBe(0);
-  await expect(btn).toHaveText(/◆ Keyframe/);
+  await expect(btn).toHaveText(/Keyframe/);
   // Moved on, it adds again.
   await btn.click();
   await seek(page, 2.2);

@@ -38,12 +38,13 @@ import { bigWordBehind, lastBehindPerson } from '../js/components/bigWordBehind.
 import { KEYWORD_ICON_SET, suggestKeywordIcon } from '../../shared/motion/keywordIcons.js';
 import { KeywordIconGlyph } from './KeywordIconGlyph.jsx';
 import { useEditorStore } from '../store/editorStore.js';
-import { isTranscriptWordHidden, setTranscriptWordHidden } from '../js/components/transcriptEditorState.js';
+import { isTranscriptWordHidden, setTranscriptWordHidden, getWordActionState, runWordActionFor } from '../js/components/transcriptEditorState.js';
 import { listFontOptions } from '../../shared/fontRegistry.js';
 import { ColorPickerField } from './ColorPickerField.jsx';
 import { ToggleSwitch } from './ToggleSwitch.jsx';
 import { HoverSelect } from './HoverSelect.jsx';
 import { previewWordStyle } from '../js/hoverPreview.js';
+import { Icon } from './Icon.jsx';
 
 const CARD = 'bg-[var(--bg-card)] border border-[var(--border-color)] rounded-[var(--radius-md)] p-4 flex flex-col gap-3';
 const SECTION_TITLE = 'text-[13px] font-semibold tracking-[-0.01em] text-[var(--text-primary)]';
@@ -53,6 +54,37 @@ const HINT = 'text-[12px] text-[var(--text-muted)] m-0';
  * huge, behind the person — the one already followed, or the one clicked
  * next. While an existing follow grows to cover the word, says so.
  */
+/**
+ * THE WORD'S OPTIONS (V2.9.13) — the same four the transcript shows above a
+ * word (transcriptEditorState.js runWordActionFor): make it a keyword, add a
+ * sound on it, give it its own case, hide it. Here, a word tapped on the
+ * video gets them at once, with no searching the transcript for it.
+ */
+function WordActions({ wordIndex }) {
+  const s = getWordActionState(wordIndex);
+  const items = [
+    { key: 'keyword', icon: 'keyword', label: s.isKeyword ? 'Keyword' : 'Make keyword', on: s.isKeyword, title: s.isKeyword ? 'A keyword — tap to make it a normal word' : 'Make this a keyword' },
+    { key: 'sound', icon: 'sound', label: 'Sound', on: s.hasSound, title: s.hasSound ? 'Add another sound effect on this word' : 'Add a sound effect on this word' },
+    { key: 'case', icon: 'case', label: 'Case', on: s.ownCase, title: `Case: ${s.caseLabel} — tap to change` },
+    { key: 'hide', icon: s.hidden ? 'show' : 'hide', label: s.hidden ? 'Show' : 'Hide', on: s.hidden, title: s.hidden ? 'Hidden from the captions — tap to show it again' : 'Hide this word from the captions' }
+  ];
+  return (
+    <div className="grid grid-cols-4 gap-1.5" role="toolbar" aria-label="Word options" id="word-panel-actions">
+      {items.map((a) => (
+        <button
+          key={a.key} type="button" data-word-panel-action={a.key} title={a.title} aria-pressed={a.on}
+          onClick={(e) => runWordActionFor(wordIndex, a.key, e.currentTarget)}
+          className={`h-14 flex flex-col items-center justify-center gap-0.5 rounded-[var(--radius-sm)] border cursor-pointer text-[12px] font-medium
+            ${a.on ? 'border-[var(--accent-color)] bg-[var(--accent-wash-bg)] text-[var(--accent-color)]' : 'border-[var(--border-color)] bg-transparent text-[var(--text-primary)] hover:bg-[var(--bg-hover)]'}`}
+        >
+          <Icon name={a.icon} size={17} />
+          <span className="leading-none whitespace-nowrap">{a.label}</span>
+        </button>
+      ))}
+    </div>
+  );
+}
+
 /**
  * THIS KEYWORD'S ICON (V2.8.5): Auto (what its meaning suggests), None, or
  * any icon in the set. Saved with the word's other style fields (one Undo).
@@ -210,7 +242,7 @@ function WordStyleKeyframeRow({ wordIndex, property, label, value }) {
         className={`h-6 px-2 rounded-[3px] border text-[11px] font-bold cursor-pointer ${on ? 'border-[var(--accent-color)] text-[var(--accent-color)]' : 'border-[var(--border-color)] text-[var(--text-muted)]'}`}
         title={`Change this word's ${label} from the playhead onwards`}
         onClick={() => setWordStyleKeyframe(wordIndex, property, value ?? null)}
-      >◆ Change {label} here</button>
+      ><span className="inline-flex items-center gap-1"><Icon name="keyframe-add" size={13} />Change {label} here</span></button>
       {on && (
         <>
           <span className="text-[11px] text-[var(--text-muted)]" id={`word-${property}-kf-times`}>
@@ -357,6 +389,7 @@ export function WordInspector() {
           )}
         </div>
         <span className="text-[15px] font-bold text-[var(--text-primary)] truncate" title={text}>“{text}”</span>
+        {!textElementId && <WordActions wordIndex={wordIndex} />}
         <p className={HINT}>
           {hasAnyOverride
             ? 'This word has its own style. Anything left untouched still follows the caption.'
