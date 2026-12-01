@@ -271,6 +271,14 @@ test('on a phone: press and hold adds an object to the selection; a finger then 
   await hold(a);
   await hold(b);
   await expect.poll(async () => (await multi(page)).sort()).toEqual([`shape:${a}`, `shape:${b}`].sort());
+  // On a phone the video stays clear: only the Options button; its sheet holds the actions.
+  await expect(page.locator('#caption-transform-box #multi-select-bar')).toHaveCount(0);
+  const options = page.locator('#mobile-selection-options-btn');
+  await expect(options).toBeVisible();
+  await options.click();
+  await expect(page.locator('#mobile-selection-options [data-multi="group"]')).toBeVisible();
+  await expect(page.locator('#mobile-selection-options [data-multi="count"]')).toHaveText('2 selected');
+  await page.getByRole('button', { name: 'Close options' }).click();
   // A finger drag on one moves both.
   const a0 = await shapeT(page, a); const b0 = await shapeT(page, b);
   const p = await at(a);

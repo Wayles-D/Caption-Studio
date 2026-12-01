@@ -3685,6 +3685,65 @@ export function initTimelinePanel(container, options = {}) {
   };
   els.scroll.addEventListener('wheel', onWheel, { passive: false });
 
+  // A FINGER SWIPING SIDEWAYS (V2.9.9). On a touch screen the browser only
+  // scrolls the timeline up and down (touch-action: pan-y, style.css); a
+  // sideways swipe is scrolled here, with a glide after letting go. Two
+  // things the phone's own scrolling got wrong: the lane names (sticky on the
+  // left) lagged a frame behind and visibly slid with the swipe, and a
+  // sideways swipe that drifted a little also scrolled up or down. Here the
+  // names are placed in the same frame as the lanes, and a swipe is one
+  // direction only. A swipe that starts on the names never scrolls sideways,
+  // and nothing with its own finger gesture (ruler, filmstrip, trim handles,
+  // card marks, a picked-up clip) is taken over.
+  let pan = null;
+  let glide = 0;
+  const ownsGesture = (target) => {
+    if (target.closest('.timeline-lane-gutter, .timeline-ruler-gutter, .timeline-filmstrip-gutter')) return true;
+    for (let n = target; n && n !== els.scroll; n = n.parentElement) {
+      if (getComputedStyle(n).touchAction === 'none') return true;
+    }
+    return false;
+  };
+  const clipLifted = () => !!(dragClip && dragClip.timer && !dragClip.pending);
+  els.scroll.addEventListener('pointerdown', (e) => {
+    cancelAnimationFrame(glide);
+    pan = null;
+    if (e.pointerType !== 'touch' || ownsGesture(e.target)) return;
+    pan = { id: e.pointerId, x: e.clientX, y: e.clientY, active: false, left: 0, samples: [] };
+  }, true);
+  els.scroll.addEventListener('pointermove', (e) => {
+    if (!pan || e.pointerId !== pan.id) return;
+    if (clipLifted() || draggingListMark) { pan = null; return; }
+    if (!pan.active) {
+      const dx = e.clientX - pan.x;
+      if (Math.abs(dx) < 8 || Math.abs(dx) < Math.abs(e.clientY - pan.y)) return;
+      pan.active = true;
+      pan.x = e.clientX;
+      pan.left = els.scroll.scrollLeft;
+    }
+    els.scroll.scrollLeft = pan.left - (e.clientX - pan.x);
+    pan.samples.push({ t: e.timeStamp, x: e.clientX });
+    while (pan.samples.length > 2 && e.timeStamp - pan.samples[0].t > 100) pan.samples.shift();
+  }, true);
+  const endPan = (e) => {
+    if (!pan || e.pointerId !== pan.id) return;
+    const p = pan;
+    pan = null;
+    if (!p.active || e.type === 'pointercancel' || p.samples.length < 2) return;
+    const first = p.samples[0]; const last = p.samples[p.samples.length - 1];
+    let v = (last.x - first.x) / Math.max(1, last.t - first.t); // px per ms
+    let prev = performance.now();
+    const step = (now) => {
+      const dt = now - prev; prev = now;
+      els.scroll.scrollLeft -= v * dt;
+      v *= Math.pow(0.95, dt / 16);
+      if (Math.abs(v) > 0.02) glide = requestAnimationFrame(step);
+    };
+    if (Math.abs(v) > 0.1) glide = requestAnimationFrame(step);
+  };
+  els.scroll.addEventListener('pointerup', endPan, true);
+  els.scroll.addEventListener('pointercancel', endPan, true);
+
   // Shift/Ctrl-click a clip (V2.9.8): it joins the selection of several (or
   // leaves it) — the same selection as Shift-click on the video, so Group,
   // Lock, ◆ and Delete act on all of them. Caught before the clip's own press.

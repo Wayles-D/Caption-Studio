@@ -149,6 +149,8 @@ function applyToolbarHost() {
  * Image, Shape) and never used this toolbar.
  */
 export function selectionNeedsOptionsPanel() {
+  // Several selected: their actions are in the Options sheet on a phone (V2.9.9).
+  if (multiRefs().length) return !!multiBarHost;
   if (selectedGraphicId) return false;
   if (selectedTextElementId) return selectedTextWordIndex != null;
   return !!selected;
@@ -1904,7 +1906,29 @@ export function setGraphicBoxes(boxes) {
  * Locked objects (objectGroups.js) cannot be picked here.
  * ====================================================================== */
 let multiBarEl = null;
+let multiBarHome = null;
 let marqueeEl = null;
+// On a phone the several's actions live in the Options sheet, not over the
+// video (V2.9.9): only the Options button shows there, so the video stays clear.
+let multiBarHost = null;
+
+/** Puts the several's actions in `host` (the phone's Options sheet), or back over the video when null. */
+export function setMultiBarHost(host) {
+  multiBarHost = host || null;
+  applyMultiBarHost();
+  notifySelectionChangedIfNeeded();
+}
+
+function applyMultiBarHost() {
+  if (!multiBarEl || !multiBarHome) return;
+  if (multiBarHost) {
+    if (multiBarEl.parentElement !== multiBarHost) multiBarHost.appendChild(multiBarEl);
+    multiBarEl.classList.add('in-panel');
+  } else {
+    if (multiBarEl.parentElement !== multiBarHome) multiBarHome.insertBefore(multiBarEl, multiBarHome.firstChild);
+    multiBarEl.classList.remove('in-panel');
+  }
+}
 
 /** The ref of whatever a press hit (see topmostHitAt), or null. */
 function refForHit(top) {
@@ -2174,6 +2198,52 @@ function endMultiDrag(d) {
   refreshMultiBox();
 }
 
+/*
+ * NUDGE (V2.9.9) — the on-screen arrows (NudgePad.jsx) move what is selected
+ * a screen pixel at a time, so a finger never has to cover the very text it
+ * is placing. Whole objects only (a caption, a text, a picture, a shape, a
+ * list card, or several), through the same per-type writes as a drag; a
+ * press — however long it is held — is one Undo.
+ */
+let nudge = null;
+
+/** What the arrows would move now: the selection's unlocked objects that are on screen. */
+function nudgeRefs() {
+  // A single WORD selected is not a whole object: the arrows stay off for it.
+  if (!multiRefs().length && (selectedWordIndex != null || selectedTextWordIndex != null)) return [];
+  return getSelectedRefs().filter((r) => !isLocked(r) && memberBox(r));
+}
+
+export const canNudgeSelection = () => nudgeRefs().length > 0;
+
+export function nudgeStart() {
+  if (drag || nudge) return !!nudge;
+  const refs = nudgeRefs();
+  if (!refs.length) return false;
+  const rect = getCanvasContentRect();
+  const members = refs.map((ref) => memberStart(ref, memberBox(ref), rect)).filter(Boolean);
+  if (!members.length) return false;
+  nudge = { members, rect, x: 0, y: 0, before: captureDocument() };
+  return true;
+}
+
+/** Moves the selection by (dx, dy) screen pixels more. */
+export function nudgeBy(dx, dy) {
+  if (!nudge && !nudgeStart()) return;
+  nudge.x += dx; nudge.y += dy;
+  const cards = {};
+  nudge.members.forEach((m) => writeMember(m, 'move', (nudge.x / nudge.rect.width) * 100, (nudge.y / nudge.rect.height) * 100, 1, 0, cards));
+  Object.entries(cards).forEach(([listId, patches]) => updateListItemsEach(listId, patches, { recordHistory: false }));
+}
+
+export function nudgeEnd() {
+  if (!nudge) return;
+  const n = nudge;
+  nudge = null;
+  commitAsOneUndo(n.before);
+  refreshMultiBox();
+}
+
 /** ◆ on every member — a keyframe at the playhead holding how each looks now. One Undo. */
 export function keyframeMultiSelection() {
   const refs = multiRefs();
@@ -2360,6 +2430,8 @@ function onMultiKeyDown(e) {
 
 function initMultiSelection() {
   multiBarEl = document.getElementById('multi-select-bar');
+  multiBarHome = multiBarEl?.parentElement || null;
+  applyMultiBarHost();
   marqueeEl = document.getElementById('canvas-marquee');
   if (multiBarEl) {
     multiBarEl.addEventListener('pointerdown', (e) => e.stopPropagation());

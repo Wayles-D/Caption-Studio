@@ -39,6 +39,7 @@ import { SidebarInspector } from './components/SidebarInspector.jsx';
 import { SoundLibraryPanel } from './components/SoundLibraryPanel.jsx';
 import { SplashScreen, shouldShowSplash } from './components/SplashScreen.jsx';
 import { PreviewStage } from './components/PreviewStage.jsx';
+import NudgePad from './components/NudgePad.jsx';
 import { RightInspector } from './components/RightInspector.jsx';
 import { AudioInspector } from './components/AudioInspector.jsx';
 import { SilencePanel } from './components/SilencePanel.jsx';
@@ -73,7 +74,7 @@ import * as segmentationApi from './js/components/objectSegmentation.js';
 import * as tamSegmentationApi from './js/components/tamSegmentation.js';
 import * as imageLayersApi from './js/components/imageLayers.js';
 import { TextInspector } from './components/TextInspector.jsx';
-import { setSelectionOptionsHost, selectionNeedsOptionsPanel, onSelectionChange } from './js/components/canvasTransform.js';
+import { setSelectionOptionsHost, setMultiBarHost, selectionNeedsOptionsPanel, onSelectionChange } from './js/components/canvasTransform.js';
 import { initHoverPreview } from './js/hoverPreview.js';
 import { videoUploadProblem } from '../shared/uploadLimits.js';
 import { followProxy, swapVideoSourceKeepingPlace, cancelProxyWait } from './js/proxyPlayback.js';
@@ -419,6 +420,7 @@ export function App() {
   useEffect(() => {
     if (!isDesktop) {
       setSelectionOptionsHost(mobileOptionsHostRef.current);
+      setMultiBarHost(mobileOptionsHostRef.current);
       const sync = () => {
         const active = selectionNeedsOptionsPanel();
         setSelectionOptionsActive(active);
@@ -426,7 +428,7 @@ export function App() {
       };
       sync();
       const stop = onSelectionChange(sync);
-      return () => { stop(); setSelectionOptionsHost(null); setSelectionOptionsActive(false); setMobileOptionsOpen(false); };
+      return () => { stop(); setSelectionOptionsHost(null); setMultiBarHost(null); setSelectionOptionsActive(false); setMobileOptionsOpen(false); };
     }
     setSelectionOptionsHost(selectionOptionsHostRef.current);
     const sync = () => setSelectionOptionsActive(selectionNeedsOptionsPanel());
@@ -1321,6 +1323,8 @@ export function App() {
               Options
             </button>
           )}
+          {/* Arrows that move the selection a pixel at a time — touch screens only (V2.9.9). */}
+          {viewState === 'video' && <NudgePad />}
         </main>
 
         {/* Play/Undo/Redo land here on mobile/tablet — a thin bar sitting
