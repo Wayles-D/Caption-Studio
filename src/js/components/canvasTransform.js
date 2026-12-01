@@ -2212,15 +2212,45 @@ let nudge = null;
 
 /** What the arrows would move now: the selection's unlocked objects that are on screen. */
 function nudgeRefs() {
-  // A single WORD selected is not a whole object: the arrows stay off for it.
-  if (!multiRefs().length && (selectedWordIndex != null || selectedTextWordIndex != null)) return [];
+  if (nudgeWordTarget()) return [];
   return getSelectedRefs().filter((r) => !isLocked(r) && memberBox(r));
 }
 
-export const canNudgeSelection = () => nudgeRefs().length > 0;
+/**
+ * The INNER selection (V2.9.11): one word of a caption or of a text, or the
+ * words grouped inside a caption — moved by their own word offsets, exactly
+ * as dragging them does. Null when the selection is a whole object.
+ */
+function nudgeWordTarget() {
+  if (multiRefs().length || !getDisplayBox()) return null;
+  if (selectedTextElementId && selectedTextWordIndex != null) {
+    if (isLocked(makeRef('text', selectedTextElementId))) return null;
+    const entry = activeWordMap()[getWordTransformKey(selectedTextWordIndex)] || {};
+    return { kind: 'text-word', index: selectedTextWordIndex, start: { x: entry.offsetXPx || 0, y: entry.offsetYPx || 0 } };
+  }
+  if (!selected || selectedTextElementId || selectedGraphicId) return null;
+  const captionId = currentBox?.phrase?.captionEventId;
+  if (captionId && isLocked(makeRef('caption', captionId))) return null;
+  if (selectedWordIndex != null) {
+    return { kind: 'caption-word', index: selectedWordIndex, start: { x: effectiveWordValue(selectedWordIndex, 'offsetXPx', 0), y: effectiveWordValue(selectedWordIndex, 'offsetYPx', 0) } };
+  }
+  if (isPartialGroupTransform()) {
+    const members = getGroupMemberIndexes(selectedGroupId);
+    return { kind: 'caption-group', members, start: new Map(members.map((i) => [i, { x: effectiveWordValue(i, 'offsetXPx', 0), y: effectiveWordValue(i, 'offsetYPx', 0) }])) };
+  }
+  return null;
+}
+
+export const canNudgeSelection = () => !!nudgeWordTarget() || nudgeRefs().length > 0;
 
 export function nudgeStart() {
   if (drag || nudge) return !!nudge;
+  const word = nudgeWordTarget();
+  if (word) {
+    const box = getDisplayBox();
+    nudge = { word, pxScale: box?.cssPxScale || 1, x: 0, y: 0, before: captureDocument() };
+    return true;
+  }
   const refs = nudgeRefs();
   if (!refs.length) return false;
   const rect = getCanvasContentRect();
@@ -2234,6 +2264,18 @@ export function nudgeStart() {
 export function nudgeBy(dx, dy) {
   if (!nudge && !nudgeStart()) return;
   nudge.x += dx; nudge.y += dy;
+  if (nudge.word) {
+    // Screen px → the authored word-offset unit, the same conversion a word drag makes.
+    const w = getCanvasBackingWidth();
+    const ox = canvasPxToWordOffset(nudge.x * nudge.pxScale, w);
+    const oy = canvasPxToWordOffset(nudge.y * nudge.pxScale, w);
+    const t = nudge.word;
+    const o = { recordHistory: false };
+    if (t.kind === 'text-word') writeTextWordEntries([t.index], (entry) => ({ ...entry, offsetXPx: t.start.x + ox, offsetYPx: t.start.y + oy }), o);
+    else if (t.kind === 'caption-word') writeWordFields(t.index, { offsetXPx: t.start.x + ox, offsetYPx: t.start.y + oy }, o);
+    else t.members.forEach((i) => applyWordTransformFields(i, { offsetXPx: t.start.get(i).x + ox, offsetYPx: t.start.get(i).y + oy }, o));
+    return;
+  }
   const cards = {};
   nudge.members.forEach((m) => writeMember(m, 'move', (nudge.x / nudge.rect.width) * 100, (nudge.y / nudge.rect.height) * 100, 1, 0, cards));
   Object.entries(cards).forEach(([listId, patches]) => updateListItemsEach(listId, patches, { recordHistory: false }));
@@ -2244,7 +2286,8 @@ export function nudgeEnd() {
   const n = nudge;
   nudge = null;
   commitAsOneUndo(n.before);
-  refreshMultiBox();
+  if (n.word) positionBoxElement();
+  else refreshMultiBox();
 }
 
 /*

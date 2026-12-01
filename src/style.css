@@ -63,7 +63,8 @@
   --border-subtle: rgba(255, 255, 255, 0.05);
   /* The faint top edge a pane catches — the mark's panes have it. */
   --edge-highlight: inset 0 1px 0 rgba(255, 255, 255, 0.05);
-  --stage-dot: rgba(255, 255, 255, 0.05);
+  --stage-dot: rgba(255, 255, 255, 0.11);
+  --stage-dot-glow: rgba(255, 255, 255, 0.26);
   --frame-ring: rgba(255, 255, 255, 0.1);
 
   --accent-color: #F3F4F7;
@@ -134,7 +135,8 @@ body.light-theme {
   --border-color-hover: #C4C4CC;
   --border-subtle: rgba(10, 10, 20, 0.06);
   --edge-highlight: inset 0 1px 0 rgba(255, 255, 255, 0.7);
-  --stage-dot: rgba(10, 10, 20, 0.08);
+  --stage-dot: rgba(10, 10, 20, 0.13);
+  --stage-dot-glow: rgba(10, 10, 20, 0.28);
   --frame-ring: rgba(10, 10, 20, 0.14);
 
   --accent-color: #0B0B0D;
@@ -2669,6 +2671,7 @@ body.light-theme .phone-frame.is-playing {
 /* The stage the canvas floats on: a faint dot grid, the way a design tool's
    artboard reads, lit from just above the canvas. */
 .bhynd-stage {
+  isolation: isolate;
   background-color: var(--bg-stage);
   background-image:
     radial-gradient(ellipse 60% 55% at 50% 42%, var(--bg-hover), transparent 70%),
@@ -4094,3 +4097,59 @@ body.light-theme { --auth-error: #C62828; }
 @media (pointer: coarse) {
   .timeline-scroll { touch-action: pan-y; }
 }
+
+/* The stage dots breathe (V2.9.11): a second, slightly larger and brighter
+   grid over the first fades in and out, slowly — the dots seem to grow and
+   dim again, quietly enough never to pull the eye from the video. Opacity
+   only, so it costs the phone nothing. Still for anyone who asks for less motion. */
+.bhynd-stage::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  pointer-events: none;
+  background-image: radial-gradient(var(--stage-dot-glow) 1.5px, transparent 1.9px);
+  background-size: 22px 22px;
+  background-position: center;
+  opacity: 0;
+  animation: bhynd-dots-breathe 8s ease-in-out infinite;
+}
+@keyframes bhynd-dots-breathe {
+  0%, 100% { opacity: 0; }
+  50% { opacity: 0.3; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .bhynd-stage::before { animation: none; opacity: 0.35; }
+}
+
+/* The timeline controls row on a phone scrolls sideways: an arrow at an end
+   with more beyond it (V2.9.11). Theme tokens, so both modes read. */
+.timeline-controls-wrap {
+  position: relative;
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+}
+.timeline-scroll-hint {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  z-index: 3;
+  width: 34px;
+  display: flex;
+  align-items: center;
+  border: 0;
+  padding: 0;
+  color: var(--text-primary);
+  cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+}
+.timeline-scroll-hint[hidden] { display: none; }
+.timeline-scroll-hint.is-left { left: 0; justify-content: flex-start; background: linear-gradient(to right, var(--bg-sidebar) 45%, transparent); }
+.timeline-scroll-hint.is-right { right: 0; justify-content: flex-end; background: linear-gradient(to left, var(--bg-sidebar) 45%, transparent); }
+.timeline-scroll-hint svg { animation: bhynd-hint-nudge 1.6s ease-in-out infinite; }
+.timeline-scroll-hint.is-left svg { animation-name: bhynd-hint-nudge-left; }
+@keyframes bhynd-hint-nudge { 0%, 100% { transform: translateX(0); } 50% { transform: translateX(2px); } }
+@keyframes bhynd-hint-nudge-left { 0%, 100% { transform: translateX(0); } 50% { transform: translateX(-2px); } }
+@media (prefers-reduced-motion: reduce) { .timeline-scroll-hint svg { animation: none; } }

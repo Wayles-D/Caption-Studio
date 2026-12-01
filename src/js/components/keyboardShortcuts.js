@@ -26,6 +26,7 @@ import { duplicateImageLayer } from './imageLayers.js';
 import { duplicateShapeLayer } from './shapeLayers.js';
 import { splitSelectedAtPlayhead } from './splitClip.js';
 import { getTimelineTime, seekTimeline, getTimelineDuration } from '../timelineClock.js';
+import { canNudgeSelection, nudgeBy, nudgeEnd } from './canvasTransform.js';
 
 /** One frame at the rate the editor steps by (the preview has no reliable frame rate to read). */
 const FRAME = 1 / 30;
@@ -34,8 +35,9 @@ export const SHORTCUTS = [
   ['Ctrl+Z', 'Undo'],
   ['Ctrl+Shift+Z  ·  Ctrl+Y', 'Redo'],
   ['Space', 'Play / pause'],
-  ['←  →', 'Step one frame'],
-  ['Shift+←  →', 'Step one second'],
+  ['←  →', 'Step one frame (nothing selected on the video)'],
+  ['Shift+←  →', 'Step one second (nothing selected on the video)'],
+  ['↑  ↓  ←  →', 'Move what is selected on the video 1 px (Shift: 10 px) — a whole object or one word'],
   ['Home  ·  End', 'Go to the start / end'],
   ['S', 'Split the selected clip at the playhead (nothing selected: the video)'],
   ['Ctrl+D', 'Duplicate the selected image or shape'],
@@ -176,11 +178,34 @@ export function shortcutFor(e) {
 
 let started = false;
 
+// The arrows MOVE what is selected on the video (V2.9.11), as in a design
+// tool; with nothing to move, ← → still step through the video. A key held
+// down — however long — is one Undo.
+const NUDGE_KEYS = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] };
+const heldArrows = new Set();
+function nudgeKey(e) {
+  const dir = NUDGE_KEYS[e.key];
+  if (!dir || e.ctrlKey || e.metaKey || e.altKey || isTyping(e.target) || isShortcutsOpen()) return false;
+  if (!heldArrows.size && !canNudgeSelection()) return false;
+  e.preventDefault();
+  heldArrows.add(e.key);
+  const step = e.shiftKey ? 10 : 1;
+  nudgeBy(dir[0] * step, dir[1] * step);
+  return true;
+}
+function releaseArrow(e) {
+  if (!heldArrows.delete(e.key) || heldArrows.size) return;
+  nudgeEnd();
+}
+
 export function initKeyboardShortcuts() {
   if (started) return;
   started = true;
+  document.addEventListener('keyup', releaseArrow);
+  window.addEventListener('blur', () => { if (heldArrows.size) { heldArrows.clear(); nudgeEnd(); } });
   document.addEventListener('keydown', (e) => {
     if (e.defaultPrevented) return;
+    if (nudgeKey(e)) return;
     const action = shortcutFor(e);
     if (!action) return;
     if (isTyping(e.target) && !((action === 'undo' || action === 'redo') && keepsUndo(e.target))) return;

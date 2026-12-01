@@ -646,8 +646,9 @@ function buildDom(container, options) {
   videoChip.type = 'button';
   videoChip.className = 'timeline-target-chip';
   videoChip.id = 'timeline-video-chip';
-  videoChip.innerHTML = '<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="6" width="12" height="12" rx="2" /><path d="m15 10 6-3v10l-6-3" /></svg><span>Video</span>';
+  videoChip.innerHTML = '<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="6" width="12" height="12" rx="2" /><path d="m15 10 6-3v10l-6-3" /></svg><span class="timeline-btn-label">Video</span>';
   videoChip.title = 'Select the video itself as a keyframe target';
+  videoChip.setAttribute('aria-label', 'Video');
   videoChip.addEventListener('click', () => keyframeEngine.selectVideoTarget());
   controlsRow.appendChild(videoChip);
 
@@ -681,7 +682,9 @@ function buildDom(container, options) {
   addBtn.type = 'button';
   addBtn.className = 'timeline-add-keyframe-btn';
   addBtn.id = 'timeline-add-keyframe-btn';
-  addBtn.innerHTML = '◆ Keyframe';
+  addBtn.innerHTML = '<span aria-hidden="true">◆</span><span class="timeline-btn-label"> Keyframe</span>';
+  addBtn.dataset.state = 'add';
+  addBtn.setAttribute('aria-label', 'Add a keyframe');
   // CapCut's toggle: on a keyframe it removes it, anywhere else it adds one.
   addBtn.addEventListener('click', () => {
     keyframeEngine.toggleKeyframeAtPlayhead();
@@ -828,7 +831,35 @@ function buildDom(container, options) {
   controlsRow.appendChild(keysBtn);
 
 
-  header.appendChild(controlsRow);
+  // On a phone the controls row scrolls sideways. An arrow at each end that
+  // has more beyond it says so — and moves there when tapped — and hides
+  // once that end is reached (V2.9.11, as CapCut does).
+  const controlsWrap = document.createElement('div');
+  controlsWrap.className = 'timeline-controls-wrap';
+  const makeHint = (side) => {
+    const hint = document.createElement('button');
+    hint.type = 'button';
+    hint.className = `timeline-scroll-hint is-${side}`;
+    hint.hidden = true;
+    hint.setAttribute('aria-label', side === 'left' ? 'More controls to the left' : 'More controls to the right');
+    hint.innerHTML = `<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="${side === 'left' ? 'm15 18-6-6 6-6' : 'm9 18 6-6-6-6'}" /></svg>`;
+    hint.addEventListener('click', () => controlsRow.scrollBy({ left: (side === 'left' ? -1 : 1) * controlsRow.clientWidth * 0.7, behavior: 'smooth' }));
+    return hint;
+  };
+  const hintLeft = makeHint('left');
+  const hintRight = makeHint('right');
+  const syncHints = () => {
+    const max = controlsRow.scrollWidth - controlsRow.clientWidth;
+    hintLeft.hidden = !(max > 2 && controlsRow.scrollLeft > 2);
+    hintRight.hidden = !(max > 2 && controlsRow.scrollLeft < max - 2);
+  };
+  controlsRow.addEventListener('scroll', syncHints, { passive: true });
+  new ResizeObserver(syncHints).observe(controlsRow);
+  controlsWrap.appendChild(hintLeft);
+  controlsWrap.appendChild(controlsRow);
+  controlsWrap.appendChild(hintRight);
+  header.appendChild(controlsWrap);
+  requestAnimationFrame(syncHints);
 
   container.appendChild(header);
 
@@ -3600,10 +3631,15 @@ function tick() {
     const onKeyframe = !severalCount && hasTarget && keyframeEngine.hasKeyframeAtPlayhead();
     els.addBtn.classList.toggle('active', onKeyframe);
     // Says what the press will do.
-    const label = onKeyframe ? '◇ Remove keyframe' : '◆ Keyframe';
-    if (els.addBtn.textContent !== label) {
-      els.addBtn.textContent = label;
+    const state = onKeyframe ? 'remove' : 'add';
+    if (els.addBtn.dataset.state !== state) {
+      els.addBtn.dataset.state = state;
+      // The glyph alone on a phone (the word is hidden there: style.css's .timeline-btn-label).
+      els.addBtn.innerHTML = onKeyframe
+        ? '<span aria-hidden="true">◇</span><span class="timeline-btn-label"> Remove keyframe</span>'
+        : '<span aria-hidden="true">◆</span><span class="timeline-btn-label"> Keyframe</span>';
       els.addBtn.title = onKeyframe ? 'Remove the keyframe at the playhead' : 'Add a keyframe at the playhead';
+      els.addBtn.setAttribute('aria-label', onKeyframe ? 'Remove the keyframe' : 'Add a keyframe');
     }
   }
   LANES.forEach((lane) => {
