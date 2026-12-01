@@ -291,3 +291,45 @@ test('on a phone: press and hold adds an object to the selection; a finger then 
   expect(b1.x - b0.x).toBeCloseTo(a1.x - a0.x, 4);
   await ctx.close();
 });
+
+test('several clips picked on the timeline move together in time; the gaps stay; one Undo', async ({ page }) => {
+  const errs = [];
+  page.on('pageerror', (e) => errs.push(e.message));
+  await openDemo(page);
+  const [a, b, t] = await page.evaluate(() => {
+    const s1 = window.__shapeLayers.addShapeLayer('rectangle', { start: 1 });
+    const s2 = window.__shapeLayers.addShapeLayer('ellipse', { start: 3 });
+    const tx = window.__textElements.addTextElement({ text: 'GROUP', start: 2 });
+    return [s1.id, s2.id, tx.id];
+  });
+  await page.keyboard.press('Escape');
+  const shapeClip = (id) => page.locator(`.timeline-text-clip.is-shape[data-clip-id="${id}"]`);
+  const textClip = page.locator(`.timeline-text-clip[data-clip-id="${t}"]`);
+  await shapeClip(a).click();
+  await shapeClip(b).click({ modifiers: ['Shift'] });
+  await textClip.click({ modifiers: ['Shift'] });
+  await expect.poll(async () => (await multi(page)).length).toBe(3);
+
+  const starts = () => page.evaluate(({ a, b, t }) => [
+    window.__appState.shapeLayers.find((s) => s.id === a).start,
+    window.__appState.shapeLayers.find((s) => s.id === b).start,
+    window.__appState.textElements.find((x) => x.id === t).start
+  ], { a, b, t });
+  const s0 = await starts();
+  const box = await shapeClip(a).boundingBox();
+  await page.mouse.move(box.x + 10, box.y + box.height / 2);
+  await page.mouse.down();
+  await page.mouse.move(box.x + 90, box.y + box.height / 2, { steps: 10 });
+  await page.mouse.up();
+  const s1 = await starts();
+  const d = s1[0] - s0[0];
+  expect(d).toBeGreaterThan(0.2);
+  expect(s1[1] - s0[1]).toBeCloseTo(d, 3);
+  expect(s1[2] - s0[2]).toBeCloseTo(d, 3);
+  // Still all three selected.
+  expect((await multi(page)).length).toBe(3);
+
+  await page.keyboard.press('Control+z');
+  await expect.poll(starts).toEqual(s0);
+  expect(errs).toEqual([]);
+});

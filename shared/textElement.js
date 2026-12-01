@@ -585,6 +585,9 @@ export function resolveTextElementParams(baseParams, element, currentTime) {
   merged.opacity = resolveAnimatableField(
     override, 'opacity', currentTime, merged.opacity != null ? merged.opacity : 100
   );
+  // Its stretch, eased between keyframes (V2.9.12).
+  const stretch = resolveAnimatableField(override, 'stretch', currentTime, undefined);
+  if (stretch !== undefined) merged.textStretch = stretch;
   // STYLE keyframes: the font, weight, casing or colour this element has AT
   // THIS INSTANT. They hold rather than interpolate (see
   // STYLE_KEYFRAME_PROPERTIES), so the text simply changes at the keyframe

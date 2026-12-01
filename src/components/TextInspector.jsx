@@ -161,14 +161,19 @@ function StyleSlider({ id, label, value, min, max, step = 1, unit = '', onChange
  * same value the side handles on the video set. Stored as a factor (1 = as
  * typed), shown as a percentage.
  */
-function StretchSlider({ id, style, apply }) {
-  const value = style.textStretch != null ? Math.round(clampStretch(style.textStretch) * 100) : null;
+function StretchSlider({ id, element }) {
+  // The stretch drawn at the playhead — an animated one included (V2.9.12).
+  const animated = (element.keyframes || []).some((k) => k?.values && 'stretch' in k.values);
+  const now = textElements.getCurrentTextElementValue('stretch', element.id);
+  const value = animated || element.style?.textStretch != null ? Math.round(clampStretch(now) * 100) : null;
+  // Through the keyframe routing: an animated text takes it as a keyframe at the playhead.
+  const set = (factor) => textElements.setTextElementValues({ stretch: factor }, { id: element.id });
   return (
     <StyleSlider
       id={id} label="Stretch" value={value} defaultValue={100}
       min={Math.round(TEXT_STRETCH_MIN * 100)} max={Math.round(TEXT_STRETCH_MAX * 100)} step={1} unit="%"
-      onChange={(v) => apply({ textStretch: v === 100 ? null : v / 100 })}
-      onClear={() => apply({ textStretch: null })}
+      onChange={(v) => set(v / 100)}
+      onClear={() => set(1)}
     />
   );
 }
@@ -407,7 +412,7 @@ function InterludeLayout({ element, apply }) {
           ))}
         </div>
       </div>
-      <StretchSlider id="interlude-stretch" style={style} apply={apply} />
+      <StretchSlider id="interlude-stretch" element={element} />
       <StyleSlider
         id="interlude-letter-spacing" label="Letter spacing" value={style.letterSpacing}
         min={-2} max={20} step={0.5} unit="px"
@@ -612,7 +617,7 @@ function TextElementStyle({ element }) {
           onChange={(v) => apply({ wordSpacing: v })}
           onClear={() => apply({ wordSpacing: null })}
         />
-        <StretchSlider id="textel-stretch" style={style} apply={apply} />
+        <StretchSlider id="textel-stretch" element={element} />
 
         {/* Italic/underline are plain on/off: neither has a caption-level
             value to inherit, so "off" and "inherit" are the same state. */}

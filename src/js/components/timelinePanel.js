@@ -15,7 +15,7 @@
  * container; rebuilds its own children imperatively.
  */
 import * as keyframeEngine from './keyframeEngine.js';
-import { undo, redo, getHistoryState, appState, updateState, getStyleParams, subscribe } from '../state.js';
+import { undo, redo, getHistoryState, appState, updateState, getStyleParams, subscribe, captureDocument, commitAsOneUndo } from '../state.js';
 import { getCSSPreviewFromConfig } from '../../../shared/captionConfig.js';
 import { resolvePhraseParams } from '../../../shared/captionTransform.js';
 import { resolveTextElementParams } from '../../../shared/textElement.js';
@@ -57,7 +57,7 @@ import * as listCards from './listCards.js';
 import { useListSelectionStore } from '../../store/listSelectionStore.js';
 import { useMultiSelectStore, multiRefs } from '../../store/multiSelectStore.js';
 import { getSelectedRefs, toggleLockSelection, onSelectionChange, toggleRefInSelection } from './canvasTransform.js';
-import { isLocked, makeRef } from './objectGroups.js';
+import { isLocked, makeRef, parseRef } from './objectGroups.js';
 
 /** The object a timeline clip (or a list card's mark) stands for, as a ref (objectGroups.js), or null. */
 function refFromClip(target) {
@@ -1901,8 +1901,10 @@ function attachClipPointerHandlers(el, clip, kind, mode) {
   };
   el.addEventListener('pointerdown', (e) => {
     e.stopPropagation();
+    // One of several selected (V2.9.12): the press keeps them all, and a drag moves them all.
+    const group = mode === 'move' ? groupForClip(kind, clip.id) : null;
     if (!byFinger(e)) el.setPointerCapture(e.pointerId);
-    if (!byFinger(e)) selectThis();
+    if (!byFinger(e) && !group) selectThis();
     const rect = el.parentElement.getBoundingClientRect();
     const duration = (getVideo() ? getTimelineDuration() : 0);
     const pointerTime = xToTime(e.clientX - rect.left, rect.width, duration);
@@ -1932,7 +1934,9 @@ function attachClipPointerHandlers(el, clip, kind, mode) {
       // so Undo puts the caption back where it was, not one pointermove back.
       captionBefore: kind === 'caption'
         ? { captionEvents: appState.captionEvents, words: appState.words, captionTransforms: appState.captionTransforms }
-        : null
+        : null,
+      group,
+      groupBefore: group ? captureDocument() : null
     };
     if (byFinger(e)) {
       const press = dragClip;
@@ -1942,7 +1946,7 @@ function attachClipPointerHandlers(el, clip, kind, mode) {
         if (dragClip !== press || !press.pending) return;
         // Picked up: it lifts, the phone ticks, and from here the finger moves the clip, not the timeline.
         press.pending = false;
-        selectThis();
+        if (!press.group) selectThis();
         el.classList.add('is-lifted');
         try { el.setPointerCapture(e.pointerId); } catch { /* the finger already left */ }
         try { navigator.vibrate?.(12); } catch { /* no vibration here */ }
@@ -1984,7 +1988,12 @@ function attachClipPointerHandlers(el, clip, kind, mode) {
     // The final position is committed as ONE history entry; every intermediate
     // move during the drag was recorded with recordHistory:false, so undo
     // steps back over the whole gesture rather than one pointermove of it.
-    if (dragClip.moved) {
+    if (dragClip.moved && dragClip.group) {
+      // Several moved together: the result, as one Undo.
+      applyClipDrag(e.clientX, el, { recordHistory: false });
+      commitAsOneUndo(dragClip.groupBefore);
+      dragClip.group.forEach((m) => { const other = clipElementFor(m.kind, m.id); if (other) clearDragDecoration(other); });
+    } else if (dragClip.moved) {
       // A text clip's live drag has already written its result with history
       // off, so a history snapshot taken now would equal the outcome and Undo
       // would do nothing (measured: the first Undo after a trim changed
@@ -2181,6 +2190,57 @@ function clipLength(kind, id) {
   return item ? item.end - item.start : null;
 }
 
+/*
+ * SEVERAL CLIPS MOVED TOGETHER IN TIME (V2.9.12). A clip that is one of a
+ * multi-selection (Shift/Ctrl-click, a drag box, a group) carries the others
+ * with it: every one shifts by the same amount, the whole set stopping at the
+ * start and end of the timeline so the gaps between them never change. Each
+ * moves through its own module, as when dragged alone; the drop is one Undo.
+ * List cards are timed by their list and stay where they are.
+ */
+const GROUP_TIME_KINDS = new Set(['image', 'shape', 'text', 'caption']);
+
+/** The selected clips a drag on this one moves — with their spans now — or null when it is not one of several. */
+function groupForClip(kind, id) {
+  if (!GROUP_TIME_KINDS.has(kind)) return null;
+  const refs = multiRefs();
+  if (!refs.includes(makeRef(kind, id))) return null;
+  const members = refs
+    .filter((r) => !isLocked(r))
+    .map((r) => { const { type, id: rid } = parseRef(r); return GROUP_TIME_KINDS.has(type) ? { kind: type, id: rid, span: clipSpan(type, rid) } : null; })
+    .filter((m) => m && m.span);
+  return members.length > 1 ? members : null;
+}
+
+/** A clip's element on the timeline, by what it is. */
+function clipElementFor(kind, id) {
+  const cls = kind === 'image' ? '.is-image' : kind === 'shape' ? '.is-shape' : kind === 'caption' ? '.is-transcript' : ':not(.is-image):not(.is-shape):not(.is-transcript):not(.is-list)';
+  return els?.scroll?.querySelector(`.timeline-text-clip${cls}[data-clip-id="${CSS.escape(id)}"]`) || null;
+}
+
+/** Moves every clip of the drag's group so the grabbed one starts at `nextStart`. */
+function moveGroupBy(nextStart, duration, options) {
+  const group = dragClip.group;
+  const grabbed = group.find((m) => m.kind === dragClip.kind && m.id === dragClip.id);
+  if (!grabbed) return;
+  const first = Math.min(...group.map((m) => m.span.start));
+  const last = Math.max(...group.map((m) => m.span.end));
+  const delta = Math.max(-first, Math.min(duration - last, nextStart - grabbed.span.start));
+  group.forEach((m) => {
+    const at = m.span.start + delta;
+    if (m.kind === 'image') imageLayers.moveImageLayer(m.id, at, options);
+    else if (m.kind === 'shape') shapeLayers.moveShapeLayer(m.id, at, options);
+    else if (m.kind === 'text') textElements.moveTextElement(m.id, at, options);
+    else if (m.kind === 'caption') {
+      const source = sourceTimeAt(at);
+      if (source != null) captionEvents.moveCaptionEventTo(m.id, source, options);
+    }
+    // The lanes are not rebuilt mid-drag: each clip is placed where it now is.
+    const other = clipElementFor(m.kind, m.id);
+    if (other) { other.classList.add('is-dragging'); positionDraggedClip(other, m.kind, m.id); }
+  });
+}
+
 /** Translates the pointer's X into the timeline edit this drag represents. */
 function applyClipDrag(clientX, el, options) {
   const track = el.closest('.timeline-lane-track');
@@ -2198,6 +2258,10 @@ function applyClipDrag(clientX, el, options) {
   const threshold = (SNAP_PX / rect.width) * duration;
   const pointerTime = snaps && dragClip.mode !== 'move' ? rhythm.maybeSnapToBeat(rawPointerTime, threshold) : rawPointerTime;
 
+  if (dragClip.mode === 'move' && dragClip.group) {
+    moveGroupBy(rawPointerTime - dragClip.grabOffsetSeconds, duration, options);
+    return;
+  }
   if (dragClip.mode === 'move') {
     let nextStart = rawPointerTime - dragClip.grabOffsetSeconds;
     if (snaps && appState.snapToBeats) {
