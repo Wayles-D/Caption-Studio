@@ -81,9 +81,13 @@ test('dragging a caption retimes it, and takes its words with it', async ({ page
 
   const clip = page.locator('#timeline-captions-track .timeline-text-clip.is-transcript').first();
   const box = await clip.boundingBox();
+  // Within the free space before the next caption: dropped ON another caption
+  // it would become free text stacked above it (V2.9.2), a different test.
+  const next = await page.locator('#timeline-captions-track .timeline-text-clip.is-transcript').nth(1).boundingBox();
+  const room = Math.max(20, next.x - (box.x + box.width) - 4);
   await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
   await page.mouse.down();
-  await page.mouse.move(box.x + box.width / 2 + 150, box.y + box.height / 2, { steps: 8 });
+  await page.mouse.move(box.x + box.width / 2 + room, box.y + box.height / 2, { steps: 8 });
   await page.mouse.up();
   await page.waitForTimeout(600);
 
@@ -91,7 +95,7 @@ test('dragging a caption retimes it, and takes its words with it', async ({ page
   const afterWords = await words(page);
   const delta = after.start - before.start;
   console.log('caption start', before.start.toFixed(2), '->', after.start.toFixed(2), 'delta', delta.toFixed(2));
-  expect(delta).toBeGreaterThan(0.5);
+  expect(delta).toBeGreaterThan(0.05);
   // Duration preserved by a move.
   expect(after.end - after.start).toBeCloseTo(before.end - before.start, 1);
 
@@ -117,16 +121,18 @@ test('trimming an edge changes how long it shows, without moving its words', asy
 
   const clip = page.locator('#timeline-captions-track .timeline-text-clip.is-transcript').first();
   const box = await clip.boundingBox();
-  // Grab the right edge and pull it out.
+  // Grab the right edge and pull it out — into the free space before the next caption.
+  const next = await page.locator('#timeline-captions-track .timeline-text-clip.is-transcript').nth(1).boundingBox();
+  const room = Math.max(20, next.x - (box.x + box.width) - 4);
   await page.mouse.move(box.x + box.width - 2, box.y + box.height / 2);
   await page.mouse.down();
-  await page.mouse.move(box.x + box.width - 2 + 90, box.y + box.height / 2, { steps: 8 });
+  await page.mouse.move(box.x + box.width - 2 + room, box.y + box.height / 2, { steps: 8 });
   await page.mouse.up();
   await page.waitForTimeout(600);
 
   const after = (await events(page))[0];
   console.log('caption end', before.end.toFixed(2), '->', after.end.toFixed(2));
-  expect(after.end).toBeGreaterThan(before.end + 0.3);
+  expect(after.end).toBeGreaterThan(before.end + 0.05);
   expect(after.start).toBeCloseTo(before.start, 2);
 
   // Trimming is about screen time, not speech — the words stayed put.

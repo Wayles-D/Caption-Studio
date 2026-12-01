@@ -184,3 +184,43 @@ test('on a computer the arrow keys move what is selected (Shift: 10 px); with no
   await page.keyboard.press('Control+z');
   await expect.poll(async () => (await style()).customPosY).toBeCloseTo(s0.customPosY, 4);
 });
+
+test('on a packed caption row a swipe scrolls and trims nothing; the playhead line drags from any row', async ({ browser }) => {
+  const { ctx, page, touch } = await phone(browser);
+  await page.evaluate(() => {
+    const words = Array.from({ length: 24 }, (_, i) => ({ word: `W${i}`, start: i * 0.45, end: i * 0.45 + 0.4, wordIndex: i }));
+    const phrases = words.map((w) => ({ start: w.start, end: w.end, words: [w], breakAfterIndices: [] }));
+    window.__updateState({ words, phrases }, { recordHistory: false });
+    window.__captionEvents.captureCaptionEventsFromPhrases(phrases, { force: true });
+  });
+  for (let i = 0; i < 3; i++) await page.locator('#timeline-zoom-in').click();
+  await page.waitForTimeout(400);
+  const events0 = await page.evaluate(() => JSON.stringify(window.__appState.captionEvents.map((e) => [e.start, e.end])));
+  const scroll = page.locator('.timeline-scroll');
+  const left0 = await scroll.evaluate((el) => el.scrollLeft);
+  // A swipe that starts ON a caption clip, near its edge.
+  // A caption clip that is on screen, right of the lane names.
+  const clip = await page.evaluate(() => [...document.querySelectorAll('.timeline-text-clip.is-transcript')].map((c) => c.getBoundingClientRect()).map((r) => ({ x: r.x, y: r.y, width: r.width, height: r.height })).find((r) => r.x > 150 && r.x + r.width < 380));
+  const x = Math.min(360, clip.x + clip.width - 3); const y = clip.y + clip.height / 2;
+  await touch('touchStart', x, y);
+  for (let i = 1; i <= 10; i++) { await touch('touchMove', x - i * 18, y + (i % 2 ? 3 : -3)); await page.waitForTimeout(16); }
+  await touch('touchEnd');
+  await page.waitForTimeout(1800);
+  expect(await scroll.evaluate((el) => el.scrollLeft)).toBeGreaterThan(left0 + 80);
+  expect(await page.evaluate(() => JSON.stringify(window.__appState.captionEvents.map((e) => [e.start, e.end])))).toBe(events0);
+
+  // The playhead's line, taken on the caption row and dragged right.
+  await seek(page, 2);
+  await page.waitForTimeout(600);
+  const t0 = await page.evaluate(() => document.getElementById('preview-video').currentTime);
+  const ph = await page.locator('#timeline-playhead').boundingBox();
+  const row = await page.locator('.timeline-text-clip.is-transcript').first().boundingBox();
+  const py = row.y + row.height / 2; const px = ph.x + ph.width / 2;
+  await touch('touchStart', px, py);
+  for (let i = 1; i <= 8; i++) { await touch('touchMove', px + i * 12, py); await page.waitForTimeout(16); }
+  await touch('touchEnd');
+  await page.waitForTimeout(300);
+  const t1 = await page.evaluate(() => document.getElementById('preview-video').currentTime);
+  expect(t1).toBeGreaterThan(t0 + 0.2);
+  await ctx.close();
+});

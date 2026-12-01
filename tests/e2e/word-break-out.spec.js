@@ -1,6 +1,6 @@
 import { test, expect } from '@playwright/test';
 import { breakWordOutOfCaptionEvent } from '../../shared/captionEvent.js';
-import { openTool } from './helpers/dock.js';
+import { openTool, showTool } from './helpers/dock.js';
 
 // BREAKING A WORD OUT OF ITS CAPTION — "Here's my new" where `new` should
 // stand on its own rather than be shown with the rest of the phrase.
@@ -54,7 +54,7 @@ async function selectWord(page, wordIndex) {
   await page.mouse.click(pt.x, pt.y);
   await page.waitForFunction(
     (i) => window.__debugGroupState().selectedWordIndex === i, wordIndex, { timeout: 10000 });
-  await openTool(page, 'Word');
+  await showTool(page, 'Word');
   await page.waitForTimeout(300);
 }
 

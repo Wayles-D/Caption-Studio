@@ -81,12 +81,33 @@ export const EFFECT_NUMBER_KEYFRAME_PROPERTIES = ['thickness', 'intensity', 'rad
  * with the video and single words, which have no stretch.
  */
 export const TEXT_NUMBER_KEYFRAME_PROPERTIES = ['stretch'];
-export const COLOUR_KEYFRAME_PROPERTIES = ['textColor', 'fillColor', 'borderColor', 'shadowColor', 'iconColor', 'effectColor'];
+export const COLOUR_KEYFRAME_PROPERTIES = ['textColor', 'fillColor', 'borderColor', 'shadowColor', 'iconColor', 'effectColor', 'color', 'outlineColor'];
+
+/**
+ * KEYFRAMES ON EVERYTHING A WORD LOOKS LIKE (V2.9.15). Every Word-panel field
+ * can be keyed: fonts, weight, case, italic, underline and the shadow switch
+ * STEP; the word's, outline's and shadow's colours BLEND; outline width and
+ * shadow size and offsets EASE. A text overlay animates the same looks under
+ * its own field names (TEXT_STYLE_KEYFRAME_PROPERTIES).
+ */
+export const STYLE_NUMBER_KEYFRAME_PROPERTIES = ['outlineSize', 'shadowSize', 'shadowOffsetX', 'shadowOffsetY'];
+export const WORD_STYLE_KEYFRAME_FIELDS = ['fontFamily', 'fontWeight', 'textCase', 'italic', 'underline', 'shadowEnabled', 'color', 'outlineColor', 'shadowColor', ...STYLE_NUMBER_KEYFRAME_PROPERTIES];
+export const TEXT_STYLE_KEYFRAME_PROPERTIES = ['fontFamily', 'fontWeight', 'textCase', 'textColor', 'italic', 'underline', 'outlineColor', 'outlineSize', 'shadowColor', 'shadowSize'];
+
+/**
+ * "AS STYLED" — a keyframe value meaning: whatever this word or text would
+ * wear without this property's animation (its own setting, else its
+ * caption's). What a word was before its first change is often not one value
+ * (a karaoke highlight changes as it is spoken), so the keyframe before the
+ * first change holds this. Next to it a value holds and then switches; two
+ * real values blend or ease as usual.
+ */
+export const KEYFRAME_INHERIT = 'inherit';
 
 /** How a property moves between keyframes: 'number' | 'angle' | 'colour' | 'step'. */
 export function interpolationOf(property) {
   if (property === 'rotation') return 'angle';
-  if (KEYFRAME_PROPERTIES.includes(property) || TRANSFORM_3D_KEYFRAME_PROPERTIES.includes(property) || LAYER_NUMBER_KEYFRAME_PROPERTIES.includes(property) || AUDIO_NUMBER_KEYFRAME_PROPERTIES.includes(property) || EFFECT_NUMBER_KEYFRAME_PROPERTIES.includes(property) || TEXT_NUMBER_KEYFRAME_PROPERTIES.includes(property)) return 'number';
+  if (KEYFRAME_PROPERTIES.includes(property) || TRANSFORM_3D_KEYFRAME_PROPERTIES.includes(property) || LAYER_NUMBER_KEYFRAME_PROPERTIES.includes(property) || AUDIO_NUMBER_KEYFRAME_PROPERTIES.includes(property) || EFFECT_NUMBER_KEYFRAME_PROPERTIES.includes(property) || TEXT_NUMBER_KEYFRAME_PROPERTIES.includes(property) || STYLE_NUMBER_KEYFRAME_PROPERTIES.includes(property)) return 'number';
   if (COLOUR_KEYFRAME_PROPERTIES.includes(property)) return 'colour';
   return 'step';
 }
@@ -106,7 +127,10 @@ export function mixColours(a, b, amount) {
 }
 /** A property's value is one it can be evaluated with. */
 function validValue(property, value) {
+  if (value === KEYFRAME_INHERIT) return true;
   const how = interpolationOf(property);
+  // On/off looks (italic, underline, the shadow) hold a true/false.
+  if (how === 'step' && typeof value === 'boolean') return true;
   // Any colour text is kept (an older project's may not be #RRGGBB); only two #RRGGBB ends blend, anything else holds.
   if (how === 'colour') return typeof value === 'string' && value.length > 0;
   if (how === 'step') return typeof value === 'string' || Number.isFinite(value);
@@ -262,7 +286,9 @@ export function routeFieldsThroughKeyframes(existing, fields, fieldToProperty, t
 
   const valuesPatch = {};
   KEYFRAME_PROPERTIES.forEach((property) => {
-    valuesPatch[property] = property in touchedValues ? touchedValues[property] : readCurrentValue(property);
+    const v = property in touchedValues ? touchedValues[property] : readCurrentValue(property);
+    // A value the caller cannot tell (a caption's unmoved position) is left unkeyed.
+    if (v !== undefined) valuesPatch[property] = v;
   });
   // A property outside that shared list (a text's stretch, V2.9.12) is keyed too when it is the one being changed.
   Object.entries(touchedValues).forEach(([property, value]) => { if (!(property in valuesPatch)) valuesPatch[property] = value; });
@@ -335,7 +361,9 @@ export function evaluatePropertyAtTime(keyframeList, property, time) {
       // A stepped property has no in-between: it is whatever the last
       // keyframe said until the next one arrives.
       const how = interpolationOf(property);
-      if (how === 'step') return a.v;
+      // "As styled" on either side: nothing to blend from or to — hold, then switch.
+      // At the next keyframe's own instant, it is already the next value (V2.9.15).
+      if (how === 'step' || a.v === KEYFRAME_INHERIT || b.v === KEYFRAME_INHERIT) return progress >= 1 ? b.v : a.v;
       const eased = applyEasing(progress, b.e || DEFAULT_KEYFRAME_EASING);
       if (how === 'angle') return a.v + shortestAngleDelta(a.v, b.v) * eased;
       if (how === 'colour') return isColourValue(a.v) && isColourValue(b.v) ? mixColours(a.v, b.v, eased) : a.v;

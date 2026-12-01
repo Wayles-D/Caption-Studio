@@ -62,10 +62,29 @@ let bankParams = null;
 const T = (data, dims, type = 'float32') => new ort.Tensor(type, data, dims);
 
 let matteSession = null;
+
+/**
+ * A GPU that OPENED the model but cannot RUN it (some phones — an iPhone
+ * reports "Failed to create a WebGPU compute pipeline"): drop the GPU sessions
+ * and use the CPU from here on (V2.9.14). The caller retries the request once.
+ */
+let forceCpu = false;
+let gpuFailed = false;
+async function fallBackToCpu(err) {
+  forceCpu = true;
+  gpuFailed = true;
+  gpuNote = `this device's GPU could not run the model (${err?.message || err}); using the CPU`;
+  const old = { ...(sessions || {}), matte: matteSession };
+  sessions = null;
+  matteSession = null;
+  backend = null;
+  for (const s of Object.values(old || {})) { try { await s?.release?.(); } catch { /* already gone */ } }
+}
+
 /** The matting model, opened once, on the same backend the segmenter got. */
 async function loadMatte(url) {
   if (matteSession) return matteSession;
-  if (backend === 'gpu') {
+  if (backend === 'gpu' && !forceCpu) {
     try { matteSession = await ort.InferenceSession.create(url, { executionProviders: ['webgpu', 'wasm'] }); return matteSession; } catch { /* the CPU, below */ }
   }
   matteSession = await ort.InferenceSession.create(url, { executionProviders: ['wasm'] });
@@ -147,7 +166,9 @@ async function load(models) {
     memoryEncoder: await open(models.memoryEncoder, providers),
     memoryAttention: await open(models.memoryAttention, providers)
   });
-  if (self.navigator?.gpu) {
+  if (forceCpu) {
+    gpuNote = gpuNote || 'the GPU is off for the models on this device';
+  } else if (self.navigator?.gpu) {
     try {
       const adapter = await self.navigator.gpu.requestAdapter();
       if (adapter) {
@@ -304,6 +325,7 @@ async function condition(s, feats) {
 
 self.onmessage = async (e) => {
   const { id, op, models, pixels, box, point = null, margin = 0.2, gridWidth = 256, gridHeight = 144 } = e.data || {};
+  if (e.data?.noGpu) forceCpu = true;
   try {
     if (op === 'reset') {
       promptMemory = null; recent = []; pointers = [];
@@ -369,9 +391,16 @@ self.onmessage = async (e) => {
       score: out.object_score_logits.data[0],
       backend,
       gpuNote,
+      gpuFailed,
       ms: Math.round(performance.now() - t0)
     }, [alpha.buffer]);
   } catch (err) {
+    // The GPU failed at run time: the CPU, and this request once more. The
+    // follow's memory so far is kept — its tensors are on the CPU side.
+    if ((backend === 'gpu' || (op === 'matte' && matteSession && !forceCpu)) && !e.retried) {
+      await fallBackToCpu(err);
+      return self.onmessage({ data: e.data, retried: true });
+    }
     self.postMessage({ id, error: err?.message || String(err) });
   }
 };

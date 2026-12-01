@@ -29,6 +29,7 @@ import { getSelectedTrack, getSelectedTrackKey } from './objectTracking.js';
 import { getDetectionSource, getCacheKey, grabSegmentationInput, observeFrame } from './objectDetection.js';
 import { MANUAL_CLASS } from '../../../shared/objects/templateMatch.js';
 import { putAnalysisFile, getAnalysisFile, deleteAnalysisFile } from '../projectPersistence.js';
+import { isModelGpuOff, rememberModelGpuOff } from '../objects/gpuPreference.js';
 
 let config = { ...DEFAULT_SEGMENTATION_CONFIG };
 
@@ -141,6 +142,7 @@ function runModel(input) {
       w.removeEventListener('message', onMessage);
       if (e.data.error) reject(new Error(e.data.error));
       else {
+        if (e.data.gpuFailed) rememberModelGpuOff();
         if (e.data.backend && appState.segmentationStatus?.backend !== e.data.backend) setStatus({ backend: e.data.backend, gpuNote: e.data.gpuNote || null });
         resolve({ logits: e.data.logits, lowRes: e.data.lowRes, iou: e.data.iou });
       }
@@ -151,7 +153,9 @@ function runModel(input) {
     // maskAppearance), and a transferred buffer is gone from this side.
     const image = input.image.slice();
     w.postMessage({
-      refine: true, id, encoderUrl: '/models/mobilesam-encoder.onnx', decoderUrl: '/models/mobilesam-decoder.onnx', ...input, image }, [image.buffer]);
+      refine: true, id, noGpu: isModelGpuOff(),
+      // Development only: act out a phone GPU that cannot run the model (tests/e2e/model-gpu-fallback.spec.js).
+      simulateGpuFailure: import.meta.env.DEV && window.__simulateModelGpuFailure === true, encoderUrl: '/models/mobilesam-encoder.onnx', decoderUrl: '/models/mobilesam-decoder.onnx', ...input, image }, [image.buffer]);
   });
 }
 

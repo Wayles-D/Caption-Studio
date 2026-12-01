@@ -85,6 +85,8 @@ import {
   removeKeyframeEntry,
   moveKeyframeEntry,
   evaluatePropertyAtTime,
+  WORD_STYLE_KEYFRAME_FIELDS,
+  KEYFRAME_INHERIT,
   routeFieldsThroughKeyframes as routeFieldsThroughKeyframesAtTime
 } from '../../../shared/keyframes.js';
 import { cssMatrix3d, invertHomography, projectPoint } from '../../../shared/transform3d.js';
@@ -757,13 +759,7 @@ function writePhraseFields(phrase, fields, { recordHistory }) {
   // supplies whatever this specific write doesn't itself touch (e.g.
   // rotating leaves position/scale/opacity to resolve their own current
   // value) so the resulting entry is always a full, coherent snapshot.
-  const readCurrentValue = (property) => {
-    const kfValue = evaluatePropertyAtTime(existing.keyframes, property, getPlayheadTime());
-    if (kfValue !== undefined) return kfValue;
-    const field = PHRASE_STATIC_FIELD_BY_PROPERTY[property];
-    const staticValue = existing[field] != null ? existing[field] : KEYFRAME_PROPERTY_DEFAULTS[property];
-    return effectiveValue(phrase, field, staticValue);
-  };
+  const readCurrentValue = (property) => phraseValueNow(phrase, property, getPlayheadTime());
   const { remainingFields, nextKeyframes } = routeFieldsThroughKeyframes(existing, fields, PHRASE_FIELD_TO_PROPERTY, readCurrentValue);
   const nextEntry = { ...existing, ...remainingFields };
   if (nextKeyframes) nextEntry.keyframes = nextKeyframes;
@@ -4430,12 +4426,12 @@ function styleAtPlayhead(entry) {
   const keyframes = entry.keyframes;
   if (!Array.isArray(keyframes) || !keyframes.length) return style;
   const at = getPlayheadTime();
-  keyframes.forEach((k) => {
-    Object.keys(k?.values || {}).forEach((property) => {
-      if (!isSteppedProperty(property)) return;
-      const value = evaluatePropertyAtTime(keyframes, property, at);
-      if (value !== undefined) style[property] = value;
-    });
+  // Every look the word animates (V2.9.15); "as styled" shows as not set.
+  WORD_STYLE_KEYFRAME_FIELDS.forEach((property) => {
+    const value = evaluatePropertyAtTime(keyframes, property, at);
+    if (value === undefined) return;
+    if (value === KEYFRAME_INHERIT) delete style[property];
+    else style[property] = value;
   });
   return style;
 }
@@ -4451,8 +4447,45 @@ function styleAtPlayhead(entry) {
  * an emptied-out style as "no override at all" and keep the renderers on
  * their original fast paths.
  */
+/** When the caption holding transcript word `wordIndex` appears (source time), or null. */
+function captionStartForWord(wordIndex) {
+  const phrase = (appState.phrases || []).find((p) => (p.words || []).some((w) => w.wordIndex === wordIndex));
+  return phrase ? phrase.start : null;
+}
+
+/**
+ * Whether a word is ANIMATED (V2.9.15): it has keyframes of its own, or its
+ * caption (or, inside a text, the text) does. Then a change to its look is a
+ * keyframe at the playhead — the stopwatch rule every editor follows — so
+ * keying the caption and restyling one of its words at another moment works.
+ */
+function isWordAnimated(wordIndex) {
+  const entry = activeWordMap()[getWordTransformKey(wordIndex)];
+  if (Array.isArray(entry?.keyframes) && entry.keyframes.length) return true;
+  if (selectedTextElementId && selectedTextWordIndex != null) {
+    const el = getTextElement(selectedTextElementId);
+    return Array.isArray(el?.keyframes) && el.keyframes.length > 0;
+  }
+  const phrase = (appState.phrases || []).find((p) => (p.words || []).some((w) => w.wordIndex === wordIndex));
+  const phraseKf = phrase ? appState.captionTransforms?.[getPhraseTransformKey(phrase)]?.keyframes : null;
+  return Array.isArray(phraseKf) && phraseKf.length > 0;
+}
+
 export function applyWordStyleFields(wordIndex, styleFields, { recordHistory = true } = {}) {
   if (wordIndex == null) return;
+  // An animated word takes every change to its look as a keyframe at the playhead — one Undo.
+  if (isWordAnimated(wordIndex)) {
+    const keyedFields = Object.keys(styleFields).filter((f) => WORD_STYLE_KEYFRAME_FIELDS.includes(f));
+    if (keyedFields.length) {
+      const before = captureDocument();
+      keyedFields.forEach((f) => setWordStyleKeyframe(wordIndex, f, styleFields[f], { recordHistory: false }));
+      const rest = { ...styleFields };
+      keyedFields.forEach((f) => delete rest[f]);
+      if (Object.keys(rest).length) applyWordStyleFields(wordIndex, rest, { recordHistory: false });
+      if (recordHistory) commitAsOneUndo(before);
+      return;
+    }
+  }
   // A property that is already KEYFRAMED is edited at the playhead, not
   // globally - a static value would simply be overruled by the keyframes, so
   // the control would look dead. Same rule on both stores.
@@ -4582,18 +4615,42 @@ function getKeyframeOverrideEntries(target) {
       key,
       // A whole caption has a stretch to hold too (V2.9.12); a word does not.
       extraProperties: ['stretch'],
-      readCurrentValue: (property) => {
-        const list = appState.captionTransforms[key]?.keyframes;
-        const kfValue = evaluatePropertyAtTime(list, property, time);
-        if (kfValue !== undefined) return kfValue;
-        const field = PHRASE_STATIC_FIELD_BY_PROPERTY[property];
-        const override = appState.captionTransforms[key];
-        const staticValue = override && override[field] != null ? override[field] : KEYFRAME_PROPERTY_DEFAULTS[property];
-        return effectiveValue(target.phrase, field, staticValue);
-      }
+      readCurrentValue: (property) => phraseValueNow(target.phrase, property, time)
     }];
   }
   return [];
+}
+
+/**
+ * A caption's value for `property` at `time` — what a keyframe of it holds.
+ *
+ * Its POSITION is the trap (V2.9.15): a caption nobody has moved sits where
+ * its style puts it (bottom, centre…), with no coordinates of its own, and
+ * the old fallback was 0, 0 — so ◆ on an untouched caption, or turning a
+ * keyframed one, flung it to the top-left corner. Its position is now read
+ * from where it is drawn when it is on screen, and left out (undefined:
+ * nothing keyed) when it can be told neither way.
+ */
+function phraseValueNow(phrase, property, time) {
+  const key = getPhraseTransformKey(phrase);
+  const override = appState.captionTransforms[key];
+  const kfValue = evaluatePropertyAtTime(override?.keyframes, property, time);
+  if (kfValue !== undefined) return kfValue;
+  const field = PHRASE_STATIC_FIELD_BY_PROPERTY[property];
+  if ((property === 'positionX' || property === 'positionY') && override?.[field] == null) {
+    const onScreen = currentBox?.phrase && getPhraseTransformKey(currentBox.phrase) === key;
+    if (onScreen) {
+      const rect = getCanvasContentRect();
+      const s = currentBox.cssPxScale || 1;
+      if (rect?.width && rect?.height) {
+        return property === 'positionX' ? ((currentBox.centerX / s) / rect.width) * 100 : ((currentBox.centerY / s) / rect.height) * 100;
+      }
+    }
+    const global = appState[field];
+    return appState.position === 'manual' && global != null ? global : undefined;
+  }
+  const staticValue = override && override[field] != null ? override[field] : KEYFRAME_PROPERTY_DEFAULTS[property];
+  return effectiveValue(phrase, field, staticValue);
 }
 
 /**
@@ -4628,7 +4685,17 @@ function keyframeEntriesAtPlayhead(entries) {
   entries.forEach(({ key, readCurrentValue, extraProperties }) => {
     const existing = nextTransforms[key] || {};
     const valuesPatch = {};
-    [...KEYFRAME_PROPERTIES, ...(extraProperties || [])].forEach((property) => { valuesPatch[property] = readCurrentValue(property); });
+    [...KEYFRAME_PROPERTIES, ...(extraProperties || [])].forEach((property) => {
+      const v = readCurrentValue(property);
+      if (v !== undefined) valuesPatch[property] = v;
+    });
+    // A word's look is held too (V2.9.15): every field it has set or animated, as it is now.
+    if (!extraProperties) {
+      WORD_STYLE_KEYFRAME_FIELDS.forEach((f) => {
+        const now = evaluatePropertyAtTime(existing.keyframes, f, time) ?? existing.style?.[f];
+        if (now != null) valuesPatch[f] = now;
+      });
+    }
     const nextKeyframes = upsertKeyframeEntry(existing.keyframes, time, valuesPatch);
     nextTransforms = { ...nextTransforms, [key]: { ...existing, keyframes: nextKeyframes } };
   });
@@ -4798,64 +4865,53 @@ export function deselectCanvasSelection() {
  * already use, so one word has one timeline covering where it is AND what it
  * looks like.
  */
-export function setWordStyleKeyframe(wordIndex, property, value) {
-  if (wordIndex == null || !isSteppedProperty(property)) return null;
+export function setWordStyleKeyframe(wordIndex, property, value, { recordHistory = true } = {}) {
+  // Every look a word can animate (V2.9.15) — its colours too, which this used
+  // to refuse, so a colour change at a keyframe did nothing.
+  if (wordIndex == null || !WORD_STYLE_KEYFRAME_FIELDS.includes(property)) return null;
   // A TEXT ELEMENT's word is not a transcript word: its override lives on the
   // element (wordTransforms), keyed by its position within that element, and
-  // its times are the element's. Writing it to appState.captionTransforms
-  // instead puts the keyframe on whatever transcript word happens to share
-  // that index - a different word, at a different time, on a different clip -
-  // so the cinematic word never changes and the panel lists times from
-  // somewhere else entirely.
+  // its times are the element's.
   if (selectedTextElementId && selectedTextWordIndex != null) {
     const element = getTextElement(selectedTextElementId);
     if (!element) return null;
     const at = getPlayheadTime();
     const existing = (element.wordTransforms || {})[getWordTransformKey(wordIndex)] || {};
-    // What the word is ACTUALLY wearing: its own override, else the element's
-    // style, else the caption style the element inherits.
-    const effective = existing.style?.[property]
-      ?? element.style?.[property]
-      ?? getStyleParams()?.[property]
-      ?? null;
-    const target = value ?? effective;
-    if (target == null) return null;
+    // Before its first change the word wears its own setting, else "as styled".
+    const effective = existing.style?.[property] ?? KEYFRAME_INHERIT;
+    const target = value ?? KEYFRAME_INHERIT;
     writeTextWordEntries([wordIndex], (entry) => {
       let keyframes = entry.keyframes;
       // Pinned at the ELEMENT's start, which is when this word first appears.
-      if (!getPropertyTrack(keyframes, property).length
-        && effective != null && at > element.start + 1e-3) {
+      if (!getPropertyTrack(keyframes, property).length && at > element.start + 1e-3) {
         keyframes = upsertKeyframeEntry(keyframes, element.start, { [property]: effective });
       }
       return { ...entry, keyframes: upsertKeyframeEntry(keyframes, at, { [property]: target }) };
-    }, { recordHistory: true });
+    }, { recordHistory });
     return (getTextElement(selectedTextElementId)?.wordTransforms || {})[getWordTransformKey(wordIndex)] || null;
   }
   const key = getWordTransformKey(wordIndex);
   const existing = appState.captionTransforms[key] || {};
   const at = getPlayheadTime();
-  // What this word is ACTUALLY wearing right now: its own override if it has
-  // one, otherwise the caption's style, which is what it inherits and what
-  // the renderer draws. A word that has never been styled has no override —
-  // and a keyframe holding `null` is not a keyframe at all (getPropertyTrack
-  // drops it), so taking the inherited value is what makes the FIRST ever
-  // click on an untouched word do anything.
-  const effective = existing.style?.[property] ?? getStyleParams()?.[property] ?? null;
-  const target = value ?? effective;
-  if (target == null) return null;
+  // What the word wears before this property's first change: its own setting,
+  // else "as styled" (shared/keyframes.js KEYFRAME_INHERIT) — a word's
+  // inherited look is often not one value (a karaoke highlight changes as it
+  // is spoken), so the keyframe holds "whatever it would be".
+  const effective = existing.style?.[property] ?? KEYFRAME_INHERIT;
+  const target = value ?? KEYFRAME_INHERIT;
   let keyframes = existing.keyframes;
-  // The first keyframe for this property also pins what the word looks like
-  // NOW at the word's own start, so the change happens where it was asked for
+  // The first keyframe for this property also pins the word's look from the
+  // moment its caption appears, so the change happens where it was asked for
   // rather than reaching backwards over the whole caption.
   if (!getPropertyTrack(keyframes, property).length) {
-    const from = (appState.words || [])[wordIndex]?.start;
-    if (effective != null && from != null && at > from + 1e-3) {
+    const from = captionStartForWord(wordIndex) ?? (appState.words || [])[wordIndex]?.start;
+    if (from != null && at > from + 1e-3) {
       keyframes = upsertKeyframeEntry(keyframes, from, { [property]: effective });
     }
   }
   keyframes = upsertKeyframeEntry(keyframes, at, { [property]: target });
   const nextMap = { ...appState.captionTransforms, [key]: { ...existing, keyframes } };
-  updateState({ captionTransforms: nextMap }, { recordHistory: true });
+  updateState({ captionTransforms: nextMap }, { recordHistory });
   return nextMap[key];
 }
 

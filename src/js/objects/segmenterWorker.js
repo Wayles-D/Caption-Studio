@@ -26,6 +26,28 @@ let backend = null;
 // Why the GPU was not used, when it was not — reported with every result.
 let gpuNote = null;
 
+
+/**
+ * A GPU that OPENED the model but cannot RUN it (some phones — an iPhone
+ * reports "Failed to create a WebGPU compute pipeline"): drop the GPU sessions
+ * and use the CPU from here on (V2.9.14). The caller retries the request once.
+ */
+let forceCpu = false;
+let gpuFailed = false;
+async function fallBackToCpu(err) {
+  forceCpu = true;
+  gpuFailed = true;
+  gpuNote = `this device's GPU could not run the model (${err?.message || err}); using the CPU`;
+  const old = sessions;
+  sessions = null;
+  backend = null;
+  for (const s of Object.values(old || {})) { try { await s?.release?.(); } catch { /* already gone */ } }
+}
+
+// Development only (the caller sends it in dev builds alone): behave like a
+// phone whose GPU opens the model but cannot run it, to exercise the fallback.
+let simulateGpuFailure = false;
+
 async function load(encoderUrl, decoderUrl) {
   if (sessions) return sessions;
   const tryCreate = async (providers) => ({
@@ -33,7 +55,14 @@ async function load(encoderUrl, decoderUrl) {
     // The decoder is small and runs fine on the CPU either way.
     decoder: await ort.InferenceSession.create(decoderUrl, { executionProviders: ['wasm'] })
   });
-  if (self.navigator?.gpu) {
+  if (simulateGpuFailure && !forceCpu) {
+    sessions = await tryCreate(['wasm']);
+    backend = 'gpu';
+    return sessions;
+  }
+  if (forceCpu) {
+    gpuNote = gpuNote || 'the GPU is off for the models on this device';
+  } else if (self.navigator?.gpu) {
     try {
       const adapter = await self.navigator.gpu.requestAdapter();
       if (adapter) {
@@ -56,8 +85,11 @@ async function load(encoderUrl, decoderUrl) {
 
 self.onmessage = async (e) => {
   const { id, encoderUrl, decoderUrl, image, width, height, coords, labels, maskInput, origWidth, origHeight, refine } = e.data || {};
+  if (e.data?.noGpu) forceCpu = true;
+  if (e.data?.simulateGpuFailure) simulateGpuFailure = true;
   try {
     const { encoder, decoder } = await load(encoderUrl, decoderUrl);
+    if (simulateGpuFailure && backend === 'gpu') throw new Error('Failed to create a WebGPU compute pipeline (simulated)');
     const t0 = performance.now();
     const { image_embeddings } = await encoder.run({ input_image: new ort.Tensor('float32', image, [height, width, 3]) });
     // The embeddings come back to the CPU for the decoder.
@@ -91,8 +123,13 @@ self.onmessage = async (e) => {
     // Copies: an output may be a view into the runtime's own memory, which must not be transferred away.
     const logits = new Float32Array(out.masks.data);
     const lowRes = new Float32Array(out.low_res_masks.data);
-    self.postMessage({ id, logits, lowRes, iou: out.iou_predictions.data[0], backend, gpuNote, ms: Math.round(performance.now() - t0) }, [logits.buffer, lowRes.buffer]);
+    self.postMessage({ id, logits, lowRes, iou: out.iou_predictions.data[0], backend, gpuNote, gpuFailed, ms: Math.round(performance.now() - t0) }, [logits.buffer, lowRes.buffer]);
   } catch (err) {
+    // The GPU failed at run time: the CPU, and this request once more.
+    if (backend === 'gpu' && !e.retried) {
+      await fallBackToCpu(err);
+      return self.onmessage({ data: e.data, retried: true });
+    }
     self.postMessage({ id, error: err?.message || String(err) });
   }
 };

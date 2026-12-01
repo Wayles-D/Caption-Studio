@@ -63,20 +63,86 @@ export function updateVideoTransformOverlay(currentTime) {
   }
 
   const resolved = resolveVideoTransformAtTime(appState.videoTransform, currentTime);
-  if (boxEl) {
+  if (boxEl && rect) {
     boxEl.hidden = false;
     // Wraps the video's own box inside the composition — the same resting box
-    // and the same canvas-relative translate compositionView.js places the
-    // <video> with.
-    // A video that fills the frame keeps the box's original 3% inset (see
-    // PreviewStage.jsx), so its handles never sit on the frame's own edge.
+    // and the same canvas-relative offset compositionView.js places the
+    // <video> with. A video that fills the frame keeps the box's original 3%
+    // inset (see PreviewStage.jsx), so its handles never sit on the frame's
+    // own edge.
+    //
+    // V2.9.14: sized to the video's REAL size rather than scaled with CSS —
+    // a CSS scale grew the handles with the video and pushed them over the
+    // play bar and the timeline, out of reach, once it was zoomed in.
     const { width: fw, height: fh } = getVideoBoxFraction();
     const inset = fw > 0.999 && fh > 0.999 ? 0.06 : 0;
-    boxEl.style.left = `${((1 - fw + inset) / 2) * 100}%`;
-    boxEl.style.top = `${((1 - fh + inset) / 2) * 100}%`;
-    boxEl.style.width = `${(fw - inset) * 100}%`;
-    boxEl.style.height = `${(fh - inset) * 100}%`;
-    boxEl.style.transform = `translate(${resolved.offsetXPct / (fw - inset)}%, ${resolved.offsetYPct / (fh - inset)}%) scale(${resolved.scale}) rotate(${resolved.rotation}deg)`;
+    const w = (fw - inset) * rect.width * resolved.scale;
+    const h = (fh - inset) * rect.height * resolved.scale;
+    const cx = rect.width / 2 + (resolved.offsetXPct / 100) * rect.width;
+    const cy = rect.height / 2 + (resolved.offsetYPct / 100) * rect.height;
+    boxEl.style.left = `${cx - w / 2}px`;
+    boxEl.style.top = `${cy - h / 2}px`;
+    boxEl.style.width = `${w}px`;
+    boxEl.style.height = `${h}px`;
+    boxEl.style.transform = `rotate(${resolved.rotation}deg)`;
+    keepControlsOnStage(rect, { cx: rect.left + cx, cy: rect.top + cy, w, h, rotation: resolved.rotation });
+  }
+}
+
+/** Where the preview area is on screen, a little inside its edges — what the video's controls must stay within. */
+function stageRect() {
+  const stage = document.querySelector('.bhynd-stage');
+  const r = stage ? stage.getBoundingClientRect() : null;
+  if (!r || !r.width) return null;
+  return { left: r.left, top: r.top, right: r.right, bottom: r.bottom };
+}
+
+/**
+ * KEEPS THE VIDEO'S CONTROLS WHERE A FINGER CAN REACH THEM (V2.9.14). A
+ * handle whose place would fall outside the preview slides in along the line
+ * to the video's centre until it is inside (resizing measures from the
+ * centre, so it still works from there); the rotate button and Reset do the
+ * same. Everything outside the preview is clipped, so nothing of the box
+ * covers the play bar or the timeline.
+ */
+function keepControlsOnStage(frame, box) {
+  const stage = stageRect();
+  if (!stage) return;
+  // Clip the overlay (fixed, the frame's size) to the stage.
+  overlayEl.style.clipPath = `polygon(${stage.left - frame.left}px ${stage.top - frame.top}px, ${stage.right - frame.left}px ${stage.top - frame.top}px, ${stage.right - frame.left}px ${stage.bottom - frame.top}px, ${stage.left - frame.left}px ${stage.bottom - frame.top}px)`;
+  const a = (box.rotation * Math.PI) / 180;
+  const cos = Math.cos(a); const sin = Math.sin(a);
+  // How far along centre → (lx, ly) (box-local px from the centre) stays on
+  // stage, `m` px clear of its edges (the control's own half-size): 0..1.
+  const reach = (lx, ly, m) => {
+    const st = { left: stage.left + m, top: stage.top + m, right: stage.right - m, bottom: stage.bottom - m };
+    const dx = lx * cos - ly * sin;
+    const dy = lx * sin + ly * cos;
+    let k = 1;
+    if (box.cx + dx > st.right) k = Math.min(k, (st.right - box.cx) / dx);
+    if (box.cx + dx < st.left) k = Math.min(k, (st.left - box.cx) / dx);
+    if (box.cy + dy > st.bottom) k = Math.min(k, (st.bottom - box.cy) / dy);
+    if (box.cy + dy < st.top) k = Math.min(k, (st.top - box.cy) / dy);
+    return Math.max(0, Math.min(1, k));
+  };
+  const place = (el, lx, ly, m) => {
+    if (!el) return;
+    const k = reach(lx, ly, m);
+    el.style.left = `${box.w / 2 + lx * k}px`;
+    el.style.top = `${box.h / 2 + ly * k}px`;
+  };
+  boxEl.querySelectorAll('.caption-transform-handle[data-handle]').forEach((handle) => {
+    const c = handle.dataset.handle;
+    place(handle, (c.includes('l') ? -1 : 1) * (box.w / 2), (c.includes('t') ? -1 : 1) * (box.h / 2), 12);
+  });
+  // The rotate button sits just inside the top edge; Reset just inside the bottom.
+  place(rotateHandleEl, 0, -box.h / 2 + 30, 20);
+  const toolbar = document.getElementById('video-transform-toolbar');
+  if (toolbar) {
+    const k = reach(0, box.h / 2 - 10 - 18, 22);
+    toolbar.style.bottom = 'auto';
+    toolbar.style.top = `${box.h / 2 + (box.h / 2 - 10 - 18) * k}px`;
+    toolbar.style.transform = 'translate(-50%, -50%)';
   }
 }
 
@@ -134,10 +200,56 @@ function beginRotate(e) {
   e.target.setPointerCapture(e.pointerId);
 }
 
+/*
+ * TWO FINGERS (V2.9.14), as on CapCut: pinch to zoom the video, twist to turn
+ * it, and both fingers together move it — no handle to reach for. One Undo
+ * per gesture. A second finger landing turns a one-finger move into this.
+ */
+const touches = new Map();
+
+function startPinch() {
+  const [a, b] = [...touches.values()];
+  drag = {
+    kind: 'pinch',
+    startTransform: drag?.startTransform ?? JSON.parse(JSON.stringify(appState.videoTransform ?? null)),
+    dist0: Math.hypot(b.x - a.x, b.y - a.y) || 1,
+    angle0: (Math.atan2(b.y - a.y, b.x - a.x) * 180) / Math.PI,
+    mid0: { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 },
+    scale0: getCurrentVideoValue('scale'),
+    rotation0: getCurrentVideoValue('rotation'),
+    x0: getCurrentVideoValue('positionX'),
+    y0: getCurrentVideoValue('positionY'),
+    moved: true
+  };
+}
+
+function onPinchMove(rect) {
+  const [a, b] = [...touches.values()];
+  const dist = Math.hypot(b.x - a.x, b.y - a.y) || 1;
+  const angle = (Math.atan2(b.y - a.y, b.x - a.x) * 180) / Math.PI;
+  let turn = angle - drag.angle0;
+  turn = ((((turn + 180) % 360) + 360) % 360) - 180;
+  const mid = { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 };
+  let rotation = drag.rotation0 + turn;
+  const right = Math.round(rotation / 90) * 90;
+  if (Math.abs(rotation - right) <= 4) rotation = right;
+  setVideoValues({
+    scale: Math.max(0.3, Math.min(3, drag.scale0 * (dist / drag.dist0))),
+    rotation: ((((rotation + 180) % 360) + 360) % 360) - 180,
+    positionX: drag.x0 + ((mid.x - drag.mid0.x) / rect.width) * 100,
+    positionY: drag.y0 + ((mid.y - drag.mid0.y) / rect.height) * 100
+  }, { recordHistory: false });
+}
+
 function onPointerMove(e) {
+  if (touches.has(e.pointerId)) touches.set(e.pointerId, { x: e.clientX, y: e.clientY });
   if (!drag) return;
   const rect = getPhoneFrameRect();
   if (!rect) return;
+  if (drag.kind === 'pinch') {
+    if (touches.size >= 2) onPinchMove(rect);
+    return;
+  }
 
   if (drag.kind === 'move') {
     const deltaX = e.clientX - drag.startClientX;
@@ -177,7 +289,12 @@ function onPointerMove(e) {
   }
 }
 
-function endDrag() {
+function endDrag(e) {
+  if (e && touches.has(e.pointerId)) {
+    touches.delete(e.pointerId);
+    // A pinch ends when a finger lifts; the one still down moves nothing more.
+    if (drag?.kind === 'pinch' && touches.size === 1) touches.clear();
+  }
   if (!drag) return;
   const { kind, moved, startTransform } = drag;
   drag = null;
@@ -221,6 +338,10 @@ export function initVideoCanvasControls() {
   // selection happens via the timeline's "Video" chip, not a canvas click.
   boxEl.addEventListener('pointerdown', (e) => {
     e.stopPropagation();
+    if (e.pointerType === 'touch') {
+      touches.set(e.pointerId, { x: e.clientX, y: e.clientY });
+      if (touches.size === 2) { startPinch(); return; }
+    }
     beginMove(e);
   });
 

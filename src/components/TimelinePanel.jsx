@@ -115,7 +115,7 @@ export function TimelinePanel({
   };
 
   return (
-    <div className="relative w-full flex-shrink-0">
+    <div className="editor-timeline relative w-full flex-shrink-0">
       <div
         id="timeline-resize-handle"
         role="separator"
