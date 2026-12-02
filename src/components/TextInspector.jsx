@@ -33,6 +33,7 @@ import { HoverSelect } from './HoverSelect.jsx';
 import { previewTextElement } from '../js/hoverPreview.js';
 import { LayerOrderControls } from './LayerControls.jsx';
 import { Transform3DCard } from './Transform3DCard.jsx';
+import { CurveCard } from './CurveCard.jsx';
 import { current3d } from '../js/components/transform3dEdit.js';
 import { getPropertyTrack } from '../../shared/keyframes.js';
 
@@ -1011,6 +1012,14 @@ Text you place and time yourself. A <b>caption</b> sits on the Captions lane and
             value={current3d(selected, textElements.getPlayheadTime())}
             keyframed={getPropertyTrack(selected.keyframes, 'rotateX').length > 0 || getPropertyTrack(selected.keyframes, 'rotateY').length > 0}
             onChange={(fields, o) => textElements.setTextElementTransform3d(selected.id, fields, o)}
+          />
+
+          {/* Curved (V2.9.19): an arc, a circle or a wave — moving along it if chosen. */}
+          <CurveCard
+            idPrefix="textel" layerId={selected.id} api={TEXT_ELEMENT_API}
+            {...textElements.textElementCurveValue(selected.id)}
+            keyframed={getPropertyTrack(selected.keyframes, 'curve').length > 0}
+            onChange={(fields, o) => textElements.setTextElementCurve(selected.id, fields, o)}
           />
 
           {/* Its place in the one layer stack, alongside pictures and shapes. */}

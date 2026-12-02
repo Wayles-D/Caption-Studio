@@ -33,7 +33,7 @@ const cardBase = () => ({
  * (shared/motion/textMotion.js); `markId`: a keyword mark
  * (shared/motion/keywordMarks.js), in the project's chosen mark colour.
  */
-export function MotionThumb({ styleId = 'none', exitId = 'none', loopId = 'none', markId = 'none' }) {
+export function MotionThumb({ styleId = 'none', exitId = 'none', loopId = 'none', markId = 'none', curve = null }) {
   const ref = useRef(null);
   // Animation needs the real canvas element and a frame loop — a genuine
   // side effect of mounting, so this is one of the few places for an effect.
@@ -46,7 +46,12 @@ export function MotionThumb({ styleId = 'none', exitId = 'none', loopId = 'none'
       // The card stands in for the phone frame, at half its width or less:
       // the caption's own size ×1.5 keeps the sample big enough to read the
       // motion, and a three-word caption still fits.
-      const params = { ...base, fontSize: (parseFloat(base.fontSize) || 14) * 1.5, textMotion: styleId, textMotionExit: exitId, textMotionLoop: loopId, keywordMark: markId };
+      const params = {
+        ...base, fontSize: (parseFloat(base.fontSize) || 14) * 1.5, textMotion: styleId, textMotionExit: exitId, textMotionLoop: loopId, keywordMark: markId,
+        // A curve card (V2.9.19): the sample on that curve, moving as it would.
+        textCurve: curve ? { shape: curve.shape, motion: curve.motion || 'none' } : null,
+        textCurveAmount: curve ? curve.amount : null
+      };
       const cssConfig = getCSSPreviewFromConfig(params);
       if (!canDrawCaptionFrame(cssConfig)) return;
       drawCaptionFrame(ctx, {
@@ -55,7 +60,7 @@ export function MotionThumb({ styleId = 'none', exitId = 'none', loopId = 'none'
         cssPixelWidth: cssW, createOffscreenCanvas: makeOffscreenCanvas, clearCanvas: false
       });
     });
-  }, [styleId, exitId, loopId, markId]);
+  }, [styleId, exitId, loopId, markId, curve?.shape, curve?.amount, curve?.motion]);
 
   return (
     // A dark "video" behind the sample in every colour mode — the caption is
@@ -63,7 +68,7 @@ export function MotionThumb({ styleId = 'none', exitId = 'none', loopId = 'none'
     <canvas
       ref={ref}
       aria-hidden="true"
-      data-motion-thumb={[styleId, exitId, loopId, markId].filter((id) => id !== 'none').join('+') || 'none'}
+      data-motion-thumb={[styleId, exitId, loopId, markId, curve?.shape, curve?.motion].filter((id) => id && id !== 'none').join('+') || 'none'}
       className="block w-full h-20 rounded-[6px] bg-[linear-gradient(135deg,#1b1d24,#3a3f4b)]"
     />
   );

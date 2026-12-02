@@ -693,6 +693,52 @@ function buildDom(container, options) {
   });
   controlsRow.appendChild(addBtn);
 
+  // MOVE THE KEYFRAME (V2.9.19): with the playhead on one, two arrows retime
+  // it a frame per tap — held, they keep going, faster — and the playhead
+  // goes with it. No catching a small diamond (on a phone a drag there moves
+  // the clip). One Undo per press. Alt + left/right does the same.
+  const makeKeyframeNudge = (id, label, icon, direction) => {
+    const b = document.createElement('button');
+    b.type = 'button';
+    b.className = 'timeline-keyframe-nudge';
+    b.id = id;
+    b.hidden = true;
+    b.title = label;
+    b.setAttribute('aria-label', label);
+    b.innerHTML = iconSvg(icon, { size: 14 });
+    let timer = null;
+    let before = null;
+    let steps = 0;
+    const step = () => { steps += 1; keyframeEngine.nudgeKeyframeAtPlayhead(direction * keyframeEngine.KEYFRAME_NUDGE_STEP * (steps > 12 ? 3 : 1)); };
+    const stop = () => {
+      if (!before) return;
+      clearTimeout(timer);
+      timer = null;
+      commitAsOneUndo(before);
+      before = null;
+    };
+    b.addEventListener('pointerdown', (e) => {
+      e.preventDefault();
+      before = captureDocument();
+      steps = 0;
+      step();
+      const repeat = () => { step(); timer = setTimeout(repeat, 70); };
+      timer = setTimeout(repeat, 380);
+    });
+    ['pointerup', 'pointerleave', 'pointercancel'].forEach((type) => b.addEventListener(type, stop));
+    // From the keyboard (Enter / Space): one step.
+    b.addEventListener('click', (e) => {
+      if (e.detail !== 0) return;
+      const kept = captureDocument();
+      keyframeEngine.nudgeKeyframeAtPlayhead(direction * keyframeEngine.KEYFRAME_NUDGE_STEP);
+      commitAsOneUndo(kept);
+    });
+    return b;
+  };
+  const keyframeEarlierBtn = makeKeyframeNudge('timeline-keyframe-earlier', 'Move keyframe earlier', 'chevron-left', -1);
+  const keyframeLaterBtn = makeKeyframeNudge('timeline-keyframe-later', 'Move keyframe later', 'chevron-right', 1);
+  addBtn.after(keyframeEarlierBtn, keyframeLaterBtn);
+
   // "+ Cinematic": a cinematic text interlude starting exactly at the
   // playhead (see textElements.js's addInterlude). In the header rather than
   // only in a lane gutter, so it is always in reach — the Cinematic lane
@@ -1131,7 +1177,7 @@ function buildDom(container, options) {
 
   return {
     header, playbackRow, playBtn, undoBtn, redoBtn, splitBtn, videoChip, targetLabel, targetTooltip,
-    addBtn, advancedBtn, timeReadout, durationReadout, ruler, beatLayer, rhythmControls, snapBtn, scroll, playhead, keyframeTrack, filmstripTrack, piecesLayer,
+    addBtn, keyframeEarlierBtn, keyframeLaterBtn, advancedBtn, timeReadout, durationReadout, ruler, beatLayer, rhythmControls, snapBtn, scroll, playhead, keyframeTrack, filmstripTrack, piecesLayer,
     sfxTrack: sfxLane.track, audioTrack: audioLane.track, textTrack: textLane.track,
     captionsTrack: captionsLane.track, interludeTrack: interludeLane.track, interludeRow: interludeLane.row, addInterludeBtn: interludeLane.addBtn,
     imagesTrack: imagesLane.track, imagesRow: imagesLane.row, addImagesLaneBtn: imagesLane.addBtn,
@@ -3717,6 +3763,8 @@ function tick() {
     // Several selected: ◆ always adds (a keyframe on each).
     const onKeyframe = !severalCount && hasTarget && keyframeEngine.hasKeyframeAtPlayhead();
     els.addBtn.classList.toggle('active', onKeyframe);
+    // The arrows that retime it, only while the playhead is on one (V2.9.19).
+    [els.keyframeEarlierBtn, els.keyframeLaterBtn].forEach((b) => { if (b && b.hidden === onKeyframe) b.hidden = !onKeyframe; });
     markDiamondAtPlayhead(onKeyframe);
     // Says what the press will do.
     const state = onKeyframe ? 'remove' : 'add';

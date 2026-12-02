@@ -130,6 +130,11 @@ export function resolvePhraseParams(baseParams, phrase, currentTime) {
   if (override.textStretch != null) merged.textStretch = override.textStretch;
   const stretch = resolveAnimatableField(override, 'stretch', currentTime, undefined);
   if (stretch !== undefined) merged.textStretch = stretch;
+  // This caption's own curve (V2.9.19, shared/textCurve.js), its amount eased between keyframes.
+  if (override.textCurve) merged.textCurve = override.textCurve;
+  if (override.textCurveAmount != null) merged.textCurveAmount = override.textCurveAmount;
+  const curveAmount = resolveAnimatableField(override, 'curve', currentTime, undefined);
+  if (curveAmount !== undefined) merged.textCurveAmount = curveAmount;
   merged.captionScaleMultiplier = resolveAnimatableField(override, 'scale', currentTime, override.captionScaleMultiplier != null ? override.captionScaleMultiplier : 1);
   merged.opacity = resolveAnimatableField(override, 'opacity', currentTime, override.opacity != null ? override.opacity : 100);
 

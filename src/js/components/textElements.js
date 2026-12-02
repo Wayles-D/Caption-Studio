@@ -14,7 +14,7 @@
  *     gesture is one undo step rather than sixty;
  *   - normalize on every write, not just on read.
  */
-import { appState, updateState, getStyleParams } from '../state.js';
+import { appState, updateState, getStyleParams, captureDocument, commitAsOneUndo } from '../state.js';
 import { resolveCaptionPhrases, normalizeCaptionEvent } from '../../../shared/captionEvent.js';
 import { breakWordOutOfCaption } from './captionEvents.js';
 import { createSoundEvent } from '../../../shared/audioTimeline.js';
@@ -46,6 +46,7 @@ import {
   evaluatePropertyAtTime
 } from '../../../shared/keyframes.js';
 import { transform3dPatch, keyframeSnapshot3d } from './transform3dEdit.js';
+import { normalizeTextCurve, defaultCurveAmount } from '../../../shared/textCurve.js';
 import { getTimelineTime, getTimelineDuration } from '../timelineClock.js';
 
 // Property -> the element style field holding its STATIC (un-keyframed)
@@ -55,9 +56,10 @@ import { getTimelineTime, getTimelineDuration } from '../timelineClock.js';
 const STATIC_FIELD_BY_PROPERTY = {
   positionX: 'customPosX', positionY: 'customPosY',
   rotation: 'rotation', scale: 'captionScaleMultiplier', opacity: 'opacity',
-  stretch: 'textStretch'
+  stretch: 'textStretch',
+  curve: 'textCurveAmount'
 };
-const KEYFRAME_PROPERTY_DEFAULTS = { positionX: 50, positionY: 50, rotation: 0, scale: 1, opacity: 100, stretch: 1 };
+const KEYFRAME_PROPERTY_DEFAULTS = { positionX: 50, positionY: 50, rotation: 0, scale: 1, opacity: 100, stretch: 1, curve: 0 };
 
 /** The playhead — the same `#preview-video` every other part of the editor treats as the single source of time. */
 export function getPlayheadTime() {
@@ -534,7 +536,10 @@ export function getCurrentTextElementValue(property, id = getSelectedId()) {
   const kfValue = evaluatePropertyAtTime(override.keyframes, property, getPlayheadTime());
   if (kfValue !== undefined) return kfValue;
   const field = STATIC_FIELD_BY_PROPERTY[property];
-  return override[field] != null ? override[field] : KEYFRAME_PROPERTY_DEFAULTS[property];
+  if (override[field] != null) return override[field];
+  // A curved text with no amount set curves by its shape's own (V2.9.19), never 0.
+  if (property === 'curve') return defaultCurveAmount(normalizeTextCurve(override.textCurve).shape);
+  return KEYFRAME_PROPERTY_DEFAULTS[property];
 }
 
 /**
@@ -593,7 +598,9 @@ export function addOrUpdateTextElementKeyframeAtPlayhead(id = getSelectedId()) {
   if (!element) return;
   const valuesPatch = {};
   // Its stretch is held too (V2.9.12), so it can animate from here.
-  [...KEYFRAME_PROPERTIES, 'stretch'].forEach((property) => { valuesPatch[property] = getCurrentTextElementValue(property, id); });
+  // …and, on a curve (V2.9.19), how far it curves.
+  const curved = normalizeTextCurve(element.style?.textCurve).shape !== 'none';
+  [...KEYFRAME_PROPERTIES, 'stretch', ...(curved ? ['curve'] : [])].forEach((property) => { valuesPatch[property] = getCurrentTextElementValue(property, id); });
   // ...and every look it has set (V2.9.15), as it is at the playhead.
   TEXT_STYLE_KEYFRAME_PROPERTIES.forEach((property) => {
     const now = evaluatePropertyAtTime(element.keyframes, property, getPlayheadTime()) ?? element.style?.[property];
@@ -610,6 +617,32 @@ export function addOrUpdateTextElementKeyframeAtPlayhead(id = getSelectedId()) {
  * Its 3D settings (V2.4.0, shared/transform3d.js) — a keyframed tilt is
  * edited at the playhead (transform3dEdit.js).
  */
+/** A text's curve as shown now (V2.9.19): { curve (normalized), amount } — an animated amount at the playhead. */
+export function textElementCurveValue(id) {
+  const element = getTextElement(id);
+  const curve = normalizeTextCurve(element?.style?.textCurve);
+  const keyed = (element?.keyframes || []).some((k) => k?.values && 'curve' in k.values);
+  const amount = keyed || element?.style?.textCurveAmount != null ? getCurrentTextElementValue('curve', id) : defaultCurveAmount(curve.shape);
+  return { curve, amount };
+}
+
+/**
+ * Changes a text's curve (V2.9.19, shared/textCurve.js): `fields.textCurve`
+ * (shape, waves, motion, speed — merged) and/or `fields.textCurveAmount`,
+ * which an animated text takes as a keyframe at the playhead. One Undo.
+ */
+export function setTextElementCurve(id, fields, { recordHistory = true } = {}) {
+  const element = getTextElement(id);
+  if (!element) return;
+  const before = recordHistory ? captureDocument() : null;
+  if (fields.textCurve) {
+    const textCurve = normalizeTextCurve({ ...normalizeTextCurve(element.style?.textCurve), ...fields.textCurve });
+    updateTextElement(id, { style: { ...(element.style || {}), textCurve } }, { recordHistory: false });
+  }
+  if (fields.textCurveAmount != null) setTextElementValues({ curve: fields.textCurveAmount }, { id, recordHistory: false });
+  if (before) commitAsOneUndo(before);
+}
+
 export function setTextElementTransform3d(id, fields, { recordHistory = true } = {}) {
   const element = getTextElement(id);
   if (!element) return null;

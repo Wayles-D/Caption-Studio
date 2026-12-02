@@ -65,7 +65,7 @@ import {
   deleteTextElementKeyframeAt,
   moveTextElementKeyframeAt
 } from './textElements.js';
-import { getTimelineTime, getSourceTime } from '../timelineClock.js';
+import { getTimelineTime, getSourceTime, seekTimeline, seekSource } from '../timelineClock.js';
 // V2.9.0: a selected picture or shape (layerKeyframeTarget.js).
 import * as layerTarget from './layerKeyframeTarget.js';
 
@@ -223,6 +223,52 @@ export function deleteKeyframeAt(time) {
   else if (isAudioTargetSelected()) audioTarget.deleteAudioKeyframeAt(time);
   else if (isEffectTargetSelected()) effectTarget.deleteEffectKeyframeAt(time);
   else deleteCanvasKeyframeAt(time);
+}
+
+// A caption's (and its words') keyframes are kept on the speech's clock;
+// everything else's on the timeline's — the same rule the markers' click uses.
+const TIMELINE_CLOCK_KINDS = ['video', 'text', 'image', 'shape', 'sound', 'audio', 'effect'];
+/** One step of KEYFRAME NUDGING (V2.9.19): a frame at 30 fps. */
+export const KEYFRAME_NUDGE_STEP = 1 / 30;
+const SAME_INSTANT = 0.03;
+
+const onTimelineClock = () => TIMELINE_CLOCK_KINDS.includes(getActiveTargetHost()?.kind);
+
+/** The selected thing's keyframe the playhead sits on (its time, on its own clock), or null. */
+export function keyframeTimeAtPlayhead() {
+  if (!getActiveTargetHost()) return null;
+  const now = onTimelineClock() ? getTimelineTime() : getSourceTime();
+  let best = null;
+  getKeyframeEntries().forEach(({ t }) => {
+    if (Number.isFinite(t) && Math.abs(t - now) <= SAME_INSTANT && (best == null || Math.abs(t - now) < Math.abs(best - now))) best = t;
+  });
+  return best;
+}
+
+/**
+ * MOVE THE KEYFRAME UNDER THE PLAYHEAD (V2.9.19) by `seconds` (negative:
+ * earlier), and the playhead with it — the way to retime a keyframe without
+ * catching its small diamond (on a phone a drag there moves the clip). It
+ * stops one step short of the next keyframe either side, never jumping or
+ * merging into it. Returns its new time, or null when there is none.
+ */
+export function nudgeKeyframeAtPlayhead(seconds) {
+  const from = keyframeTimeAtPlayhead();
+  if (from == null || !seconds) return from;
+  const others = getKeyframeEntries().map((e) => e.t).filter((t) => Number.isFinite(t) && Math.abs(t - from) > 1e-6);
+  let to = Math.max(0, from + seconds);
+  if (seconds > 0) {
+    const next = Math.min(...others.filter((t) => t > from));
+    if (Number.isFinite(next)) to = Math.min(to, next - KEYFRAME_NUDGE_STEP);
+  } else {
+    const prev = Math.max(...others.filter((t) => t < from));
+    if (Number.isFinite(prev)) to = Math.max(to, prev + KEYFRAME_NUDGE_STEP);
+  }
+  if ((seconds > 0 && to <= from + 1e-4) || (seconds < 0 && to >= from - 1e-4)) return from;
+  moveKeyframeAt(from, to);
+  if (onTimelineClock()) seekTimeline(to);
+  else seekSource(to);
+  return to;
 }
 
 export function moveKeyframeAt(oldTime, newTime) {

@@ -70,7 +70,7 @@ test('with one caption selected, only that caption stands in 3D', async ({ page 
   const box = await page.evaluate(() => window.__debugCaptionBoxRect());
   await page.mouse.click(frame.x + box.centerX, frame.y + box.centerY);
   await showTool(page, 'Position');
-  await expect(page.locator('[data-caption-3d-scope="this"]')).toHaveAttribute('aria-pressed', 'true');
+  await expect(page.locator('#caption-3d-scope [data-caption-scope="this"]')).toHaveAttribute('aria-pressed', 'true');
   await page.locator('#caption-3d-enabled-on').click();
   await page.locator('#caption-3d-preset-floor').click();
   await page.waitForTimeout(400);

@@ -73,6 +73,9 @@
   --accent-gradient: #F3F4F7;
   --text-on-accent: #0A0A0C;
   --accent-wash-bg: #222228;
+  /* A version waiting to be loaded (V2.9.19): the version line and its dot. */
+  --warning-color: #F5A524;
+  --warning-wash: rgba(245, 165, 36, 0.14);
   --accent-wash-text: #FFFFFF;
 
   --status: #F3F4F7;
@@ -145,6 +148,8 @@ body.light-theme {
   --accent-gradient: #0B0B0D;
   --text-on-accent: #FFFFFF;
   --accent-wash-bg: #E4E4E9;
+  --warning-color: #B45309;
+  --warning-wash: rgba(180, 83, 9, 0.10);
   --accent-wash-text: #0B0B0D;
 
   --status: #0B0B0D;
@@ -4266,3 +4271,23 @@ body.light-theme { --auth-error: #C62828; }
   cursor: grab;
 }
 .caption-transform-box.adjusting-picture:active { cursor: grabbing; }
+
+/* MOVE THE KEYFRAME (V2.9.19): the two arrows beside Keyframe, shown while
+   the playhead is on one — the Keyframe button's look, square. */
+.timeline-keyframe-nudge:not([hidden]) {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 28px;
+  height: 26px;
+  padding: 0;
+  border-radius: 8px;
+  border: 1px solid var(--accent-color);
+  background: transparent;
+  color: var(--text-primary);
+  cursor: pointer;
+  touch-action: none;
+  flex-shrink: 0;
+}
+.timeline-keyframe-nudge:hover { background: var(--bg-hover); }
+.timeline-keyframe-nudge:active { background: var(--accent-wash-bg); }

@@ -554,6 +554,10 @@ export function resolveTextElementParams(baseParams, element, currentTime) {
     textMotionLoop: 'none',
     keywordMark: 'none',
     captionLayout: 'flow',
+    // …and the captions' curve and 3D (V2.9.19): a text curves and tilts by its own.
+    textCurve: null,
+    textCurveAmount: null,
+    captionTransform3d: null,
     ...(element.style || {}),
     // The element's own per-word edits, and ONLY those. A caption's per-word
     // and per-caption edits (appState.captionTransforms) belong to the
@@ -588,6 +592,9 @@ export function resolveTextElementParams(baseParams, element, currentTime) {
   // Its stretch, eased between keyframes (V2.9.12).
   const stretch = resolveAnimatableField(override, 'stretch', currentTime, undefined);
   if (stretch !== undefined) merged.textStretch = stretch;
+  // How far it curves (V2.9.19), eased between keyframes.
+  const curveAmount = resolveAnimatableField(override, 'curve', currentTime, undefined);
+  if (curveAmount !== undefined) merged.textCurveAmount = curveAmount;
   // STYLE keyframes: the font, weight, casing or colour this element has AT
   // THIS INSTANT. They hold rather than interpolate (see
   // STYLE_KEYFRAME_PROPERTIES), so the text simply changes at the keyframe
