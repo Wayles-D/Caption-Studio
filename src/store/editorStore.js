@@ -76,6 +76,10 @@ export const STYLE_DEFAULTS = {
   // Every caption in 3D (V2.9.18, shared/transform3d.js): null = flat. One
   // caption can have its own (its captionTransforms entry's transform3d).
   captionTransform3d: null,
+  // Every caption on a curve (V2.9.19, shared/textCurve.js): its shape and
+  // motion, and how far it curves. null = straight.
+  textCurve: null,
+  textCurveAmount: null,
   // Emphasis layout (V2.6.8, shared/emphasisLayout.js): 'flow' (words in
   // lines) or 'emphasis' (each keyword on its own bigger line); its size, and
   // whether a keyword grows onto its line as it is said.

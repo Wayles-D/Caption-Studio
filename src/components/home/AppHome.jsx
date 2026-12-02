@@ -32,6 +32,11 @@ import { BrandMark, LiveMark } from '../BrandMark.jsx';
 import { TemplateThumb } from '../TemplatesPanel.jsx';
 import { ProjectCollection, SortMenu, LayoutSwitch, sortProjects, useProjectActions } from './ProjectLibrary.jsx';
 import { APP_VERSION } from '../../appVersion.js';
+import { useUpdateStore } from '../../store/updateStore.js';
+import { Icon as LucideIcon } from '../Icon.jsx';
+
+/** The version line's dot: shown while a newer version is waiting (V2.9.19). */
+const UpdateDot = () => <span aria-hidden="true" className="w-1.5 h-1.5 rounded-full bg-[var(--warning-color)] shrink-0" />;
 
 const RECENT_COUNT = 12;
 
@@ -200,20 +205,77 @@ function Avatar({ user, size = 32 }) {
 }
 
 /** Who is signed in — name, @username, plan — and Log out. The sidebar's foot, or the phone's top bar. */
+/** The account menu's version row, and — while a newer version waits — how to get it. */
+function AccountVersion() {
+  const available = useUpdateStore((st) => st.available);
+  const latest = useUpdateStore((st) => st.latest);
+  return (
+    <>
+      <div className="flex items-center justify-between px-2 pb-2 text-[12px] text-[var(--text-secondary)]">
+        <span>Version</span>
+        <span className={`inline-flex items-center gap-1.5 font-mono text-[11.5px] ${available ? 'text-[var(--warning-color)] font-semibold' : 'text-[var(--text-primary)]'}`} id="account-version">
+          {available && <UpdateDot />}v{APP_VERSION}
+        </span>
+      </div>
+      {available && (
+        <div id="account-update" className="mx-2 mb-2 p-2 rounded-lg bg-[var(--warning-wash)] flex items-center gap-2">
+          <span className="text-[var(--warning-color)] shrink-0"><LucideIcon name="alert" size={15} /></span>
+          <span className="flex-1 min-w-0 text-[12px] leading-snug text-[var(--text-primary)]">
+            {latest ? <>Version <span className="font-mono">{latest}</span> is ready</> : 'A new version is ready'}
+          </span>
+          <button type="button" id="account-update-now" onClick={() => useUpdateStore.getState().update()}
+            className="shrink-0 h-7 px-3 rounded-md border-0 bg-[var(--accent-color)] text-[var(--text-on-accent)] text-[12px] font-semibold cursor-pointer hover:bg-[var(--accent-hover)]">
+            Update
+          </button>
+        </div>
+      )}
+    </>
+  );
+}
+
+/** The sidebar's version; while a newer one waits, a button that updates to it. */
+function SidebarVersion() {
+  const available = useUpdateStore((st) => st.available);
+  const latest = useUpdateStore((st) => st.latest);
+  if (!available) {
+    return <p className="m-0 mt-auto px-2 pb-2 text-[11px] text-[var(--text-muted)] font-mono" id="sidebar-version">bhYnd v{APP_VERSION}</p>;
+  }
+  return (
+    <button type="button" id="sidebar-update" onClick={() => useUpdateStore.getState().update()}
+      title="Update bhYnd — your work is saved first"
+      className="mt-auto mx-1 mb-2 p-2 rounded-lg border-0 bg-[var(--warning-wash)] text-left cursor-pointer flex flex-col gap-0.5 hover:brightness-110">
+      <span className="inline-flex items-center gap-1.5 text-[11px] font-mono font-semibold text-[var(--warning-color)]" id="sidebar-version">
+        <UpdateDot />bhYnd v{APP_VERSION}
+      </span>
+      <span className="text-[12px] font-semibold text-[var(--text-primary)]">
+        {latest ? <>Update to <span className="font-mono">v{latest}</span></> : 'Update available'}
+      </span>
+    </button>
+  );
+}
+
 function AccountMenu({ compact = false }) {
   const user = useAuthStore((s) => s.user);
   const signOut = useAuthStore((s) => s.signOut);
+  const updateWaiting = useUpdateStore((st) => st.available);
   if (!user) return null;
+  // A newer version waiting: a dot on the avatar says to look inside (V2.9.19).
+  const avatar = (size) => (
+    <span className="relative inline-grid shrink-0">
+      <Avatar user={user} size={size} />
+      {updateWaiting && <span id="account-update-dot" aria-hidden="true" className="absolute -top-0.5 -right-0.5 w-2.5 h-2.5 rounded-full bg-[var(--warning-color)] ring-2 ring-[var(--bg-sidebar)]" />}
+    </span>
+  );
   return (
     <Popover>
       <PopoverTrigger asChild>
         {compact ? (
-          <button type="button" id="account-button" aria-label={`Account: ${user.name}`} className="h-9 w-9 grid place-items-center rounded-full border-0 bg-transparent cursor-pointer p-0">
-            <Avatar user={user} size={30} />
+          <button type="button" id="account-button" aria-label={`Account: ${user.name}${updateWaiting ? ' (an update is ready)' : ''}`} className="h-9 w-9 grid place-items-center rounded-full border-0 bg-transparent cursor-pointer p-0">
+            {avatar(30)}
           </button>
         ) : (
           <button type="button" id="account-button" className="w-full flex items-center gap-2.5 p-2 rounded-lg border-0 bg-transparent text-left cursor-pointer hover:bg-[var(--bg-hover)]">
-            <Avatar user={user} />
+            {avatar(undefined)}
             <span className="min-w-0 flex flex-col">
               <span className="truncate text-[13.5px] font-medium text-[var(--text-primary)]">{user.name}</span>
               <span className="truncate text-[12px] text-[var(--text-muted)]">@{user.username}</span>
@@ -234,11 +296,8 @@ function AccountMenu({ compact = false }) {
           <span>Plan</span>
           <span className="px-2 py-0.5 rounded-full border border-[var(--border-color)] font-semibold text-[var(--text-primary)]" id="account-plan">{user.plan}</span>
         </div>
-        {/* Which bhYnd this is (V2.9.12). */}
-        <div className="flex items-center justify-between px-2 pb-2 text-[12px] text-[var(--text-secondary)]">
-          <span>Version</span>
-          <span className="font-mono text-[11.5px] text-[var(--text-primary)]" id="account-version">v{APP_VERSION}</span>
-        </div>
+        {/* Which bhYnd this is (V2.9.12) — the warning colour while a newer one waits (V2.9.19). */}
+        <AccountVersion />
         <div className="h-px bg-[var(--border-color)] mx-1 mb-1" />
         <button type="button" id="account-logout" onClick={signOut}
           className="w-full h-9 px-2 rounded-lg border-0 bg-transparent text-left text-[13px] font-medium text-[var(--text-primary)] cursor-pointer hover:bg-[var(--bg-hover)]">
@@ -393,8 +452,9 @@ export function AppHome({ ready, onNewProject, onFileDropped, onOpen, onDemo }) 
         <nav aria-label="Home sections" className="flex flex-col gap-0.5">
           {NAV.map(([key, label, icon]) => <SidebarItem key={key} id={`home-nav-${key}`} icon={icon} label={label} active={view === key} onClick={() => setView(key)} />)}
         </nav>
-        {/* The version, quietly, just above the divider — where editors keep it (V2.9.12). */}
-        <p className="m-0 mt-auto px-2 pb-2 text-[11px] text-[var(--text-muted)] font-mono" id="sidebar-version">bhYnd v{APP_VERSION}</p>
+        {/* The version, quietly, just above the divider — where editors keep it (V2.9.12);
+            while a newer one waits, it says so and updates from there (V2.9.19). */}
+        <SidebarVersion />
         <div className="flex flex-col gap-0.5 pt-3 border-t border-[var(--border-subtle)]">
           {canInstall && <SidebarItem id="btn-install-app" icon={Icon.install} label="Install app" onClick={install} />}
           <SidebarItem id="btn-use-demo" icon={Icon.play} label="Try Demo Video" onClick={onDemo} />

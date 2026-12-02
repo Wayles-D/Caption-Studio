@@ -80,7 +80,7 @@ export const EFFECT_NUMBER_KEYFRAME_PROPERTIES = ['thickness', 'intensity', 'rad
  * number. Kept out of KEYFRAME_PROPERTIES on purpose — that list is shared
  * with the video and single words, which have no stretch.
  */
-export const TEXT_NUMBER_KEYFRAME_PROPERTIES = ['stretch'];
+export const TEXT_NUMBER_KEYFRAME_PROPERTIES = ['stretch', 'curve'];
 export const COLOUR_KEYFRAME_PROPERTIES = ['textColor', 'fillColor', 'borderColor', 'shadowColor', 'iconColor', 'effectColor', 'color', 'outlineColor', 'bgColor', 'sayingColor'];
 
 /**
@@ -166,7 +166,9 @@ export const PHRASE_FIELD_TO_PROPERTY = {
   captionScaleMultiplier: 'scale',
   opacity: 'opacity',
   // A changed stretch on an animated text or caption is a keyframe at the playhead (V2.9.12).
-  textStretch: 'stretch'
+  textStretch: 'stretch',
+  // How far a curved text curves (V2.9.19, shared/textCurve.js).
+  textCurveAmount: 'curve'
 };
 
 export const WORD_FIELD_TO_PROPERTY = {

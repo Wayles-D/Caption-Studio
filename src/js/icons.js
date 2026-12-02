@@ -6,7 +6,7 @@
  * An icon is decoration: the word beside it, or the button's accessible name,
  * carries the meaning.
  */
-import { Star, Music, CaseSensitive, Eye, EyeOff, Diamond, DiamondPlus, DiamondMinus, Play, Check, Share, Download, CircleAlert, Square, ArrowUp, ArrowDown, ChevronUp, ChevronDown, X, StepBack, StepForward } from 'lucide';
+import { Star, Music, CaseSensitive, Eye, EyeOff, Diamond, DiamondPlus, DiamondMinus, Play, Check, Share, Download, CircleAlert, Square, ArrowUp, ArrowDown, ChevronUp, ChevronDown, X, StepBack, StepForward, ChevronLeft, ChevronRight } from 'lucide';
 
 export const ICONS = {
   keyword: Star,
@@ -29,7 +29,9 @@ export const ICONS = {
   'chevron-down': ChevronDown,
   close: X,
   'beat-back': StepBack,
-  'beat-next': StepForward
+  'beat-next': StepForward,
+  'chevron-left': ChevronLeft,
+  'chevron-right': ChevronRight
 };
 
 /** An icon's SVG node: ['svg', attrs, children]. */

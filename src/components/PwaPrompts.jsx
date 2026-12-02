@@ -9,15 +9,28 @@
  * /version.json, see vite.config.js) and the reassurance that the work is
  * saved first. On a computer a compact card at the top; on a phone a banner
  * across the top whose words get their own lines instead of being squeezed.
+ *
+ * V2.9.19: Later no longer drops it for good — it comes back after a few
+ * hours (and whenever bhYnd is opened again), and meanwhile the version in
+ * the account menu and the sidebar turns the warning colour with an Update
+ * button (store/updateStore.js). An open tab looks for updates every 30 minutes.
  */
 import { useEffect, useState } from 'react';
 import { useRegisterSW } from 'virtual:pwa-register/react';
-import { flushProjectSave } from '../js/projectPersistence.js';
 import { BrandMark } from './BrandMark.jsx';
 import { APP_VERSION, fetchLatestVersion } from '../appVersion.js';
+import { useUpdateStore } from '../store/updateStore.js';
+
+// A tab left open still hears about a new version (V2.9.19): the browser
+// itself only looks when the app is opened.
+const CHECK_EVERY_MS = 30 * 60 * 1000;
 
 export function PwaPrompts() {
-  const { needRefresh: [needRefresh, setNeedRefresh], updateServiceWorker } = useRegisterSW();
+  const { needRefresh: [needRefresh], updateServiceWorker } = useRegisterSW({
+    onRegisteredSW(_url, registration) {
+      if (registration) setInterval(() => { registration.update().catch(() => {}); }, CHECK_EVERY_MS);
+    }
+  });
   // Development only: the notice can be looked at without a real update
   // (window.dispatchEvent(new Event('bhynd:preview-update'))).
   const [preview, setPreview] = useState(false);
@@ -27,20 +40,39 @@ export function PwaPrompts() {
     window.addEventListener('bhynd:preview-update', show);
     return () => window.removeEventListener('bhynd:preview-update', show);
   }, []);
-  const open = needRefresh || preview;
+  const waiting = needRefresh || preview;
+
+  // The service worker's word, shared (store/updateStore.js): the account menu
+  // and the sidebar show it too, and can update from there.
+  useEffect(() => {
+    useUpdateStore.setState({
+      available: waiting,
+      runUpdate: waiting ? (needRefresh ? () => updateServiceWorker(true) : () => window.location.reload()) : null
+    });
+  }, [waiting, needRefresh, updateServiceWorker]);
 
   // Which version is waiting — asked once, when there is one.
-  const [latest, setLatest] = useState(null);
   useEffect(() => {
-    if (!open) return undefined;
+    if (!waiting) return undefined;
     let live = true;
-    fetchLatestVersion().then((v) => { if (live) setLatest(v && v !== APP_VERSION ? v : null); });
+    fetchLatestVersion().then((v) => { if (live) useUpdateStore.setState({ latest: v && v !== APP_VERSION ? v : null }); });
     return () => { live = false; };
-  }, [open]);
+  }, [waiting]);
 
-  if (!open) return null;
-  const later = () => { setNeedRefresh(false); setPreview(false); };
-  const update = async () => { await flushProjectSave(); updateServiceWorker(true); };
+  // "Later" hides the notice for a while; it comes back by itself after.
+  const snoozedUntil = useUpdateStore((s) => s.snoozedUntil);
+  const latest = useUpdateStore((s) => s.latest);
+  const [, wake] = useState(0);
+  useEffect(() => {
+    const wait = snoozedUntil - Date.now();
+    if (wait <= 0) return undefined;
+    const timer = setTimeout(() => wake((n) => n + 1), wait + 50);
+    return () => clearTimeout(timer);
+  }, [snoozedUntil]);
+
+  if (!waiting || Date.now() < snoozedUntil) return null;
+  const later = () => useUpdateStore.getState().snooze();
+  const update = () => useUpdateStore.getState().update();
 
   return (
     <div
@@ -59,7 +91,7 @@ export function PwaPrompts() {
             {latest ? <>bhYnd <span className="font-mono text-[13px]">v{latest}</span> is ready</> : 'Update ready'}
           </span>
           <span className="text-[12.5px] leading-snug text-[var(--text-secondary)]">
-            Your work is saved before it reloads.
+            Your work is saved before it reloads. Later reminds you in a few hours — or update from your profile any time.
           </span>
         </span>
       </div>

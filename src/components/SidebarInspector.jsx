@@ -55,6 +55,7 @@ import { ToggleSwitch } from './ToggleSwitch.jsx';
 import { HoverSelect } from './HoverSelect.jsx';
 import { CaptionProfiles } from './CaptionProfiles.jsx';
 import { Caption3DCard } from './Caption3DCard.jsx';
+import { CaptionCurveCard } from './CaptionCurveCard.jsx';
 import { previewState, committedValue } from '../js/hoverPreview.js';
 import { setBuildUpLines } from '../js/components/captionEvents.js';
 
@@ -896,6 +897,8 @@ export function SidebarInspector({ sectionFilter } = {}) {
 
         {/* 3D for captions (V2.9.18): every caption, or the selected one. */}
         {show('position-spacing') && <Caption3DCard />}
+        {/* Curved captions (V2.9.19): an arc, a circle or a wave — moving along it if chosen. */}
+        {show('position-spacing') && <CaptionCurveCard />}
 
         {/* 5. AI Keyword Highlighting Section */}
         {show('ai-keywords') && <AccordionSection

@@ -100,6 +100,7 @@ import { keyframeLayerAtPlayhead } from './layerKeyframeTarget.js';
 import { adjustingPicture, hasPictureFill, startPictureAdjust, stopPictureAdjust, beginPictureGesture, wheelPictureZoom, usePictureAdjustStore } from './pictureAdjust.js';
 import { cardAtTime } from '../../../shared/listCards.js';
 import { clampStretch } from '../../../shared/captionGraphics.js';
+import { normalizeTextCurve, defaultCurveAmount } from '../../../shared/textCurve.js';
 
 /** Current playhead position — the single source of "what time is it" every keyframe read/write in this module uses. */
 // Caption and caption-word keyframes are kept in SOURCE time (V2.5.0): they
@@ -766,6 +767,21 @@ function writePhraseFields(phrase, fields, { recordHistory }) {
   if (nextKeyframes) nextEntry.keyframes = nextKeyframes;
   const nextMap = { ...appState.captionTransforms, [key]: nextEntry };
   updateState({ captionTransforms: nextMap }, { recordHistory });
+}
+
+/**
+ * Writes fields on caption `eventId` — an animated one (its curve amount, V2.9.19)
+ * through its keyframes at the playhead, like every caption edit.
+ */
+export function writeCaptionFields(eventId, fields, { recordHistory = true } = {}) {
+  const phrase = (appState.phrases || []).find((p) => p.captionEventId === eventId);
+  if (phrase) writePhraseFields(phrase, fields, { recordHistory });
+}
+
+/** A caption's value of one animatable property at the playhead. */
+export function captionValueNow(eventId, property) {
+  const phrase = (appState.phrases || []).find((p) => p.captionEventId === eventId);
+  return phrase ? phraseValueNow(phrase, property, getPlayheadTime()) : undefined;
 }
 
 function applyTransformFields(fields, { recordHistory, phrase }) {
@@ -4654,8 +4670,8 @@ function notifySelectionChangedIfNeeded() {
 }
 
 const WORD_STATIC_FIELD_BY_PROPERTY = { positionX: 'offsetXPx', positionY: 'offsetYPx', rotation: 'rotationDeg', scale: 'fontScale', opacity: 'opacity' };
-const PHRASE_STATIC_FIELD_BY_PROPERTY = { positionX: 'customPosX', positionY: 'customPosY', rotation: 'rotation', scale: 'captionScaleMultiplier', opacity: 'opacity', stretch: 'textStretch' };
-const KEYFRAME_PROPERTY_DEFAULTS = { positionX: 0, positionY: 0, rotation: 0, scale: 1, opacity: 100, stretch: 1 };
+const PHRASE_STATIC_FIELD_BY_PROPERTY = { positionX: 'customPosX', positionY: 'customPosY', rotation: 'rotation', scale: 'captionScaleMultiplier', opacity: 'opacity', stretch: 'textStretch', curve: 'textCurveAmount' };
+const KEYFRAME_PROPERTY_DEFAULTS = { positionX: 0, positionY: 0, rotation: 0, scale: 1, opacity: 100, stretch: 1, curve: 0 };
 
 /**
  * Every per-target override object a keyframe read/write should touch, for
@@ -4690,7 +4706,8 @@ function getKeyframeOverrideEntries(target) {
     return [{
       key,
       // A whole caption has a stretch to hold too (V2.9.12); a word does not.
-      extraProperties: ['stretch'],
+      // A curved one, its curve too (V2.9.19).
+      extraProperties: ['stretch', ...(captionIsCurved(target.phrase) ? ['curve'] : [])],
       readCurrentValue: (property) => phraseValueNow(target.phrase, property, time)
     }];
   }
@@ -4707,6 +4724,12 @@ function getKeyframeOverrideEntries(target) {
  * from where it is drawn when it is on screen, and left out (undefined:
  * nothing keyed) when it can be told neither way.
  */
+/** Whether a caption is on a curve (its own, or every caption's) — V2.9.19. */
+function captionIsCurved(phrase) {
+  const own = appState.captionTransforms[getPhraseTransformKey(phrase)]?.textCurve;
+  return normalizeTextCurve(own || appState.textCurve).shape !== 'none';
+}
+
 function phraseValueNow(phrase, property, time) {
   const key = getPhraseTransformKey(phrase);
   const override = appState.captionTransforms[key];
@@ -4724,6 +4747,11 @@ function phraseValueNow(phrase, property, time) {
     }
     const global = appState[field];
     return appState.position === 'manual' && global != null ? global : undefined;
+  }
+  // How far it curves (V2.9.19): its own amount, else every caption's, else the
+  // shape's own — never 0, which would key a curved caption flat.
+  if (property === 'curve' && override?.[field] == null) {
+    return appState.textCurveAmount ?? defaultCurveAmount(normalizeTextCurve(override?.textCurve || appState.textCurve).shape);
   }
   const staticValue = override && override[field] != null ? override[field] : KEYFRAME_PROPERTY_DEFAULTS[property];
   return effectiveValue(phrase, field, staticValue);

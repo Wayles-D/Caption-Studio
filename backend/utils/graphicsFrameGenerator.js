@@ -31,6 +31,7 @@ import { resolvePhraseParams, resolveWordOverride, getPhraseTransformKey } from 
 import { motionsFromParams, motionsFromWordOverride, motionActiveSpans } from '../../shared/motion/motion.js';
 import { textMotionActiveSpans, textMotionExtrasSpans } from '../../shared/motion/textMotion.js';
 import { wordMotionParams, wordMarkSpans } from '../../shared/motion/wordMotion.js';
+import { textCurveMotionSpans } from '../../shared/textCurve.js';
 import { keywordIconSpans } from '../../shared/motion/keywordIcons.js';
 import { normalizeListList, listBoundaryTimes, listMotionSpans, drawListLayer } from '../../shared/listCards.js';
 import { emphasisSpans, hierarchySpans } from '../../shared/emphasisLayout.js';
@@ -332,7 +333,7 @@ export async function generatePhraseCaptionFrames(phrase, params, canvasWidth, c
   });
   // The Motion tool's style moving the words (V2.6.0): sampled densely while
   // any word is moving, exactly where the painter moves it.
-  [...wordTextMotionSpans(staticPhraseParams, phrase), ...wordMarkSpans(staticPhraseParams, phrase), ...keywordIconSpans(staticPhraseParams, phrase), ...emphasisSpans(staticPhraseParams, phrase), ...hierarchySpans(staticPhraseParams, phrase)].forEach((span) => {
+  [...wordTextMotionSpans(staticPhraseParams, phrase), ...textCurveMotionSpans(staticPhraseParams, phrase), ...wordMarkSpans(staticPhraseParams, phrase), ...keywordIconSpans(staticPhraseParams, phrase), ...emphasisSpans(staticPhraseParams, phrase), ...hierarchySpans(staticPhraseParams, phrase)].forEach((span) => {
     slices = subdivideSlicesForAnimation(slices, span.start, span.end);
   });
   // Real timeline keyframes on the PHRASE itself (position/scale/rotation/
@@ -690,6 +691,10 @@ async function buildRunSegments(entries, params, canvasWidth, canvasHeight, vide
     // windows sampled here are exactly the ones that move on screen.
     const elementParams = resolveTextElementParams(params, element);
     motionActiveSpans(motionsFromParams(elementParams), element).forEach((span) => {
+      if (span.end > span.start) addSamples(span.start, span.end);
+    });
+    // ...its curve's motion (V2.9.19, shared/textCurve.js).
+    textCurveMotionSpans(elementParams, element).forEach((span) => {
       if (span.end > span.start) addSamples(span.start, span.end);
     });
     // ...and each of its words' own entrances and keyframes.

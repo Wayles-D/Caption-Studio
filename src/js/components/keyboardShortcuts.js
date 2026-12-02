@@ -27,6 +27,8 @@ import { duplicateShapeLayer } from './shapeLayers.js';
 import { splitSelectedAtPlayhead } from './splitClip.js';
 import { getTimelineTime, seekTimeline, getTimelineDuration } from '../timelineClock.js';
 import { canNudgeSelection, nudgeBy, nudgeEnd } from './canvasTransform.js';
+import { keyframeTimeAtPlayhead, nudgeKeyframeAtPlayhead, KEYFRAME_NUDGE_STEP } from './keyframeEngine.js';
+import { captureDocument, commitAsOneUndo } from '../state.js';
 
 /** One frame at the rate the editor steps by (the preview has no reliable frame rate to read). */
 const FRAME = 1 / 30;
@@ -35,8 +37,9 @@ export const SHORTCUTS = [
   ['Ctrl+Z', 'Undo'],
   ['Ctrl+Shift+Z  ·  Ctrl+Y', 'Redo'],
   ['Space', 'Play / pause'],
-  ['←  →', 'Step one frame (nothing selected on the video)'],
-  ['Shift+←  →', 'Step one second (nothing selected on the video)'],
+  ['Left  ·  Right', 'Step one frame (nothing selected on the video)'],
+  ['Shift+Left  ·  Right', 'Step one second (nothing selected on the video)'],
+  ['Alt+Left  ·  Right', 'Move the keyframe under the playhead a frame earlier / later (Shift: 10 frames)'],
   ['Arrow keys', 'Move what is selected on the video 1 px (Shift: 10 px) — a whole object or one word'],
   ['Home  ·  End', 'Go to the start / end'],
   ['S', 'Split the selected clip at the playhead (nothing selected: the video)'],
@@ -164,6 +167,9 @@ export function shortcutFor(e) {
     if (key === 'd' && !e.shiftKey) return 'duplicate';
     return null;
   }
+  // Alt + left/right: the keyframe under the playhead, a frame at a time (V2.9.19).
+  if (e.altKey && !mod && key === 'ArrowLeft') return 'keyframe-earlier';
+  if (e.altKey && !mod && key === 'ArrowRight') return 'keyframe-later';
   if (e.altKey || mod) return null;
   if (key === ' ' || e.code === 'Space') return 'play';
   if (key === 'ArrowLeft') return e.shiftKey ? 'back-second' : 'back-frame';
@@ -193,6 +199,20 @@ function nudgeKey(e) {
   nudgeBy(dir[0] * step, dir[1] * step);
   return true;
 }
+// A held Alt + arrow retimes the keyframe in one Undo.
+let keyframeHeld = null;
+function moveKeyframeKey(e, direction) {
+  if (keyframeTimeAtPlayhead() == null) return;
+  e.preventDefault();
+  if (!keyframeHeld) keyframeHeld = captureDocument();
+  nudgeKeyframeAtPlayhead(direction * KEYFRAME_NUDGE_STEP * (e.shiftKey ? 10 : 1));
+}
+function releaseKeyframeKey(e) {
+  if (!keyframeHeld || !['ArrowLeft', 'ArrowRight', 'Alt'].includes(e.key)) return;
+  commitAsOneUndo(keyframeHeld);
+  keyframeHeld = null;
+}
+
 function releaseArrow(e) {
   if (!heldArrows.delete(e.key) || heldArrows.size) return;
   nudgeEnd();
@@ -202,6 +222,7 @@ export function initKeyboardShortcuts() {
   if (started) return;
   started = true;
   document.addEventListener('keyup', releaseArrow);
+  document.addEventListener('keyup', releaseKeyframeKey);
   window.addEventListener('blur', () => { if (heldArrows.size) { heldArrows.clear(); nudgeEnd(); } });
   document.addEventListener('keydown', (e) => {
     if (e.defaultPrevented) return;
@@ -223,6 +244,8 @@ export function initKeyboardShortcuts() {
       case 'forward-frame': e.preventDefault(); seekBy(FRAME); break;
       case 'back-second': e.preventDefault(); seekBy(-1); break;
       case 'forward-second': e.preventDefault(); seekBy(1); break;
+      case 'keyframe-earlier': moveKeyframeKey(e, -1); break;
+      case 'keyframe-later': moveKeyframeKey(e, 1); break;
       case 'start': e.preventDefault(); seekTo(0); break;
       case 'end': e.preventDefault(); seekTo(video()?.duration ?? 0); break;
       // Ctrl+D is also the browser's "bookmark this page": taken only when there is something to duplicate.

@@ -60,6 +60,7 @@ import { evaluateTextMotion, textMotionShowsEarly, textMotionHasLetters, evaluat
 import { keywordMarkIsBehind, keywordMarkProgress, drawKeywordMark } from './motion/keywordMarks.js';
 import { wordMotionParams, wordMark } from './motion/wordMotion.js';
 import { drawWithTransform3d, resolveTransform3d, pivotFor, rotatedBounds } from './transform3d.js';
+import { resolveTextCurve, curvePoint } from './textCurve.js';
 import { resolveKeywordIcon, keywordIconProgress, drawKeywordIcon } from './motion/keywordIcons.js';
 
 // Path2D from an SVG path string: the browser's own, or the one the export
@@ -912,7 +913,11 @@ function computeSentenceLines(ctx, { activePhrase, currentTime, cssConfig, param
       let cursorX = textAlign === 'left' || textAlign === 'justify' ? anchorX - blockWidth / 2
         : textAlign === 'right' ? anchorX + blockWidth / 2 - line.width
         : anchorX - line.width / 2;
+      // Which line, and where its centre is — curved text (V2.9.19) bends each line about it.
+      const lineCenterX = cursorX + (justified ? blockWidth : line.width) / 2;
       line.words.forEach((word) => {
+        word.lineIndex = lineIdx;
+        word.lineCenterX = lineCenterX;
         word.x = cursorX;
         word.y = lineTop;
         word.height = height;
@@ -1080,7 +1085,13 @@ function paintSentenceComposite(targetCtx, { lines, centerX, centerY, computed, 
   // transform as the text so a rotated boxed caption's fill rotates with it,
   // matching the legacy CSS renderer's single `display:inline-block`
   // element (background + text always move together there too).
-  if (geometry.isBoxed) {
+  // CURVED TEXT (V2.9.19, shared/textCurve.js): every letter where the curve
+  // puts it, turned to follow it. A straight block box has no place on a
+  // curve, so it is left out while curved.
+  const curve = resolveTextCurve(params, currentTime, activePhrase);
+  const curveOpts = { width: computed.blockWidth, fontSizePx, lineHeightPx: geometry.lineHeightPx, centerX };
+
+  if (geometry.isBoxed && !curve) {
     const rawRect = { x: centerX - computed.blockWidth / 2, y: computed.blockTop, width: computed.blockWidth, height: computed.totalHeight };
     fillBoxBackground(targetCtx, getBoxFillRect(rawRect, geometry), geometry);
   }
@@ -1196,7 +1207,7 @@ function paintSentenceComposite(targetCtx, { lines, centerX, centerY, computed, 
         }
         if (word.letterSpacingPx != null) applyLetterSpacing(targetCtx, word.letterSpacingPx);
         if (word.wordBox) {
-          paintWordBox(targetCtx, glyphWord, fontSizePx);
+          withCurveFrame(targetCtx, curve, word, curveOpts, () => paintWordBox(targetCtx, glyphWord, fontSizePx));
         }
       }
 
@@ -1245,14 +1256,15 @@ function paintSentenceComposite(targetCtx, { lines, centerX, centerY, computed, 
       const mark = markParams
         ? { box: { x: glyphWord.x, y: word.y, width: glyphWord.width, height: word.height }, baselineY: word.baselineY, fontSizePx: word.ownFontSizePx ?? fontSizePx, seed: `mark-${sourceWord.wordIndex}`, progress: keywordMarkProgress(sourceWord, currentTime) }
         : null;
-      if (mark && keywordMarkIsBehind(markParams)) drawKeywordMark(targetCtx, markParams, mark);
-      if (letters?.active) paintLetters(targetCtx, glyphWord, letters.letters, textStyle, fontSizePx);
+      if (mark && keywordMarkIsBehind(markParams)) withCurveFrame(targetCtx, curve, word, curveOpts, () => drawKeywordMark(targetCtx, markParams, mark));
+      if (curve) paintCurvedWord(targetCtx, glyphWord, curve, letters?.active ? letters.letters : null, textStyle, curveOpts, fontSizePx);
+      else if (letters?.active) paintLetters(targetCtx, glyphWord, letters.letters, textStyle, fontSizePx);
       else paintText(targetCtx, word.text, word.centerX + (wordSpacingLetters * (word.scale || 1)) / 2, word.baselineY, textStyle);
-      if (mark && !keywordMarkIsBehind(markParams)) drawKeywordMark(targetCtx, markParams, mark);
+      if (mark && !keywordMarkIsBehind(markParams)) withCurveFrame(targetCtx, curve, word, curveOpts, () => drawKeywordMark(targetCtx, markParams, mark));
       // KEYWORD ICONS (V2.8.5): an icon pops in beside the keyword as it is
       // said, in the word's own colour, moving with it.
       const iconName = resolveKeywordIcon(params, sourceWord, rawOverride);
-      if (iconName) {
+      if (iconName) withCurveFrame(targetCtx, curve, word, curveOpts, () => {
         drawKeywordIcon(targetCtx, params, {
           name: iconName,
           box: { x: glyphWord.x, y: word.y, width: glyphWord.width, height: word.height },
@@ -1261,7 +1273,7 @@ function paintSentenceComposite(targetCtx, { lines, centerX, centerY, computed, 
           progress: keywordIconProgress(sourceWord, currentTime),
           makePath: makeIconPath
         });
-      }
+      });
 
       if (ownLook) targetCtx.restore();
       if (reflowing) targetCtx.restore();
@@ -1271,6 +1283,67 @@ function paintSentenceComposite(targetCtx, { lines, centerX, centerY, computed, 
   });
 
   targetCtx.restore();
+}
+
+/** Where on the curve a flat x of this word's line lies (shared/textCurve.js). */
+function curveAt(curve, word, x, opts) {
+  return curvePoint(curve, {
+    s: x - (word.lineCenterX ?? opts.centerX),
+    dy: 0,
+    width: opts.width,
+    fontSizePx: opts.fontSizePx,
+    lineIndex: word.lineIndex || 0,
+    lineHeightPx: opts.lineHeightPx
+  });
+}
+
+/**
+ * Draws `draw` (something laid out flat around this word — its background,
+ * mark or icon) moved and turned onto the curve at the word's centre. Flat
+ * text just draws.
+ */
+function withCurveFrame(ctx, curve, word, opts, draw) {
+  if (!curve) { draw(); return; }
+  const p = curveAt(curve, word, word.centerX, opts);
+  ctx.save();
+  ctx.translate((word.lineCenterX ?? opts.centerX) + p.x, word.baselineY + p.y);
+  ctx.rotate(p.angle);
+  ctx.translate(-word.centerX, -word.baselineY);
+  draw();
+  ctx.restore();
+}
+
+/**
+ * A word on a curve (V2.9.19): each letter at its place on the curve, turned
+ * to follow it — and, while a letter style is moving the word, with its own
+ * motion on top (`letters`, as paintLetters takes them).
+ */
+function paintCurvedWord(ctx, word, curve, letters, textStyle, opts, unitPx) {
+  const chars = Array.from(word.text);
+  ctx.save();
+  setCanvasFont(ctx, word.font);
+  const lefts = chars.map((_, i) => word.x + ctx.measureText(chars.slice(0, i).join('')).width);
+  ctx.restore();
+  chars.forEach((char, i) => {
+    if (!char.trim()) return;
+    const { delta, glyph } = letters?.[i] || {};
+    if (letters && (!delta || delta.opacity <= 0)) return;
+    const right = i + 1 < chars.length ? lefts[i + 1] : word.x + word.width;
+    const middle = (lefts[i] + right) / 2;
+    const p = curveAt(curve, word, middle, opts);
+    ctx.save();
+    ctx.translate((word.lineCenterX ?? opts.centerX) + p.x, word.baselineY + p.y);
+    ctx.rotate(p.angle);
+    // One letter at a time: no trailing letter spacing to centre around.
+    applyLetterSpacing(ctx, 0);
+    if (delta) {
+      applyMotionTransform(ctx, delta, 0, -unitPx * 0.35, unitPx);
+      ctx.globalAlpha *= Math.min(1, delta.opacity);
+      if (delta.blur > 0) ctx.filter = `blur(${(delta.blur * unitPx).toFixed(2)}px)`;
+    }
+    paintText(ctx, glyph ?? char, 0, 0, { ...textStyle, underline: false });
+    ctx.restore();
+  });
 }
 
 /**
@@ -1436,8 +1509,22 @@ export function measureSentenceFrame(ctx, opts) {
   // shared/captionTransform.js's getWordTransformKey), not its position
   // within this one phrase/line.
   const s = geometry.stretchX || 1;
+  // Curved (V2.9.19): each word's box is the bounds of its curved shape, and
+  // the block's the bounds of them all — so selecting and clicking follow the curve.
+  const curve = resolveTextCurve(params, currentTime, activePhrase);
+  const curveOpts = { width: computed.blockWidth, fontSizePx: geometry.fontSizePx, lineHeightPx: geometry.lineHeightPx, centerX: computed.centerX };
+  const onCurve = (w, rect) => {
+    if (!curve) return rect;
+    const pts = [[rect.x, rect.y], [rect.x + rect.width, rect.y], [rect.x, rect.y + rect.height], [rect.x + rect.width, rect.y + rect.height], [rect.x + rect.width / 2, rect.y]].map(([x, y]) => {
+      const q = curvePoint(curve, { s: x - (w.lineCenterX ?? computed.centerX), dy: y - w.baselineY, width: curveOpts.width, fontSizePx: curveOpts.fontSizePx, lineIndex: w.lineIndex || 0, lineHeightPx: curveOpts.lineHeightPx });
+      return [(w.lineCenterX ?? computed.centerX) + q.x, w.baselineY + q.y];
+    });
+    const xs = pts.map((pt) => pt[0]);
+    const ys = pts.map((pt) => pt[1]);
+    return { ...rect, x: Math.min(...xs), y: Math.min(...ys), width: Math.max(...xs) - Math.min(...xs), height: Math.max(...ys) - Math.min(...ys) };
+  };
   const words = computed.lines.flatMap((line) =>
-    line.words.filter((w) => w.visible !== false).map((w) => stretchRect({
+    line.words.filter((w) => w.visible !== false).map((w) => stretchRect(onCurve(w, {
       wordIndex: activePhrase.words[w.originalIndex]?.wordIndex,
       // isKeyword: needed by the on-canvas keyword scope UI (see
       // src/js/components/canvasTransform.js) — read straight off the
@@ -1451,23 +1538,29 @@ export function measureSentenceFrame(ctx, opts) {
       y: w.y,
       width: w.width,
       height: w.height
-    }, computed.centerX, s))
+    }), computed.centerX, s))
   );
   // Boxed background (e.g. Boxed Black): report the PADDED box — the same
   // one fillBoxBackground draws and the user actually sees — so the
   // selection overlay covers the visible box, not just the unpadded text.
   // Per-word rects above stay unpadded (real glyph positions for hit-testing).
-  const outerRect = stretchRect(getBoxFillRect(
-    { x: computed.centerX - computed.blockWidth / 2, y: computed.blockTop, width: computed.blockWidth, height: computed.totalHeight },
-    geometry
-  ), computed.centerX, s);
+  const outerRect = curve && words.length
+    ? (() => {
+      const x0 = Math.min(...words.map((w) => w.x)); const y0 = Math.min(...words.map((w) => w.y));
+      const x1 = Math.max(...words.map((w) => w.x + w.width)); const y1 = Math.max(...words.map((w) => w.y + w.height));
+      return { x: x0, y: y0, width: x1 - x0, height: y1 - y0 };
+    })()
+    : stretchRect(getBoxFillRect(
+      { x: computed.centerX - computed.blockWidth / 2, y: computed.blockTop, width: computed.blockWidth, height: computed.totalHeight },
+      geometry
+    ), computed.centerX, s);
   return {
     x: outerRect.x,
     y: outerRect.y,
     width: outerRect.width,
     height: outerRect.height,
-    centerX: computed.centerX,
-    centerY: computed.centerY,
+    centerX: curve ? outerRect.x + outerRect.width / 2 : computed.centerX,
+    centerY: curve ? outerRect.y + outerRect.height / 2 : computed.centerY,
     rotationDeg: geometry.rotationDeg,
     // The ON-SCREEN CSS mapping, NOT the authored pxScale — this box is
     // consumed by the DOM overlay (src/js/components/canvasTransform.js),
