@@ -3655,6 +3655,8 @@ if (import.meta.env.DEV) {
   window.__debugMultiRefs = () => useMultiSelectStore.getState().refs;
   // The caption on screen: each word's centre (CSS px in the frame; an unturned caption).
   window.__debugCaptionWords = () => { const b = currentBox; if (!b) return []; const s = b.cssPxScale || 1; return getWordCandidates(b).map((w) => ({ wordIndex: w.wordIndex, centerX: (w.x + w.width / 2) / s, centerY: (w.y + w.height / 2) / s })); };
+  // A word's look written as the Word panel writes it (tests set colours without the picker).
+  window.__applyWordStyleFields = (wordIndex, fields) => applyWordStyleFields(wordIndex, fields);
   window.__debugRefBox = (ref) => { const b = memberBox(ref); if (!b) return null; const s = b.cssPxScale || 1; return { centerX: b.centerX / s, centerY: b.centerY / s, width: b.width / s, height: b.height / s }; };
 
   window.__debugWordScreenRect = (wordIndex) => {

@@ -130,12 +130,12 @@ test('per-word italic and underline render, and only on that word', async ({ pag
 
   const before = await canvasStats(page);
 
-  await page.getByTitle('Italic').click();
+  await page.locator('#word-italic').click();
   await page.waitForTimeout(500);
   const afterItalic = await canvasStats(page);
   expect(await page.evaluate(() => window.__appState.captionTransforms?.w0?.style?.italic)).toBe(true);
 
-  await page.getByTitle('Underline').click();
+  await page.locator('#word-underline').click();
   await page.waitForTimeout(500);
   const afterUnderline = await canvasStats(page);
   expect(await page.evaluate(() => window.__appState.captionTransforms?.w0?.style?.underline)).toBe(true);
@@ -151,7 +151,7 @@ test('Reset to caption style clears the override', async ({ page }) => {
   await setupTwoWordCaption(page);
   await selectWordZero(page);
 
-  await page.getByTitle('Underline').click();
+  await page.locator('#word-underline').click();
   await page.waitForTimeout(400);
   expect(await page.evaluate(() => window.__appState.captionTransforms?.w0?.style?.underline)).toBe(true);
 

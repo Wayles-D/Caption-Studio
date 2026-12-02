@@ -42,6 +42,7 @@ import { ToggleSwitch } from './ToggleSwitch.jsx';
 import { HoverSelect } from './HoverSelect.jsx';
 import { previewWordStyle } from '../js/hoverPreview.js';
 import { Icon } from './Icon.jsx';
+import { clampStretch, TEXT_STRETCH_MIN, TEXT_STRETCH_MAX } from '../../shared/captionGraphics.js';
 
 const CARD = 'bg-[var(--bg-card)] border border-[var(--border-color)] rounded-[var(--radius-md)] p-4 flex flex-col gap-3';
 const SECTION_TITLE = 'text-[13px] font-semibold tracking-[-0.01em] text-[var(--text-primary)]';
@@ -186,10 +187,6 @@ const SLIDER = `appearance-none w-full h-1.5 rounded-[3px] bg-[var(--border-colo
 const VALUE_BADGE = 'text-[11px] font-semibold text-[var(--text-secondary)] w-10 text-right shrink-0';
 const SECONDARY_BTN = `h-9 bg-transparent border border-[var(--border-color)] text-[var(--text-secondary)] font-bold text-xs
   rounded-[var(--radius-sm)] cursor-pointer transition-colors duration-150 hover:border-[var(--accent-color)] hover:text-[var(--accent-color)]`;
-const TOGGLE_BTN_BASE = `flex-1 h-9 rounded-[var(--radius-sm)] border text-[13px] font-bold cursor-pointer
-  transition-colors duration-150 bg-[var(--bg-input)]`;
-const TOGGLE_BTN_ON = 'border-[var(--accent-color)] text-[var(--accent-color)]';
-const TOGGLE_BTN_OFF = 'border-[var(--border-color)] text-[var(--text-secondary)] hover:border-[var(--accent-color)]';
 
 // Same ranges as the caption-level controls these mirror (see
 // SidebarInspector's Outline Width / Shadow Intensity / Offset sliders), so a
@@ -210,12 +207,27 @@ export const WORD_CASE_OPTIONS = [
   { value: 'capitalize', label: 'Capitalized' }
 ];
 
+// Every weight (V2.9.17); a font without that exact weight shows its nearest.
 const WEIGHT_OPTIONS = [
+  { value: '100', label: 'Thin' },
+  { value: '200', label: 'Extra light' },
+  { value: '300', label: 'Light' },
   { value: '400', label: 'Regular' },
+  { value: '500', label: 'Medium' },
   { value: '600', label: 'Semibold' },
   { value: '700', label: 'Bold' },
+  { value: '800', label: 'Extra bold' },
   { value: '900', label: 'Black' }
 ];
+// Same ranges as the caption-level Size and the text panels' Letter spacing.
+const SIZE_MIN = 8;
+const SIZE_MAX = 120;
+const BG_PADDING_MAX = 30;
+const BG_RADIUS_MAX = 40;
+const PILL_RADIUS = 99;
+const SEGMENT_BTN = 'h-8 px-2.5 text-[12px] font-semibold border-0 cursor-pointer transition-colors duration-150';
+const SEGMENT_ON = 'bg-[var(--accent-wash-bg)] text-[var(--text-primary)]';
+const SEGMENT_OFF = 'bg-transparent text-[var(--text-secondary)] hover:bg-[var(--bg-hover)]';
 
 /**
  * A colour swatch for ONE per-word style field.
@@ -264,8 +276,36 @@ function WordColorField({ wordIndex, field, label, fallback, value, openField, s
   );
 }
 
+/**
+ * As caption / On / Off for a look a whole caption can have (V2.9.17): a word
+ * can now also switch it OFF where its caption has it on.
+ * `value`: null/undefined (as caption), true or false.
+ */
+function TriState({ id, label, value, onChange }) {
+  const choices = [
+    { key: 'inherit', label: 'As caption', v: null, id: `${id}-inherit` },
+    { key: 'on', label: 'On', v: true, id },
+    { key: 'off', label: 'Off', v: false, id: `${id}-off` }
+  ];
+  const current = value == null ? null : !!value;
+  return (
+    <div className="flex items-center justify-between gap-3">
+      <span className={GROUP_LABEL}>{label}</span>
+      <div role="radiogroup" aria-label={label} className="flex rounded-[var(--radius-sm)] border border-[var(--border-color)] overflow-hidden">
+        {choices.map((c) => (
+          <button
+            key={c.key} type="button" role="radio" aria-checked={current === c.v} id={c.id}
+            onClick={() => onChange(c.v)}
+            className={`${SEGMENT_BTN} ${current === c.v ? SEGMENT_ON : SEGMENT_OFF}`}
+          >{c.label}</button>
+        ))}
+      </div>
+    </div>
+  );
+}
+
 /** One labelled slider row that can also be "inherit" (no per-word value set). */
-function OverrideSlider({ label, value, fallbackLabel, min, max, unit, onChange, onClear }) {
+function OverrideSlider({ id, label, value, fallbackLabel, min, max, step = 1, unit, onChange, onClear }) {
   const isSet = value != null;
   return (
     <div className="flex flex-col gap-1.5">
@@ -284,7 +324,7 @@ function OverrideSlider({ label, value, fallbackLabel, min, max, unit, onChange,
       </div>
       <div className="flex items-center gap-2">
         <input
-          type="range" min={min} max={max} step="1" className={SLIDER}
+          type="range" min={min} max={max} step={step} className={SLIDER} id={id} aria-label={label}
           value={isSet ? value : min}
           onChange={(e) => onChange(Number(e.target.value))}
         />
@@ -456,24 +496,28 @@ export function WordInspector() {
           />
         </div>
 
-        {/* Italic/underline are plain on/off for this word — there is no
-            "inherit" state to represent, since neither exists at caption level. */}
-        <div className="flex items-center gap-2">
-          <button
-            type="button"
-            className={`${TOGGLE_BTN_BASE} ${style.italic ? TOGGLE_BTN_ON : TOGGLE_BTN_OFF} italic`}
-            onClick={() => set({ italic: style.italic ? null : true })}
-            id="word-italic"
-            title="Italic"
-          >I</button>
-          <button
-            type="button"
-            className={`${TOGGLE_BTN_BASE} ${style.underline ? TOGGLE_BTN_ON : TOGGLE_BTN_OFF} underline`}
-            onClick={() => set({ underline: style.underline ? null : true })}
-            id="word-underline"
-            title="Underline"
-          >U</button>
-        </div>
+        <OverrideSlider
+          id="word-size" label="Size" value={style.fontSize} fallbackLabel="caption"
+          min={SIZE_MIN} max={SIZE_MAX} unit="px"
+          onChange={(v) => set({ fontSize: v })}
+          onClear={() => set({ fontSize: null })}
+        />
+        <OverrideSlider
+          id="word-letter-spacing" label="Letter spacing" value={style.letterSpacing} fallbackLabel="caption"
+          min={-2} max={20} step={0.5} unit="px"
+          onChange={(v) => set({ letterSpacing: v })}
+          onClear={() => set({ letterSpacing: null })}
+        />
+        <OverrideSlider
+          id="word-stretch" label="Stretch" value={style.stretch != null ? Math.round(clampStretch(style.stretch) * 100) : null} fallbackLabel="100%"
+          min={Math.round(TEXT_STRETCH_MIN * 100)} max={Math.round(TEXT_STRETCH_MAX * 100)} unit="%"
+          onChange={(v) => set({ stretch: v / 100 })}
+          onClear={() => set({ stretch: null })}
+        />
+
+        {/* As caption / On / Off (V2.9.17): a word can also turn these off. */}
+        <TriState id="word-italic" label="Italic" value={style.italic} onChange={(v) => set({ italic: v })} />
+        <TriState id="word-underline" label="Underline" value={style.underline} onChange={(v) => set({ underline: v })} />
       </div>
 
       {/* --- Colour --- */}
@@ -497,6 +541,25 @@ export function WordInspector() {
             />
           </div>
         </div>
+        <div className="flex items-center justify-between gap-3">
+          <span className="text-[12px] text-[var(--text-primary)]">While said</span>
+          <div className="flex items-center gap-2">
+            {style.sayingColor && (
+              <button
+                type="button"
+                className="text-[11px] font-semibold text-[var(--text-muted)] bg-transparent border-0 cursor-pointer p-0 hover:text-[var(--accent-color)]"
+                onClick={() => set({ sayingColor: null })}
+                title="Go back to the caption's highlight"
+              >inherit</button>
+            )}
+            <WordColorField
+              wordIndex={wordIndex} field="sayingColor" label="Colour while said"
+              value={style.sayingColor} fallback={style.color || '#FFFFFF'}
+              openField={openColorField} setOpenField={setOpenColorField}
+            />
+          </div>
+        </div>
+        <p className={HINT}>The colour this word lights up in while it is being said.</p>
       </div>
 
       {/* --- Outline --- */}
@@ -531,16 +594,9 @@ export function WordInspector() {
 
       {/* --- Shadow --- */}
       <div className={CARD}>
-        <div className="flex items-center justify-between">
-          <span className={SECTION_TITLE}>Shadow</span>
-          <ToggleSwitch
-            id={`word-shadow-${wordIndex}`}
-            defaultChecked={!!style.shadowEnabled}
-            title="Give this word its own shadow"
-            onChange={(e) => set({ shadowEnabled: e.target.checked ? true : null })}
-          />
-        </div>
-        {style.shadowEnabled && (
+        <span className={SECTION_TITLE}>Shadow</span>
+        <TriState id="word-shadow" label="Shadow" value={style.shadowEnabled} onChange={(v) => set({ shadowEnabled: v })} />
+        {style.shadowEnabled === true && (
           <>
             <OverrideSlider
               label="Intensity" value={style.shadowSize} fallbackLabel="auto"
@@ -569,6 +625,68 @@ export function WordInspector() {
               />
             </div>
           </>
+        )}
+      </div>
+
+      {/* --- Background (V2.9.17): a box or pill behind this word alone --- */}
+      <div className={CARD} id="word-background-card">
+        <div className="flex items-center justify-between">
+          <span className={SECTION_TITLE}>Background</span>
+          <ToggleSwitch
+            id={`word-bg-${wordIndex}`}
+            checked={!!style.bgEnabled}
+            title="A box behind this word"
+            onChange={(e) => set({ bgEnabled: e.target.checked ? true : null })}
+          />
+        </div>
+        {style.bgEnabled ? (
+          <>
+            <div className="flex items-center justify-between gap-3">
+              <span className={GROUP_LABEL}>Shape</span>
+              <div role="radiogroup" aria-label="Background shape" className="flex rounded-[var(--radius-sm)] border border-[var(--border-color)] overflow-hidden">
+                {[{ key: 'box', label: 'Box', radius: 6 }, { key: 'pill', label: 'Pill', radius: PILL_RADIUS }].map((s) => {
+                  const pill = Number(style.bgRadius) >= PILL_RADIUS;
+                  const on = s.key === 'pill' ? pill : !pill;
+                  return (
+                    <button key={s.key} type="button" role="radio" aria-checked={on} id={`word-bg-${s.key}`}
+                      onClick={() => set({ bgRadius: s.radius })}
+                      className={`${SEGMENT_BTN} px-3 ${on ? SEGMENT_ON : SEGMENT_OFF}`}
+                    >{s.label}</button>
+                  );
+                })}
+              </div>
+            </div>
+            <div className="flex items-center justify-between gap-3">
+              <span className="text-[12px] text-[var(--text-primary)]">Colour</span>
+              <WordColorField
+                wordIndex={wordIndex} field="bgColor" label="Background colour"
+                value={style.bgColor} fallback="#000000"
+                openField={openColorField} setOpenField={setOpenColorField}
+              />
+            </div>
+            <OverrideSlider
+              id="word-bg-opacity" label="Opacity" value={style.bgOpacity ?? 100} fallbackLabel="100%"
+              min={0} max={100} unit="%"
+              onChange={(v) => set({ bgOpacity: v })}
+              onClear={() => set({ bgOpacity: null })}
+            />
+            <OverrideSlider
+              id="word-bg-padding" label="Padding" value={style.bgPadding ?? 6} fallbackLabel="6px"
+              min={0} max={BG_PADDING_MAX} unit="px"
+              onChange={(v) => set({ bgPadding: v })}
+              onClear={() => set({ bgPadding: null })}
+            />
+            {!(Number(style.bgRadius) >= PILL_RADIUS) && (
+              <OverrideSlider
+                id="word-bg-radius" label="Roundness" value={style.bgRadius ?? 6} fallbackLabel="6px"
+                min={0} max={BG_RADIUS_MAX} unit="px"
+                onChange={(v) => set({ bgRadius: v })}
+                onClear={() => set({ bgRadius: null })}
+              />
+            )}
+          </>
+        ) : (
+          <p className={HINT}>A box or pill behind this word alone, in any colour.</p>
         )}
       </div>
 

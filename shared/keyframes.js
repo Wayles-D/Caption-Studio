@@ -81,7 +81,7 @@ export const EFFECT_NUMBER_KEYFRAME_PROPERTIES = ['thickness', 'intensity', 'rad
  * with the video and single words, which have no stretch.
  */
 export const TEXT_NUMBER_KEYFRAME_PROPERTIES = ['stretch'];
-export const COLOUR_KEYFRAME_PROPERTIES = ['textColor', 'fillColor', 'borderColor', 'shadowColor', 'iconColor', 'effectColor', 'color', 'outlineColor'];
+export const COLOUR_KEYFRAME_PROPERTIES = ['textColor', 'fillColor', 'borderColor', 'shadowColor', 'iconColor', 'effectColor', 'color', 'outlineColor', 'bgColor', 'sayingColor'];
 
 /**
  * KEYFRAMES ON EVERYTHING A WORD LOOKS LIKE (V2.9.15). Every Word-panel field
@@ -91,7 +91,11 @@ export const COLOUR_KEYFRAME_PROPERTIES = ['textColor', 'fillColor', 'borderColo
  * its own field names (TEXT_STYLE_KEYFRAME_PROPERTIES).
  */
 export const STYLE_NUMBER_KEYFRAME_PROPERTIES = ['outlineSize', 'shadowSize', 'shadowOffsetX', 'shadowOffsetY'];
-export const WORD_STYLE_KEYFRAME_FIELDS = ['fontFamily', 'fontWeight', 'textCase', 'italic', 'underline', 'shadowEnabled', 'color', 'outlineColor', 'shadowColor', ...STYLE_NUMBER_KEYFRAME_PROPERTIES];
+// A word's own size, letter spacing and background (V2.9.17) ease too; its
+// stretch eases under the same name a text's does (TEXT_NUMBER_KEYFRAME_PROPERTIES),
+// its background switch steps, its while-said and background colours blend.
+export const WORD_LOOK_NUMBER_KEYFRAME_PROPERTIES = ['fontSize', 'letterSpacing', 'bgOpacity', 'bgPadding', 'bgRadius'];
+export const WORD_STYLE_KEYFRAME_FIELDS = ['fontFamily', 'fontWeight', 'textCase', 'italic', 'underline', 'shadowEnabled', 'color', 'sayingColor', 'outlineColor', 'shadowColor', ...STYLE_NUMBER_KEYFRAME_PROPERTIES, ...WORD_LOOK_NUMBER_KEYFRAME_PROPERTIES, 'stretch', 'bgEnabled', 'bgColor'];
 export const TEXT_STYLE_KEYFRAME_PROPERTIES = ['fontFamily', 'fontWeight', 'textCase', 'textColor', 'italic', 'underline', 'outlineColor', 'outlineSize', 'shadowColor', 'shadowSize'];
 
 /**
@@ -107,7 +111,7 @@ export const KEYFRAME_INHERIT = 'inherit';
 /** How a property moves between keyframes: 'number' | 'angle' | 'colour' | 'step'. */
 export function interpolationOf(property) {
   if (property === 'rotation') return 'angle';
-  if (KEYFRAME_PROPERTIES.includes(property) || TRANSFORM_3D_KEYFRAME_PROPERTIES.includes(property) || LAYER_NUMBER_KEYFRAME_PROPERTIES.includes(property) || AUDIO_NUMBER_KEYFRAME_PROPERTIES.includes(property) || EFFECT_NUMBER_KEYFRAME_PROPERTIES.includes(property) || TEXT_NUMBER_KEYFRAME_PROPERTIES.includes(property) || STYLE_NUMBER_KEYFRAME_PROPERTIES.includes(property)) return 'number';
+  if (KEYFRAME_PROPERTIES.includes(property) || TRANSFORM_3D_KEYFRAME_PROPERTIES.includes(property) || LAYER_NUMBER_KEYFRAME_PROPERTIES.includes(property) || AUDIO_NUMBER_KEYFRAME_PROPERTIES.includes(property) || EFFECT_NUMBER_KEYFRAME_PROPERTIES.includes(property) || TEXT_NUMBER_KEYFRAME_PROPERTIES.includes(property) || STYLE_NUMBER_KEYFRAME_PROPERTIES.includes(property) || WORD_LOOK_NUMBER_KEYFRAME_PROPERTIES.includes(property)) return 'number';
   if (COLOUR_KEYFRAME_PROPERTIES.includes(property)) return 'colour';
   return 'step';
 }
