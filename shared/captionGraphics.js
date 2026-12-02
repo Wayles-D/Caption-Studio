@@ -240,7 +240,18 @@ function applyWordStyleOverride(unit, style, geometry, baseFontSizePx) {
   // convert to px through the identical maths resolveGeometry uses.
   const toPxFromAuthored = (v) => (v / FONT_SIZE_ASS_SCALE) * geometry.pxScale;
 
-  const fontSizePx = unit.ownFontSizePx ?? baseFontSizePx;
+  // A word's OWN SIZE (V2.9.17), in the caption Size control's authored px: it
+  // replaces the size the word would have had, so the line re-flows around it
+  // and a bigger word makes its line taller (lineTall, see place()).
+  const ownSize = Number(style.fontSize);
+  const sized = Number.isFinite(ownSize) && ownSize > 0;
+  const fontSizePx = sized ? ownSize * geometry.pxScale : (unit.ownFontSizePx ?? baseFontSizePx);
+  if (sized) {
+    next.ownFontSizePx = fontSizePx;
+    next.font = scaleFontString(unit.font, fontSizePx / (unit.ownFontSizePx ?? baseFontSizePx));
+    const tall = fontSizePx / geometry.fontSizePx;
+    if (tall > 1) next.lineTall = tall;
+  }
 
   if (style.fontFamily || style.fontWeight != null || style.italic != null) {
     // Resolving through the registry (rather than trusting the family name)
@@ -281,7 +292,38 @@ function applyWordStyleOverride(unit, style, geometry, baseFontSizePx) {
   if (style.shadowOffsetY != null) next.shadowOffsetYPx = toPxFromAuthored(style.shadowOffsetY);
   if (style.shadowColor) next.shadowColor = style.shadowColor;
 
+  // WHILE IT IS SAID (V2.9.17): the word's own colour for the moment it is
+  // spoken — so a coloured word still lights up like the karaoke highlight.
+  // Unset, the word's colour (if any) holds throughout, as before.
+  if (style.sayingColor && unit.saying) next.color = style.sayingColor;
+
+  // Letter spacing and stretch of this word alone, in the caption controls' units.
+  if (style.letterSpacing != null && Number.isFinite(Number(style.letterSpacing))) next.letterSpacingPx = Number(style.letterSpacing) * geometry.pxScale;
+  if (style.stretch != null && clampStretch(style.stretch) !== 1) next.stretchX = clampStretch(style.stretch);
+
+  // ITS OWN BACKGROUND: a box (or, rounded all the way, a pill) behind this
+  // word alone. Padding and roundness in authored px; opacity 0-100.
+  if (style.bgEnabled) {
+    const opacity = Number.isFinite(Number(style.bgOpacity)) ? Math.max(0, Math.min(100, Number(style.bgOpacity))) : 100;
+    next.wordBox = {
+      color: applyOpacityToColor(style.bgColor || '#000000', opacity),
+      padXPx: (Number.isFinite(Number(style.bgPadding)) ? Number(style.bgPadding) : 6) * geometry.pxScale,
+      padYPx: (Number.isFinite(Number(style.bgPadding)) ? Number(style.bgPadding) : 6) * geometry.pxScale * 0.6,
+      radiusPx: (Number.isFinite(Number(style.bgRadius)) ? Number(style.bgRadius) : 6) * geometry.pxScale
+    };
+  }
+
   return next;
+}
+
+/** A word's own background (applyWordStyleOverride's wordBox), behind its glyphs. */
+function paintWordBox(ctx, word, fontSizePx) {
+  const box = word.wordBox;
+  if (!box) return;
+  const size = word.ownFontSizePx ?? fontSizePx;
+  const height = size * 1.05 + box.padYPx * 2;
+  const top = word.baselineY - size * 0.8 - box.padYPx;
+  fillBoxBackground(ctx, { x: word.x - box.padXPx, y: top, width: word.width + box.padXPx * 2, height }, { borderRadiusPx: box.radiusPx, backgroundColor: box.color });
 }
 
 // The preview's #subtitles-overlay element carries a base `padding: 0 20px`
@@ -636,8 +678,12 @@ function layoutLines(ctx, wordUnits, { maxWidthPx, wordSpacingPx, breakAfterIndi
     // Letter spacing is also measured after a word's LAST glyph; that
     // trailing gap is not part of the word, so it is taken back out here
     // (and the paint step shifts by half of it — see paintSentenceComposite).
-    // A word with a layoutScale is given a slot as wide as it will be drawn.
-    const measuredWidth = (ctx.measureText(unit.text).width - letterSpacingPx) * (unit.layoutScale || 1);
+    // A word with a layoutScale is given a slot as wide as it will be drawn;
+    // so is a word with its own letter spacing or stretch (V2.9.17).
+    const ownSpacing = unit.letterSpacingPx != null;
+    if (ownSpacing) applyLetterSpacing(ctx, unit.letterSpacingPx);
+    const measuredWidth = (ctx.measureText(unit.text).width - (ownSpacing ? unit.letterSpacingPx : letterSpacingPx)) * (unit.layoutScale || 1) * (unit.stretchX || 1);
+    if (ownSpacing) applyLetterSpacing(ctx, letterSpacingPx);
     const spacing = current.length ? wordSpacingPx : 0;
 
     if (current.length && currentWidth + spacing + measuredWidth > maxWidthPx) {
@@ -766,6 +812,7 @@ function computeSentenceLines(ctx, { activePhrase, currentTime, cssConfig, param
       return applyWordStyleOverride({
         originalIndex: idx,
         text,
+        saying: isWordActive,
         // Typewriter (build-up): a word shows from when it is said and stays
         // — the same rule resolveWordDrawSpec applies to the other looks.
         visible: !(mode === 'typewriter' && currentTime < w.start && !textMotionShowsEarly(params.textMotion, w)),
@@ -798,6 +845,7 @@ function computeSentenceLines(ctx, { activePhrase, currentTime, cssConfig, param
     return applyWordStyleOverride({
       originalIndex: idx,
       text,
+      saying: currentTime >= w.start && currentTime <= w.end,
       visible: spec.visible,
       color: spec.color,
       scale: spec.scale,
@@ -833,7 +881,8 @@ function computeSentenceLines(ctx, { activePhrase, currentTime, cssConfig, param
   // word — its rect, centre and baseline. `tallOf(word)`: how many times the
   // usual line height a word needs (an emphasised keyword's line is as tall
   // as the keyword is); a line takes its tallest word's.
-  const place = (units, breaks, tallOf = () => 1) => {
+  // A word sized bigger than the caption (its own Size) makes its line taller.
+  const place = (units, breaks, tallOf = (w) => w.lineTall || 1) => {
     const lines = layoutLines(ctx, units, { maxWidthPx: wrapWidthPx, wordSpacingPx, breakAfterIndices: breaks, letterSpacingPx });
     if (!lines.length) return null;
     const heights = lines.map((line) => lineHeightPx * Math.max(1, ...line.words.map((w) => tallOf(w))));
@@ -973,7 +1022,7 @@ function computeSentenceLines(ctx, { activePhrase, currentTime, cssConfig, param
       breaks.add(idx);
       return { ...unit, font: scaleFontString(unit.font, k), ownFontSizePx: (unit.ownFontSizePx ?? fontSizePx) * k, emphasisScale: k };
     });
-    return place(units, breaks, (w) => w.emphasisScale || 1);
+    return place(units, breaks, (w) => Math.max(w.emphasisScale || 1, w.lineTall || 1));
   };
   const { grown, growing } = emphasisState(params, activePhrase, currentTime);
   const current = layoutWith(grown);
@@ -1126,6 +1175,27 @@ function paintSentenceComposite(targetCtx, { lines, centerX, centerY, computed, 
         targetCtx.translate(-word.centerX, -word.centerY);
       }
 
+      // THIS WORD'S OWN LOOK (V2.9.17): its stretch (about its centre — its
+      // slot was measured stretched), its letter spacing, and its background
+      // box/pill behind the glyphs. All inside the word's own transforms, so
+      // they move, turn and animate with it.
+      const ownLook = word.stretchX || word.letterSpacingPx != null || word.wordBox;
+      const wordSpacingLetters = word.letterSpacingPx ?? letterSpacingPx;
+      // In the stretched space the glyphs span the unstretched width.
+      const glyphWord = word.stretchX ? { ...word, x: word.centerX - word.width / word.stretchX / 2, width: word.width / word.stretchX } : word;
+      if (ownLook) {
+        targetCtx.save();
+        if (word.stretchX) {
+          targetCtx.translate(word.centerX, word.centerY);
+          targetCtx.scale(word.stretchX, 1);
+          targetCtx.translate(-word.centerX, -word.centerY);
+        }
+        if (word.letterSpacingPx != null) applyLetterSpacing(targetCtx, word.letterSpacingPx);
+        if (word.wordBox) {
+          paintWordBox(targetCtx, glyphWord, fontSizePx);
+        }
+      }
+
       // A keyword-driven word carries its own outline/shadow/fontSize (see
       // computeSentenceLines's keywordDriven branch) whenever it opts into
       // the keyword tier's "soft emphasis" (shadowByDefault/outlineByDefault
@@ -1167,11 +1237,11 @@ function paintSentenceComposite(targetCtx, { lines, centerX, centerY, computed, 
       // draws itself on as the word is said — inside the word's own transform,
       // so it moves with it; a highlighter goes behind the text, the rest over.
       const mark = hasKeywordMark(params) && sourceWord?.isKeyword
-        ? { box: { x: word.x, y: word.y, width: word.width, height: word.height }, baselineY: word.baselineY, fontSizePx: word.ownFontSizePx ?? fontSizePx, seed: `mark-${sourceWord.wordIndex}`, progress: keywordMarkProgress(sourceWord, currentTime) }
+        ? { box: { x: glyphWord.x, y: word.y, width: glyphWord.width, height: word.height }, baselineY: word.baselineY, fontSizePx: word.ownFontSizePx ?? fontSizePx, seed: `mark-${sourceWord.wordIndex}`, progress: keywordMarkProgress(sourceWord, currentTime) }
         : null;
       if (mark && keywordMarkIsBehind(params)) drawKeywordMark(targetCtx, params, mark);
-      if (letters?.active) paintLetters(targetCtx, word, letters.letters, textStyle, fontSizePx);
-      else paintText(targetCtx, word.text, word.centerX + (letterSpacingPx * (word.scale || 1)) / 2, word.baselineY, textStyle);
+      if (letters?.active) paintLetters(targetCtx, glyphWord, letters.letters, textStyle, fontSizePx);
+      else paintText(targetCtx, word.text, word.centerX + (wordSpacingLetters * (word.scale || 1)) / 2, word.baselineY, textStyle);
       if (mark && !keywordMarkIsBehind(params)) drawKeywordMark(targetCtx, params, mark);
       // KEYWORD ICONS (V2.8.5): an icon pops in beside the keyword as it is
       // said, in the word's own colour, moving with it.
@@ -1179,7 +1249,7 @@ function paintSentenceComposite(targetCtx, { lines, centerX, centerY, computed, 
       if (iconName) {
         drawKeywordIcon(targetCtx, params, {
           name: iconName,
-          box: { x: word.x, y: word.y, width: word.width, height: word.height },
+          box: { x: glyphWord.x, y: word.y, width: glyphWord.width, height: word.height },
           fontSizePx: word.ownFontSizePx ?? fontSizePx,
           colour: textStyle.color,
           progress: keywordIconProgress(sourceWord, currentTime),
@@ -1187,6 +1257,7 @@ function paintSentenceComposite(targetCtx, { lines, centerX, centerY, computed, 
         });
       }
 
+      if (ownLook) targetCtx.restore();
       if (reflowing) targetCtx.restore();
       if (moving) targetCtx.restore();
       if (override) targetCtx.restore();
@@ -1343,8 +1414,11 @@ function renderResolvedFrame(ctx, { canvasWidth, canvasHeight, activePhrase, cur
  * @returns {{x:number,y:number,width:number,height:number,centerX:number,centerY:number,rotationDeg:number}|null}
  */
 export function measureSentenceFrame(ctx, opts) {
-  const { canvasWidth, canvasHeight, cssPixelWidth, activePhrase, currentTime, cssConfig, params } = opts;
+  const { canvasWidth, canvasHeight, cssPixelWidth, activePhrase, currentTime, cssConfig } = opts;
   if (!activePhrase || !activePhrase.words || !activePhrase.words.length) return null;
+  // Keyframed word looks at this instant, as renderResolvedFrame draws them —
+  // so a word whose size or font is animated is measured (and hit) as drawn.
+  const params = resolveCaptionTransformsAtTime(opts.params, currentTime);
   const geometry = resolveGeometry(cssConfig, params, canvasWidth, canvasHeight, cssPixelWidth);
   const computed = computeSentenceLines(ctx, { activePhrase, currentTime, cssConfig, params, geometry });
   if (!computed) return null;
