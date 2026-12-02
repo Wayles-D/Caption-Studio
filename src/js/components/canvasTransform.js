@@ -97,6 +97,7 @@ import { getList, listsSnapshot, updateListItemsEach, keyframeCardsAtPlayhead } 
 import { useMultiSelectStore, multiRefs } from '../../store/multiSelectStore.js';
 import { makeRef, parseRef, withGroups, isLocked, groupOf, groupRefs, ungroupRefs, toggleLock, deleteRefs } from './objectGroups.js';
 import { keyframeLayerAtPlayhead } from './layerKeyframeTarget.js';
+import { adjustingPicture, hasPictureFill, startPictureAdjust, stopPictureAdjust, beginPictureGesture, wheelPictureZoom, usePictureAdjustStore } from './pictureAdjust.js';
 import { cardAtTime } from '../../../shared/listCards.js';
 import { clampStretch } from '../../../shared/captionGraphics.js';
 
@@ -1948,6 +1949,13 @@ function currentSingleRef() {
   return null;
 }
 
+/** The one caption selected — on the video, else on the timeline — or null (V2.9.18). */
+export function getSelectedCaptionEventId() {
+  const one = currentSingleRef();
+  if (one && parseRef(one).type === 'caption') return parseRef(one).id;
+  return appState.selectedCaptionEventId || null;
+}
+
 /** What is selected, as refs: the several, else the one (canvas first, then the timeline's). */
 export function getSelectedRefs() {
   const many = multiRefs();
@@ -2754,6 +2762,8 @@ function pressGraphic(e, type, hit) {
   boxEl.hidden = false;
   positionBoxElement();
   updateScopeButtons();
+  // Adjusting its picture (V2.9.18): the press moves the picture, not the shape.
+  if (type === 'shape' && adjustingPicture() === hit.id) { beginPictureDrag(e); return; }
   beginGraphicDrag(e, 'move', hitAreaEl);
 }
 
@@ -2763,6 +2773,50 @@ function pressGraphic(e, type, hit) {
  * committed once at the end. Motion is never involved — it is applied on top
  * at draw time — so editing an animated object edits where it RESTS.
  */
+/**
+ * ADJUST PICTURE (V2.9.18, pictureAdjust.js): a press on the selected shape
+ * moves its picture inside it; a second finger pinches the picture's zoom.
+ * One Undo for the whole gesture.
+ */
+let pictureDragActive = false;
+function beginPictureDrag(e) {
+  if (pictureDragActive) return;
+  const id = selectedGraphicId;
+  const box = graphicBoxById(id)?.box;
+  if (!box) return;
+  const s = box.cssPxScale || 1;
+  const gesture = beginPictureGesture(id, { boxW: box.width / s, boxH: box.height / s, rotationDeg: box.rotationDeg || 0 });
+  if (!gesture) return;
+  e.preventDefault();
+  e.stopPropagation();
+  pictureDragActive = true;
+  const origin = { x: e.clientX, y: e.clientY };
+  const points = new Map([[e.pointerId, { x: e.clientX, y: e.clientY }]]);
+  let pinchFrom = null;
+  const spread = () => { const [a, b] = [...points.values()]; return Math.hypot(a.x - b.x, a.y - b.y); };
+  const onDown = (ev) => { points.set(ev.pointerId, { x: ev.clientX, y: ev.clientY }); if (points.size === 2) pinchFrom = spread(); };
+  const onMove = (ev) => {
+    if (!points.has(ev.pointerId)) return;
+    points.set(ev.pointerId, { x: ev.clientX, y: ev.clientY });
+    if (points.size >= 2 && pinchFrom) gesture.zoom(spread() / pinchFrom);
+    else if (points.size === 1 && !pinchFrom) gesture.move(ev.clientX - origin.x, ev.clientY - origin.y);
+  };
+  const onUp = (ev) => {
+    points.delete(ev.pointerId);
+    if (points.size) return;
+    window.removeEventListener('pointerdown', onDown, true);
+    window.removeEventListener('pointermove', onMove, true);
+    window.removeEventListener('pointerup', onUp, true);
+    window.removeEventListener('pointercancel', onUp, true);
+    pictureDragActive = false;
+    gesture.end();
+  };
+  window.addEventListener('pointerdown', onDown, true);
+  window.addEventListener('pointermove', onMove, true);
+  window.addEventListener('pointerup', onUp, true);
+  window.addEventListener('pointercancel', onUp, true);
+}
+
 function beginGraphicDrag(e, kind, captureEl = e.target) {
   const api = graphicApi();
   const layer = api.get(selectedGraphicId);
@@ -3792,7 +3846,25 @@ export function initCanvasTransform() {
   boxEl.addEventListener('dblclick', (e) => {
     if (e.target.closest('.caption-transform-handle') || e.target.closest('.caption-transform-toolbar')) return;
     if (selectedTextElementId) startInlineEdit(selectedTextElementId);
+    // A shape holding a picture: double-click to adjust the picture inside it.
+    else if (selectedGraphicType === 'shape' && hasPictureFill(selectedGraphicId)) startPictureAdjust(selectedGraphicId);
   });
+  // While adjusting, the wheel zooms the picture (not the page).
+  boxEl.addEventListener('wheel', (e) => {
+    if (!(selectedGraphicType === 'shape' && adjustingPicture() === selectedGraphicId)) return;
+    e.preventDefault();
+    const box = graphicBoxById(selectedGraphicId)?.box;
+    if (!box) return;
+    const s = box.cssPxScale || 1;
+    wheelPictureZoom(selectedGraphicId, e.deltaY, { boxW: box.width / s, boxH: box.height / s, rotationDeg: box.rotationDeg || 0 });
+  }, { passive: false });
+  // The box shows the mode; it ends when the selection moves on, or on Esc.
+  usePictureAdjustStore.subscribe(({ shapeId }) => boxEl.classList.toggle('adjusting-picture', !!shapeId));
+  onSelectionChange(() => {
+    const id = adjustingPicture();
+    if (id && !(selectedGraphicType === 'shape' && selectedGraphicId === id)) stopPictureAdjust();
+  });
+  document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && adjustingPicture()) stopPictureAdjust(); });
 
   // The overlay is `position: fixed` (see style.css's doc comment on
   // .caption-transform-overlay) precisely so .phone-frame's overflow:hidden
@@ -4057,6 +4129,8 @@ export function initCanvasTransform() {
       const key = top?.type === 'list' ? listCardKey(top.listId, top.itemId) : null;
       if (key && key !== selectedGraphicId) { pressGraphic(e, 'listcard', { id: key }); return; }
     }
+    // ADJUST PICTURE (V2.9.18): the shape stays put; the press moves its picture.
+    if (selectedGraphicType === 'shape' && adjustingPicture() === selectedGraphicId) { beginPictureDrag(e); return; }
     if (selectedGraphicId) { beginGraphicDrag(e, 'move', hitAreaEl); return; }
     // A selected text element's box sits on top of hitAreaEl, so this is
     // where its own re-drag starts — and where its second click lands, the

@@ -733,15 +733,35 @@ export async function restoreAudio(req, res) {
 
 /**
  * POST /api/upload/image — one picture for the Images lane. Returns the
- * assetId the exporter resolves it by (backend/utils/imageAssets.js). The
- * file is stored as uploaded and never modified: crop, size, corners and the
- * rest are properties of the layer, applied when it is drawn.
+ * assetId the exporter resolves it by (backend/utils/imageAssets.js), its
+ * natural size, whether the stored picture was converted from the file sent
+ * (the client then draws the server's copy — GET /api/upload/image/:assetId),
+ * and a moving picture's frames and timing (backend/utils/imageNormalize.js).
+ * Crop, size, corners and the rest are properties of the layer, applied
+ * when it is drawn.
  */
 export async function uploadImageAsset(req, res) {
   const file = req.file;
-  if (!file) return res.status(400).json({ success: false, message: 'No image file provided or file rejected by validations.' });
-  console.log(`[ImageUpload] Stored "${file.originalname}" as ${file.filename} (${(file.size / 1024).toFixed(0)} KB).`);
-  return res.status(200).json({ success: true, assetId: file.filename, name: file.originalname });
+  if (!file) return res.status(400).json({ success: false, message: 'No picture was received. Choose a picture and try again.' });
+  const { normalizeUploadedImage, ImageReadError } = await import('../utils/imageNormalize.js');
+  try {
+    const stored = await normalizeUploadedImage(file.path);
+    const what = stored.animation ? `moving ${stored.format}, ${stored.animation.frameCount} frames` : stored.converted ? `converted from ${stored.format}` : stored.format;
+    console.log(`[ImageUpload] Stored "${file.originalname}" as ${stored.assetId} (${what}, ${(file.size / 1024).toFixed(0)} KB).`);
+    return res.status(200).json({ success: true, name: file.originalname, ...stored });
+  } catch (err) {
+    if (err instanceof ImageReadError) return res.status(err.status).json({ success: false, message: err.message });
+    console.error('[ImageUpload] Storing the picture failed:', err);
+    return res.status(500).json({ success: false, message: 'The picture could not be added just now. Please try again.' });
+  }
+}
+
+/** GET /api/upload/image/:assetId — a stored picture, for the client to draw when it was converted on upload. */
+export async function serveImageAsset(req, res) {
+  const { resolveImageAssetPath } = await import('../utils/imageAssets.js');
+  const file = resolveImageAssetPath(req.params.assetId);
+  if (!file) return res.status(404).json({ success: false, message: 'That picture is no longer on the server.' });
+  return res.sendFile(file, { maxAge: '1d' });
 }
 
 /** POST /api/upload/restore-image — multipart { assetId, image } → stores it under that exact assetId if missing. */

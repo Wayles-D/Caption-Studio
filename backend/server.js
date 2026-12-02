@@ -1,5 +1,6 @@
 import 'dotenv/config';
 import { MAX_VIDEO_UPLOAD_LABEL } from '../shared/uploadLimits.js';
+import { MAX_IMAGE_UPLOAD_LABEL } from '../shared/imageFormats.js';
 import express from 'express';
 import cors from 'cors';
 import path from 'path';
@@ -127,7 +128,19 @@ app.use((err, req, res, next) => {
   console.error('Unhandled Server Error:', err);
 
   // Handle Multer specific errors
+  // An error whose message was written for the person (e.g. "That file is
+  // not a picture" — multerConfig.js's uploadImage), sent as is.
+  if (err.expose && err.message) {
+    return res.status(err.status || 400).json({ success: false, message: err.message });
+  }
+
   if (err instanceof multer.MulterError) {
+    if (err.code === 'LIMIT_FILE_SIZE' && /\/(restore-)?image\b/.test(req.originalUrl || '')) {
+      return res.status(413).json({
+        success: false,
+        message: `That picture is too big. The most that can be added is ${MAX_IMAGE_UPLOAD_LABEL}.`
+      });
+    }
     if (err.code === 'LIMIT_FILE_SIZE') {
       return res.status(413).json({
         success: false,

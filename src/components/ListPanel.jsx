@@ -37,6 +37,7 @@ import { listAtTime, hasListKeyframes, cardAtTime, hasCardKeyframes } from '../.
 import { LayerOrderControls } from './LayerControls.jsx';
 import { useListSelectionStore } from '../store/listSelectionStore.js';
 import { Icon } from './Icon.jsx';
+import { IMAGE_ACCEPT } from '../../shared/imageFormats.js';
 
 const subscribeWords = (cb) => subscribe('words', cb);
 const getWords = () => appState.words;
@@ -216,7 +217,7 @@ function CardRow({ list, item, index }) {
   const pickPicture = async (file) => {
     if (!file) return;
     setBusy(true); setProblem(null);
-    try { await listApi.setListItemPicture(list.id, item.id, file); } catch { setProblem('That picture could not be added. Try a JPG or PNG.'); }
+    try { await listApi.setListItemPicture(list.id, item.id, file); } catch (err) { setProblem(err?.message || 'That picture could not be added. Try a JPG or PNG.'); }
     setBusy(false);
   };
   return (
@@ -235,7 +236,7 @@ function CardRow({ list, item, index }) {
         {item.at != null && <button type="button" className={CHIP} data-list-unsay={index} onClick={() => listApi.updateListItem(list.id, item.id, { at: null })}>Not said</button>}
       </div>
       <div className="flex flex-wrap items-center gap-1.5">
-        <input ref={fileRef} type="file" accept="image/png,image/jpeg,image/webp" className="hidden" onChange={(e) => { pickPicture(e.target.files?.[0]); e.target.value = ''; }} />
+        <input ref={fileRef} type="file" accept={IMAGE_ACCEPT} className="hidden" onChange={(e) => { pickPicture(e.target.files?.[0]); e.target.value = ''; }} />
         <button type="button" className={CHIP} data-list-picture={index} disabled={busy} onClick={() => fileRef.current?.click()}>{busy ? 'Adding…' : item.imageAssetId ? 'Replace picture' : 'Picture'}</button>
         <Popover open={iconsOpen} onOpenChange={setIconsOpen}>
           <PopoverTrigger asChild>

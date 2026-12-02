@@ -70,7 +70,7 @@ export const STYLE_KEYFRAME_PROPERTIES = ['fontFamily', 'fontWeight', 'textCase'
  * colours here; anything not listed holds, so a value from a newer version
  * is kept and simply held.
  */
-export const LAYER_NUMBER_KEYFRAME_PROPERTIES = ['width', 'height', 'borderWidth', 'cornerRadius', 'shadowBlur', 'shadowOpacity'];
+export const LAYER_NUMBER_KEYFRAME_PROPERTIES = ['width', 'height', 'borderWidth', 'cornerRadius', 'shadowBlur', 'shadowOpacity', 'pictureZoom', 'picturePanX', 'picturePanY', 'pictureRotation'];
 // A sound's or a track's level (shared/audioKeyframes.js).
 export const AUDIO_NUMBER_KEYFRAME_PROPERTIES = ['volume'];
 // An object effect's look (shared/objects/effectKeyframes.js, V2.9.1).

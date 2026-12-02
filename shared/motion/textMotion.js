@@ -175,12 +175,16 @@ export function evaluateTextMotion(styleId, word, index, phrase, time) {
   );
 }
 
-/** Where a style is moving any of a caption's words — what the exporter samples densely. */
-export function textMotionActiveSpans(styleId, phrase) {
+/**
+ * Where a style is moving any of a caption's words — what the exporter samples
+ * densely. `onlyIndex`: one word's alone (a word with motion of its own, V2.9.18).
+ */
+export function textMotionActiveSpans(styleId, phrase, onlyIndex = null) {
   const style = getTextMotionStyle(styleId);
   if (!style || !phrase?.words?.length) return [];
   const spans = [];
   phrase.words.forEach((word, index) => {
+    if (onlyIndex != null && index !== onlyIndex) return;
     if (style.letters) spans.push(...letterSpans(style, word));
     wordPlan(style, word, index, phrase).plan.forEach(({ motion, own }) => {
       const span = motionActiveSpan(motion, resolveMotionWindow(motion, own, phrase));
@@ -328,11 +332,12 @@ export function evaluateTextMotionExtras(exitId, loopId, word, index, phrase, ti
   );
 }
 
-/** Where a caption's exit and loop are moving it — added to what the exporter samples densely. */
-export function textMotionExtrasSpans(exitId, loopId, phrase) {
+/** Where a caption's exit and loop are moving it — added to what the exporter samples densely (`onlyIndex`: one word's). */
+export function textMotionExtrasSpans(exitId, loopId, phrase, onlyIndex = null) {
   if (!phrase?.words?.length) return [];
   const spans = [];
   phrase.words.forEach((word, index) => {
+    if (onlyIndex != null && index !== onlyIndex) return;
     extrasPlan(exitId, loopId, word, index, phrase).forEach(({ motion, window }) => {
       const span = motionActiveSpan(motion, window);
       if (span && span.end > span.start) spans.push(span);

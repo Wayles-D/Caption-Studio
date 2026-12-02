@@ -729,7 +729,7 @@ function buildDom(container, options) {
   addImageBtn.id = 'timeline-add-image-btn';
   addImageBtn.innerHTML = '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="16" rx="2" /><circle cx="9" cy="10" r="2" /><path d="m21 16-5-5-9 9" /></svg><span class="timeline-btn-label">Image</span>';
   addImageBtn.setAttribute('aria-label', 'Add an image at the playhead');
-  addImageBtn.title = 'Add a picture at the playhead (PNG, JPEG or WebP)';
+  addImageBtn.title = 'Add a picture at the playhead (any picture: photos, PNG, GIF, HEIC and more)';
   addImageBtn.addEventListener('click', (e) => {
     e.stopPropagation();
     imageLayers.promptForImageFile();

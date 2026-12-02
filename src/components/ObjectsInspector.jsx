@@ -15,6 +15,7 @@ import * as effects from '../js/components/objectEffects.js';
 import * as segmentation from '../js/components/objectSegmentation.js';
 import { DETECTION_MODELS, DEFAULT_MODEL_ID } from '../../shared/objects/detections.js';
 import { OBJECT_EFFECT_TYPES, OBJECT_EFFECT_LABELS } from '../../shared/objects/effects.js';
+import { IMAGE_ACCEPT } from '../../shared/imageFormats.js';
 import { BACKGROUND_MODES, BACKGROUND_MODE_LABELS, MAX_EXPAND, MAX_FEATHER } from '../../shared/objects/subject.js';
 import * as imageLayers from '../js/components/imageLayers.js';
 import { SELECT, Slider as SharedSlider, Toggle, ColorRow, TimeField } from './LayerInspectorControls.jsx';
@@ -75,7 +76,7 @@ function BackgroundEditor({ effect, colour }) {
         <div className="flex flex-col gap-2" id="object-background-image">
           <label className={`${BTN} flex items-center justify-center`}>
             {busy ? 'Adding…' : a.imageAssetId ? 'Change image' : 'Choose image'}
-            <input type="file" accept="image/*" className="hidden" id="object-background-file" onChange={(e) => { pick(e.target.files?.[0]); e.target.value = ''; }} />
+            <input type="file" accept={IMAGE_ACCEPT} className="hidden" id="object-background-file" onChange={(e) => { pick(e.target.files?.[0]); e.target.value = ''; }} />
           </label>
           {error && <span className="text-[12px] text-[var(--text-primary)]">{error}</span>}
           {!a.imageAssetId && !error && <p className={HINT}>No image yet — the video is left as it is until you choose one.</p>}

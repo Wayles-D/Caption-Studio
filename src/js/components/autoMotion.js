@@ -18,7 +18,8 @@
  * placed are never touched.
  */
 import { appState, updateState } from '../state.js';
-import { captionOverrideKey } from '../../../shared/captionTransform.js';
+import { captionOverrideKey, getWordTransformKey } from '../../../shared/captionTransform.js';
+import { WORD_MOTION_FIELDS } from '../../../shared/motion/wordMotion.js';
 import { planAutoMotion, AUTO_MOTION_FIELDS } from '../../../shared/motion/autoMotion.js';
 import { planMotionSounds, MOTION_SOUND_LEVEL } from '../../../shared/motion/motionSounds.js';
 import { createSoundEvent } from '../../../shared/audioTimeline.js';
@@ -146,6 +147,29 @@ export function setCaptionMotion(eventId, field, value) {
   const map = { ...(appState.captionTransforms || {}) };
   map[key] = { ...(map[key] || {}), [field]: value };
   updateState({ captionTransforms: map });
+}
+
+/**
+ * ONE WORD'S OWN MOTION (V2.9.18, shared/motion/wordMotion.js): `value` is a
+ * style id, 'none' (this word does not move or wear a mark), or null (it
+ * follows its caption again). One Undo.
+ */
+export function setWordMotion(wordIndex, field, value) {
+  if (wordIndex == null || !WORD_MOTION_FIELDS.includes(field)) return;
+  const key = getWordTransformKey(wordIndex);
+  const map = { ...(appState.captionTransforms || {}) };
+  const entry = { ...(map[key] || {}) };
+  if (value == null) delete entry[field];
+  else entry[field] = value;
+  if (Object.keys(entry).length) map[key] = entry;
+  else delete map[key];
+  updateState({ captionTransforms: map });
+}
+
+/** A word's own motion choices: each field's value, or null where it follows its caption. */
+export function wordMotion(wordIndex) {
+  const own = (wordIndex != null && appState.captionTransforms?.[getWordTransformKey(wordIndex)]) || {};
+  return Object.fromEntries(WORD_MOTION_FIELDS.map((f) => [f, own[f] ?? null]));
 }
 
 /** What caption `eventId` uses for each motion field: its own choice, else the project-wide one. */

@@ -408,6 +408,7 @@ export function getStyleParams() {
     scaleOverflow: appState.scaleOverflow,
     // Lines within the caption block: left / center / right / justify.
     textAlign: appState.textAlign,
+    captionTransform3d: appState.captionTransform3d,
     captionLayout: appState.captionLayout,
     emphasisSize: appState.emphasisSize,
     emphasisGrow: appState.emphasisGrow,

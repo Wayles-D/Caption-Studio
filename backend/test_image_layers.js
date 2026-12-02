@@ -19,8 +19,11 @@ import ffmpegPath from 'ffmpeg-static';
 import { createCanvas, loadImage } from '@napi-rs/canvas';
 import {
   normalizeImageLayer, normalizeImageLayerList, createImageLayer, isImageLayerActive,
-  resolveImageGeometry, drawImageLayer, textLayerStack, imageLayerMotionSpans
+  resolveImageGeometry, drawImageLayer, textLayerStack, imageLayerMotionSpans,
+  imageFrameAt, imageLayerFrameTimes, imageLayerSourceId
 } from '../shared/imageLayer.js';
+import sharp from 'sharp';
+import { normalizeUploadedImage } from './utils/imageNormalize.js';
 import { buildFullTimelineSegments } from './utils/graphicsFrameGenerator.js';
 import { compositeGraphicsCaptionTrack } from './utils/graphicsCompositor.js';
 import { getASSStyleFromConfig } from '../shared/captionConfig.js';
@@ -216,6 +219,89 @@ console.log('\n[Test 3] Stacking against the captions: under them, or above all 
   assert.ok(over < 20, 'above all text: the picture covers the caption');
 }
 console.log('✓ Under the captions, the caption shows; above all text, the picture covers it');
+
+// ---------------------------------------------------------------------------
+console.log('\n[Test 4] A moving picture (GIF): stored as a sprite sheet, and the export plays its frames when the preview does');
+{
+  // A 3-frame GIF — red, green, blue, 400ms each — through the upload's own normaliser.
+  const RED = [230, 30, 30];
+  const GREEN = [30, 200, 60];
+  const BLUE = [30, 60, 230];
+  const solid = (rgb) => {
+    const buf = Buffer.alloc(160 * 120 * 4);
+    for (let i = 0; i < 160 * 120; i++) buf.set([...rgb, 255], i * 4);
+    return sharp(buf, { raw: { width: 160, height: 120, channels: 4 } }).png().toBuffer();
+  };
+  const gifDir = path.join(work, 'gif');
+  fs.mkdirSync(gifDir, { recursive: true });
+  const upload = path.join(gifDir, 'moving.gif');
+  await sharp(await Promise.all([RED, GREEN, BLUE].map(solid)), { join: { animated: true } }).gif({ delay: [400, 400, 400], loop: 0 }).toFile(upload);
+  const stored = await normalizeUploadedImage(upload);
+  assert.strictEqual(stored.assetId, 'moving.png', 'the first frame is the picture');
+  assert.ok(stored.converted, 'the client must draw the server copy');
+  assert.deepStrictEqual([stored.width, stored.height], [160, 120]);
+  assert.ok(stored.animation, 'it is recognised as moving');
+  assert.deepStrictEqual([stored.animation.assetId, stored.animation.frameCount, stored.animation.delays], ['moving-frames.png', 3, [400, 400, 400]]);
+  assert.ok(!fs.existsSync(upload), 'the original upload is replaced by the stored pictures');
+
+  // The model: which frame, and when it changes — loop, once, still, and a split's later half.
+  const base = { assetId: stored.assetId, animation: stored.animation, naturalWidth: 160, naturalHeight: 120, start: 0.5, end: 2.9, transform: { x: 50, y: 50, width: 100, scale: 1, rotation: 0, opacity: 100 } };
+  const loop = normalizeImageLayer(base);
+  const once = normalizeImageLayer({ ...base, playback: 'once' });
+  const still = normalizeImageLayer({ ...base, playback: 'still' });
+  assert.strictEqual(loop.playback, 'loop', 'a moving picture loops unless told otherwise');
+  assert.strictEqual(normalizeImageLayer({ ...base, animation: undefined }).playback, undefined, 'a still has no playback');
+  assert.deepStrictEqual([0.4, 0.5, 0.89, 0.9, 1.3, 1.7, 2.1].map((t) => imageFrameAt(loop, t)), [0, 0, 0, 1, 2, 0, 1], 'loop: round and round from its own start');
+  assert.deepStrictEqual([0.5, 0.9, 1.3, 1.7, 2.8].map((t) => imageFrameAt(once, t)), [0, 1, 2, 2, 2], 'once: holds the last frame');
+  assert.deepStrictEqual([0.5, 0.9, 1.3].map((t) => imageFrameAt(still, t)), [0, 0, 0], 'still: the first frame');
+  assert.deepStrictEqual(imageLayerFrameTimes(loop).map((t) => +t.toFixed(3)), [0.9, 1.3, 1.7, 2.1, 2.5], 'loop: a cut at every frame change on screen');
+  assert.deepStrictEqual(imageLayerFrameTimes(once).map((t) => +t.toFixed(3)), [0.9, 1.3], 'once: only its one play');
+  assert.deepStrictEqual(imageLayerFrameTimes(still), [], 'still: nothing to cut');
+  const laterHalf = normalizeImageLayer({ ...base, start: 1.1, timeOrigin: 0.5 });
+  assert.strictEqual(imageFrameAt(laterHalf, 1.1), 1, 'a split carries on, it does not restart');
+  assert.strictEqual(imageLayerSourceId(loop), 'moving-frames.png');
+  assert.strictEqual(imageLayerSourceId(still), 'moving.png');
+
+  // A real render: the exported video shows red, green, blue, red... at the
+  // preview's own moments — and matches the shared draw frame for frame.
+  const gifSources = new Map([
+    [stored.assetId, await loadImage(path.join(gifDir, stored.assetId))],
+    [stored.animation.assetId, await loadImage(path.join(gifDir, stored.animation.assetId))]
+  ]);
+  const render = async (layer, name) => {
+    const dir = path.join(work, `anim-${name}`);
+    fs.mkdirSync(dir, { recursive: true });
+    const p = { preset: 'caps-white', fontFamily: 'Poppins', fontSize: '20', position: 'bottom', captionMode: 'sentence', animationMode: 'karaoke', imageLayers: [{ ...layer, layer: 'over-text' }] };
+    const b = await buildFullTimelineSegments([], p, W, H, DURATION, dir, { frameRate: '30', imageSources: gifSources });
+    const o = path.join(work, `anim-${name}.mp4`);
+    await compositeGraphicsCaptionTrack(src, b.captions, o, { duration: DURATION, canvasWidth: W, canvasHeight: H, frameRate: '30', textBlendMode: getASSStyleFromConfig(p).textBlendMode, imageUnderSegments: b.imagesUnder, manualCaptionSegments: b.manualCaptions, textElementSegments: b.text });
+    return async (k) => {
+      const raw = path.join(work, `anim-${name}-${k}.rgb`);
+      await run(['-y', '-ss', String(Math.max(0, k / FPS - 0.004)), '-i', o, '-frames:v', '1', '-f', 'rawvideo', '-pix_fmt', 'rgb24', raw]);
+      return px(fs.readFileSync(raw), W / 2, H / 2);
+    };
+  };
+  const shared = (layer, t) => {
+    const c = createCanvas(W, H);
+    drawImageLayer(c.getContext('2d'), layer, gifSources.get(imageLayerSourceId(layer)), { canvasWidth: W, canvasHeight: H, time: t, createOffscreenCanvas: (w, h) => createCanvas(w, h) });
+    const d = c.getContext('2d').getImageData(W / 2, H / 2, 1, 1).data;
+    return [d[0], d[1], d[2]];
+  };
+  const loopAt = await render(loop, 'loop');
+  const seen = [];
+  for (const [k, want] of [[18, RED], [26, RED], [28, GREEN], [38, GREEN], [40, BLUE], [50, BLUE], [52, RED], [64, GREEN], [76, BLUE]]) {
+    const got = await loopAt(k);
+    assert.ok(near(got, want), `loop, frame ${k} (${(k / FPS).toFixed(3)}s): shows ${want} (got ${got})`);
+    assert.ok(near(got, shared(loop, k / FPS)), `loop, frame ${k}: the file matches the shared draw`);
+    seen.push(got);
+  }
+  const onceAt = await render(once, 'once');
+  assert.ok(near(await onceAt(52), BLUE) && near(await onceAt(80), BLUE), 'once: the file holds the last frame');
+  const stillAt = await render(still, 'still');
+  for (const k of [18, 30, 45, 60, 80]) assert.ok(near(await stillAt(k), RED), `still, frame ${k}: the first frame, not moving`);
+  console.log(`  centre colours over time (loop): ${seen.map((c) => c.join(',')).join(' | ')}`);
+}
+console.log('✓ A GIF is stored as frames and timing; the export plays, plays once, or holds still exactly as the preview does');
 
 fs.rmSync(work, { recursive: true, force: true });
 console.log('\n--- All image layer checks passed ---');

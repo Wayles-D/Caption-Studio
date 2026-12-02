@@ -15,13 +15,44 @@ import { ObjectMotionGallery } from './ObjectMotionGallery.jsx';
 import { LayerOrderControls } from './LayerControls.jsx';
 import { Transform3DCard } from './Transform3DCard.jsx';
 import { normalizeTransform3d } from '../../shared/transform3d.js';
-import { CARD, SECTION_TITLE, HINT, PRIMARY_BTN, SECONDARY_BTN, ROW_BASE, titleCase, round, Slider as SharedSlider, Toggle, ColorRow, TimeField } from './LayerInspectorControls.jsx';
+import { CARD, SECTION_TITLE, HINT, PRIMARY_BTN, SECONDARY_BTN, ROW_BASE, TOGGLE_BTN_BASE, TOGGLE_BTN_ON, TOGGLE_BTN_OFF, titleCase, round, Slider as SharedSlider, Toggle, ColorRow, TimeField } from './LayerInspectorControls.jsx';
 import { usePlayheadTime } from '../lib/usePlayheadTime.js';
 import { layerAtTime, hasLayerKeyframes } from '../../shared/layerKeyframes.js';
 
 // One undo step per slider drag, through this panel's own object.
 const IMAGE_API = { get: imageLayers.getImageLayer, update: imageLayers.updateImageLayer };
 const Slider = (props) => <SharedSlider api={IMAGE_API} {...props} />;
+
+// A moving picture's playback choices (shared/imageLayer.js's IMAGE_PLAYBACK_MODES), in order.
+const PLAYBACK_CHOICES = [['loop', 'Loop'], ['once', 'Play once'], ['still', 'Still']];
+const PLAYBACK_HINTS = {
+  loop: 'It plays over and over while it is on screen.',
+  once: 'It plays one time, then stays on its last frame.',
+  still: 'It stays on its first frame and does not move.'
+};
+
+/** How a moving picture (GIF, WebP, APNG) plays — only shown for one. */
+function PlaybackCard({ layer }) {
+  const current = layer.playback || 'loop';
+  return (
+    <div className={CARD} id="img-playback">
+      <div className="flex items-center justify-between gap-2">
+        <span className={SECTION_TITLE}>Moving picture</span>
+        <span className="text-[12px] text-[var(--text-muted)]">{layer.animation.frameCount} frames</span>
+      </div>
+      <div className="flex gap-2" role="radiogroup" aria-label="Playback">
+        {PLAYBACK_CHOICES.map(([value, label]) => (
+          <button
+            key={value} type="button" role="radio" aria-checked={current === value} id={`img-playback-${value}`}
+            className={`${TOGGLE_BTN_BASE} ${current === value ? TOGGLE_BTN_ON : TOGGLE_BTN_OFF}`}
+            onClick={() => imageLayers.setImageLayerPlayback(layer.id, value)}
+          >{label}</button>
+        ))}
+      </div>
+      <p className={HINT}>{PLAYBACK_HINTS[current]}</p>
+    </div>
+  );
+}
 
 /**
  * Keyframed (V2.9.0): the panel shows it as it is AT THE PLAYHEAD, and
@@ -61,6 +92,8 @@ function ImageEditor({ layer }) {
           <button type="button" id="img-delete" className={`${SECONDARY_BTN} flex-1`} onClick={() => imageLayers.removeImageLayer(id)}>Delete</button>
         </div>
       </div>
+
+      {layer.animation && <PlaybackCard layer={layer} />}
 
       {/* Its place in the ONE layer stack — above or below captions, text,
           other pictures and shapes alike (shared/visualLayers.js). */}
@@ -139,7 +172,7 @@ export function ImageInspector() {
           <span className={SECTION_TITLE}>Images</span>
           <span className="text-[12px] font-semibold text-[var(--accent-color)]">{layers.length}</span>
         </div>
-        <p className={HINT}>Pictures placed over the video for a stretch of the timeline. PNG, JPEG or WebP.</p>
+        <p className={HINT}>Pictures placed over the video for a stretch of the timeline. Any picture works, including iPhone photos, and moving GIFs play.</p>
         <button type="button" id="img-add" className={PRIMARY_BTN} onClick={() => imageLayers.promptForImageFile()}>+ Image at playhead</button>
         {layers.length > 0 && (
           <div className="flex flex-col gap-1.5" id="img-list">

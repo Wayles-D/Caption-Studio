@@ -128,7 +128,16 @@ export function normalizeShapeLayer(raw) {
         // A picture (an image asset, as image layers use) or an icon
         // (shared/motion/keywordIcons.js) — absent on a plain colour fill.
         ...(fillKind === 'image' && typeof fill.assetId === 'string' && fill.assetId
-          ? { kind: 'image', assetId: fill.assetId, naturalWidth: Math.max(1, finite(fill.naturalWidth, 1)), naturalHeight: Math.max(1, finite(fill.naturalHeight, 1)) }
+          ? {
+            kind: 'image', assetId: fill.assetId, naturalWidth: Math.max(1, finite(fill.naturalWidth, 1)), naturalHeight: Math.max(1, finite(fill.naturalHeight, 1)),
+            // Where the picture sits in the shape (V2.9.18): filling it (cut to
+            // the shape) or fitting whole inside it, zoomed, moved and turned.
+            fit: fill.fit === 'fit' ? 'fit' : 'fill',
+            zoom: clamp(finite(fill.zoom, 1), PICTURE_ZOOM_MIN, PICTURE_ZOOM_MAX),
+            panX: clamp(finite(fill.panX, 0), -PICTURE_PAN_MAX, PICTURE_PAN_MAX),
+            panY: clamp(finite(fill.panY, 0), -PICTURE_PAN_MAX, PICTURE_PAN_MAX),
+            rotation: clamp(finite(fill.rotation, 0), -180, 180)
+          }
           : fillKind === 'icon' && isKeywordIcon(fill.icon)
             ? { kind: 'icon', icon: fill.icon, iconColor: color(fill.iconColor, '#111114') }
             : {})
@@ -361,11 +370,27 @@ function hexToRgba(hex, alpha) {
  *
  * @returns {object} The shape's resting geometry (see resolveShapeGeometry).
  */
-/** Draws a picture into the box [0, w] × [0, h], cover-fitted (cropped, never stretched). */
-function drawCover(o, picture, nw, nh, w, h) {
-  const scale = Math.max(w / nw, h / nh);
+// A picture inside a shape (V2.9.18): how far it can zoom in, and move (as a
+// share of the shape's own width/height, in % either way from the centre).
+export const PICTURE_ZOOM_MIN = 1;
+export const PICTURE_ZOOM_MAX = 5;
+export const PICTURE_PAN_MAX = 100;
+
+/**
+ * Draws a shape's picture into the box [0, w] × [0, h] (already clipped to the
+ * shape): filling it (cropped, never stretched) or fitting whole inside it,
+ * then zoomed, moved and turned about the shape's centre as set.
+ */
+function drawPictureFill(o, picture, fill, w, h) {
+  const nw = fill.naturalWidth; const nh = fill.naturalHeight;
+  const base = fill.fit === 'fit' ? Math.min(w / nw, h / nh) : Math.max(w / nw, h / nh);
+  const scale = base * (fill.zoom || 1);
   const dw = nw * scale; const dh = nh * scale;
-  o.drawImage(picture, (w - dw) / 2, (h - dh) / 2, dw, dh);
+  o.save();
+  o.translate(w / 2 + ((fill.panX || 0) / 100) * w, h / 2 + ((fill.panY || 0) / 100) * h);
+  if (fill.rotation) o.rotate((fill.rotation * Math.PI) / 180);
+  o.drawImage(picture, -dw / 2, -dh / 2, dw, dh);
+  o.restore();
 }
 
 /** An icon centred in the box, stroked like Lucide's, in `colour`. */
@@ -422,11 +447,12 @@ export function drawShapeLayer(ctx, keyframedShape, { canvasWidth, canvasHeight,
     const { fill } = appearance;
     // A picture fill whose picture is not decoded yet shows the colour meanwhile.
     const picture = fill.kind === 'image' && getPicture ? getPicture(fill.assetId) : null;
-    if (picture) drawCover(o, picture, fill.naturalWidth, fill.naturalHeight, g.width, g.height);
-    else {
+    // Fit leaves the shape's colour around the picture; Fill covers it.
+    if (!picture || fill.fit === 'fit') {
       o.fillStyle = fill.color;
       o.fillRect(0, 0, g.width, g.height);
     }
+    if (picture) drawPictureFill(o, picture, fill, g.width, g.height);
     if (fill.kind === 'icon') drawIconFill(o, fill.icon, g.width, g.height, fill.iconColor);
   }
   // Inside the edge: a stroke centred on the clipped outline, outer half clipped away.

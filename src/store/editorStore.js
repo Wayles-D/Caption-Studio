@@ -73,6 +73,9 @@ export const STYLE_DEFAULTS = {
   // How a caption's lines sit within its block (Position tool → Alignment):
   // 'center' (default), 'left', 'right' or 'justify' — shared/captionGraphics.js.
   textAlign: "center",
+  // Every caption in 3D (V2.9.18, shared/transform3d.js): null = flat. One
+  // caption can have its own (its captionTransforms entry's transform3d).
+  captionTransform3d: null,
   // Emphasis layout (V2.6.8, shared/emphasisLayout.js): 'flow' (words in
   // lines) or 'emphasis' (each keyword on its own bigger line); its size, and
   // whether a keyword grows onto its line as it is said.
