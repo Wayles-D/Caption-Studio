@@ -60,6 +60,7 @@ import { normalizeTrack } from '../../shared/objects/tracking.js';
 import { videoToComposition } from '../../shared/objects/coordinates.js';
 import { resolveVideoTransformAtTime } from '../../shared/videoTransform.js';
 import { remapSourceTrack, timelineToSource } from '../../shared/timelineMap.js';
+import { reportProgress, ExportCancelled } from './exportProgress.js';
 
 /**
  * An edited video (V2.5.0): what a layer placed on the TIMELINE needs from
@@ -1058,6 +1059,22 @@ async function buildFullTimelineSegmentsOnGrid(phrases, params, canvasWidth, can
   // blend builds it twice over the SAME layout — normal words (plain) and
   // keywords (blended, a layer of its own) — each into its own folder so the
   // slice file names cannot collide.
+  // PROGRESS (V2.9.16, exportProgress.js): the parts of the video to draw —
+  // each caption (twice when keywords blend on their own layer), each run of
+  // layers, the effects — counted before any is drawn, then one by one.
+  const layerStackForCount = resolveLayerStack({
+    layerOrder: Array.isArray(params.layerOrder) ? params.layerOrder : safeJsonList(params.layerOrder),
+    textElements: normalizeTextElementList(params.textElements),
+    imageLayers: normalizeImageLayerList(params.imageLayers),
+    shapeLayers: normalizeShapeLayerList(params.shapeLayers),
+    lists: normalizeListList(Array.isArray(params.lists) ? params.lists : safeJsonList(params.lists))
+  });
+  const partsTotal = phrases.length * (cssConfig.keywordOnlyBlend ? 2 : 1)
+    + layerRuns(layerStackForCount).filter((r) => r.kind !== 'captions').length + 1;
+  let partsDone = 0;
+  const partDone = () => { partsDone += 1; reportProgress({ stage: 'frames', done: Math.min(partsDone, partsTotal), total: partsTotal, unit: 'parts' }); };
+  reportProgress({ stage: 'frames', done: 0, total: partsTotal, unit: 'parts' });
+
   const buildCaptionTrack = async (trackParams, dir, blank) => {
     const track = [];
     const gap = (start, end) => { if (end - start >= 0.001) track.push({ start, end, file: blank }); };
@@ -1070,6 +1087,7 @@ async function buildFullTimelineSegmentsOnGrid(phrases, params, canvasWidth, can
       // generatePhraseCaptionFrames's doc comment for the full rationale.
       track.push(...await generatePhraseFrames(phrase, trackParams, canvasWidth, canvasHeight, dir));
       at = phrase.end;
+      partDone();
     }
     // An edited video (V2.5.0): the captions are drawn in SOURCE time, over
     // the original's whole length — their words, timings and keyframes all
@@ -1136,6 +1154,7 @@ async function buildFullTimelineSegmentsOnGrid(phrases, params, canvasWidth, can
       ? await buildSubjectMatteSegments(run.entries[0], params, occlusionReaders, occlusionTracks, canvasWidth, canvasHeight, videoDuration, outDir, blankFile, videoBox, edit)
       : await buildRunSegments(run.entries, params, canvasWidth, canvasHeight, videoDuration, outDir, blankFile, { imageSources, filePrefix: `run${run.index}` });
     if (segments.length) runs.push({ kind: run.kind, beneathCaptions: run.beneathCaptions, segments });
+    partDone();
   }
   // The V1.3 names, for the default stack's shape (one stream beneath the
   // captions, one blended manual-caption stream, one plain stream above):
@@ -1149,8 +1168,10 @@ async function buildFullTimelineSegmentsOnGrid(phrases, params, canvasWidth, can
     objectEffects = await buildObjectEffectSegments(params, canvasWidth, canvasHeight, videoDuration, outDir, blankFile, videoBox, imageSources, edit);
   } catch (err) {
     // An effect that cannot be drawn costs the effects, never the export.
+    if (err instanceof ExportCancelled) throw err;
     console.error(`[GraphicsExport] Object effects skipped: ${err.message}`, err.stack);
   }
+  partDone();
 
   return {
     captions: segments,

@@ -35,10 +35,11 @@ import { compositeGraphicsCaptionTrack, exportEncoderInUse, frameRateValue } fro
 import { buildAudioMixGraph } from './audioMixFilter.js';
 import { sourcePiecesForRange } from '../../shared/timelineMap.js';
 import { audioJoinStages } from './editedSource.js';
+import { trackFfmpeg, currentProgressJob, reportProgress, ExportCancelled, withoutProgress, localProgress, runInProgress } from './exportProgress.js';
 
 const CHUNK_SECONDS = 10;
 
-/** baseName → { dir, want, doneKey, draining, passKey, chunks: Map<index, {hash, file}>, plan, proc, failed } */
+/** baseName → { dir, want, doneKey, draining, passKey, chunks: Map<index, {hash, file}>, plan, proc, failed, drawing } */
 const jobs = new Map();
 
 const sha1 = (data) => crypto.createHash('sha1').update(data).digest('hex');
@@ -121,7 +122,9 @@ export function requestPrerender(baseName, { videoPath, words, styles, exportSiz
 /** Runs passes until the cache matches the newest project wanted. */
 function drain(job) {
   if (job.draining) return job.draining;
-  job.draining = (async () => {
+  // Outside any export's progress context: an export may be what starts this
+  // loop, but the loop renders for every later edit too (exportProgress.js).
+  job.draining = withoutProgress(() => (async () => {
     // Not one synchronous step: with nothing to do, the finally below would
     // otherwise clear job.draining BEFORE this promise is stored in it.
     await null;
@@ -145,7 +148,7 @@ function drain(job) {
       job.passKey = null;
       job.draining = null;
     }
-  })();
+  })());
   return job.draining;
 }
 
@@ -279,10 +282,12 @@ async function runPass(job, want) {
   fs.mkdirSync(job.dir, { recursive: true });
   const framesDir = path.join(job.dir, `frames-${Date.now()}`);
   try {
-    const prepared = await prepareGraphicsRender(want.videoPath, want.words, want.styles, framesDir, {
+    // The drawing's own count, for an export waiting on this pass (renderFromChunks).
+    job.drawing = { key: want.key, progress: localProgress() };
+    const prepared = await runInProgress(job.drawing.progress, () => prepareGraphicsRender(want.videoPath, want.words, want.styles, framesDir, {
       exportSize: want.exportSize,
       hdSourcePath: path.join(job.dir, 'source-1080p.mp4')
-    });
+    })).finally(() => { job.drawing = null; });
     if (!prepared) throw new Error('The graphics renderer cannot take this project; the export renders it in one pass.');
     if (cancelled()) throw new Error('cancelled');
     const { source, segments, compositeOpts } = prepared;
@@ -345,19 +350,43 @@ export async function renderFromChunks(baseName, { videoPath, words, styles, exp
   if (job.proc) {
     try { os.setPriority(job.proc.pid, os.constants.priority.PRIORITY_NORMAL); } catch { /* stays low */ }
   }
-  await drain(job);
+  // Progress (V2.9.16): the pieces finished, out of all of them, while the
+  // background renderer completes them.
+  const progressJob = currentProgressJob();
+  const watch = progressJob ? setInterval(() => {
+    if (progressJob.cancelled) return;
+    // Still drawing this project's frames: the parts drawn, as they are.
+    if (job.drawing?.key === key) {
+      const d = job.drawing.progress.state;
+      if (d.stage === 'frames' && d.total) {
+        try { reportProgress({ stage: 'frames', done: d.done, total: d.total, unit: 'parts', frames: d.frames }, progressJob); } catch { /* cancelled */ }
+      }
+      return;
+    }
+    const total = job.plan?.chunks?.length || 0;
+    if (!total) return;
+    const done = job.plan.chunks.filter((c) => job.chunks.get(c.index)?.hash === c.hash).length;
+    try { reportProgress({ stage: 'chunks', done, total, unit: 'pieces' }, progressJob); } catch { /* cancelled */ }
+  }, 250) : null;
+  try {
+    // A cancel stops the wait at once; the background pass carries on for the cache.
+    await (progressJob ? Promise.race([drain(job), progressJob.whenCancelled]) : drain(job));
+  } finally {
+    if (watch) clearInterval(watch);
+  }
+  if (progressJob?.cancelled) throw new ExportCancelled();
   if (job.doneKey !== key) return false; // failed, or a newer project arrived meanwhile
   const plan = job.plan;
   const files = plan.chunks.map((c) => job.chunks.get(c.index));
   if (!files.every((f, i) => f && f.hash === plan.chunks[i].hash && fs.existsSync(f.file))) return false;
   const joinStart = Date.now();
-  await joinChunks(files.map((f) => f.file), videoPath, plan, outputPath);
+  await joinChunks(files.map((f) => f.file), videoPath, plan, outputPath, progressJob);
   console.log(`[RenderCache] Joined ${files.length} chunks and mixed the sound in ${Date.now() - joinStart}ms`);
   return true;
 }
 
 /** The chunks end to end (no re-encode), with the sound of the whole mixed once. */
-function joinChunks(files, videoPath, plan, outputPath) {
+function joinChunks(files, videoPath, plan, outputPath, progressJob = null) {
   return new Promise((resolve, reject) => {
     const listPath = path.join(os.tmpdir(), `bhynd-chunks-${Date.now()}-${Math.random().toString(36).slice(2)}.txt`);
     fs.writeFileSync(listPath, files.map((f) => `file '${f.replace(/\\/g, '/').replace(/'/g, `'\\''`)}'`).join('\n'), 'utf8');
@@ -388,6 +417,7 @@ function joinChunks(files, videoPath, plan, outputPath) {
       outputPath
     ];
     const proc = spawn(ffmpegPath, args);
+    trackFfmpeg(proc, plan.duration, 'join', progressJob);
     const tail = [];
     proc.stderr.on('data', (d) => { tail.push(d.toString()); if (tail.length > 30) tail.shift(); });
     proc.on('error', reject);

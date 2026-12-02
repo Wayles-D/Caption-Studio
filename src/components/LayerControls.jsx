@@ -23,6 +23,7 @@ const EDGE_API = {
   update: (id, patch, opts) => occlusion.updateOcclusion(id, patch, opts)
 };
 import { useFollowStore } from '../store/followStore.js';
+import { Icon } from './Icon.jsx';
 
 const CARD = 'bg-[var(--bg-card)] border border-[var(--border-color)] rounded-[var(--radius-md)] p-4 flex flex-col gap-3';
 const SECTION_TITLE = 'text-[13px] font-semibold tracking-[-0.01em] text-[var(--text-primary)]';
@@ -30,7 +31,7 @@ const HINT = 'text-[12px] text-[var(--text-muted)] m-0';
 const SECONDARY_BTN = `h-9 bg-transparent border border-[var(--border-color)] text-[var(--text-secondary)] font-bold text-xs
   rounded-[var(--radius-sm)] cursor-pointer transition-colors duration-150 hover:border-[var(--accent-color)] hover:text-[var(--accent-color)]
   disabled:opacity-40 disabled:cursor-default`;
-const ICON_BTN = `h-7 w-7 bg-transparent border border-[var(--border-color)] text-[var(--text-secondary)] text-xs rounded-[var(--radius-sm)]
+const ICON_BTN = `h-7 w-7 inline-flex items-center justify-center bg-transparent border border-[var(--border-color)] text-[var(--text-secondary)] text-xs rounded-[var(--radius-sm)]
   cursor-pointer hover:border-[var(--accent-color)] hover:text-[var(--accent-color)] disabled:opacity-30 disabled:cursor-default`;
 
 function useStackRerender() {
@@ -245,9 +246,9 @@ export function LayersPanel() {
                   <span className="text-[11px] font-bold text-[var(--text-muted)] w-8 shrink-0">{badge}</span>
                   <span className="text-[12px] text-[var(--text-primary)] truncate">{label}</span>
                 </button>
-                <button type="button" className={ICON_BTN} data-layer-up={entry.id} disabled={index === top} title="Bring forward" onClick={() => layerStack.moveLayer(entry.id, 'forward')}>↑</button>
-                <button type="button" className={ICON_BTN} data-layer-down={entry.id} disabled={index === 0} title="Send backward" onClick={() => layerStack.moveLayer(entry.id, 'backward')}>↓</button>
-                <button type="button" className={ICON_BTN} data-layer-delete={entry.id} disabled={entry.type === 'captions'} title={entry.type === 'captions' ? 'The transcript’s captions cannot be deleted here' : 'Delete'} onClick={() => layerStack.removeLayerEntry(entry)}>✕</button>
+                <button type="button" className={ICON_BTN} data-layer-up={entry.id} disabled={index === top} title="Bring forward" aria-label="Bring forward" onClick={() => layerStack.moveLayer(entry.id, 'forward')}><Icon name="arrow-up" size={14} /></button>
+                <button type="button" className={ICON_BTN} data-layer-down={entry.id} disabled={index === 0} title="Send backward" aria-label="Send backward" onClick={() => layerStack.moveLayer(entry.id, 'backward')}><Icon name="arrow-down" size={14} /></button>
+                <button type="button" className={ICON_BTN} data-layer-delete={entry.id} disabled={entry.type === 'captions'} title={entry.type === 'captions' ? 'The transcript’s captions cannot be deleted here' : 'Delete'} aria-label="Delete" onClick={() => layerStack.removeLayerEntry(entry)}><Icon name="close" size={14} /></button>
               </li>
             );
           })}

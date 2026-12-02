@@ -22,6 +22,7 @@ import { listSoundSections } from '../../shared/soundRegistry.js';
 import { previewSound } from '../js/components/audioEngine.js';
 import * as audioTimeline from '../js/components/audioTimeline.js';
 import * as textElements from '../js/components/textElements.js';
+import { Icon } from './Icon.jsx';
 
 const CARD = 'bg-[var(--bg-card)] border border-[var(--border-color)] rounded-[var(--radius-md)]';
 const SECTION_LABEL = 'text-[12px] font-bold uppercase tracking-[0.08em] text-[var(--text-secondary)] px-1 pt-5 pb-0.5 border-b border-[var(--border-color)]';
@@ -146,7 +147,7 @@ export function SoundLibraryPanel({ onClose, replaceTargetId = null, attachToTex
         <p className="text-[12px] text-[var(--text-muted)] m-0 pt-3">
           {replacing
             ? 'Swaps the sound on the selected effect. Its timing, volume and fades stay as they are.'
-            : 'Plays at the playhead. ▶ auditions it without adding anything.'}
+            : <>Plays at the playhead. The <Icon name="play" size={11} className="inline-block align-[-1px]" /> Play button auditions it without adding anything.</>}
         </p>
 
         {placeWord && guessed > 0 && (

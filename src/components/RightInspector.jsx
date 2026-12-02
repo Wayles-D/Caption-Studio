@@ -24,6 +24,7 @@ import { useEditorStore } from '../store/editorStore.js';
 import { useAudioStore } from '../store/audioStore.js';
 import { buildWordChip, refreshWordSoundMarks, markTranscriptSearch, hideWordActions, reanchorWordActions } from '../js/components/transcriptEditorState.js';
 import { toggleShortcutsDialog } from '../js/components/keyboardShortcuts.js';
+import { Icon } from './Icon.jsx';
 
 // Matches SidebarInspector's SIDEBAR_SECTION_KEYS pattern — App.jsx's mobile
 // bottom toolbar uses these two ids to show just one block at a time.
@@ -224,8 +225,8 @@ export function RightInspector({ sectionFilter, active = true }) {
             )}
             {matches.starts.length > 1 && (
               <span className="flex">
-                <button type="button" className="transcript-search-step" aria-label="Previous match" onMouseDown={(e) => e.preventDefault()} onClick={() => step(-1)}>↑</button>
-                <button type="button" className="transcript-search-step" aria-label="Next match" onMouseDown={(e) => e.preventDefault()} onClick={() => step(1)}>↓</button>
+                <button type="button" className="transcript-search-step" aria-label="Previous match" onMouseDown={(e) => e.preventDefault()} onClick={() => step(-1)}><Icon name="chevron-up" size={15} /></button>
+                <button type="button" className="transcript-search-step" aria-label="Next match" onMouseDown={(e) => e.preventDefault()} onClick={() => step(1)}><Icon name="chevron-down" size={15} /></button>
               </span>
             )}
           </div>

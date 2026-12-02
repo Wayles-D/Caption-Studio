@@ -50,6 +50,8 @@ import { ListPanel } from './components/ListPanel.jsx';
 import { WordToolPanel } from './components/WordInspector.jsx';
 import { ToolDock } from './components/ToolDock.jsx';
 import { ExportDialog } from './components/ExportDialog.jsx';
+import { ExportProgress } from './components/ExportProgress.jsx';
+import { useExportProgressStore } from './store/exportProgressStore.js';
 import { initFollowAlongLayers } from './js/components/tamSegmentation.js';
 import { useWorkspaceStore } from './store/workspaceStore.js';
 import { ImageInspector } from './components/ImageInspector.jsx';
@@ -1032,6 +1034,9 @@ export function App() {
     showToast('Loaded demo video.');
   }, [showToast, projectCreated]);
 
+  // The size of the last export, for the sheet's Try again.
+  const lastExportSizeRef = useRef('original');
+
   /**
    * THE single render step — POSTs the current canonical editor snapshot
    * (getStyleParams()/collectEditedWords(), the SAME state the live preview
@@ -1056,7 +1061,7 @@ export function App() {
    * no queue, so a toast shown here would just get clobbered a moment later
    * by triggerRegeneration's/handleDownloadVideo's own follow-up toast.
    */
-  const renderCurrentEditsToServer = useCallback(async (exportSize = 'original') => {
+  const renderCurrentEditsToServer = useCallback(async (exportSize = 'original', { withDownload = false } = {}) => {
     if (!appState.baseName || appState.isProcessing) {
       showToast("Please upload a video first.");
       return { ok: false, renderedWithEffects: true };
@@ -1071,8 +1076,10 @@ export function App() {
     }
 
     updateState({ isProcessing: true }, { recordHistory: false });
-    setProcessingTitle("Re-rendering video with custom captions...");
-    setViewState('processing');
+    // The export sheet follows it from here, with the server's real counts
+    // (ExportProgress.jsx); the video stays where it is underneath.
+    const progress = useExportProgressStore.getState();
+    const { progressId, signal } = await progress.begin({ apiBase: API_BASE_URL, withDownload });
 
     try {
       // A reopened (or long-edited) project: the server may have purged its
@@ -1083,8 +1090,10 @@ export function App() {
       const result = await fetchJson(`${API_BASE_URL}/api/upload/regenerate`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(await exportPayload(exportSize))
+        body: JSON.stringify({ ...(await exportPayload(exportSize)), progressId }),
+        signal
       });
+      useExportProgressStore.getState().rendered();
       console.log('Regeneration result:', result);
 
       updateState({
@@ -1111,20 +1120,25 @@ export function App() {
       }
       return { ok: true, renderedWithEffects: result.renderedWithEffects !== false, textElementsRendered: result.textElementsRendered !== false, graphicsFailureReason: result.graphicsFailureReason || null };
     } catch (err) {
-      console.error("Regeneration Error:", err);
-      setViewState('video');
       updateState({ isProcessing: false }, { recordHistory: false });
-      showToast(`Render failed: ${describeFetchError(err)}`);
+      // Stopped from the sheet: not a failure.
+      if (useExportProgressStore.getState().status === 'cancelled' || err?.name === 'AbortError' || err?.status === 499) {
+        useExportProgressStore.getState().reset();
+        showToast('Export stopped. Your project is as you left it.');
+        return { ok: false, cancelled: true, renderedWithEffects: true };
+      }
+      console.error("Regeneration Error:", err, describeFetchError(err));
+      useExportProgressStore.getState().fail(err instanceof TypeError
+        ? 'The connection to the server was lost before your video was finished. Your project is safe — try again.'
+        : 'Something went wrong while making your video. Your project is safe — try again.');
       return { ok: false, renderedWithEffects: true };
     }
   }, [showToast]);
 
   const triggerRegeneration = useCallback(async () => {
-    showToast("Re-rendering captioned video...");
     const { ok, renderedWithEffects, textElementsRendered, graphicsFailureReason } = await renderCurrentEditsToServer();
     if (ok) {
       if (renderedWithEffects) {
-        showToast('Render complete! Ready to download.');
         setRenderIssue(null);
       } else {
         setRenderIssue({
@@ -1171,8 +1185,8 @@ export function App() {
       return;
     }
 
-    showToast("Rendering your latest edits before download...");
-    const { ok, renderedWithEffects, textElementsRendered, graphicsFailureReason } = await renderCurrentEditsToServer(exportSize);
+    lastExportSizeRef.current = exportSize;
+    const { ok, renderedWithEffects, textElementsRendered, graphicsFailureReason } = await renderCurrentEditsToServer(exportSize, { withDownload: true });
     if (!ok || !appState.renderedVideoPath) return;
 
     // Cache-bust: the backend writes every regenerate to the SAME
@@ -1186,15 +1200,12 @@ export function App() {
     // reproduces "the download keeps showing an old style/font choice" for
     // any edit made after that copy was cached.
     const videoUrl = `${API_BASE_URL}${appState.renderedVideoPath}?t=${Date.now()}`;
-    const dlLink = document.createElement("a");
-    dlLink.href = videoUrl;
-    dlLink.download = appState.renderedVideoPath.split('/').pop();
-    document.body.appendChild(dlLink);
-    dlLink.click();
-    document.body.removeChild(dlLink);
-    showToast(renderedWithEffects
-      ? "Download started!"
-      : `Download started — but without some caption effects (position/rotation/blend)${textElementsRendered ? '' : textLossNote()}; the advanced renderer couldn't run this time.${graphicsFailureReason ? ` Reason: ${graphicsFailureReason.stage} — ${graphicsFailureReason.message}` : ""}`);
+    // Fetched with its bytes counted on the export sheet, then saved
+    // (exportProgressStore.js) — or handed to the share sheet on a phone.
+    useExportProgressStore.getState().download(videoUrl, appState.renderedVideoPath.split('/').pop());
+    if (!renderedWithEffects) {
+      showToast(`Saved without some caption effects (position/rotation/blend)${textElementsRendered ? '' : textLossNote()}; the advanced renderer couldn't run this time.${graphicsFailureReason ? ` Reason: ${graphicsFailureReason.stage} — ${graphicsFailureReason.message}` : ""}`);
+    }
   }, [renderCurrentEditsToServer, videoSrc, showToast]);
 
   // EXPORT SIZE: asked at every export of a video bigger than 1080p (see
@@ -1546,6 +1557,7 @@ export function App() {
           : toggleMobilePanel(tool.key))}
       />
 
+      <ExportProgress onRetry={() => handleDownloadVideo(lastExportSizeRef.current)} />
       <ExportDialog
         open={exportDialogOpen}
         source={exportSource}

@@ -41,6 +41,7 @@ import { normalizeImageLayerList } from '../../shared/imageLayer.js';
 import { normalizeShapeLayerList } from '../../shared/shapeLayer.js';
 import { normalizeObjectEffectList } from '../../shared/objects/effects.js';
 import { compositionNeedsRender } from '../utils/videoDecoration.js';
+import { isValidProgressId, runWithProgress, currentProgressJob, trackFfmpeg, finishProgress, cancelProgress, ExportCancelled } from '../utils/exportProgress.js';
 
 /**
  * Everything the ASS/libass fallback burn needs to mix the audio timeline
@@ -434,6 +435,17 @@ export async function workspaceCleanup(req, res) {
  */
 export async function regenerateCaptions(req, res, next) {
   const { baseName, words, styles } = req.body;
+  // The app's id for following this export's progress (exportProgress.js).
+  const progressId = isValidProgressId(req.body.progressId) ? req.body.progressId : null;
+  if (!progressId) return regenerateCaptionsWithProgress(req, res, next, null);
+  await runWithProgress(progressId, () => regenerateCaptionsWithProgress(req, res, next, progressId));
+  // Refused before it began (a bad request, the job already running): the
+  // stream still ends, with the outcome. A no-op once the export reported it.
+  finishProgress(progressId, { ok: res.statusCode < 400, error: 'The export could not start.' });
+}
+
+async function regenerateCaptionsWithProgress(req, res, next, progressId) {
+  const { baseName, words, styles } = req.body;
   // 'hd' = 1080p (fast, what TikTok/Reels play), anything else = the original's own size.
   const exportSize = req.body.exportSize === 'hd' ? 'hd' : 'original';
 
@@ -501,11 +513,17 @@ export async function regenerateCaptions(req, res, next) {
   req.on('aborted', () => {
     if (!isRequestFinished) {
       console.log(`[Regenerate] [${baseName}] Client aborted regeneration request.`);
+      if (progressId) cancelProgress(progressId);
       if (activeProc) {
         try { activeProc.kill('SIGKILL'); } catch (e) {}
       }
     }
   });
+  const progressJob = currentProgressJob();
+  const trackSpawn = (proc) => { activeProc = proc; trackFfmpeg(proc, null, 'encode', progressJob); };
+  // Each render step below swallows its own failure to try the next one; a
+  // cancel must stop them all instead.
+  const stopIfCancelled = () => { if (progressJob?.cancelled) throw new ExportCancelled(); };
 
   try {
     // 1. Save the edited words back to the transcript file for persistence.
@@ -547,13 +565,16 @@ export async function regenerateCaptions(req, res, next) {
         videoPath, words, styles, exportSize: await effectiveExportSize(videoPath, exportSize), dir: renderCacheDirFor(outputDir, baseName), outputPath: renderedVideoPath
       });
     } catch (err) {
+      stopIfCancelled();
       console.warn(`[Regenerate] [${baseName}] Rendering from the background chunks failed, rendering in one pass: ${err.message}`);
     }
+    stopIfCancelled();
     if (!usedGraphicsRenderer) {
       usedGraphicsRenderer = await tryRenderCaptionsWithGraphics(
         videoPath, words, styles, renderedVideoPath, graphicsFramesDirFor(outputDir, baseName), { exportSize }
       );
     }
+    stopIfCancelled();
     if (!usedGraphicsRenderer) {
       if (resolvedStyle.textBlendMode && resolvedStyle.textBlendMode !== 'normal') {
         console.warn(`[Regenerate] [${baseName}] Text Blend Mode '${resolvedStyle.textBlendMode}' requested but falling back to the ASS/libass pipeline, which does not support it — captions will render opaque.`);
@@ -561,7 +582,7 @@ export async function regenerateCaptions(req, res, next) {
       // An EDITED video (V2.5.0, editedFallback.js): the burn runs on the edited
       // video, with the captions laid onto its timeline. Without
       // this the fallback, which knows nothing of cuts, burned the original.
-      editedFallback = await prepareEditedFallback(videoPath, words, styles, graphicsFramesDirFor(outputDir, baseName) + '-edited', { onSpawn: (proc) => { activeProc = proc; } });
+      editedFallback = await prepareEditedFallback(videoPath, words, styles, graphicsFramesDirFor(outputDir, baseName) + '-edited', { onSpawn: trackSpawn });
       let burnSource = videoPath;
       let burnAss = subtitlePath;
       let burnShadow = shadowSubtitlePath;
@@ -573,7 +594,7 @@ export async function regenerateCaptions(req, res, next) {
         await generateUnifiedShadowSubtitle(transcriptPath, burnShadow, { words, phrases: editedFallback.phrases, styles });
       }
       await burnSubtitles(burnSource, burnAss, renderedVideoPath, {
-        onSpawn: (proc) => { activeProc = proc; },
+        onSpawn: trackSpawn,
         shadowAssPath: resolvedStyle.shadowMode === 'unified' && fs.existsSync(burnShadow) ? burnShadow : null,
         unifiedShadow: resolvedStyle.unifiedShadow,
         // See the matching call in uploadAndExtractAudio: the audio timeline
@@ -615,11 +636,19 @@ export async function regenerateCaptions(req, res, next) {
     };
 
     console.log(`[Regenerate] [${baseName}] Returning response payload keys:`, Object.keys(responsePayload));
+    if (progressId) finishProgress(progressId, { ok: true });
     return res.status(200).json(responsePayload);
 
   } catch (error) {
     isRequestFinished = true;
+    if (error instanceof ExportCancelled || progressJob?.cancelled) {
+      console.log(`[Regenerate] [${baseName}] Cancelled.`);
+      if (progressId) finishProgress(progressId, { ok: false, error: 'cancelled' });
+      if (!res.headersSent) return res.status(499).json({ success: false, cancelled: true, message: 'The export was cancelled.' });
+      return undefined;
+    }
     console.error(`[Regenerate] [${baseName}] Error: ${error.message}`);
+    if (progressId) finishProgress(progressId, { ok: false, error: 'The export failed on the server.' });
     next(error);
   } finally {
     activeJobIds.delete(baseName);

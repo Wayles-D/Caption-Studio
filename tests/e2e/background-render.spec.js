@@ -74,7 +74,10 @@ async function exportAndTime(page) {
   // The dialog opens once the server has said how big the original is (a 4K one asks).
   if (await page.locator('#export-dialog').waitFor({ timeout: 5000 }).then(() => true, () => false)) await page.locator('#export-dialog-go').click();
   const file = await download;
-  return { seconds: (Date.now() - started) / 1000, path: await file.path() };
+  const seconds = (Date.now() - started) / 1000;
+  // The export sheet (V2.9.16) stays until Done.
+  await page.locator('#export-progress-close').click();
+  return { seconds, path: await file.path() };
 }
 
 test('the export is rendered while you edit; Export only joins it, and an edit is picked up', async ({ page }) => {
