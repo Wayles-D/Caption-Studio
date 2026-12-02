@@ -16,6 +16,7 @@
  * own settings (captionTransforms, as marks and motion are).
  */
 import { resolvePhraseParams } from '../captionTransform.js';
+import { wordFocusFlash } from './wordMotion.js';
 
 export const FOCUS_FLASH_MODES = [
   { id: 'none', label: 'None', description: 'The video stays as it is.' },
@@ -44,10 +45,11 @@ export function focusFlashSpans(phrases, params) {
   const spans = [];
   let lastStart = -Infinity;
   (phrases || []).forEach((phrase) => {
-    const mode = resolvePhraseParams(params || {}, phrase)?.focusFlash;
-    if (!isFocusFlash(mode)) return;
+    const captionMode = resolvePhraseParams(params || {}, phrase)?.focusFlash;
     (phrase.words || []).forEach((w) => {
-      if (!w?.isKeyword || !Number.isFinite(w.start)) return;
+      // A word's own flash (V2.9.18, wordMotion.js) — any word, or none — else its caption's on a keyword.
+      const mode = wordFocusFlash(params || {}, w, isFocusFlash(captionMode) ? captionMode : null);
+      if (!isFocusFlash(mode) || !Number.isFinite(w?.start)) return;
       if (w.start - lastStart < FOCUS_MIN_GAP_SECONDS) return;
       lastStart = w.start;
       const prev = spans[spans.length - 1];

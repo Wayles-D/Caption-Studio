@@ -14,7 +14,8 @@
  */
 import { appState, updateState } from '../state.js';
 import { getComposition } from './compositionView.js';
-import { createImageLayer, normalizeImageLayer, IMAGE_ACCEPT } from '../../../shared/imageLayer.js';
+import { createImageLayer, normalizeImageLayer, normalizeImageAnimation, IMAGE_ACCEPT, IMAGE_PLAYBACK_MODES } from '../../../shared/imageLayer.js';
+import { imageUploadProblem } from '../../../shared/imageFormats.js';
 import { setMotionInList } from '../../../shared/motion/motion.js';
 import { rememberImageFile, getSavedImageFile } from '../projectPersistence.js';
 import { getPlayheadTime } from './textElements.js';
@@ -90,46 +91,61 @@ export function getImagePictureUrl(assetId) {
   return entry?.ready ? entry.img.src : null;
 }
 
-function readNaturalSize(file) {
-  return new Promise((resolve, reject) => {
-    const img = new Image();
-    const url = URL.createObjectURL(file);
-    img.onload = () => { resolve({ width: img.naturalWidth, height: img.naturalHeight }); URL.revokeObjectURL(url); };
-    img.onerror = () => { reject(new Error('That file could not be read as an image.')); URL.revokeObjectURL(url); };
-    img.src = url;
-  });
+/** A stored picture from the server, as a blob — what the preview draws when the server converted the file sent. */
+async function fetchStoredPicture(assetId) {
+  const res = await fetch(`${API_BASE_URL}/api/upload/image/${encodeURIComponent(assetId)}`).catch(() => null);
+  if (!res?.ok) throw new Error('The picture was added but could not be shown. Please try again.');
+  return res.blob();
+}
+
+/** Keeps a picture on this device (reloads, re-sending) and decodes it for drawing. */
+function keepPicture(assetId, blob) {
+  rememberImageFile(assetId, blob);
+  loadPicture(assetId, blob);
 }
 
 // --- Creating ----------------------------------------------------------------------
 
 /**
- * Imports a picture and places it at the playhead: uploads it (the exporter
- * draws from the server's copy), keeps a copy in the browser (for reloads,
- * and to re-send if the server purges it), and adds a layer sized to sit
- * comfortably inside the frame without being stretched. Selects it.
- */
-/**
- * A picture brought into the project WITHOUT placing it: uploaded, saved on
- * this device, and decoded for drawing. An image LAYER is one use of it
- * (importImageFile below); a replaced BACKGROUND (shared/objects/subject.js)
- * is another — it wants the asset, not a layer.
- * @returns {{assetId:string, width:number, height:number, name:string}}
+ * A picture brought into the project WITHOUT placing it: checked here
+ * (shared/imageFormats.js — a video or a random file never reaches the
+ * server), uploaded, saved on this device, and decoded for drawing. An image
+ * LAYER is one use of it (importImageFile below); a replaced BACKGROUND
+ * (shared/objects/subject.js), a shape's fill and a list card's picture are
+ * others — they want the asset, not a layer.
+ *
+ * Any image format: the server keeps PNG/JPEG/WebP as sent and converts the
+ * rest (backend/utils/imageNormalize.js). When it converted, the preview
+ * draws the SERVER's picture, never the original file, so the preview and
+ * the export draw the same pixels; the size is the server's measurement for
+ * the same reason (and a browser cannot measure a HEIC or TIFF itself). A
+ * moving picture also brings its frames' sprite sheet and timing.
+ * @returns {Promise<{assetId:string, width:number, height:number, name:string, animation:object|null}>}
  */
 export async function importImageAsset(file) {
-  if (!file) throw new Error('No file selected.');
-  const { width, height } = await readNaturalSize(file);
+  const problem = imageUploadProblem(file);
+  if (problem) throw new Error(problem);
   const form = new FormData();
   form.append('image', file);
-  const res = await fetch(`${API_BASE_URL}/api/upload/image`, { method: 'POST', body: form });
+  const res = await fetch(`${API_BASE_URL}/api/upload/image`, { method: 'POST', body: form }).catch(() => null);
+  if (!res) throw new Error('The picture could not be uploaded. Check your connection and try again.');
   const payload = await res.json().catch(() => ({}));
-  if (!res.ok || !payload?.assetId) throw new Error(payload?.message || `Image upload failed (HTTP ${res.status}).`);
-  rememberImageFile(payload.assetId, file);
-  loadPicture(payload.assetId, file);
-  return { assetId: payload.assetId, width, height, name: file.name };
+  if (!res.ok || !payload?.assetId) {
+    // The server's message is written for people; anything else gets a plain one.
+    throw new Error(typeof payload?.message === 'string' && payload.message ? payload.message : 'The picture could not be added just now. Please try again.');
+  }
+  const animation = normalizeImageAnimation(payload.animation);
+  const [picture, sheet] = await Promise.all([
+    payload.converted ? fetchStoredPicture(payload.assetId) : file,
+    animation ? fetchStoredPicture(animation.assetId) : null
+  ]);
+  keepPicture(payload.assetId, picture);
+  if (sheet) keepPicture(animation.assetId, sheet);
+  return { assetId: payload.assetId, width: payload.width, height: payload.height, name: file.name, animation };
 }
 
 export async function importImageFile(file, { start = getPlayheadTime() } = {}) {
-  const { assetId, width, height } = await importImageAsset(file);
+  const { assetId, width, height, animation } = await importImageAsset(file);
   const payload = { assetId };
 
   // The CANVAS's shape (shared/composition.js), which is no longer always the video's.
@@ -142,6 +158,8 @@ export async function importImageFile(file, { start = getPlayheadTime() } = {}) 
     name: file.name,
     naturalWidth: width,
     naturalHeight: height,
+    // A moving picture plays (looping) from the start; its panel can change that.
+    ...(animation ? { animation } : {}),
     start: at,
     duration: duration > 0 ? Math.max(MIN_DURATION, Math.min(3, duration - at)) : 3,
     frameAspect
@@ -189,6 +207,13 @@ export function setImageLayerMotion(id, kind, fields, options) {
   const layer = getImageLayer(id);
   if (!layer) return null;
   return updateImageLayer(id, { motions: setMotionInList(layer.motions, kind, fields) }, options);
+}
+
+/** How a moving picture plays: 'loop', 'once' or 'still' (shared/imageLayer.js's IMAGE_PLAYBACK_MODES). */
+export function setImageLayerPlayback(id, playback) {
+  const layer = getImageLayer(id);
+  if (!layer?.animation || !IMAGE_PLAYBACK_MODES.includes(playback)) return null;
+  return updateImageLayer(id, { playback });
 }
 
 /** Its entrance — setImageLayerMotion's entrance slot. */

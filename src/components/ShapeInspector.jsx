@@ -13,14 +13,17 @@ import { SHAPE_KINDS, SHAPE_LABELS, ROUNDABLE_KINDS, shapeOutlineSvg } from '../
 import { KEYWORD_ICON_SET } from '../../shared/motion/keywordIcons.js';
 import { KeywordIconGlyph } from './KeywordIconGlyph.jsx';
 import { importImageAsset } from '../js/components/imageLayers.js';
+import { IMAGE_ACCEPT } from '../../shared/imageFormats.js';
 import { isAnnotationKind, DRAW_DIRECTIONS, DRAW_DIRECTION_LABELS, LINE_STYLES, LINE_STYLE_LABELS } from '../../shared/annotationStrokes.js';
 import { ObjectMotionGallery } from './ObjectMotionGallery.jsx';
 import { LayerOrderControls } from './LayerControls.jsx';
 import { Transform3DCard } from './Transform3DCard.jsx';
 import { normalizeTransform3d } from '../../shared/transform3d.js';
-import { CARD, SECTION_TITLE, HINT, SELECT, SECONDARY_BTN, ROW_BASE, Slider as SharedSlider, Toggle, ColorRow, TimeField } from './LayerInspectorControls.jsx';
+import { CARD, SECTION_TITLE, HINT, SELECT, SECONDARY_BTN, ROW_BASE, TOGGLE_BTN_BASE, TOGGLE_BTN_ON, TOGGLE_BTN_OFF, Slider as SharedSlider, Toggle, ColorRow, TimeField } from './LayerInspectorControls.jsx';
 import { usePlayheadTime } from '../lib/usePlayheadTime.js';
 import { layerAtTime, hasLayerKeyframes } from '../../shared/layerKeyframes.js';
+import { PICTURE_ZOOM_MIN, PICTURE_ZOOM_MAX, PICTURE_PAN_MAX } from '../../shared/shapeLayer.js';
+import { startPictureAdjust, stopPictureAdjust, useAdjustingPicture } from '../js/components/pictureAdjust.js';
 
 const SHAPE_API = { get: shapeLayers.getShapeLayer, update: shapeLayers.updateShapeLayer };
 
@@ -36,6 +39,53 @@ export function ShapeGlyph({ kind, size = 22 }) {
 }
 
 const FILL_TABS = [['colour', 'Colour'], ['image', 'Picture'], ['icon', 'Icon']];
+
+/**
+ * THE PICTURE INSIDE A SHAPE (V2.9.18): Fill (cut to the shape) or Fit
+ * (whole, inside it), then zoom, move and turn it — here, or by dragging it
+ * on the video in Adjust mode. The shape itself stays where it is. Every value
+ * keyframes like the shape's own (a slow push-in inside a circle).
+ */
+function PictureInShape({ shape, setFill }) {
+  const fill = shape.appearance.fill;
+  const adjusting = useAdjustingPicture() === shape.id;
+  const pct = (v) => `${Math.round(v)}%`;
+  return (
+    <div className="flex flex-col gap-2.5 pt-1" id="shape-picture">
+      <div className="flex gap-2" role="radiogroup" aria-label="Picture size">
+        {[['fill', 'Fill'], ['fit', 'Fit']].map(([value, label]) => (
+          <button
+            key={value} type="button" role="radio" aria-checked={(fill.fit || 'fill') === value} id={`shape-picture-${value}`}
+            className={`${TOGGLE_BTN_BASE} ${(fill.fit || 'fill') === value ? TOGGLE_BTN_ON : TOGGLE_BTN_OFF}`}
+            onClick={() => setFill({ fit: value })}
+          >{label}</button>
+        ))}
+      </div>
+      <Slider id="shape-picture-zoom" layerId={shape.id} label="Zoom" value={(fill.zoom || 1) * 100} min={PICTURE_ZOOM_MIN * 100} max={PICTURE_ZOOM_MAX * 100} step={1} format={pct}
+        onLive={(v, o) => setFill({ zoom: v / 100 }, o)} />
+      <Slider id="shape-picture-x" layerId={shape.id} label="Left / right" value={fill.panX || 0} min={-PICTURE_PAN_MAX} max={PICTURE_PAN_MAX} step={1} format={pct}
+        onLive={(v, o) => setFill({ panX: v }, o)} />
+      <Slider id="shape-picture-y" layerId={shape.id} label="Up / down" value={fill.panY || 0} min={-PICTURE_PAN_MAX} max={PICTURE_PAN_MAX} step={1} format={pct}
+        onLive={(v, o) => setFill({ panY: v }, o)} />
+      <Slider id="shape-picture-turn" layerId={shape.id} label="Turn" value={fill.rotation || 0} min={-180} max={180} step={1} format={(v) => `${Math.round(v)}°`}
+        onLive={(v, o) => setFill({ rotation: v }, o)} />
+      <div className="flex gap-2">
+        <button
+          type="button" id="shape-picture-adjust" aria-pressed={adjusting}
+          className={`${TOGGLE_BTN_BASE} ${adjusting ? TOGGLE_BTN_ON : TOGGLE_BTN_OFF}`}
+          onClick={() => (adjusting ? stopPictureAdjust() : startPictureAdjust(shape.id))}
+        >{adjusting ? 'Done' : 'Adjust on the video'}</button>
+        <button type="button" id="shape-picture-reset" className={`${SECONDARY_BTN} px-4 shrink-0`}
+          onClick={() => setFill({ zoom: 1, panX: 0, panY: 0, rotation: 0 })}>Reset</button>
+      </div>
+      <p className={HINT}>
+        {adjusting
+          ? 'Drag on the video to move the picture inside the shape; scroll or pinch to zoom. The shape stays where it is.'
+          : 'Or double-click the shape on the video to adjust the picture there.'}
+      </p>
+    </div>
+  );
+}
 
 /**
  * WHAT FILLS THE SHAPE (V2.8.6): its colour; a picture, cut to the outline
@@ -54,8 +104,9 @@ function FillChoice({ shape, openField, setOpenField }) {
     try {
       const { assetId, width, height } = await importImageAsset(file);
       setFill({ kind: 'image', assetId, naturalWidth: width, naturalHeight: height });
-    } catch {
-      setProblem('That picture could not be added. Try a JPG or PNG.');
+    } catch (err) {
+      // Any image format is taken (V2.9.18); the reason comes back in plain words.
+      setProblem(err?.message || 'That picture could not be added. Try another picture.');
     }
     setBusy(false);
   };
@@ -74,15 +125,16 @@ function FillChoice({ shape, openField, setOpenField }) {
           >{label}</button>
         ))}
       </div>
-      <input id="shape-fill-file" type="file" accept="image/png,image/jpeg,image/webp" className="hidden"
+      <input id="shape-fill-file" type="file" accept={IMAGE_ACCEPT} className="hidden"
         onChange={(e) => { choosePicture(e.target.files?.[0]); e.target.value = ''; }} />
       <ColorRow id="shape-fill-color" label={kind === 'image' ? 'Colour (while the picture loads)' : 'Colour'} value={fill.color} openField={openField} setOpenField={setOpenField} apply={(hex, o) => setFill({ color: hex }, o)} />
       {kind === 'image' && (
         <div className="flex items-center justify-between gap-2">
-          <span className={HINT}>The picture is cut to the shape and fills it without stretching.</span>
+          <span className={HINT}>The picture is cut to the shape. Move, zoom and turn it inside the shape below.</span>
           <button type="button" className={SECONDARY_BTN} disabled={busy} onClick={() => document.getElementById('shape-fill-file')?.click()}>{busy ? 'Adding…' : 'Replace'}</button>
         </div>
       )}
+      {kind === 'image' && <PictureInShape shape={shape} setFill={setFill} />}
       {busy && kind !== 'image' && <p className={HINT}>Adding the picture…</p>}
       {problem && <p className={HINT} role="alert">{problem}</p>}
       {kind === 'icon' && (

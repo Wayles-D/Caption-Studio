@@ -7,8 +7,10 @@
  *
  * A layer keeps its concerns apart:
  *
- *   SOURCE      assetId (the uploaded file — never modified), name, the
- *               picture's natural size
+ *   SOURCE      assetId (the stored picture — never modified), name, the
+ *               picture's natural size; a moving picture's animation (its
+ *               frames' sprite sheet and timing) and playback (loop / once
+ *               / still)
  *   TIMELINE    start, end, enabled
  *   LAYOUT      transform: where it rests (x, y — its centre, % of the
  *               frame), how wide it is at scale 1 (width, % of the frame's
@@ -35,8 +37,12 @@ export const DEFAULT_IMAGE_LAYER_PLACEMENT = 'under-captions';
 export const DEFAULT_IMAGE_DURATION = 3;
 const MIN_IMAGE_DURATION = 0.1;
 
-/** What the import pickers accept; kept in sync with the server's own filter (backend/utils/multerConfig.js's uploadImage). */
-export const IMAGE_ACCEPT = 'image/png,image/jpeg,image/webp,.png,.jpg,.jpeg,.webp';
+/** What every picture picker accepts — any image format (shared/imageFormats.js, the server's filter too). */
+export { IMAGE_ACCEPT } from './imageFormats.js';
+
+/** How a moving picture (GIF, WebP, APNG) plays: round and round, once and then holds its last frame, or not at all. */
+export const IMAGE_PLAYBACK_MODES = ['loop', 'once', 'still'];
+export const DEFAULT_IMAGE_PLAYBACK = 'loop';
 
 // Authored px (border width, shadow blur/offset) are in the same unit as a
 // caption's: px of the 330-wide editor frame, scaled to whatever canvas is
@@ -74,6 +80,26 @@ function normalizeCrop(raw) {
   return out;
 }
 
+/**
+ * A moving picture's frames (backend/utils/imageNormalize.js): its sprite
+ * sheet asset — every frame on a grid of `columns`, each frameWidth ×
+ * frameHeight px — and each frame's delay in ms. Null for a still.
+ */
+export function normalizeImageAnimation(raw) {
+  if (!raw || typeof raw !== 'object' || typeof raw.assetId !== 'string' || !raw.assetId) return null;
+  const frameCount = Math.floor(finite(raw.frameCount, 0));
+  const delays = Array.isArray(raw.delays) ? raw.delays.slice(0, frameCount).map((d) => clamp(finite(d, 100), 20, 60000)) : [];
+  if (frameCount < 2 || delays.length !== frameCount) return null;
+  return {
+    assetId: raw.assetId,
+    frameCount,
+    columns: clamp(Math.floor(finite(raw.columns, 1)), 1, frameCount),
+    frameWidth: Math.max(1, Math.floor(finite(raw.frameWidth, 1))),
+    frameHeight: Math.max(1, Math.floor(finite(raw.frameHeight, 1))),
+    delays
+  };
+}
+
 /** A complete, safe image layer — or null if it has no source. */
 export function normalizeImageLayer(raw) {
   if (!raw || typeof raw !== 'object' || typeof raw.assetId !== 'string' || !raw.assetId) return null;
@@ -83,6 +109,7 @@ export function normalizeImageLayer(raw) {
   const a = raw.appearance || {};
   const border = { ...DEFAULT_BORDER, ...(a.border || {}) };
   const shadow = { ...DEFAULT_SHADOW, ...(a.shadow || {}) };
+  const animation = normalizeImageAnimation(raw.animation);
   return {
     id: typeof raw.id === 'string' && raw.id ? raw.id : createClipId('img'),
     assetId: raw.assetId,
@@ -123,7 +150,9 @@ export function normalizeImageLayer(raw) {
     ...(Number.isFinite(raw.timeOrigin) ? { timeOrigin: raw.timeOrigin } : {}),
     // V2.4.0: its place in simulated 3D space (shared/transform3d.js) —
     // absent on a layer that never used it, so older projects keep their shape.
-    ...transform3dField(raw.transform3d)
+    ...transform3dField(raw.transform3d),
+    // A moving picture's frames, and how it plays — absent on a still.
+    ...(animation ? { animation, playback: IMAGE_PLAYBACK_MODES.includes(raw.playback) ? raw.playback : DEFAULT_IMAGE_PLAYBACK } : {})
   };
 }
 
@@ -185,6 +214,99 @@ export function imageLayerMotionSpans(layer) {
   return [...motionActiveSpans(layer.motions, layer), ...layerKeyframeSpans(layer)];
 }
 
+// --- Moving pictures ---------------------------------------------------------------
+//
+// A moving picture plays on its OWN clock, from its entrance (its start, or
+// the original's for the later half of a split — so a split carries on
+// instead of restarting). Preview and export ask the same two questions:
+// which frame shows at a moment, and when the frame changes.
+
+// A moment AT a frame change counts as the new frame, however the float
+// arithmetic of origin + delays happens to land.
+const FRAME_EPSILON = 1e-6;
+// The most frame changes one layer adds to an export — a 50 fps GIF on
+// screen for six and a half minutes.
+const MAX_FRAME_TIMES = 20000;
+
+const animationOrigin = (layer) => (Number.isFinite(layer.timeOrigin) ? layer.timeOrigin : layer.start);
+
+/** Whether this layer plays frames (a moving picture not set to Still). */
+export function isImageLayerAnimated(layer) {
+  return !!layer?.animation && layer.playback !== 'still';
+}
+
+/** The asset to draw this layer from: a playing picture's sprite sheet, otherwise the picture itself. */
+export function imageLayerSourceId(layer) {
+  return isImageLayerAnimated(layer) ? layer.animation.assetId : layer.assetId;
+}
+
+/** Where each frame starts, in seconds from the clock's origin, and the whole cycle's length. */
+function frameStarts(animation) {
+  const starts = [];
+  let at = 0;
+  animation.delays.forEach((ms) => { starts.push(at); at += ms / 1000; });
+  return { starts, cycle: at };
+}
+
+/** Which frame shows at `time` (0 for a still, or before it starts). */
+export function imageFrameAt(layer, time) {
+  if (!isImageLayerAnimated(layer)) return 0;
+  const { starts, cycle } = frameStarts(layer.animation);
+  let elapsed = time - animationOrigin(layer) + FRAME_EPSILON;
+  if (!(elapsed > 0) || !(cycle > 0)) return 0;
+  if (layer.playback === 'once') {
+    if (elapsed >= cycle) return starts.length - 1;
+  } else {
+    elapsed %= cycle;
+  }
+  let i = starts.length - 1;
+  while (i > 0 && starts[i] > elapsed) i--;
+  return i;
+}
+
+/**
+ * Every moment within the layer's own span its frame changes — what the
+ * exporter cuts at, so the file moves exactly as the preview does (and no
+ * more often than the picture's own frame rate, only while it is on screen).
+ */
+export function imageLayerFrameTimes(layer) {
+  if (!isImageLayerAnimated(layer) || layer.enabled === false) return [];
+  const { starts, cycle } = frameStarts(layer.animation);
+  if (!(cycle > 0)) return [];
+  const origin = animationOrigin(layer);
+  const times = [];
+  // The first cycle that reaches into the layer's span.
+  let k = Math.max(0, Math.floor((layer.start - origin) / cycle));
+  const cycles = layer.playback === 'once' ? 1 : Infinity;
+  for (; k < cycles && times.length < MAX_FRAME_TIMES; k++) {
+    const base = origin + k * cycle;
+    if (base >= layer.end) break;
+    for (let i = 0; i < starts.length; i++) {
+      const t = base + starts[i];
+      if (t > layer.start && t < layer.end) times.push(t);
+    }
+  }
+  return times;
+}
+
+/**
+ * The part of `source` that holds the frame shown at `time`, in its own
+ * px — the whole picture for a still. A playing picture is drawn from its
+ * sprite sheet; if what arrived is NOT the sheet (it is still loading, and
+ * the caller fell back to the first-frame picture), the whole picture is
+ * used, so it shows its first frame rather than a sliver of it.
+ */
+function sourceFrameRect(layer, source, time) {
+  const srcW = source.width || source.naturalWidth || layer.naturalWidth;
+  const srcH = source.height || source.naturalHeight || layer.naturalHeight;
+  const a = layer.animation;
+  if (!isImageLayerAnimated(layer)) return { x: 0, y: 0, w: srcW, h: srcH };
+  const rows = Math.ceil(a.frameCount / a.columns);
+  if (srcW !== a.columns * a.frameWidth || srcH !== rows * a.frameHeight) return { x: 0, y: 0, w: srcW, h: srcH };
+  const i = imageFrameAt(layer, time);
+  return { x: (i % a.columns) * a.frameWidth, y: Math.floor(i / a.columns) * a.frameHeight, w: a.frameWidth, h: a.frameHeight };
+}
+
 // --- Geometry ----------------------------------------------------------------
 
 /**
@@ -243,7 +365,8 @@ function hexToRgba(hex, alpha) {
  * casts the shadow of its own shape, and corners, border and shadow all
  * scale and rotate with the picture exactly as the picture does.
  *
- * @param {object} source - The decoded picture (HTMLImageElement / ImageBitmap / napi Image).
+ * @param {object} source - The decoded picture (HTMLImageElement / ImageBitmap / napi Image) —
+ *   for a playing moving picture, its sprite sheet (imageLayerSourceId).
  * @param {{canvasWidth:number, canvasHeight:number, time:number, createOffscreenCanvas:(w:number,h:number)=>object}} opts
  * @returns {object} The layer's resting geometry (see resolveImageGeometry).
  */
@@ -258,12 +381,12 @@ export function drawImageLayer(ctx, keyframedLayer, source, { canvasWidth, canva
   if (alpha <= 0) return g;
 
   const { crop, appearance } = layer;
-  const srcW = source.width || source.naturalWidth || layer.naturalWidth;
-  const srcH = source.height || source.naturalHeight || layer.naturalHeight;
-  const sx = srcW * crop.left;
-  const sy = srcH * crop.top;
-  const sw = srcW * (1 - crop.left - crop.right);
-  const sh = srcH * (1 - crop.top - crop.bottom);
+  // The frame showing now (a moving picture), or the whole picture — then cropped.
+  const frame = sourceFrameRect(layer, source, time);
+  const sx = frame.x + frame.w * crop.left;
+  const sy = frame.y + frame.h * crop.top;
+  const sw = frame.w * (1 - crop.left - crop.right);
+  const sh = frame.h * (1 - crop.top - crop.bottom);
 
   // 1. The picture on its own, at its drawn size.
   const offW = Math.max(1, Math.ceil(g.width));

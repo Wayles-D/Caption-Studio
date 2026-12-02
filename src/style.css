@@ -4257,3 +4257,12 @@ body.light-theme { --auth-error: #C62828; }
 @media (prefers-reduced-motion: reduce) {
   .bhynd-export-sheet, .bhynd-export-live { animation: none; }
 }
+
+/* ADJUST PICTURE (V2.9.18, pictureAdjust.js): the shape's box shows the mode —
+   a dashed edge, and a hand to drag the picture inside it. */
+.caption-transform-box.adjusting-picture {
+  outline: 2px dashed var(--accent-color);
+  outline-offset: 2px;
+  cursor: grab;
+}
+.caption-transform-box.adjusting-picture:active { cursor: grabbing; }

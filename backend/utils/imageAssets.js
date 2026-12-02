@@ -36,7 +36,8 @@ export function resolveImageAssetPath(assetId) {
  */
 export async function loadImageSources(layers) {
   const sources = new Map();
-  const ids = [...new Set((layers || []).map((layer) => layer.assetId))];
+  // A moving picture (shared/imageLayer.js's layer.animation) needs its sprite sheet too.
+  const ids = [...new Set((layers || []).flatMap((layer) => [layer.assetId, layer.animation?.assetId]).filter(Boolean))];
   await Promise.all(ids.map(async (assetId) => {
     const file = resolveImageAssetPath(assetId);
     if (!file) {

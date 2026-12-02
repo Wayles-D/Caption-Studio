@@ -39,7 +39,12 @@ export const LAYER_PROPERTY_FIELDS = {
   cornerRadius: { path: ['appearance', 'cornerRadius'], label: 'Corners', min: 0, max: 50 },
   shadowBlur: { path: ['appearance', 'shadow', 'blur'], label: 'Shadow blur', min: 0, max: 100 },
   shadowOpacity: { path: ['appearance', 'shadow', 'opacity'], label: 'Shadow opacity', min: 0, max: 100 },
-  shadowColor: { path: ['appearance', 'shadow', 'color'], label: 'Shadow colour' }
+  shadowColor: { path: ['appearance', 'shadow', 'color'], label: 'Shadow colour' },
+  // A picture inside a shape (V2.9.18): a slow push-in or pan inside a circle.
+  pictureZoom: { path: ['appearance', 'fill', 'zoom'], label: 'Picture zoom', min: 1, max: 5, shapesOnly: true },
+  picturePanX: { path: ['appearance', 'fill', 'panX'], label: 'Picture left / right', min: -100, max: 100, shapesOnly: true },
+  picturePanY: { path: ['appearance', 'fill', 'panY'], label: 'Picture up / down', min: -100, max: 100, shapesOnly: true },
+  pictureRotation: { path: ['appearance', 'fill', 'rotation'], label: 'Picture turn', min: -180, max: 180, shapesOnly: true }
 };
 
 /** The properties a layer of this type can keyframe. */
@@ -51,6 +56,7 @@ export function layerKeyframeProperties(type) {
 function snapshotProperties(layer, type) {
   return layerKeyframeProperties(type).filter((p) => {
     if (p === 'iconColor') return layer?.appearance?.fill?.kind === 'icon';
+    if (p.startsWith('picture')) return layer?.appearance?.fill?.kind === 'image';
     return readLayerValue(layer, p) !== undefined;
   });
 }

@@ -1,5 +1,6 @@
 import multer from 'multer';
 import { MAX_VIDEO_UPLOAD_BYTES } from '../../shared/uploadLimits.js';
+import { looksLikeImageFile, MAX_IMAGE_UPLOAD_BYTES, NOT_A_PICTURE_MESSAGE } from '../../shared/imageFormats.js';
 import path from 'path';
 import { fileURLToPath } from 'url';
 import { v4 as uuidv4 } from 'uuid';
@@ -131,24 +132,26 @@ if (!fs.existsSync(imageDir)) {
   fs.mkdirSync(imageDir, { recursive: true });
 }
 
-// Kept in sync with the client's own picker filter (shared/imageLayer.js's IMAGE_ACCEPT).
-const allowedImageExtensions = ['.png', '.jpg', '.jpeg', '.webp'];
-const allowedImageMimes = ['image/png', 'image/jpeg', 'image/webp'];
-
+// The one picture rule, shared with the browser's pickers and its own
+// pre-upload check (shared/imageFormats.js). Any image format is let in; the
+// upload controller then decodes it and keeps or converts it
+// (backend/utils/imageNormalize.js), so a file that only CLAIMS to be a
+// picture is still turned away there, in plain words.
 export const uploadImage = multer({
   storage: multer.diskStorage({
     destination: (req, file, cb) => cb(null, imageDir),
-    filename: (req, file, cb) => cb(null, `${uuidv4()}${path.extname(file.originalname).toLowerCase()}`)
+    // The original extension (sanitised) — the decoders that need a hint
+    // (JPEG 2000, ICO) read it. Never a stored asset's name: those are
+    // written by the controller.
+    filename: (req, file, cb) => cb(null, `${uuidv4()}${path.extname(file.originalname).toLowerCase().replace(/[^.a-z0-9]/g, '')}`)
   }),
   fileFilter: (req, file, cb) => {
-    const ext = path.extname(file.originalname).toLowerCase();
-    const mime = (file.mimetype || '').toLowerCase();
-    if (allowedImageExtensions.includes(ext) && (allowedImageMimes.includes(mime) || mime === 'application/octet-stream' || mime === '')) {
+    if (looksLikeImageFile({ name: file.originalname, type: file.mimetype })) {
       cb(null, true);
     } else {
-      cb(new Error(`Invalid file type. Supported image formats: ${allowedImageExtensions.join(', ')}. Received: extension "${ext}", mimetype "${mime}"`), false);
+      // `expose`: the message is written for the person, and sent as is (server.js).
+      cb(Object.assign(new Error(NOT_A_PICTURE_MESSAGE), { status: 415, expose: true }), false);
     }
   },
-  // 25MB — a large phone photo is well under this.
-  limits: { fileSize: 25 * 1024 * 1024 }
+  limits: { fileSize: MAX_IMAGE_UPLOAD_BYTES }
 });

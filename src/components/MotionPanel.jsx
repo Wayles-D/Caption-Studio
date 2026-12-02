@@ -28,7 +28,8 @@ import { AUTO_MOTION_ENERGIES } from '../../shared/motion/autoMotion.js';
 import { FOCUS_FLASH_MODES } from '../../shared/motion/focusFlash.js';
 import { KEYWORD_ICON_PLACES } from '../../shared/motion/keywordIcons.js';
 import { RADIO_GRID, RADIO_TAB, RADIO_TAB_INPUT, RADIO_TAB_SPAN } from './SidebarInspector.jsx';
-import { applyAutoMotion, clearAutoMotion, captionsWithOwnMotion, setCaptionMotion, captionMotion, motionSoundCount } from '../js/components/autoMotion.js';
+import { applyAutoMotion, clearAutoMotion, captionsWithOwnMotion, setCaptionMotion, captionMotion, motionSoundCount, setWordMotion, wordMotion } from '../js/components/autoMotion.js';
+import { getSelectedWordStyleTarget, onSelectionChange } from '../js/components/canvasTransform.js';
 import { MotionSounds } from './MotionSounds.jsx';
 import { CARD, SECTION_TITLE, HINT, GROUP_LABEL, PRIMARY_BTN, SECONDARY_BTN, TOGGLE_BTN_BASE, TOGGLE_BTN_ON, TOGGLE_BTN_OFF } from './LayerInspectorControls.jsx';
 import { MotionThumb } from './MotionThumb.jsx';
@@ -168,18 +169,40 @@ function StyleCard({ item, name, thumb, on, onChoose }) {
   );
 }
 
-/** Re-renders when the caption selection, any caption's own settings, or the motion sounds change. */
+/** The caption word selected on the video (a word of a free text is not a caption word), or null. */
+function selectedCaptionWord() {
+  const target = getSelectedWordStyleTarget();
+  return target && !target.textElementId ? target : null;
+}
+
+/** Re-renders when the caption or word selection, any caption's or word's own settings, or the motion sounds change. */
 function useCaptionSelection() {
   return useSyncExternalStore(
     (onChange) => {
       const stops = ['selectedCaptionEventId', 'captionTransforms', 'soundEvents'].map((key) => subscribe(key, onChange));
-      return () => stops.forEach((stop) => stop());
+      const stopWord = onSelectionChange(onChange);
+      return () => { stops.forEach((stop) => stop()); stopWord?.(); };
     },
     () => {
       const id = appState.selectedCaptionEventId || '';
       const own = id ? appState.captionTransforms?.[`event:${id}`] || null : null;
-      return `${id}|${captionsWithOwnMotion()}|${motionSoundCount()}|${JSON.stringify(own)}`;
+      const word = selectedCaptionWord();
+      return `${id}|${word?.wordIndex ?? ''}|${captionsWithOwnMotion()}|${motionSoundCount()}|${JSON.stringify(own)}|${JSON.stringify(word ? wordMotion(word.wordIndex) : null)}`;
     }
+  );
+}
+
+/** The caption a transcript word belongs to (for replaying it). */
+const captionOfWord = (wordIndex) => (appState.phrases || []).find((p) => (p.words || []).some((w) => w.wordIndex === wordIndex))?.captionEventId || null;
+
+/** "As caption" for one group while a word is the scope: the word follows its caption. */
+function AsCaption({ id, on, onChoose }) {
+  return (
+    <button
+      type="button" id={id} aria-pressed={on}
+      className={`${TOGGLE_BTN_BASE} ${on ? TOGGLE_BTN_ON : TOGGLE_BTN_OFF}`}
+      onClick={onChoose}
+    >As caption</button>
   );
 }
 
@@ -215,11 +238,17 @@ function AutoMotion({ ownCount }) {
 
 export function MotionPanel() {
   useCaptionSelection();
-  const selectedId = appState.selectedCaptionEventId || null;
-  // With a caption selected, cards apply to it alone unless "All captions"
-  // is chosen; the choice is remembered for that selection only.
+  const word = selectedCaptionWord();
+  const wordIndex = word?.wordIndex ?? null;
+  const selectedId = appState.selectedCaptionEventId || (wordIndex != null ? captionOfWord(wordIndex) : null);
+  // With a word selected, cards apply to that word alone (V2.9.18); with a
+  // caption, to it alone — unless a wider scope is chosen. The choice is
+  // remembered for that selection only.
+  const selectionKey = wordIndex != null ? `w${wordIndex}` : selectedId;
   const [scopeFor, setScopeFor] = useState({ id: null, scope: 'this' });
-  const scope = selectedId ? (scopeFor.id === selectedId ? scopeFor.scope : 'this') : 'all';
+  const defaultScope = wordIndex != null ? 'word' : 'this';
+  const scope = selectionKey ? (scopeFor.id === selectionKey ? scopeFor.scope : defaultScope) : 'all';
+  const ownWord = scope === 'word' ? wordMotion(wordIndex) : null;
   const ownCount = captionsWithOwnMotion();
   const global = {
     textMotion: useEditorStore((s) => s.textMotion) || 'none',
@@ -228,13 +257,21 @@ export function MotionPanel() {
     keywordMark: useEditorStore((s) => s.keywordMark) || 'none',
     focusFlash: useEditorStore((s) => s.focusFlash) || 'none'
   };
-  const chosen = scope === 'this' ? captionMotion(selectedId) : global;
+  // A word shows its own choices; where it has none, nothing is picked (it follows its caption).
+  const chosen = scope === 'word'
+    ? Object.fromEntries(Object.entries(ownWord).map(([f, v]) => [f, v ?? '']))
+    : scope === 'this' ? captionMotion(selectedId) : global;
   const markColour = useEditorStore((s) => s.keywordMarkColor) || KEYWORD_MARK_COLOURS[0];
   const captionMode = useEditorStore((s) => s.captionMode);
   const iconsOn = useEditorStore((s) => s.keywordIcons) === 'on';
-  const anything = iconsOn || Object.values(chosen).some((id) => id !== 'none');
+  const anything = iconsOn || Object.values(chosen).some((id) => id && id !== 'none');
 
   const choose = (field, id) => {
+    if (scope === 'word') {
+      if (id !== ownWord[field]) setWordMotion(wordIndex, field, id);
+      if (id && id !== 'none') replayCaption(selectedId);
+      return;
+    }
     if (scope === 'this') {
       if (id !== chosen[field]) setCaptionMotion(selectedId, field, id);
       if (id !== 'none') replayCaption(selectedId);
@@ -249,54 +286,69 @@ export function MotionPanel() {
       <span className={SECTION_TITLE}>Text motion</span>
       <p className={HINT}>Words move as they are said, timed by your transcript. Each card plays in your caption look; pick how words arrive, leave and move, and a mark that draws itself on your keywords.</p>
       <AutoMotion ownCount={ownCount} />
-      {selectedId && (
+      {selectionKey && (
         <div className="flex gap-2" role="group" aria-label="Apply to" id="motion-scope">
-          {[['this', 'This caption'], ['all', 'All captions']].map(([value, label]) => (
+          {[...(wordIndex != null ? [['word', 'This word']] : []), ...(selectedId ? [['this', 'This caption']] : []), ['all', 'All captions']].map(([value, label]) => (
             <button
               key={value} type="button" data-motion-scope={value} aria-pressed={scope === value}
               className={`${TOGGLE_BTN_BASE} ${scope === value ? TOGGLE_BTN_ON : TOGGLE_BTN_OFF}`}
-              onClick={() => setScopeFor({ id: selectedId, scope: value })}
+              onClick={() => setScopeFor({ id: selectionKey, scope: value })}
             >{label}</button>
           ))}
         </div>
+      )}
+      {scope === 'word' && (
+        <p className={HINT} id="motion-word-hint">
+          For “{word.text}” only — any word, keyword or not. As caption keeps what its caption does; None switches it off for this word.
+        </p>
       )}
       {scope === 'all' && ownCount > 0 && (
         <p className={HINT}>Captions with motion of their own keep it; Clear above to use one choice everywhere.</p>
       )}
       {GROUPS.map((group) => (
         <div key={group.key} className="flex flex-col gap-2" data-motion-group={group.key}>
-          <span className={GROUP_LABEL}>{group.title}</span>
+          <span className={GROUP_LABEL}>{scope === 'word' && group.key === 'mark' ? 'Mark' : group.title}</span>
+          {/* The entrance's two groups share one setting: one As caption, on the first. */}
+          {scope === 'word' && group.key !== 'letter' && (
+            <div className="flex">
+              <AsCaption id={`motion-word-inherit-${group.field}`} on={ownWord[group.field] == null} onChoose={() => setWordMotion(wordIndex, group.field, null)} />
+            </div>
+          )}
           <div className="grid grid-cols-2 gap-2" role="radiogroup" aria-label={`Text motion, ${group.title.toLowerCase()}`}>
             {group.items.map((item) => (
               <StyleCard
                 key={item.id} item={item}
                 // One caption's choice has no hover preview (hover previews the
                 // project-wide setting), so its radios take their own name.
-                name={scope === 'this' ? `${group.name}-caption` : group.name}
+                name={scope === 'word' ? `${group.name}-word` : scope === 'this' ? `${group.name}-caption` : group.name}
                 thumb={group.thumb(item.id)}
                 on={item.id === chosen[group.field]} onChoose={(id) => choose(group.field, id)}
               />
             ))}
           </div>
-          {group.key === 'mark' && chosen.keywordMark !== 'none' && <MarkOptions colour={markColour} />}
+          {group.key === 'mark' && chosen.keywordMark && chosen.keywordMark !== 'none' && <MarkOptions colour={markColour} />}
         </div>
       ))}
       {/* KEYWORD FOCUS (V2.8.3): the VIDEO for a beat on each keyword. Hover
           a choice to see it on the video (project-wide, like the others). */}
       <div className="flex flex-col gap-2" data-motion-group="focus" id="focus-flash">
-        <span className={GROUP_LABEL}>Keyword focus</span>
+        <span className={GROUP_LABEL}>{scope === 'word' ? 'Focus' : 'Keyword focus'}</span>
         <div className={RADIO_GRID} role="radiogroup" aria-label="Keyword focus">
-          {FOCUS_FLASH_MODES.map((m) => (
-            <label key={m.id} className={RADIO_TAB} title={m.description}>
+          {[...(scope === 'word' ? [{ id: '', label: 'As caption', description: 'What its caption does.' }] : []), ...FOCUS_FLASH_MODES].map((m) => (
+            <label key={m.id || 'inherit'} className={RADIO_TAB} title={m.description}>
               <input
-                type="radio" name={scope === 'this' ? 'focus-flash-caption' : 'focus-flash'} value={m.id} className={RADIO_TAB_INPUT}
-                checked={chosen.focusFlash === m.id} onChange={() => choose('focusFlash', m.id)}
+                type="radio" name={scope === 'word' ? 'focus-flash-word' : scope === 'this' ? 'focus-flash-caption' : 'focus-flash'} value={m.id} className={RADIO_TAB_INPUT}
+                checked={chosen.focusFlash === m.id} onChange={() => choose('focusFlash', m.id || null)}
               />
               <span className={RADIO_TAB_SPAN}>{m.label}</span>
             </label>
           ))}
         </div>
-        <p className={HINT}>The video, not the caption, goes black and white, darker or blurred for a beat as each keyword is said — at most every 1.5 seconds.</p>
+        <p className={HINT}>
+          {scope === 'word'
+            ? 'The video, not the caption, goes black and white, darker or blurred for a beat as this word is said.'
+            : 'The video, not the caption, goes black and white, darker or blurred for a beat as each keyword is said — at most every 1.5 seconds.'}
+        </p>
       </div>
       <KeywordIconsOptions />
       <button type="button" id="motion-replay" className={SECONDARY_BTN} onClick={() => replayCaption(scope === 'this' ? selectedId : null)} disabled={!anything}>

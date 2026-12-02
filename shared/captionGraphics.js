@@ -57,7 +57,9 @@ import { resolveFontFace } from './fontRegistry.js';
 import { chunkRawText } from './rollingStack.js';
 import { motionsFromParams, motionsFromWordOverride, evaluateMotions, isIdentityDelta, combineMotionDeltas } from './motion/motion.js';
 import { evaluateTextMotion, textMotionShowsEarly, textMotionHasLetters, evaluateTextMotionLetters, hasTextMotion, evaluateTextMotionExtras } from './motion/textMotion.js';
-import { hasKeywordMark, keywordMarkIsBehind, keywordMarkProgress, drawKeywordMark } from './motion/keywordMarks.js';
+import { keywordMarkIsBehind, keywordMarkProgress, drawKeywordMark } from './motion/keywordMarks.js';
+import { wordMotionParams, wordMark } from './motion/wordMotion.js';
+import { drawWithTransform3d, resolveTransform3d, pivotFor, rotatedBounds } from './transform3d.js';
 import { resolveKeywordIcon, keywordIconProgress, drawKeywordIcon } from './motion/keywordIcons.js';
 
 // Path2D from an SVG path string: the browser's own, or the one the export
@@ -627,7 +629,7 @@ function resolveWordDrawSpec(word, drawCtx) {
 
   if (mode === 'typewriter') {
     // A motion style may show a word early, faint (textMotion.js's 'early').
-    if (!isWordActive && !isPastWord && !textMotionShowsEarly(params.textMotion, word)) {
+    if (!isWordActive && !isPastWord && !textMotionShowsEarly(wordMotionParams(params, word).textMotion, word)) {
       visible = false;
     } else {
       color = isWordActive ? activeHighlight : inactiveColor;
@@ -815,7 +817,7 @@ function computeSentenceLines(ctx, { activePhrase, currentTime, cssConfig, param
         saying: isWordActive,
         // Typewriter (build-up): a word shows from when it is said and stays
         // — the same rule resolveWordDrawSpec applies to the other looks.
-        visible: !(mode === 'typewriter' && currentTime < w.start && !textMotionShowsEarly(params.textMotion, w)),
+        visible: !(mode === 'typewriter' && currentTime < w.start && !textMotionShowsEarly(wordMotionParams(params, w).textMotion, w)),
         color: applyOpacityToColor(metadata.colorHex, opacity),
         scale: 1,
         ownFontSizePx,
@@ -1149,11 +1151,13 @@ function paintSentenceComposite(targetCtx, { lines, centerX, centerY, computed, 
       // its own (set above, which wins). Around the word's own centre, after
       // layout, so no other word ever moves; blur is in font sizes.
       // Its exit and loop (V2.6.2) combine with whatever entrance style it has.
-      const styled = hasTextMotion(params) && sourceWord && !(rawOverride?.animationType && rawOverride.animationType !== 'none');
+      // A word may have motion of its own (V2.9.18, shared/motion/wordMotion.js): its text motion, exit, loop and mark.
+      const motionParams = wordMotionParams(params, sourceWord);
+      const styled = hasTextMotion(motionParams) && sourceWord && !(rawOverride?.animationType && rawOverride.animationType !== 'none');
       const textMotion = styled
         ? combineMotionDeltas(
-          evaluateTextMotion(params.textMotion, sourceWord, word.originalIndex, activePhrase, currentTime),
-          evaluateTextMotionExtras(params.textMotionExit, params.textMotionLoop, sourceWord, word.originalIndex, activePhrase, currentTime)
+          evaluateTextMotion(motionParams.textMotion, sourceWord, word.originalIndex, activePhrase, currentTime),
+          evaluateTextMotionExtras(motionParams.textMotionExit, motionParams.textMotionLoop, sourceWord, word.originalIndex, activePhrase, currentTime)
         )
         : null;
       const moving = textMotion && !isIdentityDelta(textMotion);
@@ -1230,19 +1234,21 @@ function paintSentenceComposite(targetCtx, { lines, centerX, centerY, computed, 
       // LETTER BY LETTER (V2.6.1): while a letter style is moving this word,
       // each letter is drawn on its own, at exactly the place it has in the
       // whole word, with its own motion; at rest the word is drawn whole.
-      const letters = styled && (word.scale || 1) === 1 && textMotionHasLetters(params.textMotion)
-        ? evaluateTextMotionLetters(params.textMotion, sourceWord, word.originalIndex, activePhrase, currentTime, word.text)
+      const letters = styled && (word.scale || 1) === 1 && textMotionHasLetters(motionParams.textMotion)
+        ? evaluateTextMotionLetters(motionParams.textMotion, sourceWord, word.originalIndex, activePhrase, currentTime, word.text)
         : null;
       // KEYWORD MARKS (V2.6.4): a keyword's underline / circle / box / arrow
       // draws itself on as the word is said — inside the word's own transform,
       // so it moves with it; a highlighter goes behind the text, the rest over.
-      const mark = hasKeywordMark(params) && sourceWord?.isKeyword
+      const markId = sourceWord ? wordMark(params, sourceWord) : null;
+      const markParams = markId ? { ...params, keywordMark: markId } : null;
+      const mark = markParams
         ? { box: { x: glyphWord.x, y: word.y, width: glyphWord.width, height: word.height }, baselineY: word.baselineY, fontSizePx: word.ownFontSizePx ?? fontSizePx, seed: `mark-${sourceWord.wordIndex}`, progress: keywordMarkProgress(sourceWord, currentTime) }
         : null;
-      if (mark && keywordMarkIsBehind(params)) drawKeywordMark(targetCtx, params, mark);
+      if (mark && keywordMarkIsBehind(markParams)) drawKeywordMark(targetCtx, markParams, mark);
       if (letters?.active) paintLetters(targetCtx, glyphWord, letters.letters, textStyle, fontSizePx);
       else paintText(targetCtx, word.text, word.centerX + (wordSpacingLetters * (word.scale || 1)) / 2, word.baselineY, textStyle);
-      if (mark && !keywordMarkIsBehind(params)) drawKeywordMark(targetCtx, params, mark);
+      if (mark && !keywordMarkIsBehind(markParams)) drawKeywordMark(targetCtx, markParams, mark);
       // KEYWORD ICONS (V2.8.5): an icon pops in beside the keyword as it is
       // said, in the word's own colour, moving with it.
       const iconName = resolveKeywordIcon(params, sourceWord, rawOverride);
@@ -1612,6 +1618,34 @@ export function drawCaptionFrame(ctx, opts) {
   const { canvasWidth, canvasHeight, activePhrase, currentTime, cssConfig, params, cssPixelWidth, createOffscreenCanvas, clearCanvas } = opts;
   const geometry = resolveGeometry(cssConfig, params, canvasWidth, canvasHeight, cssPixelWidth);
   renderResolvedFrame(ctx, { canvasWidth, canvasHeight, activePhrase, currentTime, cssConfig, params, geometry, createOffscreenCanvas, clearCanvas });
+}
+
+/**
+ * CAPTIONS IN 3D (V2.9.18, shared/transform3d.js): a caption tilted, turned or
+ * pushed back — every caption (params.captionTransform3d) or one
+ * (its captionTransforms entry's transform3d, tilts keyframed; resolvePhraseParams).
+ * Drawn flat exactly as always, then projected about the caption's own box —
+ * the same steps a text element in 3D takes, in the preview and the export.
+ * `draw` is one of the caption draw calls and `measure` its matching measure.
+ * Returns the projection (null when flat), so the selection box can follow it.
+ */
+export function drawCaptionWith3d(ctx, opts, draw, measure) {
+  const t3d = resolveTransform3d(opts.params?.captionTransform3d);
+  if (!t3d || !opts.createOffscreenCanvas) {
+    draw(ctx, opts);
+    return null;
+  }
+  if (opts.clearCanvas !== false) ctx.clearRect(0, 0, opts.canvasWidth, opts.canvasHeight);
+  const box = measure(ctx, opts);
+  if (!box) return null;
+  const placed = { centerX: box.centerX, centerY: box.centerY, width: box.width, height: box.height, rotationDeg: box.rotationDeg || 0 };
+  return drawWithTransform3d(ctx, t3d, {
+    pivot: pivotFor(t3d, placed),
+    bounds: rotatedBounds(placed, Math.max(box.height * 1.5, opts.canvasWidth * 0.08)),
+    canvasWidth: opts.canvasWidth,
+    canvasHeight: opts.canvasHeight,
+    createOffscreenCanvas: opts.createOffscreenCanvas
+  }, (c) => draw(c, { ...opts, clearCanvas: false }));
 }
 
 /**
@@ -2254,4 +2288,9 @@ export function drawRollingStackFrameForExport(ctx, opts) {
   const { canvasWidth, canvasHeight, windowChunks, currentTime, cssConfig, params, alignment, createOffscreenCanvas } = opts;
   const geometry = resolveGeometry(cssConfig, params, canvasWidth, canvasHeight, PHONE_FRAME_CSS_WIDTH);
   renderRollingStackResolvedFrame(ctx, { canvasWidth, canvasHeight, windowChunks, currentTime, cssConfig, params, geometry, alignment, createOffscreenCanvas });
+}
+
+/** Export counterpart of measureRollingStackFrame — the same box at the phone-frame reference width. */
+export function measureRollingStackFrameForExport(ctx, opts) {
+  return measureRollingStackFrame(ctx, { ...opts, cssPixelWidth: PHONE_FRAME_CSS_WIDTH });
 }

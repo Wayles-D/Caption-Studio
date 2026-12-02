@@ -23,15 +23,17 @@ const deg = (v) => `${Math.round(v)}°`;
  * @param {{ idPrefix: string, value: object, onChange: (fields: object, opts?: object) => void,
  *           api: { get: Function, update: Function }, layerId?: string, keyframed?: boolean }} props
  *   value — the 3D settings as shown now (tilts at the playhead when keyframed);
- *   keyframed — the object animates its tilt (the hint then says how editing works).
+ *   keyframed — the object animates its tilt (the hint then says how editing works);
+ *   children — shown under the title (e.g. which captions it applies to).
  */
-export function Transform3DCard({ idPrefix, value, onChange, api, layerId, keyframed = false }) {
+export function Transform3DCard({ idPrefix, value, onChange, api, layerId, keyframed = false, children = null }) {
   const t = value || TRANSFORM_3D_DEFAULTS;
   const preset = matchTransform3dPreset(t);
   const id = (s) => `${idPrefix}-3d-${s}`;
   return (
     <div className={CARD} id={id('card')}>
       <span className={SECTION_TITLE}>3D</span>
+      {children}
       <Toggle id={id('enabled')} label="Place in 3D" on={t.enabled} onChange={(on) => onChange({ enabled: on })} />
       {t.enabled && (
         <>

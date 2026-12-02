@@ -2,7 +2,7 @@ import { Router } from 'express';
 import path from 'path';
 import { uploadVideo, uploadAudio, uploadImage } from '../utils/multerConfig.js';
 import { analyzeLists } from '../services/listAnalysisService.js';
-import { uploadAndExtractAudio, workspaceCleanup, regenerateCaptions, uploadAudioAsset, analyzeContent, sessionStatus, restoreVideo, restoreAudio, uploadImageAsset, restoreImage, proxyStatus, videoInfo, prerender, audioEnergy } from '../controllers/uploadController.js';
+import { uploadAndExtractAudio, workspaceCleanup, regenerateCaptions, uploadAudioAsset, analyzeContent, sessionStatus, restoreVideo, restoreAudio, uploadImageAsset, serveImageAsset, restoreImage, proxyStatus, videoInfo, prerender, audioEnergy } from '../controllers/uploadController.js';
 import { streamProgress, cancelExport } from '../utils/exportProgress.js';
 
 const router = Router();
@@ -91,11 +91,21 @@ router.post('/restore-image', uploadImage.single('image'), restoreImage);
 
 /**
  * @route   POST /api/upload/image
- * @desc    Upload one picture (PNG/JPEG/WebP; max 25MB) for the timeline's
- *          Images lane, returning the assetId the exporter resolves it by.
+ * @desc    Upload one picture (any image format — shared/imageFormats.js;
+ *          max 40MB) for the timeline's Images lane and every other picture
+ *          picker, returning the assetId the exporter resolves it by, its
+ *          size, and a moving picture's frames (utils/imageNormalize.js).
  * @access  Public
  */
 router.post('/image', uploadImage.single('image'), uploadImageAsset);
+
+/**
+ * @route   GET /api/upload/image/:assetId
+ * @desc    A stored picture — what the editor draws when the server converted
+ *          the file it sent, so preview and export draw the same pixels.
+ * @access  Public
+ */
+router.get('/image/:assetId', serveImageAsset);
 
 /**
  * @route   POST /api/upload/audio

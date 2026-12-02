@@ -495,7 +495,8 @@ export async function ensureServerHasProjectFiles(apiBase) {
   const shapeFillAssetIds = (appState.shapeLayers || []).map((s) => (s?.appearance?.fill?.kind === 'image' ? s.appearance.fill.assetId : null));
   // ...and the pictures in list cards (V2.8.6).
   (appState.lists || []).forEach((l) => (l?.items || []).forEach((it) => { if (it?.imageAssetId) shapeFillAssetIds.push(it.imageAssetId); }));
-  const imageAssetIds = [...new Set([...(appState.imageLayers || []).map((img) => img?.assetId), ...backgroundAssetIds, ...shapeFillAssetIds].filter(Boolean))];
+  // A moving picture's frames (its sprite sheet) are an asset of their own.
+  const imageAssetIds = [...new Set([...(appState.imageLayers || []).flatMap((img) => [img?.assetId, img?.animation?.assetId]), ...backgroundAssetIds, ...shapeFillAssetIds].filter(Boolean))];
   if (!baseName && !imageAssetIds.length) return;
   let status;
   try {

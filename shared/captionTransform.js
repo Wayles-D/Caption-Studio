@@ -153,6 +153,19 @@ export function resolvePhraseParams(baseParams, phrase, currentTime) {
     if (override[field] != null) merged[field] = override[field];
   });
 
+  // THIS caption in 3D (V2.9.18, shared/transform3d.js): its own settings in
+  // place of every caption's, its tilts eased between its keyframes.
+  if (override.transform3d) merged.captionTransform3d = override.transform3d;
+  const tiltX = resolveAnimatableField(override, 'rotateX', currentTime, undefined);
+  const tiltY = resolveAnimatableField(override, 'rotateY', currentTime, undefined);
+  if (tiltX !== undefined || tiltY !== undefined) {
+    merged.captionTransform3d = {
+      ...(merged.captionTransform3d || {}),
+      ...(tiltX !== undefined ? { rotateX: tiltX } : {}),
+      ...(tiltY !== undefined ? { rotateY: tiltY } : {})
+    };
+  }
+
   return merged;
 }
 

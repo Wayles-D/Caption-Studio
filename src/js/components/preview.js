@@ -5,10 +5,10 @@ import { appState, subscribe, updateState, MOCK_SUBTITLES, getStyleParams } from
 import { getCSSPreviewFromConfig, applyCaseTransform, resolveWordStyleMetadata, resolveWordTextCase, applyOpacityToColor } from '../../../shared/captionConfig.js';
 import { resolveFontFace } from '../../../shared/fontRegistry.js';
 import { resolveRollingStackFrame, chunkRawText, buildRollingStackChunks, resolveRollingStackWindow } from '../../../shared/rollingStack.js';
-import { canDrawCaptionFrame, isGraphicsRendererDefault, drawCaptionFrame, drawRollingStackFrame, measureSentenceFrame, measureRollingStackFrame, paintFrameBackground } from '../../../shared/captionGraphics.js';
+import { drawCaptionWith3d, canDrawCaptionFrame, isGraphicsRendererDefault, drawCaptionFrame, drawRollingStackFrame, measureSentenceFrame, measureRollingStackFrame, paintFrameBackground } from '../../../shared/captionGraphics.js';
 import { initCanvasTransform, updateCanvasTransformOverlay, hideCanvasTransformOverlay, setTextElementBoxes, setGraphicBoxes } from './canvasTransform.js';
 import { phase } from '../debug/hangWatch.js';
-import { isImageLayerActive, drawImageLayer } from '../../../shared/imageLayer.js';
+import { isImageLayerActive, drawImageLayer, imageLayerSourceId } from '../../../shared/imageLayer.js';
 import { isShapeLayerActive, drawShapeLayer } from '../../../shared/shapeLayer.js';
 import { resolveLayerStack, layerRuns } from '../../../shared/visualLayers.js';
 import { getImagePicture, setImagePictureListener } from './imageLayers.js';
@@ -259,7 +259,11 @@ const makeOffscreenCanvas = (w, h) => {
  * picture has decoded; the box is still published so it can be selected.
  */
 function paintImageLayer(ctx, layer, currentTime, prepped) {
-  const g = drawImageLayer(ctx, layer, getImagePicture(layer.assetId), {
+  // A playing moving picture draws from its sprite sheet — its first frame
+  // (the picture itself) until that has decoded. The frame follows the time,
+  // so playback (every display frame) and scrubbing both move it.
+  const source = getImagePicture(imageLayerSourceId(layer)) || getImagePicture(layer.assetId);
+  const g = drawImageLayer(ctx, layer, source, {
     canvasWidth: prepped.targetW,
     canvasHeight: prepped.targetH,
     time: currentTime,
@@ -538,14 +542,18 @@ function drawGraphicsCanvasFrame(canvas, activePhrase, currentTime, cssConfig, p
     }
   };
   const keywordLayer = canvas.id === 'captions-canvas' && cssConfig.keywordOnlyBlend;
-  drawCaptionFrame(prepped.ctx, keywordLayer ? { ...drawOpts, params: { ...params, captionWordLayer: 'normal' } } : drawOpts);
+  // In 3D (V2.9.18): drawn flat, then projected — both layers alike.
+  const draw = (ctx, opts) => drawCaptionWith3d(ctx, opts, drawCaptionFrame, measureSentenceFrame);
+  const homography = draw(prepped.ctx, keywordLayer ? { ...drawOpts, params: { ...params, captionWordLayer: 'normal' } } : drawOpts);
   if (keywordLayer) {
-    drawKeywordLayer(fontFamily, cssConfig, fontSizePx, drawOpts, drawCaptionFrame);
+    drawKeywordLayer(fontFamily, cssConfig, fontSizePx, drawOpts, draw);
   }
   // Same ctx (fonts already loaded into it above) so measureText resolves
   // identically — see measureSentenceFrame's doc comment for the on-canvas
   // transform overlay this feeds (src/js/components/canvasTransform.js).
-  return measureSentenceFrame(prepped.ctx, drawOpts);
+  // A tilted caption's box carries its projection, for the handles to follow.
+  const box = measureSentenceFrame(prepped.ctx, drawOpts);
+  return box && homography ? { ...box, homography } : box;
 }
 
 /**
@@ -581,11 +589,13 @@ function drawGraphicsRollingStackCanvasFrame(canvas, windowChunks, currentTime, 
     }
   };
   const keywordLayer = canvas.id === 'captions-canvas' && cssConfig.keywordOnlyBlend;
-  drawRollingStackFrame(prepped.ctx, keywordLayer ? { ...drawOpts, params: { ...params, captionWordLayer: 'normal' } } : drawOpts);
+  const draw = (ctx, opts) => drawCaptionWith3d(ctx, opts, drawRollingStackFrame, measureRollingStackFrame);
+  const homography = draw(prepped.ctx, keywordLayer ? { ...drawOpts, params: { ...params, captionWordLayer: 'normal' } } : drawOpts);
   if (keywordLayer) {
-    drawKeywordLayer(fontFamily, cssConfig, fontSizePx, drawOpts, drawRollingStackFrame);
+    drawKeywordLayer(fontFamily, cssConfig, fontSizePx, drawOpts, draw);
   }
-  return measureRollingStackFrame(prepped.ctx, drawOpts);
+  const box = measureRollingStackFrame(prepped.ctx, drawOpts);
+  return box && homography ? { ...box, homography } : box;
 }
 
 // Guards against double-initialization — same reasoning as

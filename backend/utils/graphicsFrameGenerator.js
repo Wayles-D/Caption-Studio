@@ -24,13 +24,13 @@ import path from 'path';
 import { createCanvas } from '@napi-rs/canvas';
 import { createFrameWriter } from './frameCanvas.js';
 import { getCSSPreviewFromConfig } from '../../shared/captionConfig.js';
-import { canDrawCaptionFrame, isGraphicsRendererDefault, drawCaptionFrameForExport, drawRollingStackFrameForExport, paintFrameBackground, measureSentenceFrameForExport } from '../../shared/captionGraphics.js';
+import { drawCaptionWith3d, measureRollingStackFrameForExport, canDrawCaptionFrame, isGraphicsRendererDefault, drawCaptionFrameForExport, drawRollingStackFrameForExport, paintFrameBackground, measureSentenceFrameForExport } from '../../shared/captionGraphics.js';
 import { drawWithTransform3d } from '../../shared/transform3d.js';
 import { buildRollingStackWindowSlices } from '../../shared/rollingStack.js';
 import { resolvePhraseParams, resolveWordOverride, getPhraseTransformKey } from '../../shared/captionTransform.js';
 import { motionsFromParams, motionsFromWordOverride, motionActiveSpans } from '../../shared/motion/motion.js';
 import { textMotionActiveSpans, textMotionExtrasSpans } from '../../shared/motion/textMotion.js';
-import { keywordMarkSpans } from '../../shared/motion/keywordMarks.js';
+import { wordMotionParams, wordMarkSpans } from '../../shared/motion/wordMotion.js';
 import { keywordIconSpans } from '../../shared/motion/keywordIcons.js';
 import { normalizeListList, listBoundaryTimes, listMotionSpans, drawListLayer } from '../../shared/listCards.js';
 import { emphasisSpans, hierarchySpans } from '../../shared/emphasisLayout.js';
@@ -45,7 +45,7 @@ import {
   orderForCompositing,
   resolveInterludeBackground, resolveTextElementTransform3d, textElement3dPlacement } from '../../shared/textElement.js';
 import { registerBackendCanvasFonts } from './graphicsFontLoader.js';
-import { normalizeImageLayerList, getImageLayerBoundaryTimes, imageLayerMotionSpans, drawImageLayer } from '../../shared/imageLayer.js';
+import { normalizeImageLayerList, getImageLayerBoundaryTimes, imageLayerMotionSpans, imageLayerFrameTimes, imageLayerSourceId, drawImageLayer } from '../../shared/imageLayer.js';
 import { normalizeShapeLayerList, getShapeLayerBoundaryTimes, shapeLayerMotionSpans, drawShapeLayer } from '../../shared/shapeLayer.js';
 import { resolveLayerStack, layerRuns } from '../../shared/visualLayers.js';
 import { normalizeOcclusionList, occludedLayersAt, stackWithSubjects, isOcclusionActive } from '../../shared/objects/occlusion.js';
@@ -276,6 +276,17 @@ function subdivideForWordAnimations(slices, words, params, container) {
 }
 
 /**
+ * Where each word's text motion (its caption's, or its own — V2.9.18,
+ * shared/motion/wordMotion.js) is moving it: sampled densely, word by word.
+ */
+function wordTextMotionSpans(params, phrase) {
+  return (phrase.words || []).flatMap((w, i) => {
+    const p = wordMotionParams(params, w);
+    return [...textMotionActiveSpans(p.textMotion, phrase, i), ...textMotionExtrasSpans(p.textMotionExit, p.textMotionLoop, phrase, i)];
+  });
+}
+
+/**
  * Renders one transparent PNG per timing slice of `phrase` and writes them
  * into `outDir`. Each slice's frame is drawn at that slice's start time
  * (equivalent to any instant within [start, end) since, by construction, no
@@ -321,7 +332,7 @@ export async function generatePhraseCaptionFrames(phrase, params, canvasWidth, c
   });
   // The Motion tool's style moving the words (V2.6.0): sampled densely while
   // any word is moving, exactly where the painter moves it.
-  [...textMotionActiveSpans(staticPhraseParams.textMotion, phrase), ...textMotionExtrasSpans(staticPhraseParams.textMotionExit, staticPhraseParams.textMotionLoop, phrase), ...keywordMarkSpans(staticPhraseParams, phrase), ...keywordIconSpans(staticPhraseParams, phrase), ...emphasisSpans(staticPhraseParams, phrase), ...hierarchySpans(staticPhraseParams, phrase)].forEach((span) => {
+  [...wordTextMotionSpans(staticPhraseParams, phrase), ...wordMarkSpans(staticPhraseParams, phrase), ...keywordIconSpans(staticPhraseParams, phrase), ...emphasisSpans(staticPhraseParams, phrase), ...hierarchySpans(staticPhraseParams, phrase)].forEach((span) => {
     slices = subdivideSlicesForAnimation(slices, span.start, span.end);
   });
   // Real timeline keyframes on the PHRASE itself (position/scale/rotation/
@@ -345,7 +356,8 @@ export async function generatePhraseCaptionFrames(phrase, params, canvasWidth, c
     // already uses every render tick (see src/js/components/preview.js).
     const sliceParams = resolvePhraseParams(params, transformKeyPhrase, slice.start);
     const sliceCssConfig = sliceParams === params ? cssConfig : getCSSPreviewFromConfig(sliceParams);
-    drawCaptionFrameForExport(ctx, {
+    // In 3D (V2.9.18): drawn flat, then projected — the preview's exact steps.
+    drawCaptionWith3d(ctx, {
       canvasWidth,
       canvasHeight,
       activePhrase: phrase,
@@ -353,7 +365,7 @@ export async function generatePhraseCaptionFrames(phrase, params, canvasWidth, c
       cssConfig: sliceCssConfig,
       params: sliceParams,
       createOffscreenCanvas: (w, h) => createCanvas(w, h)
-    });
+    }, drawCaptionFrameForExport, measureSentenceFrameForExport);
 
     // Named by its own start time (milliseconds), not a per-call index — this
     // function is called once per phrase into a SHARED outDir when building a
@@ -440,7 +452,7 @@ export async function generateRollingStackPhraseFrames(phrase, params, canvasWid
     // than once for the whole phrase.
     const sliceParams = resolvePhraseParams(params, phrase, slice.start);
     const sliceCssConfig = sliceParams === params ? cssConfig : getCSSPreviewFromConfig(sliceParams);
-    drawRollingStackFrameForExport(ctx, {
+    drawCaptionWith3d(ctx, {
       canvasWidth,
       canvasHeight,
       windowChunks: slice.chunks,
@@ -449,7 +461,7 @@ export async function generateRollingStackPhraseFrames(phrase, params, canvasWid
       params: sliceParams,
       alignment: sliceParams.rollingStackAlignment,
       createOffscreenCanvas: (w, h) => createCanvas(w, h)
-    });
+    }, drawRollingStackFrameForExport, measureRollingStackFrameForExport);
 
     const file = path.join(outDir, `slice-${Math.round(slice.start * 1000)}.png`);
     frames.write(canvas, file);
@@ -696,6 +708,10 @@ async function buildRunSegments(entries, params, canvasWidth, canvasHeight, vide
   // Image and shape motions, sampled on the same grid as an element's.
   activeImages.forEach((img) => {
     imageLayerMotionSpans(img).forEach((span) => addSamples(Math.max(span.start, img.start), Math.min(span.end, img.end)));
+    // A moving picture (GIF, WebP, APNG): a cut at every frame change while
+    // it is on screen — its own frame rate, no denser — so the file plays
+    // its frames exactly when the preview does.
+    imageLayerFrameTimes(img).forEach(addCut);
   });
   activeShapes.forEach((shape) => {
     shapeLayerMotionSpans(shape).forEach((span) => addSamples(Math.max(span.start, shape.start), Math.min(span.end, shape.end)));
@@ -747,7 +763,8 @@ async function buildRunSegments(entries, params, canvasWidth, canvasHeight, vide
     // Each object draws itself — the same shared functions the preview calls.
     visible.forEach(({ type, item: element }) => {
       if (type === 'image') {
-        drawImageLayer(ctx, element, imageSources.get(element.assetId), {
+        // A playing moving picture draws from its sprite sheet (the first-frame picture if that is missing).
+        drawImageLayer(ctx, element, imageSources.get(imageLayerSourceId(element)) || imageSources.get(element.assetId), {
           canvasWidth, canvasHeight, time: start, createOffscreenCanvas: (w, h) => createCanvas(w, h)
         });
         return;
