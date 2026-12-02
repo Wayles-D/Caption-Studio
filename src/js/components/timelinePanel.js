@@ -795,8 +795,13 @@ function buildDom(container, options) {
   rhythmControls.className = 'timeline-zoom-controls timeline-rhythm-controls';
   rhythmControls.id = 'timeline-rhythm-controls';
   rhythmControls.hidden = true;
-  const prevBeatBtn = makeZoomBtn('timeline-prev-beat', '‹♩', 'Playhead to the previous beat');
-  const nextBeatBtn = makeZoomBtn('timeline-next-beat', '♩›', 'Playhead to the next beat');
+  const prevBeatBtn = makeZoomBtn('timeline-prev-beat', '', 'Playhead to the previous beat');
+  const nextBeatBtn = makeZoomBtn('timeline-next-beat', '', 'Playhead to the next beat');
+  // Icons, not music-note glyphs; the title / accessible name says what they do.
+  prevBeatBtn.innerHTML = iconSvg('beat-back', { size: 14 });
+  nextBeatBtn.innerHTML = iconSvg('beat-next', { size: 14 });
+  prevBeatBtn.setAttribute('aria-label', prevBeatBtn.title);
+  nextBeatBtn.setAttribute('aria-label', nextBeatBtn.title);
   const snapBtn = makeZoomBtn('timeline-snap-beats', 'Snap', 'Snap clips to beats while dragging');
   snapBtn.classList.add('timeline-snap-btn');
   const jump = (dir) => {
@@ -1391,6 +1396,23 @@ function markerLeft(t, span) {
   const at = span.toTimeline ? span.toTimeline(t) : t;
   if (at == null) return null;
   return spanLeft(at, span);
+}
+
+/**
+ * THE DIAMOND UNDER THE PLAYHEAD (V2.9.16): when the selected thing has a
+ * keyframe right at the playhead, that diamond grows and glows, so it shows
+ * on both sides of the playhead's line — a fresh keyframe reads as "landed
+ * here" at a glance instead of vanishing under the line.
+ */
+function markDiamondAtPlayhead(onKeyframe) {
+  const playhead = document.getElementById('timeline-playhead');
+  const markers = els?.scroll?.querySelectorAll('.timeline-marker:not(.is-passive)') || [];
+  if (!markers.length) return;
+  const px = onKeyframe && playhead ? playhead.getBoundingClientRect().left + 1 : null;
+  markers.forEach((m) => {
+    const r = m.getBoundingClientRect();
+    m.classList.toggle('at-playhead', px != null && !m.hidden && Math.abs(r.left + r.width / 2 - px) <= 4);
+  });
 }
 
 /** A TIMELINE moment's place across the span's host element. */
@@ -3695,6 +3717,7 @@ function tick() {
     // Several selected: ◆ always adds (a keyframe on each).
     const onKeyframe = !severalCount && hasTarget && keyframeEngine.hasKeyframeAtPlayhead();
     els.addBtn.classList.toggle('active', onKeyframe);
+    markDiamondAtPlayhead(onKeyframe);
     // Says what the press will do.
     const state = onKeyframe ? 'remove' : 'add';
     if (els.addBtn.dataset.state !== state) {

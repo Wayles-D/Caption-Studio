@@ -80,6 +80,8 @@ test('choosing the original is remembered for next time', async ({ page }) => {
   await expect.poll(() => sent.length).toBe(1);
   expect(sent[0].exportSize).toBe('original');
 
+  // The export sheet (V2.9.16) stays until Done.
+  await page.locator('#export-progress-close').click();
   await page.locator('#btn-toolbar-export').click();
   await expect(page.locator('#export-size-original')).toHaveAttribute('aria-checked', 'true');
 });

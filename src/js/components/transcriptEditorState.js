@@ -437,7 +437,9 @@ function openWordCaseMenu(anchor, wordIndex) {
     btn.setAttribute('aria-checked', choice.value === current ? 'true' : 'false');
     const label = document.createElement('span');
     label.className = 'timeline-convert-menu-label';
-    label.textContent = (choice.value === current ? '✓ ' : '') + choice.label;
+    // The chosen one carries a check icon (aria-checked says it to screen readers).
+    if (choice.value === current) label.innerHTML = iconSvg('check', { size: 12, strokeWidth: 3, className: 'timeline-convert-menu-check' });
+    label.append(choice.label);
     btn.appendChild(label);
     btn.addEventListener('mousedown', (e) => e.preventDefault());
     btn.addEventListener('click', (e) => {

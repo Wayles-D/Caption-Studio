@@ -37,6 +37,7 @@ import { createCanvas, Path2D } from '@napi-rs/canvas';
 // the export gets @napi-rs/canvas's, which draws them the same.
 if (typeof globalThis.Path2D !== 'function') globalThis.Path2D = Path2D;
 import { snapshotPngRows, encodePngRowsAsync } from './pngFast.js';
+import { countFrame } from './exportProgress.js';
 
 const pool = new Map();
 let pooling = process.env.BHYND_POOL_CANVAS !== '0';
@@ -111,6 +112,7 @@ export function createFrameWriter({ concurrency = DEFAULT_CONCURRENCY } = {}) {
     /** Saves `canvas` to `file` as a PNG in the background; the canvas is the writer's again once saved. */
     write(canvas, file) {
       inFlight += 1;
+      countFrame();
       const key = keyOf(canvas.width, canvas.height);
       const giveBack = () => {
         if (!free.has(key)) free.set(key, []);

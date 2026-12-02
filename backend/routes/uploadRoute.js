@@ -3,6 +3,7 @@ import path from 'path';
 import { uploadVideo, uploadAudio, uploadImage } from '../utils/multerConfig.js';
 import { analyzeLists } from '../services/listAnalysisService.js';
 import { uploadAndExtractAudio, workspaceCleanup, regenerateCaptions, uploadAudioAsset, analyzeContent, sessionStatus, restoreVideo, restoreAudio, uploadImageAsset, restoreImage, proxyStatus, videoInfo, prerender, audioEnergy } from '../controllers/uploadController.js';
+import { streamProgress, cancelExport } from '../utils/exportProgress.js';
 
 const router = Router();
 
@@ -72,6 +73,9 @@ router.post('/prerender', prerender);
  * @access  Public
  */
 router.post('/regenerate', regenerateCaptions);
+// An export's live progress, and stopping it (V2.9.16, utils/exportProgress.js).
+router.get('/progress/:id', streamProgress);
+router.post('/cancel/:id', cancelExport);
 
 /**
  * @route   POST /api/upload/session-status, /restore-video, /restore-audio

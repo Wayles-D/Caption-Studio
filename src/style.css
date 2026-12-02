@@ -1941,6 +1941,9 @@ body.light-theme .phone-frame.is-playing {
 }
 
 .timeline-convert-menu-label {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
   font-size: 12px;
   font-weight: 700;
 }
@@ -3571,6 +3574,9 @@ body.light-theme { color-scheme: light; }
 }
 
 .transcript-search-step {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
   width: 26px;
   height: 26px;
   border: 0;
@@ -4216,3 +4222,38 @@ body.light-theme { --auth-error: #C62828; }
    without the stage becoming its own stacking layer, which trapped the
    nudge arrows behind the timeline in the landscape layout. */
 .bhynd-stage > #preview-container { position: relative; }
+
+/* V2.9.16: the EDITABLE diamonds on a selected clip — bigger, centred on the
+   clip, outlined, so they read at a glance (the quiet ones on other clips keep
+   their small place along the bottom edge). The one the playhead sits on grows
+   and glows, showing on both sides of the playhead's line. */
+.timeline-kf-layer .timeline-marker:not(.is-passive) {
+  top: 50%;
+  bottom: auto;
+  width: 10px;
+  height: 10px;
+  margin: -5px 0 0 -5px;
+  box-shadow: 0 0 0 1.5px rgba(0, 0, 0, 0.6);
+}
+.timeline-kf-layer .timeline-marker:not(.is-passive).at-playhead {
+  width: 14px;
+  height: 14px;
+  margin: -7px 0 0 -7px;
+  box-shadow: 0 0 0 2px rgba(0, 0, 0, 0.6), 0 0 10px 2px var(--accent-glow);
+}
+.timeline-keyframe-overlay .timeline-marker.at-playhead {
+  box-shadow: 0 0 0 2px rgba(0, 0, 0, 0.6), 0 0 10px 2px var(--accent-glow);
+}
+
+/* THE EXPORT SHEET (V2.9.16, ExportProgress.jsx): rises from the bottom on a
+   phone, pops in on a computer. The dot on the step in progress breathes —
+   it says the work is alive; how far it is, only the real count says. */
+.bhynd-export-sheet { animation: bhynd-sheet-in 260ms var(--ease-out); }
+@media (min-width: 640px) {
+  .bhynd-export-sheet { animation: bhynd-pop 160ms var(--ease-out); transform-origin: center; }
+}
+@keyframes bhynd-export-live { 0%, 100% { opacity: 1; transform: scale(1); } 50% { opacity: 0.35; transform: scale(0.7); } }
+.bhynd-export-live { animation: bhynd-export-live 1.4s ease-in-out infinite; }
+@media (prefers-reduced-motion: reduce) {
+  .bhynd-export-sheet, .bhynd-export-live { animation: none; }
+}

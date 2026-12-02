@@ -37,7 +37,7 @@ export const SHORTCUTS = [
   ['Space', 'Play / pause'],
   ['←  →', 'Step one frame (nothing selected on the video)'],
   ['Shift+←  →', 'Step one second (nothing selected on the video)'],
-  ['↑  ↓  ←  →', 'Move what is selected on the video 1 px (Shift: 10 px) — a whole object or one word'],
+  ['Arrow keys', 'Move what is selected on the video 1 px (Shift: 10 px) — a whole object or one word'],
   ['Home  ·  End', 'Go to the start / end'],
   ['S', 'Split the selected clip at the playhead (nothing selected: the video)'],
   ['Ctrl+D', 'Duplicate the selected image or shape'],

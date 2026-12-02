@@ -16,6 +16,7 @@ import { buildAudioMixGraph } from './audioMixFilter.js';
 import { sourcePiecesForRange } from '../../shared/timelineMap.js';
 import { focusFlashFfmpeg } from '../../shared/motion/focusFlash.js';
 import { pieceInputArgs, soundInputArgs, videoJoinStages, audioJoinStages } from './editedSource.js';
+import { trackFfmpeg, currentProgressJob } from './exportProgress.js';
 
 /**
  * Reads a video's DISPLAY-orientation pixel dimensions and duration from
@@ -340,6 +341,8 @@ export function exportEncoderInUse() {
  * @returns {Promise<string>} Resolves with outputPath.
  */
 export function compositeGraphicsCaptionTrack(inputVideoPath, segments, outputPath, videoTransformOpts = {}) {
+  // The export this belongs to, if any (exportProgress.js) — read now, while in its context.
+  const progressJob = currentProgressJob();
   return new Promise((resolve, reject) => {
     if (!ffmpegPath) return reject(new Error('FFmpeg static binary path could not be resolved.'));
     if (!segments.length) return reject(new Error('compositeGraphicsCaptionTrack: no segments to composite.'));
@@ -877,8 +880,11 @@ export function compositeGraphicsCaptionTrack(inputVideoPath, segments, outputPa
       });
     };
 
+    // The finished video's length: as passed, else where the last segment ends.
+    const outputSeconds = Number(videoTransformOpts.duration) || segments.reduce((m, s) => Math.max(m, Number(s?.end) || 0), 0);
     const runOnce = (args) => new Promise((done, fail) => {
       const ffmpegProc = spawn(ffmpegPath, args);
+      trackFfmpeg(ffmpegProc, outputSeconds, 'encode', progressJob);
       // The background renderer runs its chunks below normal priority, so
       // editing and playback stay smooth while it works (renderCache.js).
       if (videoTransformOpts.lowPriority) {
