@@ -314,7 +314,13 @@ export function deleteAnalysisFile(key) {
 // THE CARD'S PICTURE: the frame on screen, video and every overlay canvas
 // above it (captions, text, pictures), drawn small — what the creator last
 // saw. A cross-origin or not-yet-decoded video simply leaves the old picture.
-const THUMB_LAYERS = ['object-effects-canvas', 'images-under-canvas', 'captions-canvas', 'captions-keyword-canvas', 'text-elements-canvas'];
+const THUMB_LAYERS = ['object-effects-canvas', 'images-under-canvas', 'captions-canvas', 'text-elements-canvas'];
+// The captions' extra blend layers (V2.9.20) are made as needed: whichever are showing, after the first.
+const thumbLayerIds = () => {
+  const blends = Array.from(document.querySelectorAll('.captions-blend-layer.active')).map((c) => c.id);
+  const at = THUMB_LAYERS.indexOf('captions-canvas') + 1;
+  return [...THUMB_LAYERS.slice(0, at), ...blends, ...THUMB_LAYERS.slice(at)];
+};
 async function captureThumbnail() {
   // Mid-seek, the frame on screen is not yet the one asked for: wait for it (briefly).
   const playing = document.getElementById('preview-video');
@@ -335,7 +341,7 @@ async function captureThumbnail() {
       canvas.height = Math.round(THUMB_WIDTH * frame.height / frame.width);
       const ctx = canvas.getContext('2d');
       ctx.drawImage(video, 0, 0, canvas.width, canvas.height);
-      for (const id of THUMB_LAYERS) {
+      for (const id of thumbLayerIds()) {
         const layer = document.getElementById(id);
         if (!layer?.width || !layer.height) continue;
         const r = layer.getBoundingClientRect();

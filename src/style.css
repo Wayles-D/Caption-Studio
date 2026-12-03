@@ -413,8 +413,7 @@ body.light-theme .phone-frame.is-playing {
   display: none;
 }
 
-.captions-canvas.active,
-#captions-keyword-canvas.active {
+.captions-canvas.active {
   display: block;
 }
 

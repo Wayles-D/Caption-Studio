@@ -1,8 +1,10 @@
 import { test, expect } from '@playwright/test';
 
-// "Blend Applies To: Keywords only" — the keywords sit on a canvas of their own
-// that carries the blend mode; the other words stay on the unblended captions
-// canvas. Requires `npm run dev:all`.
+// BLEND LAYERS (V2.9.20, shared/wordBlend.js): one canvas per blend mode the
+// words use. "Blend Applies To: Keywords only" puts the keywords on a canvas
+// of their own that carries the blend mode, the other words on the unblended
+// captions canvas; and any word can pick a mode of its own (the Word panel).
+// Requires `npm run dev:all`.
 const APP_URL = 'http://localhost:5173/?splash=0';
 const WORDS = 'build public series reducing workloads'.split(' ');
 
@@ -38,10 +40,11 @@ const info = (page) => page.evaluate(() => {
     return n;
   };
   const main = document.getElementById('captions-canvas');
-  const kw = document.getElementById('captions-keyword-canvas');
+  const kw = document.getElementById('captions-blend-difference');
+  const layers = [...document.querySelectorAll('.captions-blend-layer.active')].map((c) => ({ blend: c.style.mixBlendMode, px: px(c) }));
   return {
-    mainBlend: main.style.mixBlendMode, kwBlend: kw.style.mixBlendMode,
-    kwActive: kw.classList.contains('active'), mainPx: px(main), kwPx: px(kw)
+    mainBlend: main.style.mixBlendMode, kwBlend: kw?.style.mixBlendMode ?? '',
+    kwActive: !!kw?.classList.contains('active'), mainPx: px(main), kwPx: px(kw), layers
   };
 });
 
@@ -62,4 +65,34 @@ test('keywords only: keywords on their own blended canvas, other words unblended
   await page.evaluate(() => window.__updateState({ blendScope: 'all' }, { recordHistory: false }));
   await expect.poll(async () => (await info(page)).kwActive).toBe(false);
   expect((await info(page)).mainBlend).toBe('difference');
+});
+
+test('one word in its own blend mode: one more layer, just that word', async ({ page }) => {
+  await setup(page);
+  // Every word blends with Difference; word 2 is set to Multiply, word 0 to Normal.
+  await page.evaluate(() => window.__updateState({ captionTransforms: { w2: { style: { blendMode: 'multiply' } }, w0: { style: { blendMode: 'normal' } } } }, { recordHistory: false }));
+  await expect.poll(async () => (await info(page)).layers.length).toBe(2);
+  const i = await info(page);
+  // Plain first (word 0), then Difference (the caption's words), then Multiply (word 2).
+  expect(i.mainBlend).toBe('');
+  expect(i.layers.map((l) => l.blend)).toEqual(['difference', 'multiply']);
+  expect(i.layers.every((l) => l.px > 0)).toBe(true);
+  expect(i.mainPx).toBeGreaterThan(0);
+  // Back to the caption's mode: one blended canvas again.
+  await page.evaluate(() => window.__updateState({ captionTransforms: {} }, { recordHistory: false }));
+  await expect.poll(async () => (await info(page)).layers.length).toBe(0);
+  expect((await info(page)).mainBlend).toBe('difference');
+});
+
+test('the Word panel picks a word blend mode', async ({ page }) => {
+  await setup(page);
+  const frame = await page.locator('#preview-video').boundingBox();
+  const r = await page.evaluate(() => window.__debugWordScreenRect(3));
+  await page.mouse.click(frame.x + r.centerX, frame.y + r.centerY);
+  await page.mouse.click(frame.x + r.centerX, frame.y + r.centerY);
+  await page.locator('#word-blend-select').click();
+  await page.locator('[data-hover-option="screen"]').click();
+  await expect.poll(() => page.evaluate(() => window.__appState.captionTransforms?.w3?.style?.blendMode)).toBe('screen');
+  // Two modes now, one canvas each (plain-first order: Screen before Difference).
+  await expect.poll(async () => { const i = await info(page); return [i.mainBlend, ...i.layers.map((l) => l.blend)]; }).toEqual(['screen', 'difference']);
 });

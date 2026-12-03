@@ -510,9 +510,10 @@ export function compositeGraphicsCaptionTrack(inputVideoPath, segments, outputPa
     // layer, the FIRST pass — directly on the video, beneath every other
     // layer, where the preview's effects canvas sits.
     pushLayer(objectEffects?.overlay, 'normal', 'ofx', 'fxlayer', true);
-    // Keyword-only blend: the keywords are their own stream, composited right
-    // after the (unblended) caption track with the caption's blend mode.
-    pushLayer(videoTransformOpts.keywordSegments, captionBlendMode, 'kw', 'kwtrack');
+    // BLEND LAYERS (V2.9.20, shared/wordBlend.js): each other blend mode the
+    // captions' words use is its own stream, composited right after the
+    // caption track with its own mode.
+    (videoTransformOpts.blendSegments || []).forEach((layer, i) => pushLayer(layer.segments, layer.mode, `bl${i}_`, `bltrack${i}`));
     if (Array.isArray(layerRuns)) {
       // THE LAYER STACK's runs (shared/visualLayers.js), bottom to top: each
       // its own stream, composited in order — those beneath the captions
@@ -744,7 +745,7 @@ export function compositeGraphicsCaptionTrack(inputVideoPath, segments, outputPa
       ...extraLayers.filter((layer) => layer.beneathCaptions),
       // With keyword-only blend the caption track itself stays plain; the blend
       // moves to the keyword stream above (manual captions keep the real mode).
-      { label: 'captrack', blendMode: videoTransformOpts.keywordSegments?.length ? 'normal' : textBlendMode, prefix: 'ct' },
+      { label: 'captrack', blendMode: videoTransformOpts.captionLayerBlend || textBlendMode, prefix: 'ct' },
       ...extraLayers.filter((layer) => !layer.beneathCaptions)
     ];
     const chainLabelFor = (i) => (i === passes.length - 1 ? '[outv]' : `[after_layer_${i}]`);
