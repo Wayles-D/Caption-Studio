@@ -501,5 +501,60 @@ console.log('\n[Test 7] An IMAGE background, and TWO subjects isolated at once')
   console.log(`  ✓ an image background covers without stretching; two subjects kept at once (olive ${(bothKept.olive * 100).toFixed(1)}%, shirt ${(bothKept.shirt * 100).toFixed(1)}%)`);
 }
 
+// ---------------------------------------------------------------------------
+console.log('\n[Test 8] Cut-out looks: a SILHOUETTE on colour, and a moving WAVE behind the person');
+{
+  // Silhouette: the person a flat black shape, everything else the colour.
+  const sil = createObjectEffect({ type: 'background', trackKey: 'kolive', start: 0, end: DURATION, appearance: { mode: 'color', color: '#FF00FF', subject: 'silhouette', subjectColor: '#000000', expand: 0, feather: 0 } });
+  sil.fade = 0;
+  const wave = createObjectEffect({ type: 'background', trackKey: 'kolive', start: 0, end: DURATION, appearance: { mode: 'wave', color: '#FFFFFF', waveColor: '#0050FF', expand: 0, feather: 0 } });
+  wave.fade = 0;
+  const [silR, waveR] = await Promise.all([render('sil', [sil]), render('wave', [wave])]);
+  const W = silR.comp.width;
+  const H = silR.comp.height;
+  const placement = { canvasWidth: W, canvasHeight: H, boxWidth: silR.comp.boxWidth, boxHeight: silR.comp.boxHeight, transform: videoTransform };
+  const t = 0.8;
+  const full = await visibleMask('olive', t, 'segment');
+  const silFrame = await frameAt(silR.out, t, W, H);
+  let on = 0; let black = 0; let off = 0; let magenta = 0;
+  for (let vy = 6; vy < FH - 6; vy += 3) {
+    for (let vx = 6; vx < FW - 6; vx += 3) {
+      const p = videoToComposition({ x: vx / FW, y: vy / FH }, placement);
+      const sx = Math.round(p.x * W); const sy = Math.round(p.y * H);
+      if (sx < 1 || sy < 1 || sx >= W - 1 || sy >= H - 1) continue;
+      const i = (sy * W + sx) * 3;
+      const around = [full[(vy - 4) * FW + vx], full[(vy + 4) * FW + vx], full[vy * FW + vx - 4], full[vy * FW + vx + 4], full[vy * FW + vx]];
+      if (around.every((v) => v > 250)) { on++; if (silFrame[i] < 40 && silFrame[i + 1] < 40 && silFrame[i + 2] < 40) black++; }
+      else if (around.every((v) => v === 0)) { off++; if (near(silFrame[i], 255, 40) && near(silFrame[i + 1], 0, 40) && near(silFrame[i + 2], 255, 40)) magenta++; }
+    }
+  }
+  // The person's own pixels are NOT put back over the silhouette.
+  assert.ok(on > 200 && black / on > 0.9, `the person is a black silhouette (${(100 * black / on).toFixed(1)}% of ${on})`);
+  assert.ok(magenta / off > 0.97, `everything else is the colour (${(100 * magenta / off).toFixed(1)}%)`);
+  console.log(`  ✓ silhouette: ${(100 * black / on).toFixed(1)}% of the person black, ${(100 * magenta / off).toFixed(1)}% of the rest the colour`);
+
+  // Wave: white above, the wave's blue near the bottom of the video's box —
+  // and it MOVES (two moments differ across its band).
+  const colourAt = (frame, fx, fy) => {
+    const p = videoToComposition({ x: fx, y: fy }, placement);
+    const i = (Math.round(p.y * H) * W + Math.round(p.x * W)) * 3;
+    return [frame[i], frame[i + 1], frame[i + 2]];
+  };
+  const w1 = await frameAt(waveR.out, 0.4, W, H);
+  const w2 = await frameAt(waveR.out, 1.6, W, H);
+  const top = colourAt(w1, 0.9, 0.08);
+  const bottom = colourAt(w1, 0.9, 0.95);
+  assert.ok(top[0] > 225 && top[1] > 225 && top[2] > 225, `the wave's background is white at the top (${top})`);
+  assert.ok(bottom[2] > 180 && bottom[0] < 120, `and blue at the bottom (${bottom})`);
+  let moved = 0;
+  for (let k = 0; k < 20; k++) {
+    const a = colourAt(w1, 0.82 + k * 0.008, 0.6);
+    const b = colourAt(w2, 0.82 + k * 0.008, 0.6);
+    if (Math.abs(a[0] - b[0]) > 12) moved++;
+  }
+  assert.ok(moved > 3, `the wave moves over time (${moved} of 20 points changed)`);
+  console.log('  ✓ wave: white above, blue below, and it moves');
+}
+
 fs.rmSync(work, { recursive: true, force: true });
 console.log('\nAll subject isolation checks passed.');

@@ -261,3 +261,40 @@ test('without a segmentation nothing is isolated, and the panel says why; the ex
   expect(payload.key).toBe(await page.evaluate(() => window.__tracking.getSelectedTrackKey()));
   expect(payload.masks).toBe(payload.keyframes);
 });
+
+test('cut-out looks from live cards: a black silhouette on colour, then a moving wave behind him', async ({ page }) => {
+  const errs = [];
+  page.on('pageerror', (e) => errs.push(e.message));
+  await open(page);
+  await trackAndSegment(page, 'olive');
+  await addBackground(page, { expand: 0, feather: 0 });
+  // Every look is a card playing it.
+  await expect(page.locator('[data-cutout-thumb]')).toHaveCount(3);
+
+  await page.locator('[data-cutout-look="silhouette"]').click();
+  const sil = await page.evaluate(() => window.__objectEffects.getObjectEffects()[0].appearance);
+  expect(sil.subject).toBe('silhouette');
+  expect(sil.mode).toBe('color');
+  await expect(page.locator('#object-subject-color')).toBeVisible();
+  await seek(page, 1.0);
+  await page.waitForFunction(() => window.__segmentation.getSelectedMaskAt(1.0) !== null, null, { timeout: 20000 });
+  await page.waitForTimeout(300);
+  const him = await effectPixelAt(page, onPerson('olive', 1.0));
+  const street = await effectPixelAt(page, offPerson);
+  expect(him[3] > 200 && him[0] < 40 && him[1] < 40 && him[2] < 40, `he is a black silhouette (${him})`).toBe(true);
+  expect(street[0] > 200 && street[1] < 80 && street[2] < 80, `the rest is the look's red (${street})`).toBe(true);
+
+  await page.locator('[data-cutout-look="wave"]').click();
+  const wave = await page.evaluate(() => window.__objectEffects.getObjectEffects()[0].appearance);
+  expect(wave.mode).toBe('wave');
+  expect(wave.subject).toBe('video');
+  await expect(page.locator('#object-background-wave-color')).toBeVisible();
+  await page.waitForTimeout(300);
+  const top = await effectPixelAt(page, { x: 0.06, y: 0.05 });
+  const bottom = await effectPixelAt(page, { x: 0.06, y: 0.97 });
+  const filmed = await effectPixelAt(page, onPerson('olive', 1.0));
+  expect(top[0] > 225 && top[1] > 225 && top[2] > 225, `white above (${top})`).toBe(true);
+  expect(bottom[2] > 180 && bottom[0] < 140, `the wave's blue below (${bottom})`).toBe(true);
+  expect(filmed[0] < 40 && filmed[1] < 40 && filmed[2] < 40, `he is back as filmed, not black (${filmed})`).toBe(false);
+  expect(errs).toEqual([]);
+});
