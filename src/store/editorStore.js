@@ -161,7 +161,10 @@ export const SESSION_DEFAULTS = {
   baseName: null,
   words: [],
   phrases: [],
-  renderedVideoPath: null
+  renderedVideoPath: null,
+  // The Media panel's imports (V2.9.26, src/js/components/mediaLibrary.js):
+  // what was brought into this project, placed or not.
+  mediaLibrary: []
 };
 
 export const useEditorStore = create(() => ({

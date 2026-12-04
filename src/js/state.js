@@ -100,7 +100,8 @@ const UNDO_TRACKED_KEYS = [
  */
 // Saved with the project but not undoable: beat maps are analysis results
 // (src/store/rhythmStore.js), kept so reopening a project needn't re-analyse.
-const PROJECT_SESSION_KEYS = ['words', 'phrases', 'baseName', 'renderedVideoPath', 'videoDuration', ...RHYTHM_PROJECT_KEYS, ...OBJECT_PROJECT_KEYS];
+// The Media panel's list too (V2.9.26): bringing a file in is not an edit to undo.
+const PROJECT_SESSION_KEYS = ['words', 'phrases', 'baseName', 'renderedVideoPath', 'videoDuration', 'mediaLibrary', ...RHYTHM_PROJECT_KEYS, ...OBJECT_PROJECT_KEYS];
 
 /** The current project as a plain, cloneable object. */
 export function getProjectSnapshot() {
