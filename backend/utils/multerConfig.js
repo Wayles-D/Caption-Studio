@@ -1,5 +1,5 @@
 import multer from 'multer';
-import { MAX_VIDEO_UPLOAD_BYTES } from '../../shared/uploadLimits.js';
+import { MAX_VIDEO_UPLOAD_BYTES, MAX_CLIP_UPLOAD_BYTES, clipUploadProblem } from '../../shared/uploadLimits.js';
 import { looksLikeImageFile, MAX_IMAGE_UPLOAD_BYTES, NOT_A_PICTURE_MESSAGE } from '../../shared/imageFormats.js';
 import path from 'path';
 import { fileURLToPath } from 'url';
@@ -154,4 +154,29 @@ export const uploadImage = multer({
     }
   },
   limits: { fileSize: MAX_IMAGE_UPLOAD_BYTES }
+});
+
+// --- Scene clips (b-roll) ---------------------------------------------------
+// A short video behind a scene (shared/scene.js). Uploaded to a holding name
+// here; the controller re-encodes it into the clips directory
+// (backend/utils/clipAssets.js) and removes the upload.
+const clipUploadDir = path.join(__dirname, '../clips/incoming');
+if (!fs.existsSync(clipUploadDir)) {
+  fs.mkdirSync(clipUploadDir, { recursive: true });
+}
+
+export const uploadClip = multer({
+  storage: multer.diskStorage({
+    destination: (req, file, cb) => cb(null, clipUploadDir),
+    filename: (req, file, cb) => cb(null, `${uuidv4()}${path.extname(file.originalname).toLowerCase().replace(/[^.a-z0-9]/g, '')}`)
+  }),
+  fileFilter: (req, file, cb) => {
+    if (!clipUploadProblem({ name: file.originalname, type: file.mimetype, size: 0 })) {
+      cb(null, true);
+    } else {
+      // `expose`: the message is written for the person, and sent as is (server.js).
+      cb(Object.assign(new Error('That file is not a video. Choose a video clip, such as an MP4 or MOV.'), { status: 415, expose: true }), false);
+    }
+  },
+  limits: { fileSize: MAX_CLIP_UPLOAD_BYTES }
 });

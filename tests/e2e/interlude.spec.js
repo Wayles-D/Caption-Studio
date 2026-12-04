@@ -105,7 +105,7 @@ test('+ Cinematic creates an interlude EXACTLY at the playhead, on its own lane,
 
   // Its settings are what the panel shows for it.
   await openPanel(page);
-  await expect(page.getByText('Cinematic text', { exact: true })).toBeVisible();
+  await expect(page.locator('#textel-kind-title')).toHaveText('Scene');
   await expect(page.locator('#interlude-bg-white')).toBeVisible();
   await expect(page.locator('#textel-duration')).toHaveValue('2.00');
   expect(errs).toEqual([]);

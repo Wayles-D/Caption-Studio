@@ -6,15 +6,19 @@ import { getCSSPreviewFromConfig, applyCaseTransform, resolveWordStyleMetadata, 
 import { captionBlendLayers, captionLayerParams } from '../../../shared/wordBlend.js';
 import { resolveFontFace } from '../../../shared/fontRegistry.js';
 import { resolveRollingStackFrame, chunkRawText, buildRollingStackChunks, resolveRollingStackWindow } from '../../../shared/rollingStack.js';
-import { drawCaptionWith3d, canDrawCaptionFrame, isGraphicsRendererDefault, drawCaptionFrame, drawRollingStackFrame, measureSentenceFrame, measureRollingStackFrame, paintFrameBackground } from '../../../shared/captionGraphics.js';
+import { drawCaptionWith3d, canDrawCaptionFrame, isGraphicsRendererDefault, drawCaptionFrame, drawRollingStackFrame, measureSentenceFrame, measureRollingStackFrame } from '../../../shared/captionGraphics.js';
 import { initCanvasTransform, updateCanvasTransformOverlay, hideCanvasTransformOverlay, setTextElementBoxes, setGraphicBoxes } from './canvasTransform.js';
 import { phase } from '../debug/hangWatch.js';
 import { isImageLayerActive, drawImageLayer, imageLayerSourceId } from '../../../shared/imageLayer.js';
 import { isShapeLayerActive, drawShapeLayer } from '../../../shared/shapeLayer.js';
 import { resolveLayerStack, layerRuns } from '../../../shared/visualLayers.js';
 import { getImagePicture, setImagePictureListener } from './imageLayers.js';
+import { getSceneVideoFrame, setSceneClipListener, pauseIdleSceneClips } from './sceneClips.js';
+import { getCutEffectScenes } from './cutEffects.js';
+import { isCutEffectScene } from '../../../shared/cutEffects.js';
 import { resolvePhraseParams } from '../../../shared/captionTransform.js';
-import { getActiveTextElements, textElementToPhrase, resolveTextElementParams, orderForCompositing, resolveInterludeBackground, resolveTextElementTransform3d, textElement3dPlacement } from '../../../shared/textElement.js';
+import { getActiveTextElements, textElementToPhrase, resolveTextElementParams, orderForCompositing, resolveTextElementTransform3d, textElement3dPlacement } from '../../../shared/textElement.js';
+import { paintScene } from '../../../shared/scene.js';
 import { drawWithTransform3d } from '../../../shared/transform3d.js';
 import { initVideoCanvasControls } from './videoCanvasControls.js';
 import { initCompositionView } from './compositionView.js';
@@ -283,14 +287,25 @@ function paintImageLayer(ctx, layer, currentTime, prepped) {
 
 /** One text element onto a run's canvas — the shared renderer, as the exporter calls it. Returns its measured box. */
 function paintTextElement(ctx, element, currentTime, baseStyleParams, prepped) {
-  const baseFontSizePx = parseFloat(baseStyleParams.fontSize) || 14;
-  // A cinematic interlude replaces the PICTURE: its background fills this
-  // whole layer (the composition frame — the same box the video is laid out
-  // in), hiding everything stacked beneath it. The video keeps playing under
-  // it, so its audio is untouched.
-  const interludeBackground = resolveInterludeBackground(element);
-  if (interludeBackground) paintFrameBackground(ctx, interludeBackground, prepped.targetW, prepped.targetH);
+  // A cinematic interlude (a scene) replaces the PICTURE: its background
+  // fills this whole layer (the composition frame — the same box the video is
+  // laid out in), hiding everything stacked beneath it — or, while it slides,
+  // wipes or zooms in or out, the part it has reached (shared/scene.js). The
+  // video keeps playing under it, so its audio is untouched.
+  if (element.kind === 'interlude') {
+    return paintScene(ctx, element, currentTime, {
+      canvasWidth: prepped.targetW, canvasHeight: prepped.targetH, getPicture: getImagePicture,
+      // A scene's b-roll clip, or the talking head blurred (sceneClips.js).
+      getVideoFrame: getSceneVideoFrame,
+      createOffscreenCanvas: makeOffscreenCanvas
+    }, (c) => paintTextElementText(c, element, currentTime, baseStyleParams, prepped));
+  }
+  return paintTextElementText(ctx, element, currentTime, baseStyleParams, prepped);
+}
 
+/** A text element's words (no scene background) — paintTextElement's text. */
+function paintTextElementText(ctx, element, currentTime, baseStyleParams, prepped) {
+  const baseFontSizePx = parseFloat(baseStyleParams.fontSize) || 14;
   // The SAME resolver the exporter uses — style bag over caption params,
   // then this element's own keyframes at this instant on top.
   const params = resolveTextElementParams(baseStyleParams, element, currentTime);
@@ -422,6 +437,10 @@ function syncTextElementsCanvas(currentTime, baseStyleParams) {
     shapeLayers: appState.shapeLayers || [],
     lists: appState.lists || []
   });
+  // Effects at the video's own cuts (shared/cutEffects.js): short scenes
+  // straight over the video, under every other layer — as the exporter stacks them.
+  const cutScenes = getCutEffectScenes();
+  if (cutScenes.length) stack.unshift(...cutScenes.map((item) => ({ type: 'text', id: item.id, item })));
   // The SUBJECTS take their places in the stack (V2.2 dynamic occlusion):
   // everything beneath one is behind it. Nothing is inserted when no
   // relationship is on, so every other project's stack is what it was.
@@ -461,7 +480,8 @@ function syncTextElementsCanvas(currentTime, baseStyleParams) {
     visible.forEach(({ type, item }) => {
       if (type === 'text') {
         const b = paintTextElement(prepped.ctx, item, currentTime, baseStyleParams, prepped);
-        if (b) textBoxes.push(b);
+        // A cut's effect is part of the picture, not something to select.
+        if (b && !isCutEffectScene(item)) textBoxes.push(b);
       } else if (type === 'image') {
         graphicBoxes.push({ ...paintImageLayer(prepped.ctx, item, currentTime, prepped), type: 'image' });
       } else if (type === 'shape') {
@@ -640,6 +660,8 @@ export function initPreviewWorkspace() {
   // copy) redraws the frame — a paused video would otherwise keep showing
   // the image as missing.
   setImagePictureListener(() => syncVideoSubtitles());
+  // ...and a scene clip's frame landing after a seek, likewise.
+  setSceneClipListener(() => syncVideoSubtitles());
   if (initialized) return;
   initialized = true;
 
@@ -693,6 +715,8 @@ export function initPreviewWorkspace() {
   let previewLoopRafId = null;
   function stepPreviewLoop() {
     phase('preview', updatePreviewFrame);
+    // A scene clip no scene showed this frame stops playing.
+    pauseIdleSceneClips();
     if (import.meta.env.DEV) window.__debugPreviewFrameCount++;
     previewLoopRafId = requestAnimationFrame(stepPreviewLoop);
   }
@@ -704,6 +728,7 @@ export function initPreviewWorkspace() {
     if (previewLoopRafId == null) return;
     cancelAnimationFrame(previewLoopRafId);
     previewLoopRafId = null;
+    pauseIdleSceneClips({ all: true });
   }
 
   if (previewVideo) {

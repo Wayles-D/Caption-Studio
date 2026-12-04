@@ -1,8 +1,8 @@
 import { Router } from 'express';
 import path from 'path';
-import { uploadVideo, uploadAudio, uploadImage } from '../utils/multerConfig.js';
+import { uploadVideo, uploadAudio, uploadImage, uploadClip } from '../utils/multerConfig.js';
 import { analyzeLists } from '../services/listAnalysisService.js';
-import { uploadAndExtractAudio, workspaceCleanup, regenerateCaptions, uploadAudioAsset, analyzeContent, sessionStatus, restoreVideo, restoreAudio, uploadImageAsset, serveImageAsset, restoreImage, proxyStatus, videoInfo, prerender, audioEnergy } from '../controllers/uploadController.js';
+import { uploadAndExtractAudio, workspaceCleanup, regenerateCaptions, uploadAudioAsset, analyzeContent, sessionStatus, restoreVideo, restoreAudio, uploadImageAsset, serveImageAsset, restoreImage, uploadClipAsset, serveClipAsset, restoreClip, proxyStatus, videoInfo, prerender, audioEnergy } from '../controllers/uploadController.js';
 import { streamProgress, cancelExport } from '../utils/exportProgress.js';
 
 const router = Router();
@@ -88,6 +88,7 @@ router.post('/session-status', sessionStatus);
 router.post('/restore-video', uploadVideo.single('video'), restoreVideo);
 router.post('/restore-audio', uploadAudio.single('audio'), restoreAudio);
 router.post('/restore-image', uploadImage.single('image'), restoreImage);
+router.post('/restore-clip', uploadClip.single('clip'), restoreClip);
 
 /**
  * @route   POST /api/upload/image
@@ -106,6 +107,17 @@ router.post('/image', uploadImage.single('image'), uploadImageAsset);
  * @access  Public
  */
 router.get('/image/:assetId', serveImageAsset);
+
+/**
+ * @route   POST /api/upload/clip, GET /api/upload/clip/:assetId
+ * @desc    A short video clip behind a scene (b-roll, shared/scene.js; max
+ *          500MB, the first 60 s kept, muted), re-encoded so the editor and
+ *          the exporter use the same frames (utils/clipAssets.js); and the
+ *          stored clip, for the editor to play.
+ * @access  Public
+ */
+router.post('/clip', uploadClip.single('clip'), uploadClipAsset);
+router.get('/clip/:assetId', serveClipAsset);
 
 /**
  * @route   POST /api/upload/audio

@@ -46,6 +46,8 @@
  */
 import { resolveVideoTransformAtTime, isIdentityVideoTransform, videoHomographyAt, resolveVideoTransform3dAtTime } from '../../shared/videoTransform.js';
 import { projectPoint } from '../../shared/transform3d.js';
+import { scenePushSpans } from '../../shared/scene.js';
+import { cutZoomSpans } from '../../shared/cutEffects.js';
 
 // Per real keyframe-to-keyframe segment, not per second of export duration —
 // a fixed step across the WHOLE animated window produced a filter expression
@@ -77,7 +79,24 @@ const OPACITY_COMMAND_STEP_SECONDS = 0.04;
 const MAX_OPACITY_COMMANDS = 2000;
 
 function getSortedKeyframeTimes(videoTransform) {
-  return Array.from(new Set((videoTransform?.keyframes || []).map((k) => k.t))).sort((a, b) => a - b);
+  // A scene's push (shared/scene.js) moves the video like keyframes would,
+  // sampled every PUSH_SAMPLE_STEP across it: the video's edge must meet the
+  // scene's (drawn exactly on every frame), and straight lines between sparse
+  // samples of its eased curve left a hairline of black between the two.
+  const pushEdges = scenePushSpans(videoTransform?.scenePushes).flatMap((s) => spanSamples(s.start, s.end));
+  // A zoom punch (shared/cutEffects.js) JUMPS at its cut: a sample a hair
+  // before it holds the old size, so the straight line between samples is a
+  // jump, not a ramp.
+  const zoomEdges = cutZoomSpans(videoTransform?.cutZooms).flatMap((s) => [Math.max(0, s.start - 0.001), ...spanSamples(s.start, s.end)]);
+  return Array.from(new Set([...(videoTransform?.keyframes || []).map((k) => k.t), ...pushEdges, ...zoomEdges])).sort((a, b) => a - b);
+}
+
+const PUSH_SAMPLE_STEP = 1 / 60;
+
+/** A span's edges and evenly spaced points between them. */
+function spanSamples(start, end) {
+  const n = Math.max(1, Math.ceil((end - start) / PUSH_SAMPLE_STEP));
+  return Array.from({ length: n + 1 }, (_, i) => start + ((end - start) * i) / n);
 }
 
 function buildSampleTimes(rawTimes, windowStart, windowEnd) {
@@ -342,8 +361,16 @@ export function buildVideoTransformFilterChain(videoTransform, duration, canvasW
   const in3d = samples.some((s) => resolveVideoTransform3dAtTime(videoTransform, s.t));
   const preIsIdentity = !comp && !in3d && (!rawTimes.length || isIdentitySample(samples[0]));
   const postIsIdentity = !comp && !in3d && (!rawTimes.length || isIdentitySample(samples[samples.length - 1]));
-  const trimStart = preIsIdentity ? windowStart : 0;
-  const trimEnd = postIsIdentity ? windowEnd : duration;
+  // Split on the frame grid when it is known (the frames are put on it, see
+  // `fpsStep` below): the moved stretch's clock starts at trimStart, so its
+  // first frame must BE at trimStart — split between frames, every move ran
+  // a fraction of a frame early against the layers over it. Outside the
+  // window the video is untouched, so widening it to whole frames changes
+  // nothing there.
+  const gridFps = Number(frameRate) > 0 ? Number(frameRate) : null;
+  const toGrid = (t, round) => (gridFps ? round(t * gridFps - 1e-6) / gridFps : t);
+  const trimStart = preIsIdentity ? Math.max(0, toGrid(windowStart, Math.floor)) : 0;
+  const trimEnd = postIsIdentity ? Math.min(duration, toGrid(windowEnd, Math.ceil)) : duration;
 
   const everRotates = samples.some((s) => Math.abs(s.rotation) > EPS);
   const everFades = samples.some((s) => Math.abs(s.opacity - 100) > EPS);
@@ -473,10 +500,19 @@ export function buildVideoTransformFilterChain(videoTransform, duration, canvasW
   // An EDITED video (V2.5.0) arrives as a filter's output (`sourceLabel`, the
   // kept pieces joined end to end), which — unlike the raw [0:v] — can be
   // read only once: it is split here, as a window's is.
-  const splitSource = windowed || !!sourceLabel;
+  //
+  // THE FRAME GRID: a phone recording's frames arrive at uneven times (a
+  // "29.58 fps" clip averaging 27.96). Each frame's move is worked out from
+  // its own time, but the layers over it (a scene sliding in, a push's
+  // partner) are drawn on the composite's even grid — so the video ran up to
+  // a frame behind them: a strip of black opened between a pushed video and
+  // its scene. Resampled onto the same grid first (`fps=`), every frame's
+  // time is the moment it is shown, as in the preview.
+  const fpsStep = Number(frameRate) > 0 ? `fps=${formatNum(Number(frameRate))},` : '';
+  const splitSource = windowed || !!sourceLabel || !!fpsStep;
   const input = sourceLabel || '[0:v]';
   const sources = splitSource ? Array.from({ length: sourceUses }, (_, i) => `[vt_in${i}]`) : Array(sourceUses).fill('[0:v]');
-  const windowStages = splitSource ? [`${input}${windowed ? `setpts=PTS+${formatNum(absoluteFrom)}/TB,` : ''}split=${sourceUses}${sources.join('')}`] : [];
+  const windowStages = splitSource ? [`${input}${windowed ? `setpts=PTS+${formatNum(absoluteFrom)}/TB,` : ''}${fpsStep}split=${sourceUses}${sources.join('')}`] : [];
   const preSource = trimStart > EPS ? sources[0] : null;
   const activeSource = sources[trimStart > EPS ? 1 : 0];
   const postSource = sources[sources.length - 1];
@@ -706,9 +742,12 @@ export function buildVideoTransformFilterChain(videoTransform, duration, canvasW
   // With no pre/post segment at all (the animated window spans the whole
   // clip), there's nothing to concat — vt_active_out IS the final output,
   // just needs relabeling so the caller always gets a stable `[vt_out]`.
-  if (segmentLabels.length === 1 && !windowed) {
-    return { filterComplex: filterComplex.replace('[vt_active_out]', '[vt_out]'), outputLabel: '[vt_out]' };
-  }
-
-  return { filterComplex, outputLabel: '[vt_out]' };
+  const graph = segmentLabels.length === 1 && !windowed ? filterComplex.replace('[vt_active_out]', '[vt_out]') : filterComplex;
+  // Stamped once more on the grid as it leaves: the joins above can carry the
+  // frames in a finer time unit, where frame k's time rounds to a hair before
+  // the layers' own frame k — and the overlay then pairs it with the layer's
+  // PREVIOUS frame (a scene a frame behind the video it pushes). On the very
+  // same 1/fps unit as the layers (graphicsCompositor's fps=), the two match exactly.
+  if (fpsStep) return { filterComplex: `${graph};[vt_out]${fpsStep.slice(0, -1)}[vt_grid]`, outputLabel: '[vt_grid]' };
+  return { filterComplex: graph, outputLabel: '[vt_out]' };
 }

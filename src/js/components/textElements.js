@@ -48,6 +48,7 @@ import {
 import { transform3dPatch, keyframeSnapshot3d } from './transform3dEdit.js';
 import { normalizeTextCurve, defaultCurveAmount } from '../../../shared/textCurve.js';
 import { getTimelineTime, getTimelineDuration } from '../timelineClock.js';
+import { normalizeSceneTransition } from '../../../shared/scene.js';
 
 // Property -> the element style field holding its STATIC (un-keyframed)
 // value. Identical to a caption phrase's mapping, which is the point: an
@@ -285,6 +286,19 @@ export function updateInterludeBackground(id, patch, { recordHistory = true } = 
   const element = getTextElement(id);
   if (!element || element.kind !== 'interlude') return;
   updateTextElement(id, { background: resolveInterludeBackground({ kind: 'interlude', background: { ...element.background, ...patch } }) }, { recordHistory });
+}
+
+/**
+ * A scene's way in or out (shared/scene.js): `side` 'in' | 'out' gets
+ * `fields` ({ type, duration }) merged in; `color` is the wipe's colour.
+ */
+export function updateInterludeTransition(id, { side = null, fields = {}, color } = {}, { recordHistory = true } = {}) {
+  const element = getTextElement(id);
+  if (!element || element.kind !== 'interlude') return;
+  const current = normalizeSceneTransition(element.transition);
+  const next = { ...current, ...(color ? { color } : {}) };
+  if (side === 'in' || side === 'out') next[side] = { ...current[side], ...fields };
+  updateTextElement(id, { transition: next }, { recordHistory });
 }
 
 /** Back to the interlude's starting look — its seeded style, not the caption's. */

@@ -19,7 +19,7 @@ import { getSelectedMaskAt, getSelectedSegmentation } from './objectSegmentation
 import { resolveVideoTransformAtTime } from '../../../shared/videoTransform.js';
 import { isVideoCoveredAt } from '../../../shared/textElement.js';
 import { phase } from '../debug/hangWatch.js';
-import { getVideoBoxFraction } from './compositionView.js';
+import { getVideoBoxFraction, drawnVideoTransform } from './compositionView.js';
 import { getDetectionsAt, getSelectedObject, selectObject, selectManualObject, clearSelectedObject, displayNames } from './objectDetection.js';
 
 const SVG_NS = 'http://www.w3.org/2000/svg';
@@ -44,7 +44,7 @@ export function currentPlacement(time) {
     canvasHeight: comp.height,
     boxWidth: fw * comp.width,
     boxHeight: fh * comp.height,
-    transform: resolveVideoTransformAtTime(appState.videoTransform, time)
+    transform: resolveVideoTransformAtTime(drawnVideoTransform(), time)
   };
 }
 

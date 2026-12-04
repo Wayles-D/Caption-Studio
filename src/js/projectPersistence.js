@@ -34,6 +34,7 @@
  */
 import { getSessionUser } from './auth.js';
 import { appState, subscribe, getProjectSnapshot, restoreProjectSnapshot } from './state.js';
+import { scenePictureAssets, sceneClipAssets } from '../../shared/scene.js';
 
 const DB_NAME = 'bhynd';
 const DB_VERSION = 2;
@@ -158,6 +159,7 @@ const videoKey = (baseName) => `video:${baseName}`;
 const proxyKey = (baseName) => `proxy:${baseName}`;
 const audioKey = (assetId) => `audio:${assetId}`;
 const imageKey = (assetId) => `image:${assetId}`;
+const clipKey = (assetId) => `clip:${assetId}`;
 
 /** Saves a file Blob (the video, an imported audio file) under its key, in the open project. */
 function putFile(key, blob) {
@@ -288,6 +290,17 @@ export function rememberAudioFile(assetId, file) {
 export function rememberImageFile(assetId, file) {
   if (!assetId || !file) return Promise.resolve(null);
   return putFile(imageKey(assetId), file);
+}
+
+/** Remembers a scene's video clip (the server's own re-encoded file), for the preview after a reload and for re-sending it. */
+export function rememberClipFile(assetId, file) {
+  if (!assetId || !file) return Promise.resolve(null);
+  return putFile(clipKey(assetId), file);
+}
+
+/** A remembered scene clip, or null. */
+export function getSavedClipFile(assetId) {
+  return assetId ? getFile(clipKey(assetId)) : Promise.resolve(null);
 }
 
 /** A remembered picture, or null. */
@@ -502,14 +515,18 @@ export async function ensureServerHasProjectFiles(apiBase) {
   // ...and the pictures in list cards (V2.8.6).
   (appState.lists || []).forEach((l) => (l?.items || []).forEach((it) => { if (it?.imageAssetId) shapeFillAssetIds.push(it.imageAssetId); }));
   // A moving picture's frames (its sprite sheet) are an asset of their own.
-  const imageAssetIds = [...new Set([...(appState.imageLayers || []).flatMap((img) => [img?.assetId, img?.animation?.assetId]), ...backgroundAssetIds, ...shapeFillAssetIds].filter(Boolean))];
-  if (!baseName && !imageAssetIds.length) return;
+  // ...and a scene's picture (V2.9.20).
+  const scenePictureIds = scenePictureAssets(appState.textElements).map((p) => p.assetId);
+  const imageAssetIds = [...new Set([...(appState.imageLayers || []).flatMap((img) => [img?.assetId, img?.animation?.assetId]), ...backgroundAssetIds, ...shapeFillAssetIds, ...scenePictureIds].filter(Boolean))];
+  // A scene's video clip (b-roll) is the user's own file too.
+  const clipAssetIds = sceneClipAssets(appState.textElements);
+  if (!baseName && !imageAssetIds.length && !clipAssetIds.length) return;
   let status;
   try {
     const res = await fetch(`${apiBase}/api/upload/session-status`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ baseName, assetIds, imageAssetIds })
+      body: JSON.stringify({ baseName, assetIds, imageAssetIds, clipAssetIds })
     });
     if (!res.ok) return;
     status = await res.json();
@@ -541,5 +558,13 @@ export async function ensureServerHasProjectFiles(apiBase) {
     form.append('assetId', assetId);
     form.append('image', blob, assetId);
     await fetch(`${apiBase}/api/upload/restore-image`, { method: 'POST', body: form }).catch(() => null);
+  }
+  for (const assetId of (status?.missingClips || [])) {
+    const blob = await getFile(clipKey(assetId));
+    if (!blob) continue;
+    const form = new FormData();
+    form.append('assetId', assetId);
+    form.append('clip', blob, assetId);
+    await fetch(`${apiBase}/api/upload/restore-clip`, { method: 'POST', body: form }).catch(() => null);
   }
 }

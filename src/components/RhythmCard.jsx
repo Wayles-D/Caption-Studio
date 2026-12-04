@@ -90,7 +90,7 @@ export function RhythmCard() {
             <button type="button" id="rhythm-add-text" className={SMALL_BTN} onClick={() => addAt((at) => textElements.addTextElement({ kind: 'overlay', start: at, text: 'New text' }))}>Text</button>
             <button type="button" id="rhythm-add-shape" className={SMALL_BTN} onClick={() => addAt((at) => shapeLayers.addShapeLayer('rounded', { start: at }))}>Shape</button>
             <button type="button" id="rhythm-add-image" className={SMALL_BTN} onClick={() => addAt((at) => promptForImageFile({ start: at }))}>Image</button>
-            <button type="button" id="rhythm-add-cinematic" className={SMALL_BTN} onClick={() => addAt((at) => textElements.addInterlude({ start: at }))}>Cinematic</button>
+            <button type="button" id="rhythm-add-cinematic" className={SMALL_BTN} onClick={() => addAt((at) => textElements.addInterlude({ start: at }))}>Scene</button>
           </div>
         </>
       )}

@@ -1,5 +1,5 @@
 import 'dotenv/config';
-import { MAX_VIDEO_UPLOAD_LABEL } from '../shared/uploadLimits.js';
+import { MAX_VIDEO_UPLOAD_LABEL, MAX_CLIP_UPLOAD_LABEL } from '../shared/uploadLimits.js';
 import { MAX_IMAGE_UPLOAD_LABEL } from '../shared/imageFormats.js';
 import express from 'express';
 import cors from 'cors';
@@ -139,6 +139,12 @@ app.use((err, req, res, next) => {
       return res.status(413).json({
         success: false,
         message: `That picture is too big. The most that can be added is ${MAX_IMAGE_UPLOAD_LABEL}.`
+      });
+    }
+    if (err.code === 'LIMIT_FILE_SIZE' && /\/(restore-)?clip\b/.test(req.originalUrl || '')) {
+      return res.status(413).json({
+        success: false,
+        message: `That clip is too big. The most a scene clip can be is ${MAX_CLIP_UPLOAD_LABEL}. Try a shorter clip.`
       });
     }
     if (err.code === 'LIMIT_FILE_SIZE') {

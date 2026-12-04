@@ -32,3 +32,23 @@ export function videoUploadProblem(file) {
   }
   return null;
 }
+
+// ── SCENE CLIPS (b-roll, shared/scene.js) ─────────────────────────────────
+// A short video shown full-frame behind a scene. Kept small on purpose: the
+// server re-encodes it (backend/utils/clipAssets.js) and keeps only the first
+// MAX_CLIP_SECONDS, muted — the voice under a scene is the talking head's own.
+export const MAX_CLIP_UPLOAD_BYTES = 500 * 1024 * 1024;
+export const MAX_CLIP_UPLOAD_LABEL = '500MB';
+export const MAX_CLIP_SECONDS = 60;
+
+/** Why this clip cannot be used, in plain words — or null when it is fine. Checked before any upload. */
+export function clipUploadProblem(file) {
+  if (!file) return 'No clip was chosen.';
+  if (!String(file.type || '').startsWith('video/') && !/\.(mp4|mov|m4v|webm|mkv|avi)$/i.test(file.name || '')) {
+    return 'That file is not a video. Choose a video clip, such as an MP4 or MOV.';
+  }
+  if (file.size > MAX_CLIP_UPLOAD_BYTES) {
+    return `This clip is ${(file.size / (1024 * 1024)).toFixed(0)}MB. The most a scene clip can be is ${MAX_CLIP_UPLOAD_LABEL}. Try a shorter clip.`;
+  }
+  return null;
+}

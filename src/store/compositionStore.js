@@ -22,11 +22,13 @@ export const COMPOSITION_STORE_DEFAULTS = {
   // the original, in which order. null = no edits, the whole video as it is.
   // Here, not in the transform store, so "Reset Style" never undoes a cut.
   videoEdits: null,
+  // Effects at the video's own cuts (shared/cutEffects.js): every cut, or one.
+  cutEffects: null,
   // The video piece selected on the timeline (src/js/components/videoEditing.js).
   // Editor UI only: not part of the document, never undo-tracked.
   selectedVideoSegmentId: null
 };
 
-export const COMPOSITION_DOCUMENT_KEYS = ['composition', 'videoStyle', 'videoEdits'];
+export const COMPOSITION_DOCUMENT_KEYS = ['composition', 'videoStyle', 'videoEdits', 'cutEffects'];
 
 export const useCompositionStore = create(() => ({ ...COMPOSITION_STORE_DEFAULTS }));

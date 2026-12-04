@@ -44,6 +44,7 @@ import { RightInspector } from './components/RightInspector.jsx';
 import { AudioInspector } from './components/AudioInspector.jsx';
 import { SilencePanel } from './components/SilencePanel.jsx';
 import { SpeedPanel } from './components/SpeedPanel.jsx';
+import { CutEffectsCard } from './components/CutEffectsCard.jsx';
 import { MotionPanel } from './components/MotionPanel.jsx';
 import { TemplatesPanel } from './components/TemplatesPanel.jsx';
 import { ListPanel } from './components/ListPanel.jsx';
@@ -150,7 +151,7 @@ const MOBILE_TOOLS = [
     // not tied to the transcript. Its own tool because it is its own kind of
     // timeline object (see shared/textElement.js), even though it renders
     // through the very same engine captions do.
-    key: 'text-overlay', label: 'Overlay', group: 'textel', section: 'Add', title: 'Text & Cinematic',
+    key: 'text-overlay', label: 'Overlay', group: 'textel', section: 'Add', title: 'Text & Scenes',
     icon: <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" className="w-5 h-5"><rect x="3" y="5" width="18" height="14" rx="2" /><path d="M8 10h8M8 14h5" /></svg>
   },
   {
@@ -296,7 +297,7 @@ function textLossNote() {
   if (!els.length) return '';
   const interludes = els.filter((el) => el.kind === 'interlude').length;
   return interludes
-    ? ' — and your text overlays and cinematic text are NOT in this file'
+    ? ' — and your text overlays and scenes are NOT in this file'
     : ' — and your text overlays are NOT in this file';
 }
 
@@ -1256,7 +1257,8 @@ export function App() {
       case 'canvas': return <div className="p-4"><CanvasInspector /></div>;
       case 'objects': return <div className="p-4"><ObjectsInspector /></div>;
       case 'word': return <div className="p-4"><WordToolPanel /></div>;
-      case 'silence': return <div className="p-4"><SilencePanel onNotify={showToast} /></div>;
+      // Removing pauses makes the cuts, so what happens at them is chosen here too.
+      case 'silence': return <div className="p-4 flex flex-col gap-3"><SilencePanel onNotify={showToast} /><CutEffectsCard /></div>;
       case 'speed': return <div className="p-4"><SpeedPanel /></div>;
       case 'motion': return <div className="p-4"><MotionPanel /></div>;
       case 'templates': return <div className="p-4"><TemplatesPanel /></div>;

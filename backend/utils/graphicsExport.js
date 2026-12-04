@@ -39,13 +39,17 @@ function imageAssetsNeeded(params) {
     .map((s) => ({ assetId: s.appearance.fill.assetId }));
   // ...and the pictures in list cards (V2.8.6).
   const listPictures = normalizeListList(params.lists).flatMap(listImageAssets);
-  return [...layers, ...backgrounds, ...shapeFills, ...listPictures];
+  // ...and scene backgrounds that are pictures (V2.9.20).
+  const scenePictures = scenePictureAssets(normalizeTextElementList(params.textElements));
+  return [...layers, ...backgrounds, ...shapeFills, ...listPictures, ...scenePictures];
 }
 import { normalizeObjectEffectList } from '../../shared/objects/effects.js';
 import { migrateProjectDocument } from '../../shared/projectMigration.js';
 import { normalizeVideoEdits, snapEditsToFrames, isIdentityEdits, resolveSegments, sourceSpanToTimeline } from '../../shared/timelineMap.js';
 import { focusFlashSpans } from '../../shared/motion/focusFlash.js';
 import { normalizeListList, listImageAssets } from '../../shared/listCards.js';
+import { scenePictureAssets, withScenePushes } from '../../shared/scene.js';
+import { normalizeCutEffects, cutsWithEffects, withCutZooms } from '../../shared/cutEffects.js';
 
 /** Whether a project has anything only this pipeline can draw: text elements, image layers, shapes or object effects. */
 function hasVisualObjects(params) {
@@ -53,7 +57,9 @@ function hasVisualObjects(params) {
     || normalizeImageLayerList(params.imageLayers).some((img) => img.enabled !== false)
     || normalizeShapeLayerList(params.shapeLayers).some((s) => s.enabled !== false)
     || normalizeListList(params.lists).some((l) => l.enabled !== false && l.t)
-    || normalizeObjectEffectList(params.objectEffects).some((e) => e.enabled !== false);
+    || normalizeObjectEffectList(params.objectEffects).some((e) => e.enabled !== false)
+    // An effect at the video's own cuts (shared/cutEffects.js) is drawn here too.
+    || (!!normalizeCutEffects(params.cutEffects) && !!params.videoEdits);
 }
 import { groupWordsToPhrases, sanitizePhraseTimings } from './phraseGrouper.js';
 import { normalizeCaptionEventList, resolveCaptionPhrases } from '../../shared/captionEvent.js';
@@ -120,7 +126,11 @@ export async function compositeTextElementsOnto(videoPath, styles, outputPath, f
   try {
     const { width, height, duration, frameRate } = await getVideoInfo(videoPath);
     const imageSources = await loadImageSources(imageAssetsNeeded(params));
-    const { captions, runs, objectEffects } = await buildFullTimelineSegments([], params, width, height, duration, framesDir, { frameRate, imageSources, edit });
+    const { captions, runs, objectEffects } = await buildFullTimelineSegments([], params, width, height, duration, framesDir, {
+      frameRate, imageSources, edit,
+      // This video is already the edited one: a blurred-speaker scene reads it on its own clock.
+      sourcePath: videoPath, sourceIsTimeline: true
+    });
     await compositeGraphicsCaptionTrack(videoPath, captions, outputPath, {
       frameRate,
       duration,
@@ -315,7 +325,9 @@ export async function prepareGraphicsRender(videoPath, words, styles, framesDir,
         videoBox: { boxWidth: composition.boxWidth, boxHeight: composition.boxHeight },
         // The transcript's captions live in SOURCE time: drawn over the
         // original's length, then laid onto the edited timeline.
-        edit: videoSegments ? { segments: videoSegments, sourceDuration } : null
+        edit: videoSegments ? { segments: videoSegments, sourceDuration } : null,
+        // What a blurred-speaker scene draws (shared/scene.js).
+        sourcePath: source
       });
     // The VIDEO's own keyframed transform (see shared/videoTransform.js) —
     // passed through so the exported file reproduces the same zoom/pan/
@@ -329,7 +341,12 @@ export async function prepareGraphicsRender(videoPath, words, styles, framesDir,
     console.log(`[GraphicsExport] Frame generation: ${pngCount} PNGs in ${frameMs}ms (${pngCount ? (frameMs / pngCount).toFixed(0) : 0}ms each)`);
 
     const compositeOpts = {
-      videoTransform: params.videoTransform,
+      // A scene that pushes moves the video too (shared/scene.js).
+      // ...and a zoom punch at a cut of the video (shared/cutEffects.js).
+      videoTransform: withCutZooms(
+        withScenePushes(params.videoTransform, normalizeTextElementList(params.textElements)),
+        videoSegments ? cutsWithEffects(videoSegments, params.cutEffects) : []
+      ),
       // The picture's own height: what the focus flash's blur is a share of.
       sourceHeight,
       // The text layers are laid onto the video's own frame grid (see

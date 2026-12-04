@@ -492,6 +492,8 @@ export function getStyleParams() {
     // The video's edit list (V2.5.0, shared/timelineMap.js): the export plays
     // the original's kept pieces end to end, exactly as the preview does.
     videoEdits: appState.videoEdits,
+    // ...and what happens at its cuts (shared/cutEffects.js).
+    cutEffects: appState.cutEffects,
     // The transcript's OWN captions, now that they are edited rather than
     // re-derived (see shared/captionEvent.js). The exporter renders these
     // instead of regrouping the word list, which is what makes a retimed,
