@@ -14,6 +14,7 @@ import { getSegments } from '../js/timelineClock.js';
 import { SPEED_RANGE } from '../../shared/timelineMap.js';
 import * as videoEditing from '../js/components/videoEditing.js';
 import { CARD, SECTION_TITLE, HINT, GROUP_LABEL, SLIDER, VALUE_BADGE, TOGGLE_BTN_BASE, TOGGLE_BTN_ON, TOGGLE_BTN_OFF, Toggle } from './LayerInspectorControls.jsx';
+import { CutEffectsCard } from './CutEffectsCard.jsx';
 
 const PRESETS = [0.5, 1, 1.5, 2, 3];
 const STEP = 0.05;
@@ -71,40 +72,48 @@ export function SpeedPanel() {
     apply(drag.speed);
   };
 
+  // A piece after a cut (not the first, not next to a gap) can have its own effect there.
+  const segments = getSegments();
+  const index = segments.findIndex((seg) => seg.id === piece.id);
+  const afterCut = index > 0 && !segments[index - 1].blank;
+
   return (
-    <div className={CARD} id="speed-panel">
-      <span className={SECTION_TITLE}>Speed</span>
-      <div className="flex gap-2" role="group" aria-label="Speed presets">
-        {PRESETS.map((p) => {
-          const on = Math.abs(piece.speed - p) < 1e-6;
-          return (
-            <button
-              key={p} type="button" id={`speed-preset-${String(p).replace('.', '_')}`}
-              className={`${TOGGLE_BTN_BASE} ${on ? TOGGLE_BTN_ON : TOGGLE_BTN_OFF}`}
-              aria-pressed={on}
-              onClick={() => apply(p)}
-            >
-              {formatSpeed(p)}
-            </button>
-          );
-        })}
-      </div>
-      <div className="flex flex-col gap-1.5">
-        <label className={GROUP_LABEL} htmlFor="speed-slider">Speed</label>
-        <div className="flex items-center gap-2">
-          <input
-            id="speed-slider" type="range" className={SLIDER}
-            min={SPEED_RANGE[0]} max={SPEED_RANGE[1]} step={STEP}
-            value={piece.speed}
-            onPointerDown={() => { dragRef.current = { snapshot: videoEditing.snapshotForTrim(), speed: null }; }}
-            onPointerUp={release}
-            onPointerCancel={release}
-            onChange={(e) => live(Number(e.target.value))}
-          />
-          <span className={VALUE_BADGE} id="speed-value">{formatSpeed(piece.speed)}</span>
+    <div className="flex flex-col gap-3">
+      <div className={CARD} id="speed-panel">
+        <span className={SECTION_TITLE}>Speed</span>
+        <div className="flex gap-2" role="group" aria-label="Speed presets">
+          {PRESETS.map((p) => {
+            const on = Math.abs(piece.speed - p) < 1e-6;
+            return (
+              <button
+                key={p} type="button" id={`speed-preset-${String(p).replace('.', '_')}`}
+                className={`${TOGGLE_BTN_BASE} ${on ? TOGGLE_BTN_ON : TOGGLE_BTN_OFF}`}
+                aria-pressed={on}
+                onClick={() => apply(p)}
+              >
+                {formatSpeed(p)}
+              </button>
+            );
+          })}
         </div>
+        <div className="flex flex-col gap-1.5">
+          <label className={GROUP_LABEL} htmlFor="speed-slider">Speed</label>
+          <div className="flex items-center gap-2">
+            <input
+              id="speed-slider" type="range" className={SLIDER}
+              min={SPEED_RANGE[0]} max={SPEED_RANGE[1]} step={STEP}
+              value={piece.speed}
+              onPointerDown={() => { dragRef.current = { snapshot: videoEditing.snapshotForTrim(), speed: null }; }}
+              onPointerUp={release}
+              onPointerCancel={release}
+              onChange={(e) => live(Number(e.target.value))}
+            />
+            <span className={VALUE_BADGE} id="speed-value">{formatSpeed(piece.speed)}</span>
+          </div>
+        </div>
+        <Toggle id="speed-keep-pitch" label="Keep voice pitch" on={keepPitch} onChange={(on) => apply(piece.speed, on)} />
       </div>
-      <Toggle id="speed-keep-pitch" label="Keep voice pitch" on={keepPitch} onChange={(on) => apply(piece.speed, on)} />
+      {afterCut && <CutEffectsCard segmentId={piece.id} />}
     </div>
   );
 }

@@ -37,6 +37,7 @@ import { createClipId } from './audioTimeline.js';
 import { STYLE_KEYFRAME_PROPERTIES, TEXT_STYLE_KEYFRAME_PROPERTIES, KEYFRAME_INHERIT, resolveAnimatableField, shiftKeyframeTimes, normalizeKeyframeList } from './keyframes.js';
 import { resolveTransform3d, pivotFor, rotatedBounds, transform3dField } from './transform3d.js';
 import { evaluateMotions, motionsFromParams } from './motion/motion.js';
+import { normalizeSceneBackground, normalizeSceneTransition } from './scene.js';
 
 export const TEXT_ELEMENT_KINDS = ['caption', 'overlay', 'interlude'];
 
@@ -100,16 +101,14 @@ export const INTERLUDE_DEFAULT_STYLE = {
   captionAnimationDuration: 0.4
 };
 
-const HEX_COLOR = /^#[0-9a-fA-F]{6}$/;
 
-/** An interlude's background, normalized; null for every other kind. */
+/**
+ * An interlude's background, normalized; null for every other kind. A
+ * colour, a gradient or a picture since Scenes (V2.9.20, shared/scene.js).
+ */
 export function resolveInterludeBackground(element) {
   if (!element || element.kind !== 'interlude') return null;
-  const bg = element.background && typeof element.background === 'object' ? element.background : {};
-  return {
-    type: 'color',
-    color: HEX_COLOR.test(bg.color || '') ? bg.color.toUpperCase() : DEFAULT_INTERLUDE_BACKGROUND.color
-  };
+  return normalizeSceneBackground(element.background);
 }
 
 /**
@@ -199,6 +198,9 @@ export function normalizeTextElement(raw) {
     // Only an interlude has one; every other kind keeps exactly the shape it
     // always had.
     ...(kind === 'interlude' ? { background: resolveInterludeBackground({ kind, background: raw.background }) } : {}),
+    // ...and its way in and out over the video (Scenes, shared/scene.js) —
+    // kept only once one is set, so older cards keep their exact shape.
+    ...(kind === 'interlude' && raw.transition ? { transition: normalizeSceneTransition(raw.transition) } : {}),
     // Only an element made FROM a caption has these (see
     // textElementFromCaption); a typed element keeps its original shape.
     ...(normalizeTiming(raw.timing) ? { timing: normalizeTiming(raw.timing) } : {}),

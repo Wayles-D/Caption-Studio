@@ -76,7 +76,7 @@ export function removeLayerEntry(entry) {
   else if (entry.type === 'text') textElements.removeTextElement(entry.id);
 }
 
-const TEXT_KIND_LABEL = { caption: 'Caption', overlay: 'Text', interlude: 'Cinematic' };
+const TEXT_KIND_LABEL = { caption: 'Caption', overlay: 'Text', interlude: 'Scene' };
 
 /** How a stack entry reads in a list: a short badge and a label. */
 export function describeLayerEntry(entry) {

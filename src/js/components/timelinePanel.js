@@ -749,9 +749,9 @@ function buildDom(container, options) {
   addInterludeBtn.type = 'button';
   addInterludeBtn.className = 'timeline-add-keyframe-btn timeline-add-interlude-btn';
   addInterludeBtn.id = 'timeline-add-interlude-btn';
-  addInterludeBtn.innerHTML = '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="16" rx="2" /><path d="M8 10h8M10 14h4" /></svg><span class="timeline-btn-label">Cinematic</span>';
-  addInterludeBtn.setAttribute('aria-label', 'Add cinematic text at the playhead');
-  addInterludeBtn.title = 'Cinematic text at the playhead — a full-frame text card replaces the picture; the audio keeps playing';
+  addInterludeBtn.innerHTML = '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="16" rx="2" /><path d="M8 10h8M10 14h4" /></svg><span class="timeline-btn-label">Scene</span>';
+  addInterludeBtn.setAttribute('aria-label', 'Add a scene at the playhead');
+  addInterludeBtn.title = 'A scene at the playhead — a full-frame card over your video; the audio keeps playing';
   addInterludeBtn.addEventListener('click', (e) => {
     e.stopPropagation();
     textElements.addInterlude();
@@ -1048,7 +1048,7 @@ function buildDom(container, options) {
   // for their span they REPLACE the picture (see shared/textElement.js), so
   // they belong next to it. Same record type and same gestures as the two
   // text lanes below — this lane is presentation only.
-  const interludeLane = buildAudioLane('interlude', 'Cinematic', 'Add cinematic text at the playhead — the picture is replaced by a full-frame text card, the audio keeps playing');
+  const interludeLane = buildAudioLane('interlude', 'Scenes', 'Add a scene at the playhead — a full-frame card over your video, the audio keeps playing');
   interludeLane.addBtn.id = 'timeline-add-interlude-lane-btn';
   // Hidden until the project has an interlude (see refreshTextLane).
   interludeLane.row.hidden = true;
@@ -2632,7 +2632,7 @@ function buildTextClip(element, duration, isSelected) {
   label.className = 'timeline-text-clip-label';
   // An interlude's text can be several lines; the lane shows it as one.
   label.textContent = String(element.text || '').replace(/\s+/g, ' ').trim()
-    || (element.kind === 'caption' ? 'Caption' : element.kind === 'interlude' ? 'Cinematic' : 'Text');
+    || (element.kind === 'caption' ? 'Caption' : element.kind === 'interlude' ? 'Scene' : 'Text');
   el.appendChild(label);
 
   attachClipPointerHandlers(el, element, 'text', 'move');
@@ -3007,7 +3007,7 @@ function buildCaptionEventClip(event, duration, isSelected) {
   convertBtn.className = 'timeline-caption-convert';
   convertBtn.dataset.convertCaption = event.id;
   convertBtn.title = 'Caption options — turn into text, hide or delete';
-  convertBtn.setAttribute('aria-label', 'Caption options: turn into cinematic text or a text overlay, hide, or delete');
+  convertBtn.setAttribute('aria-label', 'Caption options: turn into a scene or a text overlay, hide, or delete');
   convertBtn.innerHTML = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v4M12 17v4M3 12h4M17 12h4M6 6l2.5 2.5M15.5 15.5 18 18M6 18l2.5-2.5M15.5 8.5 18 6"/></svg>';
   convertBtn.addEventListener('pointerdown', (e) => e.stopPropagation());
   convertBtn.addEventListener('click', (e) => {
@@ -3054,7 +3054,7 @@ function openCaptionConvertMenu(anchor, captionEventId) {
   heading.textContent = 'Turn caption into';
   el.appendChild(heading);
   [
-    { kind: 'interlude', label: 'Cinematic text', hint: 'Full-frame card, audio keeps playing' },
+    { kind: 'interlude', label: 'Scene', hint: 'Full-frame card, audio keeps playing' },
     { kind: 'overlay', label: 'Text overlay', hint: 'Free text over the video' }
   ].forEach((item) => {
     const btn = document.createElement('button');

@@ -27,7 +27,10 @@ import { buildFullTimelineSegments } from './utils/graphicsFrameGenerator.js';
 import { compositeGraphicsCaptionTrack } from './utils/graphicsCompositor.js';
 import { tryRenderCaptionsWithGraphics } from './utils/graphicsExport.js';
 import { getASSStyleFromConfig } from '../shared/captionConfig.js';
-import { createInterlude, getActiveTextElements, orderForCompositing, textElementFromCaption } from '../shared/textElement.js';
+import { createInterlude, getActiveTextElements, orderForCompositing, textElementFromCaption, normalizeTextElementList } from '../shared/textElement.js';
+import { withScenePushes, scenePushOffsetAt } from '../shared/scene.js';
+import { normalizeUploadedClip, CLIP_UPLOADS_DIR } from './utils/clipAssets.js';
+import { cutZoomScaleAt } from '../shared/cutEffects.js';
 
 console.log('--- Cinematic Text Interlude Export Verification (real ffmpeg render) ---');
 
@@ -292,6 +295,235 @@ console.log('\n[Test 9] A render that fell back to the subtitle burn still gets 
   assert.ok(!fs.existsSync(path.join(work, 'nothing2.mp4')));
 }
 console.log('✓ Overlays and interludes survive a fallback render, audio untouched');
+
+// ---------------------------------------------------------------------------
+console.log('\n[Test 10] Scenes (V2.9.20): a slide-up transition, a gradient and a picture reach the file');
+{
+  const { createCanvas } = await import('@napi-rs/canvas');
+  // A red scene sliding up over the video in its first 0.6 s, then a
+  // gradient scene that leaves with a slide down, then a picture scene.
+  const slide = createInterlude({ start: 0.4, end: 1.8, text: '', background: { type: 'color', color: '#FF0000' }, transition: { in: { type: 'slide-up', duration: 0.6 } } });
+  const grad = createInterlude({ start: 1.8, end: 2.8, text: '', background: { type: 'gradient', colors: ['#0000FF', '#00FF00'], angle: 180 } });
+  const pic = createInterlude({ start: 2.8, end: 3.8, text: '', background: { type: 'picture', assetId: 'scene-pic', move: 'none', dim: 0 } });
+  const picture = createCanvas(40, 40);
+  const pctx = picture.getContext('2d');
+  pctx.fillStyle = '#FF00FF';
+  pctx.fillRect(0, 0, 40, 40);
+  const sceneParams = baseParams({ textElements: [slide, grad, pic] });
+  const sceneLayers = await buildFullTimelineSegments(phrases, sceneParams, WIDTH, HEIGHT, DURATION, path.join(work, 'frames-scenes'), { frameRate: FPS, imageSources: new Map([['scene-pic', picture]]) });
+  const sceneOut = path.join(work, 'scenes.mp4');
+  await compositeGraphicsCaptionTrack(src, sceneLayers.captions, sceneOut, {
+    duration: DURATION, canvasWidth: WIDTH, canvasHeight: HEIGHT,
+    textBlendMode: getASSStyleFromConfig(sceneParams).textBlendMode,
+    manualCaptionSegments: sceneLayers.manualCaptions,
+    textElementSegments: sceneLayers.text
+  });
+  const isPureRed = (c) => c[0] > 200 && c[1] < 50 && c[2] < 50;
+  // Half-way through the 0.6 s slide (eased: three quarters up): red from the bottom up, the video still at the top.
+  const mid = await readFrame(sceneOut, 0.7);
+  const bottomRed = mid.count(isPureRed, [0, HEIGHT - 60, WIDTH, HEIGHT]);
+  // (The test pattern has red in it too, so "still the video" is checked against the source itself.)
+  const source = await readFrame(src, 0.7);
+  let same = 0;
+  for (let y = 0; y < 60; y++) for (let x = 0; x < WIDTH; x++) if (near(mid.px(x, y), source.px(x, y), 40)) same++;
+  assert.ok(bottomRed > WIDTH * 55, `mid-slide the bottom of the frame is the red scene (${bottomRed} px)`);
+  assert.ok(same > WIDTH * 60 * 0.8, `mid-slide the top is still the video (${same} of ${WIDTH * 60} px match the source)`);
+  // Earlier in the slide, less of it is up.
+  const early = await readFrame(sceneOut, 0.5);
+  const redRows = (f) => { let rows = 0; for (let y = 0; y < HEIGHT; y += 4) if (f.count(isPureRed, [0, y, WIDTH, y + 1]) > WIDTH * 0.9) rows++; return rows; };
+  assert.ok(redRows(early) < redRows(mid), `the scene rises over time (${redRows(early)} → ${redRows(mid)} red rows of ${HEIGHT / 4})`);
+  // Fully in.
+  const full = await readFrame(sceneOut, 1.6);
+  assert.ok(cornersAre(full, isRed), 'after the slide the red scene fills the frame');
+  // The gradient: blue at the top, green at the bottom.
+  const g = await readFrame(sceneOut, 2.3);
+  assert.ok(g.px(WIDTH / 2, 4)[2] > 200 && g.px(WIDTH / 2, 4)[1] < 60, `the gradient starts blue at the top (${g.px(WIDTH / 2, 4)})`);
+  assert.ok(g.px(WIDTH / 2, HEIGHT - 5)[1] > 200 && g.px(WIDTH / 2, HEIGHT - 5)[2] < 60, `and ends green at the bottom (${g.px(WIDTH / 2, HEIGHT - 5)})`);
+  // The picture covers the frame.
+  assert.ok(cornersAre(await readFrame(sceneOut, 3.3), (c) => c[0] > 200 && c[1] < 60 && c[2] > 200), 'the picture scene fills the frame with its picture');
+}
+console.log('✓ Scene transitions, gradients and pictures are in the exported file');
+
+console.log('\n[Test 11] Scenes part 2: a push moves the video itself away; shards lock into place');
+{
+  // A red scene pushing up over 0.6 s from 0.4 s, then one coming in as shards.
+  const push = createInterlude({ start: 0.4, end: 1.8, text: '', background: { type: 'color', color: '#FF0000' }, transition: { in: { type: 'push-up', duration: 0.6 } } });
+  const shards = createInterlude({ start: 2, end: 3.4, text: '', background: { type: 'color', color: '#FF0000' }, transition: { in: { type: 'shards', duration: 0.8 } } });
+  const pushParams = baseParams({ textElements: [push, shards] });
+  const layers = await buildFullTimelineSegments(phrases, pushParams, WIDTH, HEIGHT, DURATION, path.join(work, 'frames-push'), { frameRate: FPS });
+  const out = path.join(work, 'push.mp4');
+  await compositeGraphicsCaptionTrack(src, layers.captions, out, {
+    duration: DURATION, canvasWidth: WIDTH, canvasHeight: HEIGHT, frameRate: String(FPS),
+    // What graphicsExport.js hands the compositor.
+    videoTransform: withScenePushes(undefined, normalizeTextElementList(pushParams.textElements)),
+    textBlendMode: getASSStyleFromConfig(pushParams).textBlendMode,
+    manualCaptionSegments: layers.manualCaptions,
+    textElementSegments: layers.text
+  });
+  // Mid-push the top of the frame is the source picture moved up by the
+  // push's own amount: output row y shows source row y + shift. The frame
+  // at 0.72 s (on the 25 fps grid; reading at 0.70 lands on it for certain).
+  const t = 0.72;
+  const shift = Math.round((scenePushOffsetAt([push], t).yPct / -100) * HEIGHT);
+  assert.ok(shift > HEIGHT * 0.3 && shift < HEIGHT * 0.95, `the push is part-way at ${t}s (${shift} px)`);
+  const mid = await readFrame(out, t - 0.02);
+  const source = await readFrame(src, t - 0.02);
+  const matchAt = (off) => {
+    let same = 0;
+    for (let y = 0; y < 40; y++) for (let x = 0; x < WIDTH; x += 2) if (near(mid.px(x, y), source.px(x, y + off), 40)) same++;
+    return same / (40 * WIDTH / 2);
+  };
+  // A few px of slack: ffmpeg joins the sampled path with straight lines.
+  const best = Math.max(...[-3, 0, 3].map((d) => matchAt(Math.min(HEIGHT - 41, shift + d))));
+  assert.ok(best > 0.8, `the video has moved up with the scene (${(best * 100).toFixed(0)}% of the top rows match the source ${shift} px lower)`);
+  assert.ok(matchAt(0) < best - 0.2, `and is not where it was (${(matchAt(0) * 100).toFixed(0)}% match unmoved)`);
+  // Once the scene is fully in, it fills the frame; after it the video is back in place.
+  assert.ok(cornersAre(await readFrame(out, 1.5), isRed), 'after the push the scene fills the frame');
+  const after = await readFrame(out, 1.9);
+  const back = await readFrame(src, 1.9);
+  let same = 0;
+  for (let y = 0; y < HEIGHT; y += 8) for (let x = 0; x < WIDTH; x += 8) if (near(after.px(x, y), back.px(x, y), 40)) same++;
+  assert.ok(same > (HEIGHT / 8) * (WIDTH / 8) * 0.85, 'after the scene the video is back where it was');
+  // Shards: part of the scene mid-way, all of it once they lock.
+  const redShare = (f) => f.count(isRed, [0, 0, WIDTH, HEIGHT]) / (WIDTH * HEIGHT);
+  const part = redShare(await readFrame(out, 2.3));
+  assert.ok(part > 0.05 && part < 0.9, `mid-shards some pieces are in, not all (${(part * 100).toFixed(0)}% red)`);
+  assert.ok(cornersAre(await readFrame(out, 3), isRed), 'once the shards lock the scene fills the frame');
+}
+console.log('✓ A push moves the video with the scene in the exported file; shards lock into place');
+
+console.log('\n[Test 12] Scenes part 2: a b-roll clip plays (and loops) behind a scene; the speaker, blurred');
+{
+  // A clip that is red for 1 s, then green for 1 s — uploaded the way the app
+  // does it (re-encoded by clipAssets.js), so its length is the server's.
+  const rawClip = path.join(work, 'clip-raw.mp4');
+  await run(['-y',
+    '-f', 'lavfi', '-i', 'color=c=red:s=200x120:d=1:r=25',
+    '-f', 'lavfi', '-i', 'color=c=lime:s=200x120:d=1:r=25',
+    '-filter_complex', '[0:v][1:v]concat=n=2:v=1[v]', '-map', '[v]', '-c:v', 'libx264', '-pix_fmt', 'yuv420p', rawClip]);
+  const clip = await normalizeUploadedClip(rawClip);
+  assert.ok(Math.abs(clip.duration - 2) < 0.1, `the stored clip keeps its length (${clip.duration}s)`);
+  assert.ok(!fs.existsSync(rawClip), 'the upload itself is removed once stored');
+  try {
+    // A 3 s scene: the clip plays from its start and loops after 2 s.
+    const broll = createInterlude({ start: 0.4, end: 3.4, text: '', background: { type: 'clip', assetId: clip.assetId, duration: clip.duration, dim: 0 } });
+    const params = baseParams({ textElements: [broll] });
+    const layers = await buildFullTimelineSegments(phrases, params, WIDTH, HEIGHT, DURATION, path.join(work, 'frames-clip'), { frameRate: FPS, sourcePath: src });
+    const out = path.join(work, 'clip.mp4');
+    await compositeGraphicsCaptionTrack(src, layers.captions, out, {
+      duration: DURATION, canvasWidth: WIDTH, canvasHeight: HEIGHT, frameRate: String(FPS),
+      textBlendMode: getASSStyleFromConfig(params).textBlendMode,
+      manualCaptionSegments: layers.manualCaptions,
+      textElementSegments: layers.text
+    });
+    const isGreen = (c) => c[1] > 180 && c[0] < 80 && c[2] < 80;
+    assert.ok(cornersAre(await readFrame(out, 0.9), isRed), '0.5 s into the scene the clip is in its red second, filling the frame');
+    assert.ok(cornersAre(await readFrame(out, 1.9), isGreen), '1.5 s in, its green second');
+    assert.ok(cornersAre(await readFrame(out, 2.9), isRed), '2.5 s in, it has looped back to red');
+  } finally {
+    fs.rmSync(path.join(CLIP_UPLOADS_DIR, clip.assetId), { force: true });
+  }
+
+  // The speaker, blurred: the same picture as the video at that moment, softened.
+  const speaker = createInterlude({ start: 1, end: 2, text: '', background: { type: 'speaker', blur: 70, dim: 0 } });
+  const sParams = baseParams({ textElements: [speaker] });
+  const sLayers = await buildFullTimelineSegments(phrases, sParams, WIDTH, HEIGHT, DURATION, path.join(work, 'frames-speaker'), { frameRate: FPS, sourcePath: src });
+  const sOut = path.join(work, 'speaker.mp4');
+  await compositeGraphicsCaptionTrack(src, sLayers.captions, sOut, {
+    duration: DURATION, canvasWidth: WIDTH, canvasHeight: HEIGHT, frameRate: String(FPS),
+    textBlendMode: getASSStyleFromConfig(sParams).textBlendMode,
+    manualCaptionSegments: sLayers.manualCaptions,
+    textElementSegments: sLayers.text
+  });
+  const blurred = await readFrame(sOut, 1.5);
+  const sharp = await readFrame(src, 1.5);
+  // Sharpness: squared steps between neighbouring pixels (a blur spreads a
+  // hard edge into a ramp of small steps, so this falls; a plain sum would not).
+  const edges = (f) => {
+    let sum = 0;
+    for (let y = 20; y < HEIGHT - 20; y += 6) for (let x = 20; x < WIDTH - 21; x++) {
+      const a = f.px(x, y); const b = f.px(x + 1, y);
+      sum += (a[0] - b[0]) ** 2 + (a[1] - b[1]) ** 2 + (a[2] - b[2]) ** 2;
+    }
+    return sum;
+  };
+  const mean = (f) => {
+    const m = [0, 0, 0]; let n = 0;
+    for (let y = 0; y < HEIGHT; y += 4) for (let x = 0; x < WIDTH; x += 4) { const c = f.px(x, y); m[0] += c[0]; m[1] += c[1]; m[2] += c[2]; n++; }
+    return m.map((v) => v / n);
+  };
+  assert.ok(edges(blurred) < edges(sharp) * 0.25, `the speaker scene is soft (${edges(blurred)} vs ${edges(sharp)} edge energy)`);
+  const [mb, ms] = [mean(blurred), mean(sharp)];
+  assert.ok(mb.every((v, i) => Math.abs(v - ms[i]) < 30), `and it is the speaker's own picture (mean colour ${mb.map(Math.round)} vs ${ms.map(Math.round)})`);
+  // Outside the scene, the video is sharp as ever.
+  const before = await readFrame(sOut, 0.5);
+  assert.ok(edges(before) > edges(sharp) * 0.8, 'before the scene the video is untouched');
+}
+console.log('✓ A b-roll clip plays and loops behind its scene; the speaker shows blurred');
+
+console.log('\n[Test 13] Scenes part 2: effects at the video\'s own cuts (flash, blur, zoom punch) in a real export');
+{
+  // The video cut once: 0–1.5 s then 2.5–4 s of the source, so the join sits
+  // at 1.5 s on the timeline and shows source 2.5 s after it.
+  const videoEdits = { segments: [{ id: 'a', sourceIn: 0, sourceOut: 1.5 }, { id: 'b', sourceIn: 2.5, sourceOut: 4 }] };
+  const exportWith = async (name, cutEffects) => {
+    const out = path.join(work, `cut-${name}.mp4`);
+    const ok = await tryRenderCaptionsWithGraphics(src, [], baseParams({ videoEdits, cutEffects }), out, path.join(work, `frames-cut-${name}`));
+    assert.strictEqual(ok, true, `the ${name} export renders through the graphics pipeline`);
+    return out;
+  };
+  // The sharpness measure Test 12 uses: squared steps between neighbours.
+  const steps = (f) => {
+    let sum = 0;
+    for (let y = 20; y < HEIGHT - 20; y += 6) for (let x = 20; x < WIDTH - 21; x++) {
+      const a = f.px(x, y); const b = f.px(x + 1, y);
+      sum += (a[0] - b[0]) ** 2 + (a[1] - b[1]) ** 2 + (a[2] - b[2]) ** 2;
+    }
+    return sum;
+  };
+  const sameAs = (a, b, map = (x, y) => [x, y]) => {
+    let same = 0; let n = 0;
+    for (let y = 8; y < HEIGHT - 8; y += 8) for (let x = 8; x < WIDTH - 8; x += 8) {
+      const [sx, sy] = map(x, y);
+      if (sx < 0 || sy < 0 || sx >= WIDTH || sy >= HEIGHT) continue;
+      n++;
+      if (near(a.px(x, y), b.px(Math.round(sx), Math.round(sy)), 45)) same++;
+    }
+    return same / n;
+  };
+
+  // FLASH for every cut: white at the join, gone after it.
+  const flash = await exportWith('flash', { all: { type: 'flash', duration: 0.4 } });
+  const white = (await readFrame(flash, 1.5)).count((c) => c[0] > 225 && c[1] > 225 && c[2] > 225) / (WIDTH * HEIGHT);
+  assert.ok(white > 0.8, `the first frame after the cut is the white flash (${(white * 100).toFixed(0)}% white)`);
+  const settled = sameAs(await readFrame(flash, 2.18), await readFrame(src, 3.18));
+  assert.ok(settled > 0.9, `after the flash the picture is the source after the cut (${(settled * 100).toFixed(0)}% match)`);
+  const beforeCut = sameAs(await readFrame(flash, 1.0), await readFrame(src, 1.0));
+  assert.ok(beforeCut > 0.9, `before the cut nothing is touched (${(beforeCut * 100).toFixed(0)}% match)`);
+
+  // BLUR on this one cut: the new shot starts soft, then is sharp again.
+  const blur = await exportWith('blur', { bySegment: { b: { type: 'blur', duration: 0.6 } } });
+  const softAtCut = steps(await readFrame(blur, 1.5));
+  const sharpSource = steps(await readFrame(src, 2.5));
+  assert.ok(softAtCut < sharpSource * 0.5, `at the cut the new shot is soft (${softAtCut} vs ${sharpSource})`);
+  const sharpAfter = sameAs(await readFrame(blur, 2.3), await readFrame(src, 3.3));
+  assert.ok(sharpAfter > 0.9, `and sharp once it settles (${(sharpAfter * 100).toFixed(0)}% match)`);
+
+  // ZOOM PUNCH: the frame after the cut is the new shot, closer (scaled about the centre).
+  const zoom = await exportWith('zoom', { all: { type: 'zoom-punch', duration: 0.6 } });
+  const t = 1.56;
+  const scale = cutZoomScaleAt([{ at: 1.5, duration: 0.6 }], t);
+  assert.ok(scale > 1.05, `the punch is still well in at ${t}s (×${scale.toFixed(3)})`);
+  const zf = await readFrame(zoom, t - 0.02);
+  const zs = await readFrame(src, 2.5 + (t - 1.5) - 0.02);
+  const cx = WIDTH / 2; const cy = HEIGHT / 2;
+  const zoomed = sameAs(zf, zs, (x, y) => [cx + (x - cx) / scale, cy + (y - cy) / scale]);
+  const unzoomed = sameAs(zf, zs);
+  assert.ok(zoomed > 0.8 && zoomed > unzoomed + 0.15, `the new shot is punched in (×${scale.toFixed(3)}: ${(zoomed * 100).toFixed(0)}% match zoomed, ${(unzoomed * 100).toFixed(0)}% unzoomed)`);
+  const zoomBack = sameAs(await readFrame(zoom, 2.4), await readFrame(src, 3.4));
+  assert.ok(zoomBack > 0.9, `and settles back to its own size (${(zoomBack * 100).toFixed(0)}% match)`);
+}
+console.log('✓ Flash, blur and zoom punch at a cut are in the exported file');
 
 fs.rmSync(work, { recursive: true, force: true });
 console.log('\n--- All cinematic text interlude export checks passed ---');

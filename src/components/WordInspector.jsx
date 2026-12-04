@@ -356,10 +356,10 @@ export function WordToolPanel({ textPanelOpen = false }) {
   if (textPanelOpen && target?.textElementId) {
     return (
       <div className={CARD} id="word-tool-in-text-panel">
-        <span className={SECTION_TITLE}>Editing in Text &amp; Cinematic</span>
+        <span className={SECTION_TITLE}>Editing in Text &amp; Scenes</span>
         <p className={HINT}>
           <b>{target.text || 'This word'}</b> is part of a text element, so its own style is in the
-          Text &amp; Cinematic panel on the right.
+          Text &amp; Scenes panel on the right.
         </p>
       </div>
     );

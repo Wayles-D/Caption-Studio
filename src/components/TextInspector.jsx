@@ -34,6 +34,7 @@ import { previewTextElement } from '../js/hoverPreview.js';
 import { LayerOrderControls } from './LayerControls.jsx';
 import { Transform3DCard } from './Transform3DCard.jsx';
 import { CurveCard } from './CurveCard.jsx';
+import { SceneBackground, SceneTransition } from './SceneCard.jsx';
 import { current3d } from '../js/components/transform3dEdit.js';
 import { getPropertyTrack } from '../../shared/keyframes.js';
 
@@ -46,7 +47,7 @@ import { getSelectedWordStyleTarget, onSelectionChange, clearTextWordSelection }
 // goes back to its own cinematic default (see TextElementStyle's apply).
 const INHERIT_CLEAR = { short: 'inherit', title: 'Go back to inheriting this from the caption style', unset: 'Same as caption' };
 const ClearMeaning = createContext(INHERIT_CLEAR);
-const INTERLUDE_CLEAR = { short: 'default', title: 'Go back to the cinematic default', unset: 'Default' };
+const INTERLUDE_CLEAR = { short: 'default', title: 'Go back to the scene default', unset: 'Default' };
 
 const CARD = 'bg-[var(--bg-card)] border border-[var(--border-color)] rounded-[var(--radius-md)] p-4 flex flex-col gap-3';
 const SECTION_TITLE = 'text-[13px] font-semibold tracking-[-0.01em] text-[var(--text-primary)]';
@@ -106,14 +107,8 @@ const ALIGN_OPTIONS = [
   { value: 'center', label: 'Centre' },
   { value: 'right', label: 'Right' }
 ];
-// Quick picks for an interlude's background — the two cinematic classics.
-// Anything else goes through the same colour picker every other colour uses.
-const BACKGROUND_SWATCHES = [
-  { value: '#FFFFFF', label: 'White' },
-  { value: '#000000', label: 'Black' }
-];
 const KIND_BADGE = { caption: 'CAP', overlay: 'TXT', interlude: 'CIN' };
-const KIND_TITLE = { caption: 'Manual caption', overlay: 'Text overlay', interlude: 'Cinematic text' };
+const KIND_TITLE = { caption: 'Manual caption', overlay: 'Text overlay', interlude: 'Scene' };
 const titleCase = (s) => s.replace(/-/g, ' ').replace(/\b\w/g, (c) => c.toUpperCase());
 
 function formatTime(t) {
@@ -300,7 +295,7 @@ function ApplyStyleTo({ element }) {
             type="button" id="textel-apply-all" className={PRIMARY_BTN}
             onClick={() => applyTo(others.map((el) => el.id))}
           >
-            {element.kind === 'interlude' ? 'All cinematic' : 'All text'} ({others.length})
+            {element.kind === 'interlude' ? 'All scenes' : 'All text'} ({others.length})
           </button>
           <button
             type="button" id="textel-apply-choose" className={SECONDARY_BTN}
@@ -396,64 +391,6 @@ function InterludeLayout({ element, apply }) {
         onClear={() => apply({ textMaxWidth: null })}
       />
     </div>
-  );
-}
-
-/**
- * The full-frame background — what replaces the picture. White and Black one
- * press away, anything else through the shared ColorPickerField.
- */
-function InterludeBackground({ element }) {
-  const [open, setOpen] = useState(false);
-  const color = element.background?.color || '#FFFFFF';
-  const set = (hex, opts) => textElements.updateInterludeBackground(element.id, { color: hex }, opts);
-  return (
-    <div className={CARD}>
-      <span className={SECTION_TITLE}>Background</span>
-      <p className={HINT}>Fills the whole frame for this span. The video keeps playing — and you keep hearing it — underneath.</p>
-      <div className="flex items-center gap-2">
-        {BACKGROUND_SWATCHES.map((s) => (
-          <button
-            key={s.value} type="button" id={'interlude-bg-' + s.label.toLowerCase()}
-            className={TOGGLE_BTN_BASE + ' ' + (color === s.value ? TOGGLE_BTN_ON : TOGGLE_BTN_OFF) + ' flex items-center justify-center gap-2'}
-            onClick={() => set(s.value)}
-          >
-            <span className="w-3 h-3 rounded-[2px] border border-[var(--border-color)]" style={{ background: s.value }} />
-            {s.label}
-          </button>
-        ))}
-      </div>
-      <div className="flex items-center justify-between gap-3">
-        <span className="text-[12px] text-[var(--text-primary)]">Custom</span>
-        <InterludeBackgroundPicker color={color} open={open} setOpen={setOpen} set={set} />
-      </div>
-    </div>
-  );
-}
-
-/** The shared colour picker, committing on close — see TextElementColorField for why a close must commit. */
-function InterludeBackgroundPicker({ color, open, setOpen, set }) {
-  const pickedRef = useRef(null);
-  return (
-    <ColorPickerField
-      triggerId="interlude-bg-custom"
-      label="Background"
-      value={color}
-      opacity={null}
-      open={open}
-      onOpenChange={(isOpen) => {
-        if (isOpen) pickedRef.current = null;
-        else if (pickedRef.current) {
-          const picked = pickedRef.current;
-          setTimeout(() => set(picked), 0);
-        }
-        setOpen(isOpen);
-      }}
-      onChange={(hex6) => {
-        pickedRef.current = hex6;
-        set(hex6, { recordHistory: false });
-      }}
-    />
   );
 }
 
@@ -803,7 +740,7 @@ function TextElementStyle({ element }) {
           // background are content and are not touched.
           onClick={() => textElements.resetInterludeStyle(element.id)}
         >
-          Reset to cinematic default
+          Reset to scene default
         </button>
       ) : (
         <button
@@ -867,7 +804,7 @@ Text you place and time yourself. A <b>caption</b> sits on the Captions lane and
             title="A full-frame text card that replaces the picture from the playhead, while the audio keeps playing"
             onClick={() => textElements.addInterlude()}
           >
-            + Cinematic text at playhead
+            + Scene at playhead
           </button>
         </div>
       </div>
@@ -933,7 +870,7 @@ Text you place and time yourself. A <b>caption</b> sits on the Captions lane and
           )}
           <div className={CARD}>
             <div className="flex items-center justify-between">
-              <span className={SECTION_TITLE}>{KIND_TITLE[selected.kind] || 'Text overlay'}</span>
+              <span id="textel-kind-title" className={SECTION_TITLE}>{KIND_TITLE[selected.kind] || 'Text overlay'}</span>
             </div>
 
             <label className="flex flex-col gap-1.5">
@@ -1027,7 +964,8 @@ Text you place and time yourself. A <b>caption</b> sits on the Captions lane and
 
           {selected.kind === 'interlude' && (
             <>
-              <InterludeBackground element={selected} />
+              <SceneBackground element={selected} />
+              <SceneTransition element={selected} />
               <InterludeSound element={selected} onAddSoundAt={onAddSoundAt} />
             </>
           )}

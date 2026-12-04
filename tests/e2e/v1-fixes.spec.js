@@ -76,7 +76,7 @@ test('creating cinematic text opens its settings beside the preview, not over th
   await seek(page, 2);
   await page.locator('#timeline-add-interlude-btn').click();
   // The side panel, titled for it, with the interlude's own controls.
-  await expect(page.getByText('Text & Cinematic', { exact: true })).toBeVisible();
+  await expect(page.getByText('Text & Scenes', { exact: true })).toBeVisible();
   await expect(page.locator('#interlude-bg-white')).toBeVisible();
   // …and the new clip on the timeline is still uncovered and clickable.
   const clip = page.locator('#timeline-interlude-track .timeline-text-clip').first();

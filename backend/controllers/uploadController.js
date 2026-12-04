@@ -677,20 +677,23 @@ function findUploadedVideo(baseName) {
   return null;
 }
 
-/** POST /api/upload/session-status — { baseName, assetIds, imageAssetIds } → { videoPresent, missingAssets, missingImages } */
+/** POST /api/upload/session-status — { baseName, assetIds, imageAssetIds, clipAssetIds } → { videoPresent, missingAssets, missingImages, missingClips } */
 export async function sessionStatus(req, res) {
-  const { baseName, assetIds, imageAssetIds } = req.body || {};
+  const { baseName, assetIds, imageAssetIds, clipAssetIds } = req.body || {};
   const { IMAGE_ASSET_ID, resolveImageAssetPath } = await import('../utils/imageAssets.js');
+  const { CLIP_ASSET_ID, resolveClipAssetPath } = await import('../utils/clipAssets.js');
   const imageIds = Array.isArray(imageAssetIds) ? imageAssetIds.filter((id) => typeof id === 'string' && IMAGE_ASSET_ID.test(id)) : [];
+  const clipIds = Array.isArray(clipAssetIds) ? clipAssetIds.filter((id) => typeof id === 'string' && CLIP_ASSET_ID.test(id)) : [];
   // A project's pictures can be asked about on their own (the demo video
   // has no job of its own, but pictures placed on it do need restoring).
   const hasJob = isValidJobId(baseName);
-  if (!hasJob && !imageIds.length) return res.status(400).json({ success: false, message: 'baseName must be a valid job ID.' });
+  if (!hasJob && !imageIds.length && !clipIds.length) return res.status(400).json({ success: false, message: 'baseName must be a valid job ID.' });
   const ids = hasJob && Array.isArray(assetIds) ? assetIds.filter((id) => typeof id === 'string' && AUDIO_ASSET_ID.test(id)) : [];
   const { AUDIO_UPLOADS_DIR } = await import('../utils/audioMixFilter.js');
   const missingAssets = ids.filter((id) => !fs.existsSync(path.join(AUDIO_UPLOADS_DIR, id)));
   const missingImages = imageIds.filter((id) => !resolveImageAssetPath(id));
-  return res.json({ success: true, videoPresent: hasJob ? !!findUploadedVideo(baseName) : null, missingAssets, missingImages });
+  const missingClips = clipIds.filter((id) => !resolveClipAssetPath(id));
+  return res.json({ success: true, videoPresent: hasJob ? !!findUploadedVideo(baseName) : null, missingAssets, missingImages, missingClips });
 }
 
 /** POST /api/upload/restore-video — multipart { baseName, video } → stores it as <baseName><ext> if missing. */
@@ -903,4 +906,49 @@ export function proxyStatus(req, res) {
     return res.status(400).json({ success: false, message: 'Not a valid job ID.' });
   }
   return res.status(200).json({ success: true, ...proxyStatusPayload(baseName) });
+}
+
+/**
+ * POST /api/upload/clip — one video clip for a scene's background (b-roll,
+ * shared/scene.js), re-encoded by utils/clipAssets.js. Returns
+ * { assetId, width, height, duration, trimmed, name }.
+ */
+export async function uploadClipAsset(req, res) {
+  const file = req.file;
+  if (!file) return res.status(400).json({ success: false, message: 'No clip was received. Choose a video clip and try again.' });
+  const { normalizeUploadedClip, ClipReadError } = await import('../utils/clipAssets.js');
+  try {
+    const stored = await normalizeUploadedClip(file.path);
+    console.log(`[ClipUpload] Stored "${file.originalname}" as ${stored.assetId} (${stored.width}x${stored.height}, ${stored.duration?.toFixed(1)}s${stored.trimmed ? ', trimmed' : ''}).`);
+    return res.status(200).json({ success: true, name: file.originalname, ...stored });
+  } catch (err) {
+    if (err instanceof ClipReadError) return res.status(err.status).json({ success: false, message: err.message });
+    console.error('[ClipUpload] Storing the clip failed:', err);
+    return res.status(500).json({ success: false, message: 'The clip could not be added just now. Please try again.' });
+  }
+}
+
+/** GET /api/upload/clip/:assetId — a stored clip, for the editor to play. */
+export async function serveClipAsset(req, res) {
+  const { resolveClipAssetPath } = await import('../utils/clipAssets.js');
+  const file = resolveClipAssetPath(req.params.assetId);
+  if (!file) return res.status(404).json({ success: false, message: 'That clip is no longer on the server.' });
+  return res.sendFile(file, { maxAge: '1d' });
+}
+
+/** POST /api/upload/restore-clip — multipart { assetId, clip } → stores the device's saved copy under that exact id if missing. */
+export async function restoreClip(req, res) {
+  const assetId = req.body?.assetId;
+  const file = req.file;
+  const discard = () => { try { if (file && fs.existsSync(file.path)) fs.unlinkSync(file.path); } catch { /* best effort */ } };
+  if (!file) return res.status(400).json({ success: false, message: 'clip file is required.' });
+  const { CLIP_ASSET_ID, CLIP_UPLOADS_DIR, resolveClipAssetPath } = await import('../utils/clipAssets.js');
+  if (typeof assetId !== 'string' || !CLIP_ASSET_ID.test(assetId)) { discard(); return res.status(400).json({ success: false, message: 'assetId is invalid.' }); }
+  if (resolveClipAssetPath(assetId)) { discard(); return res.json({ success: true, restored: false }); }
+  const target = path.join(CLIP_UPLOADS_DIR, assetId);
+  if (path.dirname(path.resolve(target)) !== path.resolve(CLIP_UPLOADS_DIR)) { discard(); return res.status(400).json({ success: false, message: 'assetId is invalid.' }); }
+  // The saved copy is the server's own re-encoded file, so it goes back as it is.
+  fs.renameSync(file.path, target);
+  console.log(`[Restore] Clip ${assetId} restored from the client's saved copy.`);
+  return res.json({ success: true, restored: true });
 }

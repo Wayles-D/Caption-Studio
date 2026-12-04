@@ -24,7 +24,7 @@ import path from 'path';
 import { createCanvas } from '@napi-rs/canvas';
 import { createFrameWriter } from './frameCanvas.js';
 import { getCSSPreviewFromConfig } from '../../shared/captionConfig.js';
-import { drawCaptionWith3d, measureRollingStackFrameForExport, canDrawCaptionFrame, isGraphicsRendererDefault, drawCaptionFrameForExport, drawRollingStackFrameForExport, paintFrameBackground, measureSentenceFrameForExport } from '../../shared/captionGraphics.js';
+import { drawCaptionWith3d, measureRollingStackFrameForExport, canDrawCaptionFrame, isGraphicsRendererDefault, drawCaptionFrameForExport, drawRollingStackFrameForExport, measureSentenceFrameForExport } from '../../shared/captionGraphics.js';
 import { drawWithTransform3d } from '../../shared/transform3d.js';
 import { buildRollingStackWindowSlices } from '../../shared/rollingStack.js';
 import { resolvePhraseParams, resolveWordOverride, getPhraseTransformKey } from '../../shared/captionTransform.js';
@@ -32,6 +32,9 @@ import { motionsFromParams, motionsFromWordOverride, motionActiveSpans } from '.
 import { textMotionActiveSpans, textMotionExtrasSpans } from '../../shared/motion/textMotion.js';
 import { wordMotionParams, wordMarkSpans, wordMotionOwn } from '../../shared/motion/wordMotion.js';
 import { textCurveMotionSpans } from '../../shared/textCurve.js';
+import { paintScene, sceneMotionSpans, withScenePushes } from '../../shared/scene.js';
+import { prepareSceneFrames } from './sceneFrames.js';
+import { cutsWithEffects, cutEffectScenes, withCutZooms } from '../../shared/cutEffects.js';
 import { captionBlendLayers, captionLayerParams } from '../../shared/wordBlend.js';
 import { keywordIconSpans } from '../../shared/motion/keywordIcons.js';
 import { normalizeListList, listBoundaryTimes, listMotionSpans, drawListLayer } from '../../shared/listCards.js';
@@ -45,7 +48,7 @@ import {
   resolveTextElementParams,
   isTextElementRenderable,
   orderForCompositing,
-  resolveInterludeBackground, resolveTextElementTransform3d, textElement3dPlacement } from '../../shared/textElement.js';
+  resolveTextElementTransform3d, textElement3dPlacement } from '../../shared/textElement.js';
 import { registerBackendCanvasFonts } from './graphicsFontLoader.js';
 import { normalizeImageLayerList, getImageLayerBoundaryTimes, imageLayerMotionSpans, imageLayerFrameTimes, imageLayerSourceId, drawImageLayer } from '../../shared/imageLayer.js';
 import { normalizeShapeLayerList, getShapeLayerBoundaryTimes, shapeLayerMotionSpans, drawShapeLayer } from '../../shared/shapeLayer.js';
@@ -609,12 +612,18 @@ async function buildSubjectMatteSegments(entry, params, readers, tracks, canvasW
   const reader = readers.get(entry.trackKey);
   const track = tracks.get(entry.trackKey);
   if (!relation || !reader || !track) return [];
+  // Pushed by a scene or punched in at a cut, as the video itself is
+  // (shared/scene.js, shared/cutEffects.js).
+  const drawnTransform = withCutZooms(
+    withScenePushes(params.videoTransform, normalizeTextElementList(params.textElements)),
+    edit ? cutsWithEffects(edit.segments, params.cutEffects) : []
+  );
   const placementAt = (t) => ({
     canvasWidth,
     canvasHeight,
     boxWidth: videoBox?.boxWidth || canvasWidth,
     boxHeight: videoBox?.boxHeight || canvasHeight,
-    transform: resolveVideoTransformAtTime(params.videoTransform, t)
+    transform: resolveVideoTransformAtTime(drawnTransform, t)
   });
   const from = Math.max(0, relation.start);
   const to = Math.min(videoDuration, relation.end);
@@ -650,7 +659,7 @@ async function buildSubjectMatteSegments(entry, params, readers, tracks, canvasW
   return segments.some((x) => x.file !== blankFile) ? segments : [];
 }
 
-async function buildRunSegments(entries, params, canvasWidth, canvasHeight, videoDuration, outDir, blankFile, { imageSources = null, filePrefix = 'run' } = {}) {
+async function buildRunSegments(entries, params, canvasWidth, canvasHeight, videoDuration, outDir, blankFile, { imageSources = null, filePrefix = 'run', sceneFrames = null } = {}) {
   // What this run can actually draw: text elements by the preview's own "does
   // it draw anything" rule (an interlude with no words still draws its
   // background — isTextElementRenderable), images whose picture decoded,
@@ -717,8 +726,15 @@ async function buildRunSegments(entries, params, canvasWidth, canvasHeight, vide
       if (span.end > span.start) addSamples(span.start, span.end);
     });
     // ...its curve's motion (V2.9.19, shared/textCurve.js).
+    // Both can finish mid-element (a bend-in, a scene's way in), so each also
+    // cuts where it ends — or its last in-between frame would be held to the
+    // element's next change.
     textCurveMotionSpans(elementParams, element).forEach((span) => {
-      if (span.end > span.start) addSamples(span.start, span.end);
+      if (span.end > span.start) { addSamples(span.start, span.end); addCut(span.end); }
+    });
+    // ...a scene's way in and out, and its picture's slow move (V2.9.20, shared/scene.js).
+    sceneMotionSpans(element).forEach((span) => {
+      if (span.end > span.start) { addSamples(span.start, span.end); addCut(span.end); }
     });
     // ...and each of its words' own entrances and keyframes.
     const phrase = textElementToPhrase(element);
@@ -786,6 +802,8 @@ async function buildRunSegments(entries, params, canvasWidth, canvasHeight, vide
       continue;
     }
 
+    // A scene's moving background (a clip, the speaker): its frame decoded first.
+    if (sceneFrames) await sceneFrames.prepare(start);
     const canvas = await frames.canvas(canvasWidth, canvasHeight);
     const ctx = canvas.getContext('2d');
     // Each object draws itself — the same shared functions the preview calls.
@@ -805,40 +823,51 @@ async function buildRunSegments(entries, params, canvasWidth, canvasHeight, vide
         drawListLayer(ctx, element, { canvasWidth, canvasHeight, time: start, createOffscreenCanvas: (w, h) => createCanvas(w, h), getPicture: (id) => imageSources?.get(id) });
         return;
       }
-      // A cinematic interlude's full-frame background: an OPAQUE PNG for this
-      // segment, so the plain alpha-over composite of this layer hides the
-      // video and the caption layers beneath it — while the audio, which
-      // never passes through this pipeline, plays on unchanged. The same
-      // paint call the preview makes.
-      const interludeBackground = resolveInterludeBackground(element);
-      if (interludeBackground) paintFrameBackground(ctx, interludeBackground, canvasWidth, canvasHeight);
       // Shared with the live preview (src/js/components/preview.js's
       // syncTextElementsCanvas) so an overlay resolves identically on both
       // sides — see resolveTextElementParams.
-      const elementParams = resolveTextElementParams(params, element, start);
-      const frame = {
-        canvasWidth,
-        canvasHeight,
-        activePhrase: textElementToPhrase(element),
-        currentTime: start,
-        cssConfig: getCSSPreviewFromConfig(elementParams),
-        params: elementParams,
-        createOffscreenCanvas: (w, h) => createCanvas(w, h),
-        // Several elements can overlap, so the layer is cleared once above
-        // and each element drawn onto it — the same compositing order the
-        // preview's own text canvas uses.
-        clearCanvas: false
+      const drawText = (c) => {
+        const elementParams = resolveTextElementParams(params, element, start);
+        const frame = {
+          canvasWidth,
+          canvasHeight,
+          activePhrase: textElementToPhrase(element),
+          currentTime: start,
+          cssConfig: getCSSPreviewFromConfig(elementParams),
+          params: elementParams,
+          createOffscreenCanvas: (w, h) => createCanvas(w, h),
+          // Several elements can overlap, so the layer is cleared once above
+          // and each element drawn onto it — the same compositing order the
+          // preview's own text canvas uses.
+          clearCanvas: false
+        };
+        // In 3D (V2.4.0): drawn flat, then projected about its pivot — the
+        // preview's exact steps (src/js/components/preview.js's paintTextElement).
+        const t3d = resolveTextElementTransform3d(element, elementParams, start);
+        const flatBox = t3d ? measureSentenceFrameForExport(c, frame) : null;
+        if (t3d && flatBox) {
+          const { pivot, bounds } = textElement3dPlacement(t3d, flatBox, canvasWidth);
+          drawWithTransform3d(c, t3d, { pivot, bounds, canvasWidth, canvasHeight, createOffscreenCanvas: frame.createOffscreenCanvas },
+            (cc) => drawCaptionFrameForExport(cc, frame));
+        } else if (!t3d) {
+          drawCaptionFrameForExport(c, frame);
+        }
       };
-      // In 3D (V2.4.0): drawn flat, then projected about its pivot — the
-      // preview's exact steps (src/js/components/preview.js's paintTextElement).
-      const t3d = resolveTextElementTransform3d(element, elementParams, start);
-      const flatBox = t3d ? measureSentenceFrameForExport(ctx, frame) : null;
-      if (t3d && flatBox) {
-        const { pivot, bounds } = textElement3dPlacement(t3d, flatBox, canvasWidth);
-        drawWithTransform3d(ctx, t3d, { pivot, bounds, canvasWidth, canvasHeight, createOffscreenCanvas: frame.createOffscreenCanvas },
-          (c) => drawCaptionFrameForExport(c, frame));
-      } else if (!t3d) {
-        drawCaptionFrameForExport(ctx, frame);
+      // A cinematic interlude (a scene): its full-frame background makes an
+      // OPAQUE PNG for this segment, so the plain alpha-over composite of this
+      // layer hides the video and the caption layers beneath it — or, while it
+      // slides, wipes or zooms in or out, the part it has reached. The audio,
+      // which never passes through this pipeline, plays on unchanged. The
+      // same paint call the preview makes (shared/scene.js's paintScene).
+      if (element.kind === 'interlude') {
+        paintScene(ctx, element, start, {
+          canvasWidth, canvasHeight,
+          getPicture: (id) => imageSources?.get(id) || null,
+          getVideoFrame: sceneFrames ? sceneFrames.getVideoFrame : null,
+          createOffscreenCanvas: (w, h) => createCanvas(w, h)
+        }, drawText);
+      } else {
+        drawText(ctx);
       }
     });
 
@@ -921,12 +950,18 @@ async function buildObjectEffectSegments(params, canvasWidth, canvasHeight, vide
   const usable = effects.filter((e) => tracks.has(e.trackKey));
   if (!usable.length) return none;
 
+  // Pushed by a scene or punched in at a cut, as the video itself is
+  // (shared/scene.js, shared/cutEffects.js).
+  const drawnTransform = withCutZooms(
+    withScenePushes(params.videoTransform, normalizeTextElementList(params.textElements)),
+    edit ? cutsWithEffects(edit.segments, params.cutEffects) : []
+  );
   const placementAt = (t) => ({
     canvasWidth,
     canvasHeight,
     boxWidth: videoBox?.boxWidth || canvasWidth,
     boxHeight: videoBox?.boxHeight || canvasHeight,
-    transform: resolveVideoTransformAtTime(params.videoTransform, t)
+    transform: resolveVideoTransformAtTime(drawnTransform, t)
   });
 
   const cuts = new Set([0, videoDuration]);
@@ -1061,13 +1096,13 @@ export function buildFullTimelineSegments(...args) {
   return run;
 }
 
-async function buildOnce(phrases, params, canvasWidth, canvasHeight, videoDuration, outDir, { frameRate = null, imageSources = null, videoBox = null, edit = null } = {}) {
+async function buildOnce(phrases, params, canvasWidth, canvasHeight, videoDuration, outDir, { frameRate = null, imageSources = null, videoBox = null, edit = null, sourcePath = null, sourceIsTimeline = false } = {}) {
   sampleFps = parseFrameRate(frameRate);
   frames = createFrameWriter();
   let result;
   let failed = null;
   try {
-    result = await buildFullTimelineSegmentsOnGrid(phrases, params, canvasWidth, canvasHeight, videoDuration, outDir, imageSources, videoBox, edit);
+    result = await buildFullTimelineSegmentsOnGrid(phrases, params, canvasWidth, canvasHeight, videoDuration, outDir, imageSources, videoBox, edit, sourcePath, sourceIsTimeline);
   } catch (err) {
     failed = err;
   }
@@ -1085,7 +1120,7 @@ async function buildOnce(phrases, params, canvasWidth, canvasHeight, videoDurati
   return result;
 }
 
-async function buildFullTimelineSegmentsOnGrid(phrases, params, canvasWidth, canvasHeight, videoDuration, outDir, imageSources, videoBox, edit = null) {
+async function buildFullTimelineSegmentsOnGrid(phrases, params, canvasWidth, canvasHeight, videoDuration, outDir, imageSources, videoBox, edit = null, sourcePath = null, sourceIsTimeline = false) {
   const blankFile = await generateBlankFrame(canvasWidth, canvasHeight, outDir);
   const pushGap = (segments, start, end) => {
     if (end - start >= 0.001) segments.push({ start, end, file: blankFile });
@@ -1199,14 +1234,30 @@ async function buildFullTimelineSegmentsOnGrid(phrases, params, canvasWidth, can
   // without occlusion.
   const occlusionReaders = buildMaskReaders(params, 'occlusionSegmentations');
   const occlusionTracks = buildTracks(params.occlusionTracks);
+  // Effects at the video's own cuts (shared/cutEffects.js): short scenes
+  // straight over the video, under every other layer.
+  const cuts = edit ? cutsWithEffects(edit.segments, params.cutEffects) : [];
+  const cutScenes = normalizeTextElementList(cutEffectScenes(cuts));
+  if (cutScenes.length) stack.unshift(...cutScenes.map((item) => ({ type: 'text', id: item.id, item })));
   const stackWithOcclusion = stackWithSubjects(stack, occludedLayersAt(
     normalizeOcclusionList(params.occlusions), null, (key) => occlusionReaders.has(key) && occlusionTracks.has(key)
   ));
+  // Scenes with a moving background (a b-roll clip, the speaker blurred):
+  // their frames pulled once, before any run draws (backend/utils/sceneFrames.js).
+  const sceneFrames = await prepareSceneFrames({
+    elements: [...allElements, ...cutScenes],
+    sourcePath,
+    sourceAt: sourceIsTimeline ? (t) => t : editTimes(edit).sourceAt,
+    fps: sampleFps,
+    canvasWidth,
+    canvasHeight,
+    outDir
+  });
   const runs = [];
   for (const run of layerRuns(stackWithOcclusion).filter((r) => r.kind !== 'captions')) {
     const segments = run.kind === 'subject'
       ? await buildSubjectMatteSegments(run.entries[0], params, occlusionReaders, occlusionTracks, canvasWidth, canvasHeight, videoDuration, outDir, blankFile, videoBox, edit)
-      : await buildRunSegments(run.entries, params, canvasWidth, canvasHeight, videoDuration, outDir, blankFile, { imageSources, filePrefix: `run${run.index}` });
+      : await buildRunSegments(run.entries, params, canvasWidth, canvasHeight, videoDuration, outDir, blankFile, { imageSources, filePrefix: `run${run.index}`, sceneFrames });
     if (segments.length) runs.push({ kind: run.kind, beneathCaptions: run.beneathCaptions, segments });
     partDone();
   }

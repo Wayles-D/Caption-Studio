@@ -20,6 +20,9 @@ import {
 } from '../../../shared/composition.js';
 import { resolveVideoTransformAtTime, videoHomographyAt } from '../../../shared/videoTransform.js';
 import { cssMatrix3d } from '../../../shared/transform3d.js';
+import { withScenePushes } from '../../../shared/scene.js';
+import { withCutZooms } from '../../../shared/cutEffects.js';
+import { getCutsWithEffects } from './cutEffects.js';
 
 function getVideo() {
   return document.getElementById('preview-video');
@@ -117,6 +120,23 @@ let lastVideoCss = '';
  */
 let lastFitAt = 0;
 
+let drawnCache = { videoTransform: null, textElements: null, cuts: null, value: null };
+
+/**
+ * The video transform the frame is really drawn with: the stored one plus any
+ * scene's push (shared/scene.js) and any zoom punch at a cut
+ * (shared/cutEffects.js) — the same one the exporter uses. Editing the
+ * video's own position still reads appState.videoTransform.
+ */
+export function drawnVideoTransform() {
+  const { videoTransform, textElements } = appState;
+  const cuts = getCutsWithEffects();
+  if (drawnCache.videoTransform !== videoTransform || drawnCache.textElements !== textElements || drawnCache.cuts !== cuts) {
+    drawnCache = { videoTransform, textElements, cuts, value: withCutZooms(withScenePushes(videoTransform, textElements), cuts) };
+  }
+  return drawnCache.value;
+}
+
 export function applyVideoPlacement(currentTime) {
   // Panels open and close without resizing the workspace, so the frame is
   // re-fitted on a slow beat as well as on resize (a no-op when nothing moved).
@@ -126,7 +146,7 @@ export function applyVideoPlacement(currentTime) {
   const surface = document.getElementById('state-video');
   if (!video || !surface) return;
   const { width: fw, height: fh, comp } = getVideoBoxFraction();
-  const t = resolveVideoTransformAtTime(appState.videoTransform, currentTime);
+  const t = resolveVideoTransformAtTime(drawnVideoTransform(), currentTime);
   const identity = t.offsetXPct === 0 && t.offsetYPct === 0 && t.scale === 1 && t.rotation === 0 && t.opacity === 100;
   const fills = Math.abs(fw - 1) < 1e-6 && Math.abs(fh - 1) < 1e-6;
   const decorated = hasVideoDecoration(appState.videoStyle);
@@ -139,7 +159,7 @@ export function applyVideoPlacement(currentTime) {
   // transform origin is its centre, which is the frame's centre.
   const frameW = surface.clientWidth || 1;
   const frameH = surface.clientHeight || 1;
-  const tilt = videoHomographyAt(appState.videoTransform, currentTime, { canvasWidth: frameW, canvasHeight: frameH, boxWidth: fw * frameW, boxHeight: fh * frameH });
+  const tilt = videoHomographyAt(drawnVideoTransform(), currentTime, { canvasWidth: frameW, canvasHeight: frameH, boxWidth: fw * frameW, boxHeight: fh * frameH });
   const transform = tilt ? `${cssMatrix3d(tilt, frameW / 2, frameH / 2, 1)} ${flatTransform || ''}`.trim() : flatTransform;
   let radius = '';
   let shadow = '';

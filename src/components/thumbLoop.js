@@ -53,3 +53,30 @@ export const makeOffscreenCanvas = (w, h) => {
 
 /** The sample timeline's object: on screen from here to here, so an entrance, a loop and an exit all show in one cycle. */
 export const SAMPLE_SPAN = { start: 0.15, end: 2.25 };
+
+/**
+ * A talking head in miniature — head and shoulders on a dark backdrop —
+ * moved by (dx, dy) px, for the cards that show what happens to the VIDEO
+ * (scene pushes, effects at cuts). `shot` 1 is a second camera angle: the
+ * head further right on a cooler backdrop, so a cut between the two reads.
+ * Fixed colours on purpose: it stands in for a video, which looks the same in
+ * every colour mode.
+ */
+export function drawStandInVideo(ctx, w, h, dx = 0, dy = 0, { shot = 0 } = {}) {
+  ctx.save();
+  ctx.translate(dx, dy);
+  const g = ctx.createLinearGradient(0, 0, w, h);
+  g.addColorStop(0, shot ? '#16222e' : '#1b1d24');
+  g.addColorStop(1, shot ? '#2f4a5e' : '#3a3f4b');
+  ctx.fillStyle = g;
+  ctx.fillRect(0, 0, w, h);
+  const cx = shot ? w * 0.62 : w / 2;
+  ctx.fillStyle = shot ? '#7f93a6' : '#6b7180';
+  ctx.beginPath();
+  ctx.arc(cx, h * 0.42, h * 0.17, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.beginPath();
+  ctx.ellipse(cx, h * 1.02, h * 0.42, h * 0.38, 0, Math.PI, 0);
+  ctx.fill();
+  ctx.restore();
+}

@@ -6,6 +6,7 @@
  */
 import { useRef, useState } from 'react';
 import { ColorPickerField } from './ColorPickerField.jsx';
+import { captureDocument, commitAsOneUndo } from '../js/state.js';
 
 export const CARD = 'bg-[var(--bg-card)] border border-[var(--border-color)] rounded-[var(--radius-md)] p-4 flex flex-col gap-3';
 export const SECTION_TITLE = 'text-[13px] font-semibold tracking-[-0.01em] text-[var(--text-primary)]';
@@ -137,5 +138,48 @@ export function TimeField({ id, label, value, onCommit }) {
         onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); commit(); } }}
       />
     </label>
+  );
+}
+
+/**
+ * A slider whose drag is ONE Undo: the document is captured on press, each
+ * step written without history, and folded into one step on release. A
+ * keyboard step (no press) is its own Undo.
+ */
+export function GestureSlider({ id, label, value, min, max, step, format, write }) {
+  const gesture = useRef(null);
+  const end = () => { if (gesture.current) { commitAsOneUndo(gesture.current); gesture.current = null; } };
+  return (
+    <div className="flex flex-col gap-1.5">
+      <label htmlFor={id} className={GROUP_LABEL}>{label}</label>
+      <div className="flex items-center gap-2">
+        <input
+          id={id} type="range" min={min} max={max} step={step} className={SLIDER} value={value}
+          onPointerDown={() => { gesture.current = captureDocument(); }}
+          onPointerUp={end} onPointerCancel={end} onBlur={end}
+          onChange={(e) => write(Number(e.target.value), { recordHistory: !gesture.current })}
+        />
+        <span className={VALUE_BADGE}>{format(value)}</span>
+      </div>
+    </div>
+  );
+}
+
+/** A row of toggle buttons, one chosen — or, with `columns`, a grid of them (for longer lists). */
+export function Choice({ idPrefix, options, value, onChoose, label, columns = null }) {
+  return (
+    <div
+      className={columns ? 'grid gap-2' : 'flex flex-wrap items-center gap-2'}
+      style={columns ? { gridTemplateColumns: `repeat(${columns}, minmax(0, 1fr))` } : undefined}
+      role="radiogroup" aria-label={label}
+    >
+      {options.map((o) => (
+        <button
+          key={o.value} type="button" role="radio" aria-checked={value === o.value} id={`${idPrefix}-${String(o.value).toLowerCase()}`}
+          className={TOGGLE_BTN_BASE + ' ' + (value === o.value ? TOGGLE_BTN_ON : TOGGLE_BTN_OFF)}
+          onClick={() => onChoose(o.value)}
+        >{o.label}</button>
+      ))}
+    </div>
   );
 }

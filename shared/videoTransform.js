@@ -23,6 +23,8 @@
  */
 import { resolveAnimatableField } from './keyframes.js';
 import { resolveTransform3d, homographyFor, pivotFor } from './transform3d.js';
+import { scenePushOffsetAt } from './scene.js';
+import { cutZoomScaleAt } from './cutEffects.js';
 
 export const VIDEO_TRANSFORM_DEFAULTS = {
   offsetXPct: 0, // % of frame width, translate from center (+right/-left)
@@ -42,10 +44,13 @@ export const VIDEO_TRANSFORM_DEFAULTS = {
  */
 export function resolveVideoTransformAtTime(videoTransform, currentTime) {
   const override = videoTransform || {};
+  // A scene's push moves the video on top of its own position (shared/scene.js).
+  const push = scenePushOffsetAt(override.scenePushes, currentTime);
   return {
-    offsetXPct: resolveAnimatableField(override, 'positionX', currentTime, override.offsetXPct ?? VIDEO_TRANSFORM_DEFAULTS.offsetXPct),
-    offsetYPct: resolveAnimatableField(override, 'positionY', currentTime, override.offsetYPct ?? VIDEO_TRANSFORM_DEFAULTS.offsetYPct),
-    scale: resolveAnimatableField(override, 'scale', currentTime, override.scale ?? VIDEO_TRANSFORM_DEFAULTS.scale),
+    offsetXPct: resolveAnimatableField(override, 'positionX', currentTime, override.offsetXPct ?? VIDEO_TRANSFORM_DEFAULTS.offsetXPct) + push.xPct,
+    offsetYPct: resolveAnimatableField(override, 'positionY', currentTime, override.offsetYPct ?? VIDEO_TRANSFORM_DEFAULTS.offsetYPct) + push.yPct,
+    // ...and a zoom punch at a cut scales it (shared/cutEffects.js).
+    scale: resolveAnimatableField(override, 'scale', currentTime, override.scale ?? VIDEO_TRANSFORM_DEFAULTS.scale) * cutZoomScaleAt(override.cutZooms, currentTime),
     rotation: resolveAnimatableField(override, 'rotation', currentTime, override.rotation ?? VIDEO_TRANSFORM_DEFAULTS.rotation),
     opacity: resolveAnimatableField(override, 'opacity', currentTime, override.opacity ?? VIDEO_TRANSFORM_DEFAULTS.opacity)
   };
@@ -59,6 +64,7 @@ export function hasAnyVideoKeyframes(videoTransform) {
 /** Whether the video's transform is the plain identity (no static override, no keyframes) — used to skip the CSS transform entirely in preview for the common case. */
 export function isIdentityVideoTransform(videoTransform) {
   if (hasAnyVideoKeyframes(videoTransform)) return false;
+  if (videoTransform?.scenePushes?.length || videoTransform?.cutZooms?.length) return false;
   if (resolveTransform3d(videoTransform?.transform3d)) return false;
   const t = videoTransform || {};
   return (t.offsetXPct ?? 0) === 0 && (t.offsetYPct ?? 0) === 0 && (t.scale ?? 1) === 1 && (t.rotation ?? 0) === 0 && (t.opacity ?? 100) === 100;
