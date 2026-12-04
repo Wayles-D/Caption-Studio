@@ -33,6 +33,8 @@ import { resolveSoundUrl } from '../../../shared/soundRegistry.js';
 import { getAudioTrackDuration, audibleSoundEvents } from '../../../shared/audioTimeline.js';
 import { soundingListSpans } from '../../../shared/listCards.js';
 import { getTimelineTime, isCrossingCut, isBlankAt, getTimelineRate } from '../timelineClock.js';
+import { videoSoundGainAt } from '../../../shared/videoSound.js';
+import { getVideoSound } from './videoSound.js';
 
 // Where sound assets are fetched from. Local (`/sounds`) by default; point
 // VITE_SOUNDS_BASE_URL at object storage/a CDN to serve them from elsewhere
@@ -476,14 +478,21 @@ export function videoFader(element) {
  * whenever they change and whenever the element is (re)attached, so a newly
  * uploaded video immediately inherits the level the user already set.
  */
+// The video's sound as parts on its lane (V2.9.25): src/js/components/videoSound.js.
+const videoSoundClips = getVideoSound;
+
 export function applyVideoAudio() {
   const video = getVideo();
   if (!video) return;
 
   // Inside a deleted piece left as a gap the video is silent (V2.5.0) — its
   // picture is black, its sound was deleted with it.
-  const muted = appState.videoMuted === true || isBlankAt(getTimelineTime());
-  const volume = Math.min(2, Math.max(0, appState.videoVolume ?? 1));
+  const t = getTimelineTime();
+  const sound = videoSoundClips();
+  // Its part on the Video sound lane: that part's level, fades, mute.
+  const part = sound.plain ? 1 : videoSoundGainAt(sound.clips, t);
+  const muted = appState.videoMuted === true || isBlankAt(t) || part <= 0;
+  const volume = Math.min(2, Math.max(0, (appState.videoVolume ?? 1) * part));
 
   video.muted = muted;
 
@@ -639,8 +648,27 @@ export function initAudioEngine() {
     ...['soundEvents', 'audioTracks'].map((key) => subscribe(key, () => { prefetchTimeline(); queueReschedule(); })),
     // The video's own level is applied to the element directly rather than
     // scheduled, so it takes effect instantly — including mid-playback.
-    ...['videoVolume', 'videoMuted'].map((key) => subscribe(key, applyVideoAudio))
+    ...['videoVolume', 'videoMuted', 'videoSoundClips'].map((key) => subscribe(key, applyVideoAudio))
   ];
+  // The parts' levels change with time (fades, keyframes, a silenced part):
+  // while the video plays they are applied every frame.
+  let levelFrame = 0;
+  const followLevel = () => {
+    levelFrame = 0;
+    const video = getVideo();
+    if (!video || video.paused || videoSoundClips().plain) return;
+    applyVideoAudio();
+    levelFrame = requestAnimationFrame(followLevel);
+  };
+  const startFollowing = () => { if (!levelFrame) levelFrame = requestAnimationFrame(followLevel); };
+  const levelPoll = setInterval(() => {
+    const video = getVideo();
+    if (video && !video.dataset.videoSoundBound) {
+      video.dataset.videoSoundBound = 'true';
+      ['play', 'playing', 'seeked'].forEach((name) => video.addEventListener(name, () => { applyVideoAudio(); startFollowing(); }));
+    }
+  }, 500);
+  unsubscribers.push(() => { clearInterval(levelPoll); if (levelFrame) cancelAnimationFrame(levelFrame); });
 
   return () => {
     clearInterval(pollId);

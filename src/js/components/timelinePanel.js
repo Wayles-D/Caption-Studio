@@ -34,6 +34,7 @@ import { promptForAudioFile } from './audioImport.js';
 import { getSoundDefinition } from '../../../shared/soundRegistry.js';
 import { getAudioTrackDuration } from '../../../shared/audioTimeline.js';
 import * as textElements from './textElements.js';
+import * as videoSound from './videoSound.js';
 import * as imageLayers from './imageLayers.js';
 import * as shapeLayers from './shapeLayers.js';
 import * as objectEffects from './objectEffects.js';
@@ -51,7 +52,7 @@ import { resolveSoundUrl } from '../../../shared/soundRegistry.js';
 const SFX_SOUNDS_BASE_URL = import.meta.env.VITE_SOUNDS_BASE_URL || '/sounds';
 import { splitSelectedAtPlayhead, canSplitSelected } from './splitClip.js';
 import { captionIdOfOverrideKey } from '../../../shared/captionTransform.js';
-import { getTimelineTime, getTimelineDuration, seekTimeline, seekSource, isCrossingCut, getSegments, isUncut, sourceTimeAt, timelineTimeAt, getSourceDuration } from '../timelineClock.js';
+import { getTimelineTime, getTimelineDuration, seekTimeline, seekSource, isCrossingCut, getSegments, getPictureSegments, isPictureLinked, pictureSourceAt, isUncut, sourceTimeAt, timelineTimeAt, getSourceDuration } from '../timelineClock.js';
 import * as videoEditing from './videoEditing.js';
 import * as audioKeyframeTarget from './audioKeyframeTarget.js';
 import * as listCards from './listCards.js';
@@ -1004,8 +1005,17 @@ function buildDom(container, options) {
   const piecesLayer = document.createElement('div');
   piecesLayer.className = 'timeline-video-pieces';
   piecesLayer.id = 'timeline-video-pieces';
+  // SCENES IN THE VIDEO'S OWN ROW (V2.9.25): a scene takes the picture's
+  // place for its span, so its clip sits on the strip, over the footage it
+  // replaces — not on a lane of its own. A track like any clip lane (the
+  // clips' drag code looks for one), letting the pointer through between clips.
+  const sceneLayer = document.createElement('div');
+  sceneLayer.className = 'timeline-lane-track timeline-scene-layer';
+  // The scenes' track id it always had: scenes live here now.
+  sceneLayer.id = 'timeline-interlude-track';
   filmstripStack.appendChild(filmstripTrack);
   filmstripStack.appendChild(piecesLayer);
+  filmstripStack.appendChild(sceneLayer);
   filmstripStack.appendChild(keyframeTrack);
   // The video row gets the same gutter-mounted "+" as every other lane, so
   // "add content to this track" is one consistent gesture — and, like the
@@ -1029,6 +1039,12 @@ function buildDom(container, options) {
   // distinct for that reason.
   const sfxLane = buildAudioLane('sfx', 'SFX', 'Add a sound effect at the playhead');
   const audioLane = buildAudioLane('audio', 'Audio', 'Import a music, ambience or voiceover file');
+  // THE VIDEO'S OWN SOUND (V2.9.25, src/js/components/videoSound.js): its own
+  // lane, right under the picture — split it, silence a part, set a part's
+  // level, fades and volume keyframes. It has no "+": it is the video's.
+  const videoSoundLane = buildAudioLane('videosound', 'Video sound', '');
+  videoSoundLane.addBtn.hidden = true;
+  videoSoundLane.addBtn.style.display = 'none';
 
   // Text overlays get their own lane, above the audio lanes: they're a
   // VISUAL element, so they belong next to the picture rather than under the
@@ -1052,10 +1068,13 @@ function buildDom(container, options) {
   interludeLane.addBtn.id = 'timeline-add-interlude-lane-btn';
   // Hidden until the project has an interlude (see refreshTextLane).
   interludeLane.row.hidden = true;
+  // Its own track gives up the id to the strip's scene layer (V2.9.25).
+  interludeLane.track.id = 'timeline-interlude-lane-track';
   // IMAGE LAYERS get the lane directly under the picture they sit on — and,
   // like the Cinematic lane, only take room once there is one.
   const imagesLane = buildAudioLane('images', 'Images', 'Add a picture at the playhead');
   imagesLane.row.hidden = true;
+  lanesEl.appendChild(videoSoundLane.row);
   lanesEl.appendChild(imagesLane.row);
   // SHAPE LAYERS: their own lane, like images — and only once there is one.
   const shapesLane = buildAudioLane('shapes', 'Shapes', 'Add a shape at the playhead');
@@ -1180,7 +1199,9 @@ function buildDom(container, options) {
     header, playbackRow, playBtn, undoBtn, redoBtn, splitBtn, videoChip, targetLabel, targetTooltip,
     addBtn, keyframeEarlierBtn, keyframeLaterBtn, advancedBtn, timeReadout, durationReadout, ruler, beatLayer, rhythmControls, snapBtn, scroll, playhead, keyframeTrack, filmstripTrack, piecesLayer,
     sfxTrack: sfxLane.track, audioTrack: audioLane.track, textTrack: textLane.track,
-    captionsTrack: captionsLane.track, interludeTrack: interludeLane.track, interludeRow: interludeLane.row, addInterludeBtn: interludeLane.addBtn,
+    videoSoundTrack: videoSoundLane.track, videoSoundRow: videoSoundLane.row,
+    // Scenes are drawn on the video strip (V2.9.25); their old row stays hidden.
+    captionsTrack: captionsLane.track, interludeTrack: sceneLayer, interludeRow: interludeLane.row, addInterludeBtn: interludeLane.addBtn,
     imagesTrack: imagesLane.track, imagesRow: imagesLane.row, addImagesLaneBtn: imagesLane.addBtn,
     shapesTrack: shapesLane.track, shapesRow: shapesLane.row, addShapesLaneBtn: shapesLane.addBtn,
     listsTrack: listsLane.track, listsRow: listsLane.row, addListsLaneBtn: listsLane.addBtn,
@@ -1577,7 +1598,7 @@ function buildMarker(entry, span, role) {
     e.stopPropagation();
     // A caption's keyframes are in source time; the video's and a text element's in timeline time.
     const host = keyframeEngine.getActiveTargetHost();
-    if (host && !['video', 'text', 'image', 'shape', 'sound', 'audio', 'effect'].includes(host.kind)) seekSource(entry.t);
+    if (host && !['video', 'text', 'image', 'shape', 'sound', 'audio', 'videosound', 'effect'].includes(host.kind)) seekSource(entry.t);
     else seekTimeline(entry.t);
     setSelectedKeyframe(entry.t);
   });
@@ -1663,7 +1684,7 @@ function activeKeyframeHost(duration) {
   const videoHost = { key: VIDEO_HOST_KEY, el: els.keyframeTrack, span: { start: 0, end: duration } };
   if (!host || host.kind === 'video') return videoHost;
   // A sound's or a track's volume keyframes (V2.9.0) sit on its own clip.
-  if (host.kind === 'sound' || host.kind === 'audio') {
+  if (host.kind === 'sound' || host.kind === 'audio' || host.kind === 'videosound') {
     const span = audioKeyframeTarget.audioClipSpan(host.id);
     const el = clipElement(host.id);
     return span && el ? { key: host.id, el, span: { ...span, clamp: true } } : videoHost;
@@ -1713,6 +1734,11 @@ function passiveKeyframeHosts(duration, activeEntries) {
     if (!clip?.keyframes?.length || clip.id === appState.selectedAudioClipId) return;
     const span = audioKeyframeTarget.audioClipSpan(clip.id);
     if (span) add(clip.id, clipElement(clip.id), { ...span, clamp: true }, clip.keyframes.map((k) => ({ t: k.t + clip.startTime })));
+  });
+  // Parts of the video's own sound (V2.9.25), counted from their start.
+  videoSound.getVideoSoundClips().forEach((part) => {
+    if (!part.keyframes?.length || part.id === appState.selectedVideoSoundId) return;
+    add(part.id, clipElement(part.id), { start: part.start, end: part.end, clamp: true }, part.keyframes.map((k) => ({ t: k.t + part.start })));
   });
   Object.entries(appState.captionTransforms || {}).forEach(([key, override]) => {
     if (!override?.keyframes?.length) return;
@@ -2796,7 +2822,7 @@ function buildListClip(list, duration, selection) {
 /** A list (and some of its cards) selected from the timeline — every other selection let go, so Delete means the list. */
 function selectListOnTimeline(listId, itemIds) {
   setSelectedKeyframe(null);
-  updateState({ selectedTextElementId: null, selectedCaptionEventId: null, selectedAudioClipId: null, selectedImageLayerId: null, selectedShapeLayerId: null, selectedObjectEffectId: null }, { recordHistory: false });
+  updateState({ selectedTextElementId: null, selectedCaptionEventId: null, selectedAudioClipId: null, selectedImageLayerId: null, selectedShapeLayerId: null, selectedObjectEffectId: null, selectedVideoSoundId: null }, { recordHistory: false });
   useListSelectionStore.getState().select(listId, itemIds);
 }
 
@@ -3198,12 +3224,52 @@ function refreshTextLane(duration) {
   // Stacked AFTER appending — the packer measures the real laid-out boxes.
   sizeLaneForRows(els.textTrack, stackClips(els.textTrack, overlayClips));
   sizeLaneForRows(els.captionsTrack, stackClips(els.captionsTrack, captionClips));
-  sizeLaneForRows(els.interludeTrack, stackClips(els.interludeTrack, interludeClips));
+  // On the strip: every scene the strip's height (they cover the picture, so they do not stack in rows).
   els.interludeTrack.classList.toggle('is-empty', interludeClips.length === 0);
   // The lane only costs vertical space once there is something on it.
-  els.interludeRow.hidden = interludeClips.length === 0;
+  els.interludeRow.hidden = true;
   els.textTrack.classList.toggle('is-empty', overlayClips.length === 0);
   els.captionsTrack.classList.toggle('is-empty', captionClips.length === 0);
+}
+
+// --- THE VIDEO'S SOUND (V2.9.25) ---------------------------------------------------
+
+let videoSoundSignature = '';
+
+/** One clip per part of the video's sound: silenced parts striped; the selected one outlined. */
+function refreshVideoSoundLane(duration) {
+  const track = els?.videoSoundTrack;
+  if (!track) return;
+  const parts = duration > 0 && getVideo() ? videoSound.getVideoSoundClips() : [];
+  const selected = appState.selectedVideoSoundId;
+  const signature = JSON.stringify([parts.map((p) => [p.id, p.start, p.end, p.muted, p.volume, p.fadeIn, p.fadeOut, (p.keyframes || []).length]), selected, duration]);
+  if (signature === videoSoundSignature) return;
+  videoSoundSignature = signature;
+  track.querySelectorAll('.timeline-video-sound-clip').forEach((el) => el.remove());
+  parts.forEach((part) => {
+    const el = document.createElement('div');
+    el.className = 'timeline-audio-clip timeline-video-sound-clip';
+    el.dataset.clipId = part.id;
+    el.classList.toggle('selected', part.id === selected);
+    el.classList.toggle('is-muted', part.muted);
+    el.style.left = `${timeToPercent(part.start, duration)}%`;
+    el.style.width = `${Math.max(0, timeToPercent(part.end, duration) - timeToPercent(part.start, duration))}%`;
+    const label = document.createElement('span');
+    label.className = 'timeline-audio-clip-label';
+    label.textContent = part.muted ? 'Silenced' : (Math.abs(part.volume - 1) > 1e-3 ? `Video sound · ${Math.round(part.volume * 100)}%` : 'Video sound');
+    el.appendChild(label);
+    el.title = part.muted
+      ? 'This part of your video is silenced — Delete brings its sound back. Shift+Delete cuts this stretch out, picture and voice.'
+      : 'Your video\'s own sound — S splits it at the playhead, Delete silences this part (nothing moves), Shift+Delete cuts this stretch out, picture and voice. Its level, fades and volume keyframes are in the Audio panel.';
+    el.addEventListener('pointerdown', (e) => {
+      e.stopPropagation();
+      videoSound.selectVideoSound(part.id);
+      const rect = track.getBoundingClientRect();
+      const t = ((e.clientX - rect.left) / Math.max(1, rect.width)) * duration;
+      if (Number.isFinite(t)) seekTimeline(Math.max(part.start, Math.min(part.end - 1e-3, t)));
+    });
+    track.appendChild(el);
+  });
 }
 
 function refreshAudioLanes(duration) {
@@ -3407,14 +3473,14 @@ let pieceDrag = null;
 function syncVideoPieces(duration) {
   const layer = els?.piecesLayer;
   if (!layer) return;
-  const segments = duration > 0 && getVideo() ? getSegments() : [];
+  const segments = duration > 0 && getVideo() ? getPictureSegments() : [];
   const selected = appState.selectedVideoSegmentId;
   const signature = JSON.stringify([segments.map((x) => [x.id, x.timelineStart, x.timelineEnd, x.blank]), selected, duration]);
   if (signature === piecesSignature) return;
   piecesSignature = signature;
   // Pieces only show their edges once there is more than the untouched video —
   // or when the video is selected, so what Delete and S will act on is visible.
-  layer.classList.toggle('is-edited', !isUncut());
+  layer.classList.toggle('is-edited', !isUncut() || !isPictureLinked());
   const wanted = new Set(segments.map((x) => x.id));
   pieceBoxes.forEach((box, id) => {
     if (!wanted.has(id) && pieceDrag?.id !== id) { box.remove(); pieceBoxes.delete(id); }
@@ -3432,8 +3498,26 @@ function syncVideoPieces(duration) {
     box.classList.toggle('is-blank', !!seg.blank);
     box.dataset.index = String(index);
     box.title = seg.blank
-      ? 'A gap where part of the video was deleted — Delete closes the gap, Shift+Delete brings the footage back'
-      : 'Part of the video — drag an edge to trim (and back out to restore), select it and drag it to move it, S to split at the playhead, Delete to remove it (the rest moves up), Shift+Delete to remove it and leave a gap';
+      ? 'A gap in the picture — your voice plays on through it. Select it to fill it with a scene; Delete brings the footage back, Shift+Delete closes the gap (its voice goes too)'
+      : 'Part of the video — drag an edge to trim, select it and drag it to move the picture (your voice stays put), S to split at the playhead, Delete to take the picture out (your voice plays on), Shift+Delete to remove it, voice and all';
+    // A gap in the picture (V2.9.24): fill it with a scene, exactly its length.
+    let fill = box.querySelector('.timeline-video-piece-fill');
+    if (seg.blank && !fill) {
+      fill = document.createElement('button');
+      fill.type = 'button';
+      fill.className = 'timeline-video-piece-fill';
+      fill.innerHTML = `${iconSvg('plus', { size: 12 })}<span>Scene</span>`;
+      fill.setAttribute('aria-label', 'Fill this gap with a scene');
+      fill.addEventListener('pointerdown', (e) => e.stopPropagation());
+      fill.addEventListener('click', (e) => {
+        e.stopPropagation();
+        const gap = getPictureSegments().find((x) => x.id === seg.id);
+        if (gap) textElements.addInterlude({ start: gap.timelineStart, end: gap.timelineEnd });
+      });
+      box.appendChild(fill);
+    } else if (!seg.blank && fill) {
+      fill.remove();
+    }
   });
 }
 
@@ -3466,7 +3550,7 @@ function buildVideoPieceBox(id) {
  * Either way the gesture is ONE history entry, and playback pauses for it.
  */
 function beginPieceTrim(e, id, edge, handle) {
-  const seg = getSegments().find((x) => x.id === id);
+  const seg = getPictureSegments().find((x) => x.id === id);
   if (!seg) return;
   e.preventDefault();
   e.stopPropagation();
@@ -3551,7 +3635,7 @@ function beginPieceTrim(e, id, edge, handle) {
     if (edge === 'out') videoEditing.restoreSnapshot(before);
     videoEditing.trimVideoSegment(id, edge, drag.target);
     // The playhead lands on the edge just trimmed: the cut's first frame, or the piece's last.
-    const after = getSegments().find((x) => x.id === id);
+    const after = getPictureSegments().find((x) => x.id === id);
     if (after) seekTimeline(edge === 'in' ? after.timelineStart : Math.max(after.timelineStart, after.timelineEnd - 1 / 30));
   };
   handle.addEventListener('pointermove', move);
@@ -3612,7 +3696,7 @@ function syncFilmstrip(duration) {
 
   // The edit list is part of what a tile shows (V2.5.0): after a cut, the
   // frame at a timeline moment is the original's frame the cut puts there.
-  const signature = `${src}|${step}|${slots[0].index}|${slots[slots.length - 1].index}|${Math.round(trackWidth)}|${JSON.stringify(appState.videoEdits || null)}`;
+  const signature = `${src}|${step}|${slots[0].index}|${slots[slots.length - 1].index}|${Math.round(trackWidth)}|${JSON.stringify(appState.videoEdits || null)}|${JSON.stringify(appState.pictureEdits || null)}`;
   if (signature === filmstripSignature) return;
 
   // A new video clears the strip. A new edit list does not: each tile keeps
@@ -3654,7 +3738,7 @@ function syncFilmstrip(duration) {
   // The width a tile is actually DISPLAYED at — frames are rasterized to
   // exactly this (x devicePixelRatio) so the browser never upscales them.
   // Sampled at the ORIGINAL's moment (a tile's own place stays its timeline time).
-  const sourceSlots = isUncut() ? slots : slots.map((slot) => ({ ...slot, t: sourceTimeAt(slot.t) }));
+  const sourceSlots = isUncut() && isPictureLinked() ? slots : slots.map((slot) => ({ ...slot, t: pictureSourceAt(slot.t) }));
   paintFilmstripWindow(src, sourceSlots, step * pixelsPerSecond, token);
 }
 
@@ -3683,6 +3767,7 @@ function tick() {
   // every tick rather than inside the `hasTarget` branch below — and, like
   // the filmstrip, it only does real work when the data actually changed.
   refreshAudioLanes(duration);
+  refreshVideoSoundLane(duration);
   // Outside the hasTarget branch below, like the audio lanes: a text overlay
   // exists independently of whatever keyframe target happens to be selected.
   refreshTextLane(duration);
@@ -4001,12 +4086,12 @@ export function initTimelinePanel(container, options = {}) {
     const duration = getVideo() ? getTimelineDuration() : 0;
     if (!rect.width || !(duration > 0)) return null;
     const t = xToTime(Math.max(0, Math.min(rect.width, clientX - rect.left)), rect.width, duration);
-    return getSegments().find((x) => t >= x.timelineStart && t < x.timelineEnd) || getSegments().at(-1) || null;
+    return getPictureSegments().find((x) => t >= x.timelineStart && t < x.timelineEnd) || getPictureSegments().at(-1) || null;
   };
   const beginPieceMove = (seg, clientX) => {
     const rect = els.filmstripTrack.getBoundingClientRect();
     const duration = getTimelineDuration();
-    const others = getSegments().filter((x) => x.id !== seg.id);
+    const others = getPictureSegments().filter((x) => x.id !== seg.id);
     const marker = document.createElement('div');
     marker.className = 'timeline-video-drop-marker';
     els.piecesLayer.appendChild(marker);
@@ -4014,7 +4099,7 @@ export function initTimelinePanel(container, options = {}) {
     box?.classList.add('is-moving');
     const video = getVideo();
     if (video && !video.paused) video.pause();
-    pieceMove = { seg, startX: clientX, rect, duration, others, marker, box, to: getSegments().findIndex((x) => x.id === seg.id) };
+    pieceMove = { seg, startX: clientX, rect, duration, others, marker, box, to: getPictureSegments().findIndex((x) => x.id === seg.id) };
   };
   const dragPieceMove = (clientX) => {
     const m = pieceMove;
@@ -4052,7 +4137,7 @@ export function initTimelinePanel(container, options = {}) {
     // the Delete key would still be aimed at a clip the user has moved on from.
     audioTimeline.selectClip(null);
     const seg = pieceUnder(e.clientX);
-    if (seg && seg.id === appState.selectedVideoSegmentId && getSegments().length > 1) {
+    if (seg && seg.id === appState.selectedVideoSegmentId && getPictureSegments().length > 1) {
       pendingMove = seg; // a drag moves it; a click still puts the playhead here (on release)
       return;
     }

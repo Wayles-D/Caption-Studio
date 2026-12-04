@@ -84,7 +84,7 @@ test('cutting the video takes a word\'s sound with the word; regenerating places
   console.log('before:', JSON.stringify(before));
   expect(before.filter((s) => s[0] === 'ai').map((s) => s[1])).toEqual([4.3, 4.4, 4.55, 8, 8.4]);
 
-  // Cut 4.0–5.0 out: split twice, select the middle, Delete (closes the gap).
+  // Cut 4.0–5.0 out: split twice, select the middle, Shift+Delete (closes the gap, voice and all — V2.9.24).
   await page.keyboard.press('Escape');
   await seek(page, 4);
   await page.keyboard.press('s');
@@ -92,7 +92,7 @@ test('cutting the video takes a word\'s sound with the word; regenerating places
   await page.keyboard.press('s');
   const strip = await page.locator('#timeline-filmstrip-track').boundingBox();
   await page.mouse.click(strip.x + strip.width * (4.5 / 12), strip.y + strip.height / 2);
-  await page.keyboard.press('Delete');
+  await page.keyboard.press('Shift+Delete');
   await expect.poll(() => page.evaluate(() => +window.__timelineClock.getTimelineDuration().toFixed(2))).toBe(11);
 
   const after = await sounds();

@@ -31,6 +31,7 @@ import fs from 'fs';
 import path from 'path';
 import { fileURLToPath } from 'url';
 import { getActiveAudio, normalizeAudioTimeline, isDefaultVideoAudio } from '../../shared/audioTimeline.js';
+import { normalizeVideoSound, isDefaultVideoSound, videoSoundExpression } from '../../shared/videoSound.js';
 import { resolveSoundFileName, SOUNDS_DIR_NAME } from '../../shared/soundRegistry.js';
 
 const __filename = fileURLToPath(import.meta.url);
@@ -151,6 +152,11 @@ export function buildAudioMixGraph(audioTimeline, { duration, hasSourceAudio, fi
   if (includeSourceAudio) {
     const sourceChain = [];
     if (Math.abs(video.volume - 1) > 1e-3) sourceChain.push(`volume=${video.volume.toFixed(4)}`);
+    // Its parts on the Video sound lane (V2.9.25, shared/videoSound.js): one
+    // level curve over the timeline — each part's volume, keyframes and
+    // fades, silence where a part is muted. `t` counts from the timeline's 0.
+    const clips = normalizeVideoSound(video.clips, duration);
+    if (!isDefaultVideoSound(clips)) sourceChain.push('asetpts=PTS-STARTPTS', `volume='${videoSoundExpression(clips)}':eval=frame`);
     sourceChain.push(AFORMAT);
     filterStages.push(`${sourceLabel}${sourceChain.join(',')}[asrc]`);
     mixLabels.push('[asrc]');

@@ -298,3 +298,28 @@ test('cut-out looks from live cards: a black silhouette on colour, then a moving
   expect(filmed[0] < 40 && filmed[1] < 40 && filmed[2] < 40, `he is back as filmed, not black (${filmed})`).toBe(false);
   expect(errs).toEqual([]);
 });
+
+test('sharpen the edge: the effect is followed again with the matting engine and still draws the silhouette', async ({ page }) => {
+  const errs = [];
+  page.on('pageerror', (e) => errs.push(e.message));
+  await open(page);
+  await trackAndSegment(page, 'olive');
+  await addBackground(page, { expand: 0, feather: 0 });
+  await page.locator('[data-cutout-look="silhouette"]').click();
+  await page.evaluate(() => {
+    const e = window.__objectEffects.getObjectEffects()[0];
+    window.__objectEffects.updateObjectEffect(e.id, { start: 0.6, end: 1.6 });
+  });
+  const before = await page.evaluate(() => window.__objectEffects.getObjectEffects()[0].trackKey);
+  await page.locator('#object-fine-edge-start').click();
+  await expect(page.locator('#object-fine-edge-progress')).toBeVisible();
+  await page.waitForFunction((k) => window.__objectEffects.getObjectEffects()[0].trackKey !== k, before, { timeout: 500000 });
+  await expect(page.locator('#object-fine-edge-start')).toHaveText('Sharpen the edge again');
+  await seek(page, 1.0);
+  await page.waitForTimeout(600);
+  const him = await effectPixelAt(page, onPerson('olive', 1.0));
+  const street = await effectPixelAt(page, offPerson);
+  expect(him[3] > 200 && him[0] < 40 && him[1] < 40 && him[2] < 40, `still a black silhouette on the fine masks (${him})`).toBe(true);
+  expect(street[0] > 200 && street[1] < 80, `the rest is the colour (${street})`).toBe(true);
+  expect(errs).toEqual([]);
+});

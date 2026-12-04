@@ -467,7 +467,8 @@ export function getStyleParams() {
       // The source video's own soundtrack level — the third voice in the mix
       // (see shared/audioTimeline.js's VIDEO_AUDIO_DEFAULTS). Carried here so
       // the exporter applies the SAME level the preview is playing at.
-      video: { volume: appState.videoVolume, muted: appState.videoMuted },
+      // ...and its parts on the Video sound lane (V2.9.25, shared/videoSound.js).
+      video: { volume: appState.videoVolume, muted: appState.videoMuted, clips: appState.videoSoundClips || null },
       // The lists that sound their own moments (V2.9.7) — the analysis's list sounds inside them stay silent.
       listSpans: soundingListSpans(appState.lists)
     },
@@ -492,6 +493,9 @@ export function getStyleParams() {
     // The video's edit list (V2.5.0, shared/timelineMap.js): the export plays
     // the original's kept pieces end to end, exactly as the preview does.
     videoEdits: appState.videoEdits,
+    // ...and the picture's own list, when it has one (V2.9.24): the frames
+    // follow it, the sound follows videoEdits.
+    pictureEdits: appState.pictureEdits,
     // ...and what happens at its cuts (shared/cutEffects.js).
     cutEffects: appState.cutEffects,
     // The transcript's OWN captions, now that they are edited rather than

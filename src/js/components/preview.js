@@ -29,6 +29,8 @@ import { syncObjectEffectsCanvas } from './objectEffects.js';
 import { initAudioEngine } from './audioEngine.js';
 import { initCutPlayback } from '../cutPlayback.js';
 import { initVideoEditing } from './videoEditing.js';
+import { initPictureLayer } from '../pictureLayer.js';
+import { initVideoSound } from './videoSound.js';
 import { initKeyboardShortcuts } from './keyboardShortcuts.js';
 import { getCanvasContentRect } from '../utils/canvasGeometry.js';
 import { normalizeOcclusionList, occludedLayersAt, stackWithSubjects } from '../../../shared/objects/occlusion.js';
@@ -809,6 +811,8 @@ export function initPreviewWorkspace() {
   initAudioEngine();
   initCutPlayback();
   initVideoEditing();
+  initPictureLayer();
+  initVideoSound();
 
   applyCSSPreviewStyles();
   syncVideoSubtitles();

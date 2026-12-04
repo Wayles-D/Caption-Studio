@@ -100,7 +100,14 @@ test('every lane carries its own "+", pinned in the label column', async ({ page
     const scroll = document.getElementById('timeline-scroll').getBoundingClientRect();
     return ['timeline-add-sfx-btn', 'timeline-add-audio-btn', 'timeline-add-captions-btn', 'timeline-add-text-btn']
       .map((id) => {
-        const b = document.getElementById(id).getBoundingClientRect();
+        // The lanes scroll up and down too (more lanes than fit, V2.9.25's
+        // Video sound among them): brought into view vertically only — the
+        // sticky label column keeps it on screen sideways, which is the point.
+        const btn = document.getElementById(id);
+        const before = document.getElementById('timeline-scroll').scrollLeft;
+        btn.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+        document.getElementById('timeline-scroll').scrollLeft = before;
+        const b = btn.getBoundingClientRect();
         const hit = document.elementFromPoint(b.left + b.width / 2, b.top + b.height / 2);
         return {
           id,
@@ -345,7 +352,7 @@ test('an audio clip draws a real waveform that follows its trim', async ({ page 
     name: 'whoosh.mp3', assetId: 'stand-in.mp3', url: '/sounds/whoosh.mp3', duration: 0.55
   }, { startTime: 0 }));
 
-  const clip = page.locator('.timeline-audio-clip');
+  const clip = page.locator('#timeline-audio-track .timeline-audio-clip');
   await expect(clip).toHaveCount(1);
   const canvas = page.locator('.timeline-audio-clip-wave');
   await expect(canvas).toHaveCount(1);
@@ -416,7 +423,8 @@ test('the video\'s own volume is adjustable and reaches the preview element', as
   // this is what makes the preview and the export agree.
   await page.evaluate(() => window.__audioTimeline.setVideoVolume(0.6));
   const payload = await page.evaluate(() => window.__getStyleParams().audio.video);
-  expect(payload).toEqual({ volume: 0.6, muted: false });
+  // (clips: the Video sound lane's parts, V2.9.25 — none yet.)
+  expect(payload).toEqual({ volume: 0.6, muted: false, clips: null });
 });
 
 test('audio edits are undoable through the editor\'s single history stack', async ({ page }) => {

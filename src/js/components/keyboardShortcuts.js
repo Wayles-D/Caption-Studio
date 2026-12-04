@@ -44,8 +44,8 @@ export const SHORTCUTS = [
   ['Home  ·  End', 'Go to the start / end'],
   ['S', 'Split the selected clip at the playhead (nothing selected: the video)'],
   ['Ctrl+D', 'Duplicate the selected image or shape'],
-  ['Delete  ·  Backspace', 'Delete the selection (a part of the video: the rest moves up)'],
-  ['Shift+Delete', 'Delete the selected part of the video and leave a gap (again: bring it back)'],
+  ['Delete  ·  Backspace', 'Delete the selection (a part of the video: its picture goes, your voice plays on through the gap; again: bring it back)'],
+  ['Shift+Delete', 'Delete the selected part of the video, voice and all — the rest moves up'],
   // Several at once (V2.9.8).
   ['Shift+click  ·  Ctrl+click', 'Add to the selection, or take out (on the video or the timeline)'],
   ['Drag on empty video', 'Select everything the box touches'],
@@ -107,7 +107,7 @@ function duplicateSelection() {
 }
 
 function deselect() {
-  const ids = ['selectedImageLayerId', 'selectedShapeLayerId', 'selectedTextElementId', 'selectedAudioClipId', 'selectedObjectEffectId', 'selectedCaptionEventId', 'selectedVideoSegmentId'];
+  const ids = ['selectedImageLayerId', 'selectedShapeLayerId', 'selectedTextElementId', 'selectedAudioClipId', 'selectedObjectEffectId', 'selectedCaptionEventId', 'selectedVideoSegmentId', 'selectedVideoSoundId'];
   const patch = Object.fromEntries(ids.filter((k) => appState[k]).map((k) => [k, null]));
   if (Object.keys(patch).length) updateState(patch, { recordHistory: false });
 }

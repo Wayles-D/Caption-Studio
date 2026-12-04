@@ -38,7 +38,8 @@ import { placeAboveInLayerOrder } from './layerStack.js';
 import { getCaptionEvent, splitCaptionEventAtTime } from './captionEvents.js';
 import { normalizeSoundEvent, soundEventDuration, normalizeAudioTrack, getAudioTrackDuration } from '../../../shared/audioTimeline.js';
 import { splitVideoAt } from './videoEditing.js';
-import { getSegments } from '../timelineClock.js';
+import { getPictureSegments } from '../timelineClock.js';
+import { splitVideoSoundAtTime, canSplitVideoSound } from './videoSound.js';
 import { MIN_SEGMENT_SECONDS } from '../../../shared/timelineMap.js';
 
 /** A clip must keep at least this much on each side of the cut to be worth splitting. */
@@ -203,6 +204,8 @@ export function selectedClip() {
  * @returns {object|null} the two halves, or null when nothing can be cut there
  */
 export function splitSelectedAtPlayhead(time) {
+  // A part of the video's sound (V2.9.25): split there, nothing moves.
+  if (appState.selectedVideoSoundId) return splitVideoSoundAtTime(time);
   const sel = selectedClip();
   // The VIDEO (V2.5.0, videoEditing.js): its selected piece — or, with nothing
   // else selected, the video itself, the main track (as CapCut does).
@@ -212,12 +215,13 @@ export function splitSelectedAtPlayhead(time) {
 
 /** Whether the video could be cut at timeline time t: inside a piece, clear of its edges. */
 function canSplitVideo(t) {
-  const seg = getSegments().find((x) => t > x.timelineStart && t < x.timelineEnd);
+  const seg = getPictureSegments().find((x) => t > x.timelineStart && t < x.timelineEnd);
   return !!seg && t - seg.timelineStart >= MIN_SEGMENT_SECONDS && seg.timelineEnd - t >= MIN_SEGMENT_SECONDS;
 }
 
 /** Whether the selected clip could be cut at `time` — for enabling the button. */
 export function canSplitSelected(time) {
+  if (appState.selectedVideoSoundId) return canSplitVideoSound(time);
   const sel = selectedClip();
   if (!sel) return canSplitVideo(time);
   return canSplit(sel.kind, sel.id, time);

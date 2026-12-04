@@ -33,7 +33,7 @@ import { getCanvasContentRect } from '../utils/canvasGeometry.js';
 import * as subject from '../../../shared/objects/subject.js';
 import { getMaskAt, segmentationPayloadFor, awaitSegmentations } from './objectSegmentation.js';
 import { getImagePicture } from './imageLayers.js';
-import { getTimelineDuration, getPicturePlayer, sourceTimeAt, isBlankAt } from '../timelineClock.js';
+import { getTimelineDuration, getPicturePlayer, pictureSourceAt, isPictureBlankAt } from '../timelineClock.js';
 
 /**
  * The segmentation mask an effect's object has at `time` — what subject
@@ -390,7 +390,7 @@ export function syncObjectEffectsCanvas(time) {
     // Placed on the timeline, following an object tracked in the ORIGINAL
     // (V2.5.0): read at both times. Inside a deleted piece left as a gap the
     // object is not on screen, so nothing is drawn.
-    const resolved = isBlankAt(time) ? [] : resolveObjectEffects(effects, tracks, time, currentPlacement, W, H, undefined, maskForEffect, sourceTimeAt(time));
+    const resolved = isPictureBlankAt(time) ? [] : resolveObjectEffects(effects, tracks, time, currentPlacement, W, H, undefined, maskForEffect, pictureSourceAt(time));
     lastDrawn = resolved.length > 0;
     if (!resolved.length) return;
     const placement = currentPlacement(time);
@@ -427,7 +427,7 @@ export function debugEffectRegions(time) {
   const canvas = document.getElementById('object-effects-canvas');
   const { effects, tracks } = linkedEffects();
   if (!canvas) return [];
-  return resolveObjectEffects(effects, tracks, time, currentPlacement, canvas.width, canvas.height, undefined, maskForEffect, sourceTimeAt(time))
+  return resolveObjectEffects(effects, tracks, time, currentPlacement, canvas.width, canvas.height, undefined, maskForEffect, pictureSourceAt(time))
     .map(({ effect, state, geometry }) => ({ id: effect.id, type: effect.type, presence: state.presence, state: state.state, geometry }));
 }
 

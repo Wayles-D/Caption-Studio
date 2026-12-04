@@ -22,9 +22,9 @@ import path from 'path';
 import { spawn } from 'child_process';
 import ffmpegPath from 'ffmpeg-static';
 import { getVideoInfo, frameRateValue } from './graphicsCompositor.js';
-import { exportVideoSegments } from './graphicsExport.js';
+import { exportVideoSegments, exportPictureSegments } from './graphicsExport.js';
 import { pieceInputArgs, soundInputArgs, videoJoinStages, audioJoinStages } from './editedSource.js';
-import { sourcePiecesForRange, sourceSpanToTimeline } from '../../shared/timelineMap.js';
+import { sourcePiecesForRange, sourceSpanToTimeline, resolveSegments } from '../../shared/timelineMap.js';
 import { migrateProjectDocument } from '../../shared/projectMigration.js';
 import { captionPhrasesFor } from '../services/subtitleService.js';
 
@@ -42,15 +42,21 @@ function run(args, onSpawn) {
   });
 }
 
-/** The original's kept pieces end to end, as one file in timeline time. */
-async function renderEditedVideo(videoPath, segments, info, outputPath, onSpawn) {
-  const pieces = sourcePiecesForRange(segments, 0, segments[segments.length - 1].timelineEnd);
+/**
+ * The original's kept pieces end to end, as one file in timeline time — the
+ * frames from the PICTURE's pieces, the sound from the SOUND's (V2.9.24; the
+ * same list for both unless the picture was cut on its own).
+ */
+async function renderEditedVideo(videoPath, pictureSegments, soundSegments, info, outputPath, onSpawn) {
+  const length = pictureSegments[pictureSegments.length - 1].timelineEnd;
+  const pieces = sourcePiecesForRange(pictureSegments, 0, length);
+  const soundPieces = sourcePiecesForRange(soundSegments, 0, length);
   const inputs = [];
   pieces.forEach((piece) => inputs.push(...pieceInputArgs(videoPath, piece)));
   const stages = videoJoinStages(pieces, pieces.map((_, i) => i), '[v]', frameRateValue(info.frameRate));
   if (info.hasAudio) {
     inputs.push(...soundInputArgs(videoPath));
-    stages.push(...audioJoinStages(pieces, pieces.length, '[a]'));
+    stages.push(...audioJoinStages(soundPieces, pieces.length, '[a]'));
   }
   const argsFor = (encoder) => [
     '-hide_banner', '-loglevel', 'error', '-y', ...inputs,
@@ -74,17 +80,22 @@ async function renderEditedVideo(videoPath, segments, info, outputPath, onSpawn)
 export async function prepareEditedFallback(videoPath, words, styles, workDir, { onSpawn } = {}) {
   const params = migrateProjectDocument(styles || {}).doc;
   const info = await getVideoInfo(videoPath);
-  const segments = exportVideoSegments(params, info.duration, info.frameRate);
-  if (!segments) return null;
+  const soundSegments = exportVideoSegments(params, info.duration, info.frameRate);
+  const pictureSegments = exportPictureSegments(params, info.duration, info.frameRate);
+  if (!soundSegments && !pictureSegments) return null;
+  // The uncut side, as one piece over the whole file.
+  const whole = resolveSegments(null, info.duration);
+  const segments = soundSegments || whole;
   fs.mkdirSync(workDir, { recursive: true });
   const editedPath = path.join(workDir, 'edited-video.mp4');
   const t0 = Date.now();
-  await renderEditedVideo(videoPath, segments, info, editedPath, onSpawn);
+  await renderEditedVideo(videoPath, pictureSegments || whole, segments, info, editedPath, onSpawn);
   // The captions as the user has them (caption events, hidden words left
   // out), in source time — then laid onto the timeline.
   const phrases = phrasesOnTimeline(captionPhrasesFor({ words: words || [] }, params), segments);
   console.log(`[Fallback] Edited video made for the ASS fallback in ${Date.now() - t0}ms (${segments.length} pieces, ${phrases.length} captions on the timeline).`);
-  return { videoPath: editedPath, phrases, segments, sourceDuration: info.duration };
+  // `segments` places what is IN the frame (masks, tracked objects): the picture's.
+  return { videoPath: editedPath, phrases, segments: pictureSegments || whole, sourceDuration: info.duration };
 }
 
 /**

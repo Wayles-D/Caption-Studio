@@ -7,7 +7,8 @@
  *   a selected keyframe         (its diamond only shows on a selected object,
  *                                so the object is selected too — the keyframe
  *                                is the more specific intent)
- *   a piece of the video        (the rest moves up; keepGap leaves a gap)
+ *   a piece of the video        (its picture, leaving a gap the voice plays
+ *                               through; keepGap = Shift closes the gap, voice and all)
  *   an audio clip
  *   a text overlay / cinematic card
  *   a caption clip              (that caption only; the words stay)
@@ -18,6 +19,7 @@
 import { appState } from '../state.js';
 import * as keyframeEngine from './keyframeEngine.js';
 import * as videoEditing from './videoEditing.js';
+import * as videoSound from './videoSound.js';
 import * as audioTimeline from './audioTimeline.js';
 import * as textElements from './textElements.js';
 import * as captionEvents from './captionEvents.js';
@@ -50,6 +52,8 @@ export function deletableSelection() {
   // Several objects selected on the video (V2.9.8) — all of them.
   if (multiRefs().length) return 'objects';
   if (appState.selectedVideoSegmentId) return 'video piece';
+  // A part of the video's sound (V2.9.25): Delete silences it, Shift+Delete cuts it out.
+  if (appState.selectedVideoSoundId) return 'video sound';
   if (appState.selectedAudioClipId) return 'sound';
   if (appState.selectedTextElementId) return 'text';
   if (appState.selectedCaptionEventId) return 'caption';
@@ -71,7 +75,12 @@ export function deleteSelection({ keepGap = false } = {}) {
     const refs = multiRefs();
     useMultiSelectStore.getState().clear();
     deleteRefs(refs);
-  } else if (what === 'video piece') videoEditing.deleteSelectedVideoSegment({ keepGap });
+  } else if (what === 'video piece') videoEditing.deleteSelectedVideoSegment({ closeGap: keepGap });
+  else if (what === 'video sound') {
+    const part = videoSound.getSelectedVideoSound();
+    if (part && keepGap) videoEditing.removeTimelineStretch(part.start, part.end);
+    else if (part) videoSound.toggleVideoSoundMuted(part.id);
+  }
   else if (what === 'sound') audioTimeline.removeSelectedClip();
   else if (what === 'text') textElements.removeSelectedTextElement();
   else if (what === 'caption') captionEvents.removeSelectedCaptionEvent();

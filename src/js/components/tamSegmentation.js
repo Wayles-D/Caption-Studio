@@ -49,7 +49,7 @@ import { getCacheKey, getDetectionSource, getSelectedObject, setObjectsMode, det
 import { setLayerBehind, getOcclusions, updateOcclusion } from './occlusion.js';
 import { getLayerStack } from './layerStack.js';
 import { useFollowStore } from '../../store/followStore.js';
-import { getTimelineTime, sourceTimeAt } from '../timelineClock.js';
+import { getTimelineTime, sourceTimeAt, pictureSourceAt } from '../timelineClock.js';
 import { isModelGpuOff, rememberModelGpuOff } from '../objects/gpuPreference.js';
 
 /** The encoder's input square (tamWorker.js resizes every frame to this). */
@@ -651,6 +651,58 @@ export async function followSelectionBehindLayer(layerId, { fps = FOLLOW_FPS, on
   } finally {
     store.setJob(null);
   }
+}
+
+/**
+ * FINE EDGE for a background effect (cut-out looks): the person followed
+ * again with this engine — matted, so hair and fingers keep their edge —
+ * over exactly the effect's own time, and the effect pointed at the result.
+ * A silhouette shows its edge plainly; the still-image engine's coarser grid
+ * reads as a staircase there. Who is followed: the object picked on the
+ * video, else the effect's own tracked box at its start.
+ * Resolves to { ok: true, trackKey } — or { ok: false, reason }.
+ */
+export async function refineEffectEdge(effectId, { fps = FOLLOW_FPS } = {}) {
+  if (running) return { ok: false, reason: 'busy' };
+  const effect = (appState.objectEffects || []).find((e) => e.id === effectId);
+  if (!effect || !(effect.end > effect.start)) return { ok: false, reason: 'no-layer' };
+  const track = appState.objectTracks?.[effect.trackKey];
+  const selection = followableSelection() || trackSelection(track, pictureSourceAt(effect.start));
+  if (!selection) return { ok: false, reason: 'no-selection' };
+  const store = useFollowStore.getState();
+  store.setProblem(null);
+  store.setJob({ layerId: effectId, kind: 'refine', label: selection.label, done: 0, total: 0, secondsLeft: null });
+  try {
+    const result = await tamSegmentSpan({
+      box: selection.box,
+      point: selection.point,
+      alternatives: selection.alternatives,
+      boxTime: selection.time,
+      start: effect.start,
+      end: effect.end,
+      fps,
+      label: selection.label,
+      onProgress: (p) => store.setJob({ layerId: effectId, kind: 'refine', label: selection.label, ...p })
+    });
+    if (!result) {
+      const reason = cancelled ? 'cancelled' : 'not-found';
+      if (reason !== 'cancelled') store.setProblem({ layerId: effectId, message: describeFollowProblem(reason) });
+      return { ok: false, reason };
+    }
+    const list = (appState.objectEffects || []).map((e) => (e.id === effectId ? { ...e, trackKey: result.trackKey } : e));
+    updateState({ objectEffects: list });
+    return { ok: true, trackKey: result.trackKey };
+  } finally {
+    store.setJob(null);
+  }
+}
+
+/** A tracked object's box at source time `time` (its nearest sample), as a selection to follow from. */
+function trackSelection(track, time) {
+  const samples = (track?.samples || []).filter((s) => s.box && s.state !== 'lost');
+  if (!samples.length) return null;
+  const s = samples.reduce((best, x) => (Math.abs(x.time - time) < Math.abs(best.time - time) ? x : best), samples[0]);
+  return { box: s.box, time: s.time, label: track.detection?.label || 'Subject', point: null, alternatives: [] };
 }
 
 // --- Picking the person, from the layer's own panel ---------------------------------

@@ -27,6 +27,7 @@
  * and the keyframe engine's `t`. There is deliberately no second clock.
  */
 import { getSoundDefinition, isKnownSoundId, FALLBACK_SOUND_ID } from './soundRegistry.js';
+import { normalizeVideoSoundClip, isDefaultVideoSound } from './videoSound.js';
 import { normalizeKeyframeList } from './keyframes.js';
 
 // V2.9.0: a clip's volume keyframes (shared/audioKeyframes.js), times from its start — absent when it has none.
@@ -281,14 +282,17 @@ export function normalizeVideoAudio(raw) {
   const value = raw && typeof raw === 'object' ? raw : {};
   return {
     volume: clamp(finiteOr(value.volume, VIDEO_AUDIO_DEFAULTS.volume), 0, MAX_VOLUME),
-    muted: value.muted === true
+    muted: value.muted === true,
+    // Its parts on the Video sound lane (V2.9.25, ./videoSound.js) — laid
+    // over the timeline by the exporter, which knows its length.
+    ...(Array.isArray(value.clips) && value.clips.length ? { clips: value.clips.map(normalizeVideoSoundClip) } : {})
   };
 }
 
 /** Whether the video's audio is anything other than "play it exactly as it is". */
 export function isDefaultVideoAudio(videoAudio) {
   const v = normalizeVideoAudio(videoAudio);
-  return !v.muted && Math.abs(v.volume - 1) < 1e-6;
+  return !v.muted && Math.abs(v.volume - 1) < 1e-6 && isDefaultVideoSound(v.clips);
 }
 
 // --- Whole-timeline helpers ------------------------------------------------

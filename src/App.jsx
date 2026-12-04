@@ -86,6 +86,9 @@ import { useClickOutside } from './hooks/useClickOutside.js';
 import { useMediaQuery } from './hooks/useMediaQuery.js';
 import { seekTimeline, timelineSpanAt } from './js/timelineClock.js';
 import * as timelineClockApi from './js/timelineClock.js';
+import * as videoEditingApi from './js/components/videoEditing.js';
+import { pictureLayerState } from './js/pictureLayer.js';
+import * as videoSoundApi from './js/components/videoSound.js';
 
 const API_BASE_URL = import.meta.env.VITE_API_URL || 'http://localhost:5000';
 
@@ -634,6 +637,16 @@ export function App() {
       if (id && isDesktopRef.current && desktopSidePanelRef.current !== 'layers') setDesktopSidePanel('audio');
     });
   }, []);
+  // ...and a part of the video's own sound (V2.9.25), edited in the same panel.
+  useEffect(() => {
+    let lastId = appState.selectedVideoSoundId;
+    return subscribe('selectedVideoSoundId', () => {
+      const id = appState.selectedVideoSoundId;
+      if (id === lastId) return;
+      lastId = id;
+      if (id && isDesktopRef.current && desktopSidePanelRef.current !== 'layers') setDesktopSidePanel('audio');
+    });
+  }, []);
 
   // Selecting a CAPTION on its lane brings up the Captions tools. A Captions
   // tool already open (Style, Animate...) stays — that is the one being used;
@@ -733,6 +746,10 @@ export function App() {
       // The timeline clock (V2.5.0): the editor's own instance, so a test reads
       // the same playhead — stand-in included — the editor does.
       window.__timelineClock = timelineClockApi;
+      // The video strip's edits and the picture on its own (V2.9.24).
+      window.__videoEditing = videoEditingApi;
+      window.__pictureLayer = pictureLayerState;
+      window.__videoSound = videoSoundApi;
     }
   }, []);
 

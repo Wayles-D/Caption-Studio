@@ -27,7 +27,7 @@ import { getCacheKey } from './objectDetection.js';
 import { getMaskAt, getSegmentationFor, awaitSegmentations, segmentationPayloadFor } from './objectSegmentation.js';
 import { currentPlacement } from './objectOverlay.js';
 import { getPlayheadTime } from './textElements.js';
-import { getTimelineDuration, getPicturePlayer, sourceTimeAt } from '../timelineClock.js';
+import { getTimelineDuration, getPicturePlayer, pictureSourceAt } from '../timelineClock.js';
 
 function videoDuration() {
   // The TIMELINE's length (the edited video's — src/js/timelineClock.js).
@@ -145,7 +145,7 @@ export function paintSubjectRun(canvas, entry, time) {
   const track = getOcclusionTrack({ trackKey: entry.trackKey });
   if (!track) return false;
   // The span is on the timeline; the subject's mask is in the ORIGINAL's time (V2.5.0).
-  const mask = getMaskAt(entry.trackKey, track, sourceTimeAt(time));
+  const mask = getMaskAt(entry.trackKey, track, pictureSourceAt(time));
   if (!mask) return false;
 
   // Sized from the VIDEO, never from this canvas: the canvas is display:none
@@ -224,7 +224,7 @@ export function prepareOcclusionsForExport() {
 export function debugOcclusionAt(time) {
   return getOcclusions()
     .filter((r) => r.enabled !== false && time >= r.start && time < r.end && canOcclude(r.trackKey))
-    .map((r) => ({ id: r.id, trackKey: r.trackKey, mode: r.mode, layerIds: r.layerIds, hasMask: !!getMaskAt(r.trackKey, getOcclusionTrack(r), sourceTimeAt(time)) }));
+    .map((r) => ({ id: r.id, trackKey: r.trackKey, mode: r.mode, layerIds: r.layerIds, hasMask: !!getMaskAt(r.trackKey, getOcclusionTrack(r), pictureSourceAt(time)) }));
 }
 
 export { OCCLUSION_MODES, getTrackAtTime };

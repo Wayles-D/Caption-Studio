@@ -1106,13 +1106,13 @@ export function buildFullTimelineSegments(...args) {
   return run;
 }
 
-async function buildOnce(phrases, params, canvasWidth, canvasHeight, videoDuration, outDir, { frameRate = null, imageSources = null, videoBox = null, edit = null, sourcePath = null, sourceIsTimeline = false } = {}) {
+async function buildOnce(phrases, params, canvasWidth, canvasHeight, videoDuration, outDir, { frameRate = null, imageSources = null, videoBox = null, edit = null, pictureEdit = null, sourcePath = null, sourceIsTimeline = false } = {}) {
   sampleFps = parseFrameRate(frameRate);
   frames = createFrameWriter();
   let result;
   let failed = null;
   try {
-    result = await buildFullTimelineSegmentsOnGrid(phrases, params, canvasWidth, canvasHeight, videoDuration, outDir, imageSources, videoBox, edit, sourcePath, sourceIsTimeline);
+    result = await buildFullTimelineSegmentsOnGrid(phrases, params, canvasWidth, canvasHeight, videoDuration, outDir, imageSources, videoBox, edit, sourcePath, sourceIsTimeline, pictureEdit);
   } catch (err) {
     failed = err;
   }
@@ -1130,7 +1130,10 @@ async function buildOnce(phrases, params, canvasWidth, canvasHeight, videoDurati
   return result;
 }
 
-async function buildFullTimelineSegmentsOnGrid(phrases, params, canvasWidth, canvasHeight, videoDuration, outDir, imageSources, videoBox, edit = null, sourcePath = null, sourceIsTimeline = false) {
+async function buildFullTimelineSegmentsOnGrid(phrases, params, canvasWidth, canvasHeight, videoDuration, outDir, imageSources, videoBox, edit = null, sourcePath = null, sourceIsTimeline = false, pictureEdit = null) {
+  // What is IN the frame follows the picture's own list (V2.9.24); the
+  // captions follow `edit`, the sound's.
+  const picture = pictureEdit || edit;
   const blankFile = await generateBlankFrame(canvasWidth, canvasHeight, outDir);
   const pushGap = (segments, start, end) => {
     if (end - start >= 0.001) segments.push({ start, end, file: blankFile });
@@ -1246,7 +1249,7 @@ async function buildFullTimelineSegmentsOnGrid(phrases, params, canvasWidth, can
   const occlusionTracks = buildTracks(params.occlusionTracks);
   // Effects at the video's own cuts (shared/cutEffects.js): short scenes
   // straight over the video, under every other layer.
-  const cuts = edit ? cutsWithEffects(edit.segments, params.cutEffects) : [];
+  const cuts = picture ? cutsWithEffects(picture.segments, params.cutEffects) : [];
   const cutScenes = normalizeTextElementList(cutEffectScenes(cuts));
   if (cutScenes.length) stack.unshift(...cutScenes.map((item) => ({ type: 'text', id: item.id, item })));
   const stackWithOcclusion = stackWithSubjects(stack, occludedLayersAt(
@@ -1257,7 +1260,7 @@ async function buildFullTimelineSegmentsOnGrid(phrases, params, canvasWidth, can
   const sceneFrames = await prepareSceneFrames({
     elements: [...allElements, ...cutScenes],
     sourcePath,
-    sourceAt: sourceIsTimeline ? (t) => t : editTimes(edit).sourceAt,
+    sourceAt: sourceIsTimeline ? (t) => t : editTimes(picture).sourceAt,
     fps: sampleFps,
     canvasWidth,
     canvasHeight,
@@ -1266,7 +1269,7 @@ async function buildFullTimelineSegmentsOnGrid(phrases, params, canvasWidth, can
   const runs = [];
   for (const run of layerRuns(stackWithOcclusion).filter((r) => r.kind !== 'captions')) {
     const segments = run.kind === 'subject'
-      ? await buildSubjectMatteSegments(run.entries[0], params, occlusionReaders, occlusionTracks, canvasWidth, canvasHeight, videoDuration, outDir, blankFile, videoBox, edit)
+      ? await buildSubjectMatteSegments(run.entries[0], params, occlusionReaders, occlusionTracks, canvasWidth, canvasHeight, videoDuration, outDir, blankFile, videoBox, picture)
       : await buildRunSegments(run.entries, params, canvasWidth, canvasHeight, videoDuration, outDir, blankFile, { imageSources, filePrefix: `run${run.index}`, sceneFrames });
     if (segments.length) runs.push({ kind: run.kind, beneathCaptions: run.beneathCaptions, segments });
     partDone();
@@ -1280,7 +1283,7 @@ async function buildFullTimelineSegmentsOnGrid(phrases, params, canvasWidth, can
   // buildObjectEffectSegments). Empty for a project without them.
   let objectEffects = { overlay: [], masks: [], background: [], subjectMask: [] };
   try {
-    objectEffects = await buildObjectEffectSegments(params, canvasWidth, canvasHeight, videoDuration, outDir, blankFile, videoBox, imageSources, edit);
+    objectEffects = await buildObjectEffectSegments(params, canvasWidth, canvasHeight, videoDuration, outDir, blankFile, videoBox, imageSources, picture);
   } catch (err) {
     // An effect that cannot be drawn costs the effects, never the export.
     if (err instanceof ExportCancelled) throw err;

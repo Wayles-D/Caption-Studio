@@ -31,6 +31,10 @@ export const AUDIO_DEFAULTS = {
   // only when a boost is actually asked for).
   videoVolume: 1,
   videoMuted: false,
+  // The video's sound as CLIPS on its own lane (V2.9.25, shared/videoSound.js):
+  // parts in timeline time, each with its own level, keyframes, fades and
+  // mute. null = one clip over the whole timeline, as recorded.
+  videoSoundClips: null,
 
   // Which sound profile maps semantic events to sounds, plus the user's own
   // per-event-type overrides on top of it (see shared/soundProfiles.js's
@@ -70,7 +74,9 @@ export const AUDIO_DEFAULTS = {
 
   // Editor-only selection (which clip the timeline has highlighted). Not
   // undo-tracked and never exported — a selection is not a document edit.
-  selectedAudioClipId: null
+  selectedAudioClipId: null,
+  // The part of the video's sound selected on its lane (V2.9.25). Editor-only too.
+  selectedVideoSoundId: null
 };
 
 /** The subset that is part of the project document (and therefore undo-tracked + exported). */
@@ -79,6 +85,7 @@ export const AUDIO_DOCUMENT_KEYS = [
   'audioTracks',
   'videoVolume',
   'videoMuted',
+  'videoSoundClips',
   'soundProfileId',
   'soundEventMapping',
   'autoSoundEffects',

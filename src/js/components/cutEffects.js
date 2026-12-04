@@ -6,14 +6,15 @@
  * project fields, with the same functions.
  */
 import { appState, updateState } from '../state.js';
-import { getSegments, isUncut } from '../timelineClock.js';
+import { getPictureSegments, isUncut, isPictureLinked } from '../timelineClock.js';
 import { cutsWithEffects, cutEffectScenes, normalizeCutEffects, normalizeCutEffect, cutEffectFor } from '../../../shared/cutEffects.js';
 import { normalizeTextElementList } from '../../../shared/textElement.js';
 
 let memo = { segments: undefined, fx: undefined, cuts: [], scenes: [] };
 
 function current() {
-  const segments = isUncut() ? null : getSegments();
+  // The PICTURE's cuts (V2.9.24): the effects are on what is seen.
+  const segments = isUncut() && isPictureLinked() ? null : getPictureSegments();
   if (memo.segments !== segments || memo.fx !== appState.cutEffects) {
     const cuts = segments ? cutsWithEffects(segments, appState.cutEffects) : [];
     memo = { segments, fx: appState.cutEffects, cuts, scenes: normalizeTextElementList(cutEffectScenes(cuts)) };
@@ -33,8 +34,8 @@ export function getCutEffectScenes() {
 
 /** How many cuts the video has now (joins between kept pieces). */
 export function getCutCount() {
-  if (isUncut()) return 0;
-  const segments = getSegments();
+  if (isUncut() && isPictureLinked()) return 0;
+  const segments = getPictureSegments();
   let n = 0;
   for (let i = 1; i < segments.length; i++) if (!segments[i].blank && !segments[i - 1].blank) n++;
   return n;
