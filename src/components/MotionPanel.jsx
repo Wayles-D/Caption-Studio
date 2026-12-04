@@ -355,7 +355,7 @@ export function MotionPanel() {
         Replay caption
       </button>
       {captionMode === 'rolling-stack' && (
-        <p className={HINT}>Rolling Stack captions keep their own movement; text motion applies to Sentence and Word captions.</p>
+        <p className={HINT}>Rolling Stack captions keep their own movement; a whole-caption text motion applies to Sentence and Word captions. A word's own motion, mark and focus flash work in Rolling Stack too.</p>
       )}
     </div>
   );

@@ -123,15 +123,18 @@ export function curvePoint(curve, { s, dy, width, fontSizePx, lineIndex = 0, lin
     : Math.PI * (Math.abs(curve.amount) / CURVE_AMOUNT_MAX);
   // Round a circle, the text's end would run into its start: a word's gap between them.
   const radius = (curve.shape === 'circle' ? w + fontSizePx * 0.8 : w) / Math.max(1e-3, sweep);
-  // Later lines sit one line further in, so they stay parallel.
-  const r0 = radius - up * lineIndex * lineHeightPx;
+  // Lines below the first: on an arc, each follows the same curve one line
+  // lower (an arc of smaller circles would crush shorter lines); round a
+  // circle, each sits one line further in.
+  const ring = curve.shape === 'circle' ? lineIndex : 0;
+  const r0 = radius - up * ring * lineHeightPx;
   const travelled = s + curve.travel * w;
   const phi = travelled / radius;
   const r = r0 - up * dy + rippleAt(travelled);
   return {
     x: r * Math.sin(phi),
     // Relative to THIS line's own baseline, which sits lineIndex lines below the first.
-    y: up * (radius - r * Math.cos(phi)) - lineIndex * lineHeightPx,
+    y: up * (radius - r * Math.cos(phi)) - ring * lineHeightPx,
     angle: up * phi
   };
 }

@@ -15,6 +15,7 @@
  * container; rebuilds its own children imperatively.
  */
 import * as keyframeEngine from './keyframeEngine.js';
+import { deselectVideoTarget } from './videoTransform.js';
 import { undo, redo, getHistoryState, appState, updateState, getStyleParams, subscribe, captureDocument, commitAsOneUndo } from '../state.js';
 import { getCSSPreviewFromConfig } from '../../../shared/captionConfig.js';
 import { resolvePhraseParams } from '../../../shared/captionTransform.js';
@@ -1944,6 +1945,10 @@ function attachClipPointerHandlers(el, clip, kind, mode) {
     setSelectedKeyframe(null);
     // ...and from a selected list (V2.9.5).
     useListSelectionStore.getState().clear();
+    // ...and from the Video chip (V2.9.20): this clip is now what Keyframe and
+    // its arrows act on — they kept going to the video strip once it had been
+    // picked, because the video is asked first (keyframeEngine.js).
+    deselectVideoTarget();
     // Each clip family owns its own selection key, so selecting a text clip
     // never leaves a stale audio selection behind that Delete would hit
     // first (and vice versa).

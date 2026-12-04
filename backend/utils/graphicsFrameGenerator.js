@@ -30,8 +30,9 @@ import { buildRollingStackWindowSlices } from '../../shared/rollingStack.js';
 import { resolvePhraseParams, resolveWordOverride, getPhraseTransformKey } from '../../shared/captionTransform.js';
 import { motionsFromParams, motionsFromWordOverride, motionActiveSpans } from '../../shared/motion/motion.js';
 import { textMotionActiveSpans, textMotionExtrasSpans } from '../../shared/motion/textMotion.js';
-import { wordMotionParams, wordMarkSpans } from '../../shared/motion/wordMotion.js';
+import { wordMotionParams, wordMarkSpans, wordMotionOwn } from '../../shared/motion/wordMotion.js';
 import { textCurveMotionSpans } from '../../shared/textCurve.js';
+import { captionBlendLayers, captionLayerParams } from '../../shared/wordBlend.js';
 import { keywordIconSpans } from '../../shared/motion/keywordIcons.js';
 import { normalizeListList, listBoundaryTimes, listMotionSpans, drawListLayer } from '../../shared/listCards.js';
 import { emphasisSpans, hierarchySpans } from '../../shared/emphasisLayout.js';
@@ -413,6 +414,23 @@ export async function generateRollingStackPhraseFrames(phrase, params, canvasWid
   const motions = motionsFromParams(staticPhraseParams);
   const phraseOverride = params.captionTransforms?.[getPhraseTransformKey(phrase)];
   const phraseKfRange = getInterpolatedKeyframeTimeRange(phraseOverride);
+  // What else moves in a Rolling Stack caption (V2.9.20, B1.4 — the painter's
+  // paintRollingStackLines): marks and icons as they draw on, words with a
+  // text motion of their own, the curve's motion.
+  const rollingExtraSpans = [
+    ...wordMarkSpans(staticPhraseParams, phrase),
+    ...keywordIconSpans(staticPhraseParams, phrase),
+    ...textCurveMotionSpans(staticPhraseParams, phrase),
+    ...(phrase.words || []).flatMap((w, i) => {
+      const own = wordMotionOwn(staticPhraseParams, w);
+      if (!own.textMotion && !own.textMotionExit && !own.textMotionLoop) return [];
+      return [...textMotionActiveSpans(own.textMotion, phrase, i), ...textMotionExtrasSpans(own.textMotionExit, own.textMotionLoop, phrase, i)];
+    })
+  ];
+  const rollingSayingCuts = (phrase.words || [])
+    .filter((w) => resolveWordOverride(staticPhraseParams, w.wordIndex)?.style?.sayingColor)
+    .flatMap((w) => [w.start, w.end])
+    .filter((t) => Number.isFinite(t));
 
   // Each window slice's own active (last) chunk is what entered the frame at
   // that slice's start — see shared/captionGraphics.js's
@@ -441,6 +459,11 @@ export async function generateRollingStackPhraseFrames(phrase, params, canvasWid
       const container = { start: starts.length ? Math.min(...starts) : undefined, end: windowEnd };
       subSlices = subdivideForWordAnimations(subSlices, c.words || [], staticPhraseParams, container);
     });
+    // Marks, icons, a word's own text motion and the curve's motion (V2.9.20,
+    // B1.4) are sampled densely too; a word's while-said colour switches at
+    // its own start and end.
+    rollingExtraSpans.forEach((span) => { subSlices = subdivideSlicesForAnimation(subSlices, span.start, span.end); });
+    rollingSayingCuts.forEach((t) => { subSlices = splitSlicesAt(subSlices, t); });
     return subSlices.map((sub) => ({ ...sub, chunks: slice.chunks }));
   });
 
@@ -1091,7 +1114,11 @@ async function buildFullTimelineSegmentsOnGrid(phrases, params, canvasWidth, can
     shapeLayers: normalizeShapeLayerList(params.shapeLayers),
     lists: normalizeListList(Array.isArray(params.lists) ? params.lists : safeJsonList(params.lists))
   });
-  const partsTotal = phrases.length * (cssConfig.keywordOnlyBlend ? 2 : 1)
+  // BLEND LAYERS (V2.9.20, shared/wordBlend.js): every blend mode the words
+  // use is a caption track of its own — the first carries the first mode,
+  // each other its own (the compositor blends each with its mode).
+  const blendLayers = captionBlendLayers(params, phrases.flatMap((p) => p.words || []), cssConfig.profile);
+  const partsTotal = phrases.length * blendLayers.length
     + layerRuns(layerStackForCount).filter((r) => r.kind !== 'captions').length + 1;
   let partsDone = 0;
   const partDone = () => { partsDone += 1; reportProgress({ stage: 'frames', done: Math.min(partsDone, partsTotal), total: partsTotal, unit: 'parts' }); };
@@ -1121,13 +1148,18 @@ async function buildFullTimelineSegmentsOnGrid(phrases, params, canvasWidth, can
     // A deleted piece left as a gap shows no caption (its speech was deleted).
     return edit ? remapSourceTrack(track, edit.segments, blank) : track;
   };
-  let keywordCaptions = [];
+  const blendCaptions = [];
   let segments;
-  if (cssConfig.keywordOnlyBlend) {
-    const keywordDir = path.join(outDir, 'keywords');
-    fs.mkdirSync(keywordDir, { recursive: true });
-    segments = await buildCaptionTrack({ ...params, captionWordLayer: 'normal' }, outDir, blankFile);
-    keywordCaptions = await buildCaptionTrack({ ...params, captionWordLayer: 'keywords' }, keywordDir, await generateBlankFrame(canvasWidth, canvasHeight, keywordDir));
+  if (blendLayers.length > 1) {
+    segments = await buildCaptionTrack(captionLayerParams(params, blendLayers, blendLayers[0], cssConfig.profile), outDir, blankFile);
+    for (const mode of blendLayers.slice(1)) {
+      const dir = path.join(outDir, `blend-${mode}`);
+      fs.mkdirSync(dir, { recursive: true });
+      blendCaptions.push({
+        mode,
+        segments: await buildCaptionTrack(captionLayerParams(params, blendLayers, mode, cssConfig.profile), dir, await generateBlankFrame(canvasWidth, canvasHeight, dir))
+      });
+    }
   } else {
     segments = await buildCaptionTrack(params, outDir, blankFile);
   }
@@ -1197,7 +1229,9 @@ async function buildFullTimelineSegmentsOnGrid(phrases, params, canvasWidth, can
 
   return {
     captions: segments,
-    keywordCaptions,
+    // The caption track's own blend mode, and the other blend layers' tracks.
+    captionLayerBlend: blendLayers[0],
+    blendCaptions,
     runs,
     objectEffects,
     imagesUnder: firstRun((r) => r.beneathCaptions),

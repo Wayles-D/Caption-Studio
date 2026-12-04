@@ -36,8 +36,8 @@ const at = (page, t) => page.evaluate((time) => new Promise((resolve) => {
   v.pause();
   v.addEventListener('seeked', () => requestAnimationFrame(() => requestAnimationFrame(() => {
     let count = 0, minX = Infinity;
-    for (const id of ['captions-canvas', 'captions-keyword-canvas']) {
-      const c = document.getElementById(id);
+    // The captions canvas and any blend layer canvases (V2.9.20).
+    for (const c of [document.getElementById('captions-canvas'), ...document.querySelectorAll('.captions-blend-layer')]) {
       if (!c?.width) continue;
       const d = c.getContext('2d').getImageData(0, 0, c.width, c.height).data;
       for (let i = 3; i < d.length; i += 4) {

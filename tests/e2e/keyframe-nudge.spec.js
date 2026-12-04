@@ -106,3 +106,29 @@ test('a caption keyframe: Alt + right / left move it (on the speech\'s clock)', 
   await page.waitForTimeout(300);
   expect((await keyTimes())[0] - before).toBeCloseTo(FRAME, 3);
 });
+
+test('after the Video chip, tapping a shape strip makes Keyframe (and its arrows) act on the shape, not the video', async ({ page }) => {
+  await openDemo(page);
+  await seek(page, 1);
+  await page.locator('#timeline-add-shape-btn').click();
+  await page.locator('#timeline-shape-menu [data-shape-kind="rectangle"]').click();
+  await page.waitForFunction(() => (window.__appState.shapeLayers || []).length === 1);
+  // The video picked as the keyframe target first (as on the phone, earlier in the edit).
+  await page.locator('#timeline-video-chip').click();
+  await seek(page, 2);
+  // Then the shape's strip.
+  await page.locator('#timeline-shapes-track .timeline-text-clip').first().click();
+  await page.waitForTimeout(300);
+  await page.locator('#timeline-add-keyframe-btn').click();
+  await page.waitForTimeout(300);
+  const state = await page.evaluate(() => ({
+    shapeKeys: (window.__appState.shapeLayers[0].keyframes || []).length,
+    videoKeys: (window.__appState.videoTransform?.keyframes || []).length
+  }));
+  expect(state.shapeKeys).toBe(1);
+  expect(state.videoKeys).toBe(0);
+  await expect(page.locator('#timeline-keyframe-later')).toBeVisible();
+  await page.locator('#timeline-keyframe-later').click();
+  await page.waitForTimeout(300);
+  expect((await shapeKeyTimes(page))).toHaveLength(1);
+});

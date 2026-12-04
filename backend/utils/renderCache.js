@@ -173,7 +173,7 @@ function fileHasher() {
  */
 function streamsOf(segments, opts) {
   const streams = [['captions', segments]];
-  if (opts.keywordSegments?.length) streams.push(['keywords', opts.keywordSegments]);
+  (opts.blendSegments || []).forEach((layer) => streams.push([`blend:${layer.mode}`, layer.segments || []]));
   (opts.layerRuns || []).forEach((run, i) => {
     const { segments: runSegments, ...rest } = run;
     streams.push([`run${i}:${JSON.stringify(rest)}`, runSegments || []]);
@@ -209,7 +209,8 @@ function globalPart(source, opts, exportSize, hashFile) {
     textBlendMode: opts.textBlendMode,
     // The STRUCTURE of the layer stack (how many streams, which kinds) —
     // their contents are per chunk.
-    hasKeywords: !!opts.keywordSegments?.length
+    captionLayerBlend: opts.captionLayerBlend || null,
+    blendLayers: (opts.blendSegments || []).map((layer) => layer.mode)
   });
 }
 

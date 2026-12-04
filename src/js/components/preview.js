@@ -3,6 +3,7 @@
  */
 import { appState, subscribe, updateState, MOCK_SUBTITLES, getStyleParams } from '../state.js';
 import { getCSSPreviewFromConfig, applyCaseTransform, resolveWordStyleMetadata, resolveWordTextCase, applyOpacityToColor } from '../../../shared/captionConfig.js';
+import { captionBlendLayers, captionLayerParams } from '../../../shared/wordBlend.js';
 import { resolveFontFace } from '../../../shared/fontRegistry.js';
 import { resolveRollingStackFrame, chunkRawText, buildRollingStackChunks, resolveRollingStackWindow } from '../../../shared/rollingStack.js';
 import { drawCaptionWith3d, canDrawCaptionFrame, isGraphicsRendererDefault, drawCaptionFrame, drawRollingStackFrame, measureSentenceFrame, measureRollingStackFrame, paintFrameBackground } from '../../../shared/captionGraphics.js';
@@ -501,19 +502,52 @@ function syncTextElementsCanvas(currentTime, baseStyleParams) {
 }
 
 /**
- * Keyword-only blend: the keywords are drawn, with the same layout, on a
- * canvas of their own that carries the blend mode; the main captions canvas
- * (drawn without keywords) stays unblended. The exporter composites the same
- * two layers.
+ * BLEND LAYERS (V2.9.20, shared/wordBlend.js): the captions on one canvas per
+ * blend mode their words use, each canvas carrying its mode as CSS
+ * mix-blend-mode against the video — the first on #captions-canvas, the rest
+ * on canvases made as needed right after it. Every layer is laid out from the
+ * whole caption, so the words line up; each draws only its own. One mode in
+ * use (the usual case): one canvas, exactly as before. The exporter
+ * composites the same layers.
  */
-function drawKeywordLayer(fontFamily, cssConfig, fontSizePx, drawOpts, draw) {
-  const canvas = document.getElementById('captions-keyword-canvas');
-  if (!canvas) return;
-  const prepped = prepareGraphicsCanvas(canvas, fontFamily, cssConfig.profile.fontWeight, fontSizePx);
-  if (!prepped) return;
-  canvas.style.mixBlendMode = cssConfig.textBlendMode;
-  draw(prepped.ctx, { ...drawOpts, params: { ...drawOpts.params, captionWordLayer: 'keywords' } });
-  canvas.classList.add('active');
+function captionLayersFor(params, cssConfig) {
+  return captionBlendLayers(params, appState.words || [], cssConfig.profile);
+}
+
+/** Layer `index` (1 = the second) — its canvas in #captions-blend-layers, in stacking order. */
+function blendLayerCanvas(mode, index) {
+  const host = document.getElementById('captions-blend-layers');
+  if (!host) return null;
+  const id = `captions-blend-${mode}`;
+  let canvas = document.getElementById(id);
+  if (!canvas) {
+    canvas = document.createElement('canvas');
+    canvas.id = id;
+    canvas.className = 'captions-canvas captions-blend-layer';
+    canvas.dataset.blend = mode;
+  }
+  const slot = host.children[index - 1] || null;
+  if (slot !== canvas) host.insertBefore(canvas, slot);
+  return canvas;
+}
+
+/** Draws the captions as their layers (`draw`: the mode's draw call, 3D included); returns the first's projection. */
+function drawCaptionLayers(canvas, prepped, cssConfig, params, drawOpts, draw, fontFamily, fontSizePx) {
+  const layers = canvas.id === 'captions-canvas' ? captionLayersFor(params, cssConfig) : null;
+  if (!layers) return draw(prepped.ctx, drawOpts);
+  canvas.style.mixBlendMode = layers[0] !== 'normal' ? layers[0] : '';
+  if (layers.length < 2) return draw(prepped.ctx, drawOpts);
+  const homography = draw(prepped.ctx, { ...drawOpts, params: captionLayerParams(params, layers, layers[0], cssConfig.profile) });
+  layers.slice(1).forEach((mode, i) => {
+    const layer = blendLayerCanvas(mode, i + 1);
+    if (!layer) return;
+    const own = prepareGraphicsCanvas(layer, fontFamily, cssConfig.profile.fontWeight, fontSizePx);
+    if (!own) return;
+    layer.style.mixBlendMode = mode !== 'normal' ? mode : '';
+    draw(own.ctx, { ...drawOpts, params: captionLayerParams(params, layers, mode, cssConfig.profile) });
+    layer.classList.add('active');
+  });
+  return homography;
 }
 
 function drawGraphicsCanvasFrame(canvas, activePhrase, currentTime, cssConfig, params) {
@@ -541,13 +575,9 @@ function drawGraphicsCanvasFrame(canvas, activePhrase, currentTime, cssConfig, p
       return off;
     }
   };
-  const keywordLayer = canvas.id === 'captions-canvas' && cssConfig.keywordOnlyBlend;
-  // In 3D (V2.9.18): drawn flat, then projected — both layers alike.
+  // In 3D (V2.9.18): drawn flat, then projected — every blend layer alike (V2.9.20).
   const draw = (ctx, opts) => drawCaptionWith3d(ctx, opts, drawCaptionFrame, measureSentenceFrame);
-  const homography = draw(prepped.ctx, keywordLayer ? { ...drawOpts, params: { ...params, captionWordLayer: 'normal' } } : drawOpts);
-  if (keywordLayer) {
-    drawKeywordLayer(fontFamily, cssConfig, fontSizePx, drawOpts, draw);
-  }
+  const homography = drawCaptionLayers(canvas, prepped, cssConfig, params, drawOpts, draw, fontFamily, fontSizePx);
   // Same ctx (fonts already loaded into it above) so measureText resolves
   // identically — see measureSentenceFrame's doc comment for the on-canvas
   // transform overlay this feeds (src/js/components/canvasTransform.js).
@@ -588,12 +618,8 @@ function drawGraphicsRollingStackCanvasFrame(canvas, windowChunks, currentTime, 
       return off;
     }
   };
-  const keywordLayer = canvas.id === 'captions-canvas' && cssConfig.keywordOnlyBlend;
   const draw = (ctx, opts) => drawCaptionWith3d(ctx, opts, drawRollingStackFrame, measureRollingStackFrame);
-  const homography = draw(prepped.ctx, keywordLayer ? { ...drawOpts, params: { ...params, captionWordLayer: 'normal' } } : drawOpts);
-  if (keywordLayer) {
-    drawKeywordLayer(fontFamily, cssConfig, fontSizePx, drawOpts, draw);
-  }
+  const homography = drawCaptionLayers(canvas, prepped, cssConfig, params, drawOpts, draw, fontFamily, fontSizePx);
   const box = measureRollingStackFrame(prepped.ctx, drawOpts);
   return box && homography ? { ...box, homography } : box;
 }
@@ -854,11 +880,8 @@ export function applyCSSPreviewStyles() {
   // video beneath it. cssConfig.text.mixBlendMode above already covers the
   // legacy DOM text-layer fallback path via Object.assign.
   const captionsCanvasEl = document.getElementById('captions-canvas');
-  if (captionsCanvasEl) {
-    captionsCanvasEl.style.mixBlendMode = !cssConfig.keywordOnlyBlend && cssConfig.textBlendMode && cssConfig.textBlendMode !== 'normal'
-      ? cssConfig.textBlendMode
-      : '';
-  }
+  // Which mode each caption canvas carries is set as it is drawn (drawCaptionLayers, V2.9.20).
+  if (captionsCanvasEl && !captionsCanvasEl.classList.contains('active')) captionsCanvasEl.style.mixBlendMode = '';
 }
 
 /**
@@ -877,7 +900,7 @@ export function syncVideoSubtitles() {
   // stale content from a previous mode.
   const captionsCanvas = document.getElementById('captions-canvas');
   if (captionsCanvas) captionsCanvas.classList.remove('active');
-  document.getElementById('captions-keyword-canvas')?.classList.remove('active');
+  document.querySelectorAll('.captions-blend-layer').forEach((layer) => layer.classList.remove('active'));
   captionsText.style.visibility = '';
   // Re-shown only by the two graphics-renderer branches below — every other
   // path (demo fallback, Word Mode, non-graphics-renderer CSS fallback)

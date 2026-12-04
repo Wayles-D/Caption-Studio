@@ -58,8 +58,9 @@ import { chunkRawText } from './rollingStack.js';
 import { motionsFromParams, motionsFromWordOverride, evaluateMotions, isIdentityDelta, combineMotionDeltas } from './motion/motion.js';
 import { evaluateTextMotion, textMotionShowsEarly, textMotionHasLetters, evaluateTextMotionLetters, hasTextMotion, evaluateTextMotionExtras } from './motion/textMotion.js';
 import { keywordMarkIsBehind, keywordMarkProgress, drawKeywordMark } from './motion/keywordMarks.js';
-import { wordMotionParams, wordMark } from './motion/wordMotion.js';
+import { wordMotionParams, wordMark, wordMotionOwn } from './motion/wordMotion.js';
 import { drawWithTransform3d, resolveTransform3d, pivotFor, rotatedBounds } from './transform3d.js';
+import { wordInLayer, isBaseLayer } from './wordBlend.js';
 import { resolveTextCurve, curvePoint } from './textCurve.js';
 import { resolveKeywordIcon, keywordIconProgress, drawKeywordIcon } from './motion/keywordIcons.js';
 
@@ -1091,7 +1092,7 @@ function paintSentenceComposite(targetCtx, { lines, centerX, centerY, computed, 
   const curve = resolveTextCurve(params, currentTime, activePhrase);
   const curveOpts = { width: computed.blockWidth, fontSizePx, lineHeightPx: geometry.lineHeightPx, centerX };
 
-  if (geometry.isBoxed && !curve) {
+  if (geometry.isBoxed && !curve && isBaseLayer(params)) {
     const rawRect = { x: centerX - computed.blockWidth / 2, y: computed.blockTop, width: computed.blockWidth, height: computed.totalHeight };
     fillBoxBackground(targetCtx, getBoxFillRect(rawRect, geometry), geometry);
   }
@@ -1101,10 +1102,10 @@ function paintSentenceComposite(targetCtx, { lines, centerX, centerY, computed, 
       // Laid out but not yet revealed (typewriter) — its space is kept, it
       // isn't drawn. See layoutLines.
       if (word.visible === false) return;
-      // Keyword-only blend: this pass paints only one KIND of word (the other
-      // kind is on the other layer). Layout above already placed every word,
-      // so both layers line up exactly. See wordBelongsToLayer.
-      if (!wordBelongsToLayer(params, !!activePhrase.words[word.originalIndex]?.isKeyword)) return;
+      // Blend layers (V2.9.20, shared/wordBlend.js): this pass paints only the
+      // words of its own blend mode (the others are on their own layers).
+      // Layout above already placed every word, so the layers line up exactly.
+      if (!wordInLayer(params, activePhrase.words[word.originalIndex])) return;
       // wordIndex is the word's position in the ENTIRE flat transcript (see
       // shared/captionTransform.js's getWordTransformKey doc comment) —
       // word.originalIndex is only its position within THIS phrase, so the
@@ -1946,7 +1947,11 @@ function buildChunkWordStyleUnits(ctx, spec, chunk, params, geometry) {
       : displayWords[i] ?? (w.word || w.text || '').trim();
     const style = applyWordStyleOverride(spec, override, geometry, spec.fontSizePx);
     setCanvasFont(ctx, style.font);
-    return { wordIndex: w.wordIndex, text, style, width: ctx.measureText(text).width };
+    // Its own letter spacing and stretch take room in the line too (V2.9.20).
+    if (style.letterSpacingPx != null) applyLetterSpacing(ctx, style.letterSpacingPx);
+    const width = (ctx.measureText(text).width - (style.letterSpacingPx || 0)) * (style.stretchX || 1);
+    if (style.letterSpacingPx != null) applyLetterSpacing(ctx, 0);
+    return { wordIndex: w.wordIndex, text, style, width };
   });
 
   setCanvasFont(ctx, spec.font);
@@ -2090,19 +2095,21 @@ function computeChunkWordRects(ctx, line, textAlign, lineX, lineTop) {
  * gets the blend mode and 'normal' for the one that does not. Unset (every
  * caption today), every word is drawn.
  */
-function wordBelongsToLayer(params, isKeyword) {
-  const layer = params.captionWordLayer;
-  if (layer === 'keywords') return isKeyword;
-  if (layer === 'normal') return !isKeyword;
-  return true;
-}
 
 function paintRollingStackLines(ctx, positionedLines, params, currentTime, canvasWidth, canvasHeight, { fontSizePx = 0, windowEnd } = {}) {
-  positionedLines.forEach((line) => {
+  // CURVED (V2.9.20, B1.4): the stack's lines bend along the curve, one line
+  // further in each — as a sentence caption's lines do (shared/textCurve.js).
+  const starts = positionedLines.flatMap((l) => (l.words || []).map((w) => w.start)).filter((t) => t != null);
+  const curve = resolveTextCurve(params, currentTime, { start: starts.length ? Math.min(...starts) : 0 });
+  const lineStep = positionedLines.length > 1 ? positionedLines[1].top - positionedLines[0].top : (positionedLines[0]?.lineHeightPx || fontSizePx * 1.25);
+  const curveOpts = { width: Math.max(1, ...positionedLines.map((l) => l.width || 0)), fontSizePx, lineHeightPx: lineStep, centerX: positionedLines[0]?.x ?? 0 };
+  positionedLines.forEach((line, lineIdx) => {
     const words = line.words || [];
-    // Keyword-only blend: a chunk is all keyword or all normal, so the whole
-    // line belongs to one layer (see wordBelongsToLayer).
-    if (!wordBelongsToLayer(params, words.some((w) => w.isKeyword))) return;
+    // BLEND LAYERS (V2.9.20, shared/wordBlend.js): this pass draws only the
+    // words of its own blend mode — a whole line at once when all of them are.
+    const inLayer = words.filter((w) => wordInLayer(params, w));
+    if (words.length && !inLayer.length) return;
+    const wholeLine = inLayer.length === words.length;
     // A word's entrance may run until the window it sits in moves on; words
     // set to enter together share their own line's start.
     const lineStarts = words.map((w) => w.start).filter((t) => t != null);
@@ -2111,17 +2118,25 @@ function paintRollingStackLines(ctx, positionedLines, params, currentTime, canva
     // only override is a different colour/font still needs its own paint
     // pass rather than the chunk's single shared one.
     const anyWordOverride = words.some((w) => hasWordOverride(params, w.wordIndex));
+    // Marks and icons (the caption's on keywords, or a word's own) and a
+    // curve are drawn word by word too (V2.9.20, B1.4).
+    const anyMarkOrIcon = words.some((w) => wordMark(params, w) || resolveKeywordIcon(params, w, resolveWordOverride(params, w.wordIndex)));
 
     // Fast path: identical to the original single fillText call whenever no
     // word in this line has an active override, so ordinary Rolling Stack
     // output (the overwhelming majority of frames, including single-word
     // chunks with no override) is byte-for-byte unchanged by this feature.
-    if (!anyWordOverride || !words.length) {
+    if ((!anyWordOverride && wholeLine && !anyMarkOrIcon && !curve) || !words.length) {
       paintText(ctx, line.text, line.x, line.y, line);
       return;
     }
 
-    words.forEach((word) => {
+    // This line's centre (where a curve bends it about) and its words in time.
+    const lineCenterX = line.textAlign === 'left' ? line.x + line.width / 2 : line.textAlign === 'right' ? line.x - line.width / 2 : line.x;
+    const lineSpan = { start: container.start, end: Math.max(...words.map((w) => w.end ?? 0)), words };
+
+    words.forEach((word, wordIdx) => {
+      if (!wordInLayer(params, word)) return;
       const rawOverride = resolveWordOverride(params, word.wordIndex);
       // Keyframe-resolved transform fields — see the matching change in
       // sentence mode's paintSentenceComposite for the full rationale.
@@ -2149,15 +2164,70 @@ function paintRollingStackLines(ctx, positionedLines, params, currentTime, canva
           ctx.globalAlpha *= wordMotion.opacity;
         }
       }
+      // A word's OWN text motion (V2.9.20, shared/motion/wordMotion.js) — the
+      // caption's style does not move Rolling Stack lines, a word's own does.
+      const ownMotion = wordMotionOwn(params, word);
+      const motionParams = ownMotion.textMotion || ownMotion.textMotionExit || ownMotion.textMotionLoop ? { ...params, ...ownMotion } : null;
+      const textMotion = motionParams && !(rawOverride?.animationType && rawOverride.animationType !== 'none')
+        ? combineMotionDeltas(
+          evaluateTextMotion(motionParams.textMotion, word, wordIdx, lineSpan, currentTime),
+          evaluateTextMotionExtras(motionParams.textMotionExit, motionParams.textMotionLoop, word, wordIdx, lineSpan, currentTime)
+        )
+        : null;
+      const moving = textMotion && !isIdentityDelta(textMotion);
+      if (moving) {
+        if (textMotion.opacity <= 0) { if (override) ctx.restore(); return; }
+        ctx.save();
+        applyMotionTransform(ctx, textMotion, pivotX, pivotY, fontSizePx);
+        ctx.globalAlpha *= Math.min(1, textMotion.opacity);
+        if (textMotion.blur > 0) ctx.filter = `blur(${(textMotion.blur * fontSizePx).toFixed(2)}px)`;
+      }
+
       // Same baseline y (line.y) every word in the line shared before this
       // split — only the per-word x anchor (now the word's own center,
       // textAlign forced to 'center' to match) changes. A word that has been
       // individually styled paints with its OWN resolved spec (font, colour,
       // outline, shadow, slant, underline) instead of the chunk's.
-      paintText(ctx, word.text, pivotX, line.y, {
-        ...(word.styleUnit ? word.styleUnit.style : line),
-        textAlign: 'center'
-      });
+      const style = { ...(word.styleUnit ? word.styleUnit.style : line), textAlign: 'center' };
+      // While said (V2.9.17): a word's own colour for its spoken moment.
+      const ownStyle = resolveWordStyleOverride(params, word.wordIndex);
+      if (ownStyle?.sayingColor && word.start != null && currentTime >= word.start && currentTime <= word.end) style.color = ownStyle.sayingColor;
+      const size = style.ownFontSizePx ?? style.fontSizePx ?? fontSizePx;
+      // The word as the curve / box / mark helpers read it.
+      const placed = { ...word, centerX: pivotX, baselineY: line.y, lineCenterX, lineIndex: lineIdx, font: style.font, ownFontSizePx: size };
+
+      // Its own stretch and letter spacing (V2.9.17), about its centre.
+      ctx.save();
+      if (style.stretchX) {
+        ctx.translate(pivotX, pivotY);
+        ctx.scale(style.stretchX, 1);
+        ctx.translate(-pivotX, -pivotY);
+      }
+      if (style.letterSpacingPx != null) applyLetterSpacing(ctx, style.letterSpacingPx);
+      const glyphWord = style.stretchX ? { ...placed, x: pivotX - word.width / style.stretchX / 2, width: word.width / style.stretchX } : placed;
+      if (style.wordBox) withCurveFrame(ctx, curve, placed, curveOpts, () => paintWordBox(ctx, { ...glyphWord, wordBox: style.wordBox }, size));
+
+      const markId = wordMark(params, word);
+      const markParams = markId ? { ...params, keywordMark: markId } : null;
+      const mark = markParams
+        ? { box: { x: glyphWord.x, y: word.y, width: glyphWord.width, height: word.height }, baselineY: line.y, fontSizePx: size, seed: `mark-${word.wordIndex}`, progress: keywordMarkProgress(word, currentTime) }
+        : null;
+      if (mark && keywordMarkIsBehind(markParams)) withCurveFrame(ctx, curve, placed, curveOpts, () => drawKeywordMark(ctx, markParams, mark));
+      if (curve) paintCurvedWord(ctx, glyphWord, curve, null, style, curveOpts, size);
+      else paintText(ctx, word.text, pivotX + (style.letterSpacingPx || 0) / 2, line.y, style);
+      if (mark && !keywordMarkIsBehind(markParams)) withCurveFrame(ctx, curve, placed, curveOpts, () => drawKeywordMark(ctx, markParams, mark));
+      const iconName = resolveKeywordIcon(params, word, rawOverride);
+      if (iconName) withCurveFrame(ctx, curve, placed, curveOpts, () => drawKeywordIcon(ctx, params, {
+        name: iconName,
+        box: { x: glyphWord.x, y: word.y, width: glyphWord.width, height: word.height },
+        fontSizePx: size,
+        colour: style.color,
+        progress: keywordIconProgress(word, currentTime),
+        makePath: makeIconPath
+      }));
+      ctx.restore();
+
+      if (moving) ctx.restore();
       if (override) ctx.restore();
     });
   });
@@ -2237,7 +2307,7 @@ function renderRollingStackResolvedFrame(ctx, { canvasWidth, canvasHeight, windo
     // drawn first, inside the rotation transform, so it rotates with the
     // text and (in Unified Shadow mode below) becomes part of the
     // offscreen silhouette the shadow is cast from.
-    if (geometry.isBoxed) {
+    if (geometry.isBoxed && isBaseLayer(params)) {
       const rawRect = { x: layout.centerX - layout.blockWidth / 2, y: layout.blockTop, width: layout.blockWidth, height: layout.totalHeight };
       fillBoxBackground(targetCtx, getBoxFillRect(rawRect, geometry), geometry);
     }

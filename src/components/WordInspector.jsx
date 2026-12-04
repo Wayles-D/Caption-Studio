@@ -219,6 +219,15 @@ const WEIGHT_OPTIONS = [
   { value: '800', label: 'Extra bold' },
   { value: '900', label: 'Black' }
 ];
+// A word's own blend mode (V2.9.20) — the caption's Text Blend Mode choices.
+const WORD_BLEND_OPTIONS = [
+  { value: 'normal', label: 'Normal (no blend)' },
+  { value: 'screen', label: 'Screen' },
+  { value: 'overlay', label: 'Overlay' },
+  { value: 'lighten', label: 'Lighten' },
+  { value: 'difference', label: 'Difference' },
+  { value: 'multiply', label: 'Multiply' }
+];
 // Same ranges as the caption-level Size and the text panels' Letter spacing.
 const SIZE_MIN = 8;
 const SIZE_MAX = 120;
@@ -627,6 +636,27 @@ export function WordInspector() {
           </>
         )}
       </div>
+
+      {/* --- Blend (V2.9.20, shared/wordBlend.js): this word against the video,
+          in a mode of its own — any number of different modes in one caption.
+          Caption words only: a text's words blend with their text. --- */}
+      {!textElementId && (
+        <div className={CARD} id="word-blend-card">
+          <span className={SECTION_TITLE}>Blend</span>
+          <div className="flex flex-col gap-1.5">
+            <label htmlFor="word-blend-select" className={GROUP_LABEL}>Blend with the video</label>
+            <HoverSelect
+              id="word-blend-select"
+              className={SELECT}
+              value={style.blendMode || ''}
+              options={[{ value: '', label: 'Same as caption' }, ...WORD_BLEND_OPTIONS]}
+              onChange={(v) => set({ blendMode: v || null })}
+              onPreview={(v) => previewWordStyle(wordIndex, { blendMode: v || null })}
+            />
+          </div>
+          <p className={HINT}>Mixes this word with the colours of the video behind it. Normal keeps it solid even when its caption blends.</p>
+        </div>
+      )}
 
       {/* --- Background (V2.9.17): a box or pill behind this word alone --- */}
       <div className={CARD} id="word-background-card">

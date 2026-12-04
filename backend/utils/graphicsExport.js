@@ -306,7 +306,7 @@ export async function prepareGraphicsRender(videoPath, words, styles, framesDir,
     // ffmpeg overlaying them in the composite below. One combined number
     // cannot tell you which to fix, and they have opposite remedies.
     const frameStart = Date.now();
-    const { captions: segments, keywordCaptions, runs: layerRuns, manualCaptions: manualCaptionSegments, text: textSegments, objectEffects } =
+    const { captions: segments, captionLayerBlend, blendCaptions, runs: layerRuns, manualCaptions: manualCaptionSegments, text: textSegments, objectEffects } =
       await buildFullTimelineSegments(phrases, params, width, height, duration, framesDir, {
         frameRate,
         imageSources,
@@ -341,8 +341,10 @@ export async function prepareGraphicsRender(videoPath, words, styles, framesDir,
       canvasHeight: height,
       composition,
       textBlendMode: getASSStyleFromConfig(params).textBlendMode,
-      // Keyword-only blend: the keywords' own stream (empty otherwise).
-      keywordSegments: keywordCaptions,
+      // BLEND LAYERS (V2.9.20, shared/wordBlend.js): the caption track's own
+      // mode, and one stream per other mode its words use (none usually).
+      captionLayerBlend,
+      blendSegments: blendCaptions,
       // Manually placed CAPTIONS composite with the caption's own blend mode
       // (they are meant to look like the transcript's captions); text
       // OVERLAYS composite with a plain alpha-over, never that blend. Both
