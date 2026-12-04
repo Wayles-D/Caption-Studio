@@ -74,7 +74,9 @@ test('a sideways swipe moves the lanes only: the names stay put, nothing drifts;
   const nameX0 = (await name.boundingBox()).x;
 
   // A swipe across empty lane space, wobbling up and down as a thumb does.
-  const lane = await page.evaluate(() => { const t = [...document.querySelectorAll('.timeline-lane-track')].map((e) => e.getBoundingClientRect()).find((r) => r.width > 0 && r.height > 0); return { x: t.x, y: t.y, width: t.width, height: t.height }; });
+  // An empty lane (the Captions one): a finger on the video strip moves the playhead instead (V2.9.1),
+  // and since V2.9.23 the strip's row holds a lane track (its scenes) too.
+  const lane = await page.evaluate(() => { const t = [...document.querySelectorAll('.timeline-audio-lane[data-lane="captions"] .timeline-lane-track')].map((e) => e.getBoundingClientRect()).find((r) => r.width > 0 && r.height > 0); return { x: t.x, y: t.y, width: t.width, height: t.height }; });
   const s0 = await state();
   const x = 340; const y = lane.y + lane.height / 2;
   await touch('touchStart', x, y);
@@ -132,8 +134,9 @@ test('the arrows also move ONE WORD inside a text (the inner selection), not onl
 test('the controls row shows an arrow where there is more to see, and hides it at that end', async ({ browser }) => {
   const { ctx, page } = await phone(browser);
   const row = page.locator('.timeline-header-row--controls');
-  const right = page.locator('.timeline-scroll-hint.is-right');
-  const left = page.locator('.timeline-scroll-hint.is-left');
+  // The controls row's own arrows (the play row above has its own since V2.9.25).
+  const right = page.locator('.timeline-controls-wrap:not(.timeline-playback-wrap) > .timeline-scroll-hint.is-right');
+  const left = page.locator('.timeline-controls-wrap:not(.timeline-playback-wrap) > .timeline-scroll-hint.is-left');
   await expect(right).toBeVisible();
   await expect(left).toBeHidden();
   // Scrolled to the end: the right arrow goes, the left one comes.
@@ -150,7 +153,9 @@ test('the controls row shows an arrow where there is more to see, and hides it a
   await ctx.close();
 });
 
-test('on a computer the arrow keys move what is selected (Shift: 10 px); with nothing selected, ← → step frames', async ({ page }) => {
+// V2.9.24: Left / Right are the PLAYHEAD's, always — to reach the next moment
+// for a keyframe — selected or not; Up / Down move what is selected.
+test('on a computer Up / Down move what is selected (Shift: 10 px); Left / Right step frames even then', async ({ page }) => {
   await page.setViewportSize({ width: 1400, height: 900 });
   await page.goto(APP_URL);
   await page.getByText('Try Demo Video').click();
@@ -173,16 +178,23 @@ test('on a computer the arrow keys move what is selected (Shift: 10 px); with no
   await page.mouse.click(f.x + b.centerX, f.y + b.centerY);
   const style = () => page.evaluate((i) => window.__appState.textElements.find((t) => t.id === i).style, id);
   const s0 = await style();
-  for (let i = 0; i < 3; i++) await page.keyboard.press('ArrowRight');
+  for (let i = 0; i < 3; i++) await page.keyboard.press('ArrowUp');
+  const sUp = await style();
   await page.keyboard.press('Shift+ArrowDown');
   const s1 = await style();
-  expect((s1.customPosX - s0.customPosX) * (f.width / 100)).toBeCloseTo(3, 0);
-  expect((s1.customPosY - s0.customPosY) * (f.height / 100)).toBeCloseTo(10, 0);
+  expect(s1.customPosX).toBeCloseTo(s0.customPosX, 4);
+  // Up 3 px, then down 10.
+  expect((s1.customPosY - s0.customPosY) * (f.height / 100)).toBeCloseTo(7, 0);
   // The playhead did not move while nudging.
   expect(await page.evaluate(() => document.getElementById('preview-video').currentTime)).toBeCloseTo(1, 2);
-  // Each key press is one Undo.
+  // → with the text still selected: a frame on, and the text stays put.
+  await page.keyboard.press('ArrowRight');
+  await expect.poll(() => page.evaluate(() => document.getElementById('preview-video').currentTime)).toBeGreaterThan(1.01);
+  expect((await style()).customPosX).toBeCloseTo(s1.customPosX, 4);
+  await seek(page, 1);
+  // Each key press is one Undo: the last one (Shift+Down) goes back.
   await page.keyboard.press('Control+z');
-  await expect.poll(async () => (await style()).customPosY).toBeCloseTo(s0.customPosY, 4);
+  await expect.poll(async () => (await style()).customPosY).toBeCloseTo(sUp.customPosY, 4);
 });
 
 test('on a packed caption row a swipe scrolls and trims nothing; the playhead line drags from any row', async ({ browser }) => {

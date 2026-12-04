@@ -1,7 +1,9 @@
 // MOVE THE KEYFRAME (V2.9.19): with the playhead on a keyframe, two arrows
 // beside Keyframe (and Alt + left/right) retime it a frame at a time, the
 // playhead going with it — no catching a small diamond. One Undo per press;
-// it never jumps onto the next keyframe.
+// it never jumps onto the next keyframe. The arrows are a touch screen's: on
+// a computer with a mouse or trackpad (so a keyboard) Alt + arrows and
+// dragging the diamond do it, and the arrows stay hidden.
 //
 // Hits :5173 explicitly (see shape-layers.spec.js). Requires `npm run dev:all`.
 import { test, expect } from '@playwright/test';
@@ -24,6 +26,9 @@ async function openDemo(page) {
   await page.getByText('Try Demo Video').click();
   await page.waitForFunction(() => document.getElementById('preview-video')?.duration > 0);
 }
+
+// A touch screen, where the arrows are shown.
+test.use({ hasTouch: true });
 
 const shapeKeyTimes = (page) => page.evaluate(() => (window.__appState.shapeLayers[0].keyframes || []).map((k) => k.t).sort((a, b) => a - b));
 const now = (page) => page.evaluate(() => document.getElementById('preview-video').currentTime);
@@ -131,4 +136,23 @@ test('after the Video chip, tapping a shape strip makes Keyframe (and its arrows
   await page.locator('#timeline-keyframe-later').click();
   await page.waitForTimeout(300);
   expect((await shapeKeyTimes(page))).toHaveLength(1);
+});
+
+test.describe('on a computer with a mouse or trackpad', () => {
+  test.use({ hasTouch: false });
+  test('the arrows stay hidden; Alt + right moves the keyframe instead', async ({ page }) => {
+    await openDemo(page);
+    await seek(page, 1);
+    await page.locator('#timeline-add-shape-btn').click();
+    await page.locator('#timeline-shape-menu [data-shape-kind="rectangle"]').click();
+    await page.waitForFunction(() => (window.__appState.shapeLayers || []).length === 1);
+    await seek(page, 2);
+    await page.locator('#timeline-add-keyframe-btn').click();
+    const [before] = await shapeKeyTimes(page);
+    await expect(page.locator('#timeline-keyframe-later')).toBeHidden();
+    await expect(page.locator('#timeline-keyframe-earlier')).toBeHidden();
+    await page.keyboard.press('Alt+ArrowRight');
+    await page.waitForTimeout(300);
+    expect((await shapeKeyTimes(page))[0] - before).toBeCloseTo(FRAME, 3);
+  });
 });

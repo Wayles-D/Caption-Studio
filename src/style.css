@@ -2525,6 +2525,18 @@ body.light-theme .phone-frame.is-playing {
   opacity: 0.85;
 }
 
+/* THE WAVEFORM'S INK (drawWaveform draws in the canvas's `color`): the
+   lane's colour toward the text colour, so it reads on the lightly tinted
+   clip in both modes; on a selected (solid, rebuilt) capsule, the ink
+   made for the lane colour. */
+.timeline-audio-clip-wave,
+.timeline-sfx-clip-wave {
+  color: color-mix(in srgb, var(--clip, var(--accent-color)) 55%, var(--text-primary));
+}
+.timeline-sfx-clip.selected .timeline-sfx-clip-wave {
+  color: var(--clip-ink);
+}
+
 /* The dot and label sit above the trace. */
 .timeline-sfx-clip.is-trimming .timeline-sfx-clip-dot,
 .timeline-sfx-clip.is-trimming .timeline-sfx-clip-label {
@@ -3310,10 +3322,27 @@ body.light-theme {
 .timeline-audio-lane[data-lane="effects"] { --clip: var(--lane-effects); }
 .timeline-audio-lane[data-lane="videosound"] { --clip: var(--lane-videosound); }
 
-/* The video's own sound (V2.9.25): one clip per part across the lane. A
-   silenced part is striped in the lane's colour. */
+/* The video's own sound (V2.9.25): one clip per part across the lane — as
+   tall as the Audio lane's, with the voice's waveform in it. A silenced part
+   is striped in the lane's colour. */
+.timeline-lane[data-lane="videosound"] {
+  min-height: 48px;
+}
+.timeline-lane[data-lane="videosound"] .timeline-audio-track {
+  height: 42px;
+}
 .timeline-video-sound-clip {
   cursor: pointer;
+  top: 3px;
+  bottom: 3px;
+  height: auto;
+  overflow: hidden;
+}
+.timeline-video-sound-clip .timeline-video-sound-wave {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  height: 100%;
 }
 .timeline-video-sound-clip.is-muted {
   background: repeating-linear-gradient(135deg, color-mix(in srgb, var(--clip) 22%, transparent) 0 6px, transparent 6px 12px);
@@ -4006,7 +4035,8 @@ body.light-theme .timeline-history-btn.timeline-delete-btn { --delete-colour: #C
   background: color-mix(in srgb, var(--delete-colour) 12%, transparent);
 }
 /* LOCK (V2.9.8): beside Delete, the same pill, in the theme's own text colour. */
-.timeline-history-btn.timeline-lock-btn {
+.timeline-history-btn.timeline-lock-btn,
+.timeline-history-btn.timeline-edit-btn {
   width: auto;
   padding: 0 10px 0 8px;
   gap: 5px;
@@ -4015,13 +4045,18 @@ body.light-theme .timeline-history-btn.timeline-delete-btn { --delete-colour: #C
   font-size: 12px;
   font-weight: 600;
 }
-.timeline-history-btn.timeline-lock-btn svg { flex-shrink: 0; }
-.timeline-history-btn.timeline-lock-btn:not(:disabled) { color: var(--text-primary); }
+.timeline-history-btn.timeline-lock-btn svg,
+.timeline-history-btn.timeline-edit-btn svg { flex-shrink: 0; }
+.timeline-history-btn.timeline-lock-btn:not(:disabled),
+.timeline-history-btn.timeline-edit-btn:not(:disabled) { color: var(--text-primary); }
+.timeline-history-btn.timeline-edit-btn:hover:not(:disabled) { border-color: var(--accent-color); }
 .timeline-history-btn.timeline-lock-btn[aria-pressed="true"] { color: var(--accent-color); border-color: var(--accent-color); }
-/* Phones: the bin and the lock alone (each keeps its accessible name), so the
-   row fits — at phone width it ran off the right edge (V2.9.8). */
+/* Phones: the buttons alone, no words (each keeps its accessible name). The
+   row slides sideways when they still do not all fit (.timeline-playback-wrap):
+   Duplicate, Copy edits and Paste edits (V2.9.25) joined Delete and Lock, and
+   even Lock ran off the edge. */
 @media (max-width: 600px) {
-  .timeline-history-btn.timeline-delete-btn, .timeline-history-btn.timeline-lock-btn { padding: 0 7px; }
+  .timeline-history-btn.timeline-delete-btn, .timeline-history-btn.timeline-lock-btn, .timeline-history-btn.timeline-edit-btn { padding: 0 7px; }
   .timeline-delete-label { display: none; }
   .timeline-header-row--playback { gap: 4px; }
 }
@@ -4246,6 +4281,20 @@ body.light-theme { --auth-error: #C62828; }
   display: flex;
   align-items: center;
 }
+/* The playback row's wrap keeps the row's own size beside the controls row
+   (a computer); in the phone's bar above the timeline it takes the bar's
+   width, and the row inside slides sideways with the arrows (V2.9.25). */
+.timeline-playback-wrap { flex: none; }
+.editor-playback-row > .timeline-playback-wrap { flex: 1 1 auto; min-width: 0; }
+.editor-playback-row .timeline-header-row--playback {
+  min-width: 0;
+  overflow-x: auto;
+  scrollbar-width: none;
+  overscroll-behavior-x: contain;
+}
+.editor-playback-row .timeline-header-row--playback::-webkit-scrollbar { display: none; }
+.editor-playback-row .timeline-header-row--playback > * { flex-shrink: 0; }
+.editor-playback-row .timeline-header-row--playback > .timeline-play-btn { position: sticky; left: 0; z-index: 1; }
 .timeline-scroll-hint {
   position: absolute;
   top: 0;
@@ -4392,3 +4441,10 @@ body.light-theme { --auth-error: #C62828; }
 }
 .timeline-keyframe-nudge:hover { background: var(--bg-hover); }
 .timeline-keyframe-nudge:active { background: var(--accent-wash-bg); }
+/* A computer with a mouse or trackpad (so a keyboard): Alt + Left/Right and
+   dragging the diamond do this, so the arrows only take room. A browser cannot
+   see a keyboard itself; a precise pointer that hovers is the standard sign —
+   phones and tablets (even with a keyboard case) keep the arrows. */
+@media (hover: hover) and (pointer: fine) {
+  .timeline-keyframe-nudge:not([hidden]) { display: none; }
+}

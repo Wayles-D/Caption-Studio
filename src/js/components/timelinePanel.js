@@ -101,6 +101,7 @@ function markClipStates() {
   });
 }
 import { deleteSelection, deletableSelection, selectedKeyframe, setSelectedKeyframe, onKeyframeSelection } from './deleteSelection.js';
+import { duplicateSelection, duplicatableSelection, copyEdits, openPasteEdits, canPasteEdits, selectedObjects, useEditClipboard } from './objectClipboard.js';
 import { useSilenceStore } from '../../store/silenceStore.js';
 import { sourceSpanToTimeline, MIN_SEGMENT_SECONDS } from '../../../shared/timelineMap.js';
 
@@ -635,7 +636,47 @@ function buildDom(container, options) {
   onSelectionChange(refreshLockBtn);
   playbackRow.appendChild(lockBtn);
 
-  header.appendChild(playbackRow);
+  // DUPLICATE, COPY EDITS, PASTE EDITS (V2.9.25, objectClipboard.js) — on
+  // every object, as buttons beside Delete so a phone has them too. Greyed
+  // out, and named for what they would act on, as the selection changes.
+  const makeSelectionBtn = (id, icon, label, onClick) => {
+    const b = document.createElement('button');
+    b.type = 'button';
+    b.className = 'timeline-history-btn timeline-edit-btn';
+    b.id = id;
+    b.innerHTML = `${iconSvg(icon, { size: 14 })}<span class="timeline-delete-label">${label}</span>`;
+    b.addEventListener('click', onClick);
+    playbackRow.appendChild(b);
+    return b;
+  };
+  const name = (b, enabled, text) => { b.disabled = !enabled; b.title = text; b.setAttribute('aria-label', text); };
+  const duplicateBtn = makeSelectionBtn('timeline-duplicate-btn', 'duplicate', 'Duplicate', () => duplicateSelection());
+  const copyEditsBtn = makeSelectionBtn('timeline-copy-edits-btn', 'copy-edits', 'Copy edits', () => copyEdits());
+  const pasteEditsBtn = makeSelectionBtn('timeline-paste-edits-btn', 'paste-edits', 'Paste edits', () => openPasteEdits());
+  let editsState = null;
+  const refreshEditBtns = () => {
+    const what = duplicatableSelection();
+    const one = selectedObjects().length === 1;
+    const paste = canPasteEdits();
+    const state = `${what}|${one}|${paste}`;
+    if (state === editsState) return;
+    editsState = state;
+    name(duplicateBtn, !!what, what ? `Duplicate the selected ${what} — the copy goes right after it (Ctrl+D)` : 'Select something to duplicate it');
+    name(copyEditsBtn, one, one ? 'Copy the edits made to it — its keyframes, look, motion, place (Ctrl+Alt+C)' : 'Select one thing to copy its edits');
+    name(pasteEditsBtn, paste, paste ? 'Paste the copied edits onto what is selected (Ctrl+Alt+V)' : useEditClipboard.getState().edits ? 'Select something those edits can go on' : 'Copy the edits of something first');
+  };
+  refreshEditBtns();
+  subscribe('stateChanged', refreshEditBtns);
+  useListSelectionStore.subscribe(refreshEditBtns);
+  useMultiSelectStore.subscribe(refreshEditBtns);
+  useEditClipboard.subscribe(refreshEditBtns);
+  onSelectionChange(refreshEditBtns);
+
+  // On a phone it scrolls sideways too (V2.9.25: Duplicate, Copy edits and
+  // Paste edits joined Delete and Lock), with the same arrows.
+  // The wrap is what moves to the phone's bar above the timeline (relocatePlaybackRow).
+  const playbackWrap = withScrollHints(playbackRow, 'timeline-playback-wrap');
+  header.appendChild(playbackWrap);
 
   // Only meaningful on desktop where both rows sit inline (separates the
   // playback cluster from the target/keyframe cluster) — hidden by the same
@@ -885,35 +926,7 @@ function buildDom(container, options) {
   controlsRow.appendChild(keysBtn);
 
 
-  // On a phone the controls row scrolls sideways. An arrow at each end that
-  // has more beyond it says so — and moves there when tapped — and hides
-  // once that end is reached (V2.9.11, as CapCut does).
-  const controlsWrap = document.createElement('div');
-  controlsWrap.className = 'timeline-controls-wrap';
-  const makeHint = (side) => {
-    const hint = document.createElement('button');
-    hint.type = 'button';
-    hint.className = `timeline-scroll-hint is-${side}`;
-    hint.hidden = true;
-    hint.setAttribute('aria-label', side === 'left' ? 'More controls to the left' : 'More controls to the right');
-    hint.innerHTML = `<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="${side === 'left' ? 'm15 18-6-6 6-6' : 'm9 18 6-6-6-6'}" /></svg>`;
-    hint.addEventListener('click', () => controlsRow.scrollBy({ left: (side === 'left' ? -1 : 1) * controlsRow.clientWidth * 0.7, behavior: 'smooth' }));
-    return hint;
-  };
-  const hintLeft = makeHint('left');
-  const hintRight = makeHint('right');
-  const syncHints = () => {
-    const max = controlsRow.scrollWidth - controlsRow.clientWidth;
-    hintLeft.hidden = !(max > 2 && controlsRow.scrollLeft > 2);
-    hintRight.hidden = !(max > 2 && controlsRow.scrollLeft < max - 2);
-  };
-  controlsRow.addEventListener('scroll', syncHints, { passive: true });
-  new ResizeObserver(syncHints).observe(controlsRow);
-  controlsWrap.appendChild(hintLeft);
-  controlsWrap.appendChild(controlsRow);
-  controlsWrap.appendChild(hintRight);
-  header.appendChild(controlsWrap);
-  requestAnimationFrame(syncHints);
+  header.appendChild(withScrollHints(controlsRow));
 
   container.appendChild(header);
 
@@ -1196,7 +1209,7 @@ function buildDom(container, options) {
   container.appendChild(scroll);
 
   return {
-    header, playbackRow, playBtn, undoBtn, redoBtn, splitBtn, videoChip, targetLabel, targetTooltip,
+    header, playbackRow: playbackWrap, playBtn, undoBtn, redoBtn, splitBtn, videoChip, targetLabel, targetTooltip,
     addBtn, keyframeEarlierBtn, keyframeLaterBtn, advancedBtn, timeReadout, durationReadout, ruler, beatLayer, rhythmControls, snapBtn, scroll, playhead, keyframeTrack, filmstripTrack, piecesLayer,
     sfxTrack: sfxLane.track, audioTrack: audioLane.track, textTrack: textLane.track,
     videoSoundTrack: videoSoundLane.track, videoSoundRow: videoSoundLane.row,
@@ -2436,7 +2449,7 @@ function paintSoundWaveform(el, event) {
   const to = Math.min(1, ((event.trimStart || 0) + heard) / source);
   const draw = (peaks) => {
     if (!peaks || !canvas.isConnected) return;
-    drawWaveform(canvas, peaks, { startFraction: from, endFraction: Math.max(from + 1e-6, to), color: 'rgba(255, 255, 255, 0.5)' });
+    drawWaveform(canvas, peaks, { startFraction: from, endFraction: Math.max(from + 1e-6, to) });
   };
   getWaveformPeaks(resolveSoundUrl(event.soundId, SFX_SOUNDS_BASE_URL)).then((peaks) => {
     if (!peaks || !canvas.isConnected) return;
@@ -2567,8 +2580,7 @@ function paintClipWaveform(canvas, track) {
     const endFraction = total > 0 && track.trimEnd != null ? Math.min(1, track.trimEnd / total) : 1;
     drawWaveform(canvas, peaks, {
       startFraction,
-      endFraction: Math.max(startFraction + 1e-6, endFraction),
-      color: 'rgba(255, 255, 255, 0.55)'
+      endFraction: Math.max(startFraction + 1e-6, endFraction)
     });
   };
 
@@ -3254,6 +3266,10 @@ function refreshVideoSoundLane(duration) {
     el.classList.toggle('is-muted', part.muted);
     el.style.left = `${timeToPercent(part.start, duration)}%`;
     el.style.width = `${Math.max(0, timeToPercent(part.end, duration) - timeToPercent(part.start, duration))}%`;
+    // ITS WAVEFORM: one trace per stretch of the voice inside this part,
+    // each drawn from where that stretch is in the file — so the shape follows
+    // every cut, pause removed and speed change, as the sound itself does.
+    paintVideoSoundWaveform(el, part);
     const label = document.createElement('span');
     label.className = 'timeline-audio-clip-label';
     label.textContent = part.muted ? 'Silenced' : (Math.abs(part.volume - 1) > 1e-3 ? `Video sound · ${Math.round(part.volume * 100)}%` : 'Video sound');
@@ -3269,6 +3285,42 @@ function refreshVideoSoundLane(duration) {
       if (Number.isFinite(t)) seekTimeline(Math.max(part.start, Math.min(part.end - 1e-3, t)));
     });
     track.appendChild(el);
+  });
+}
+
+/** The voice's waveform inside one part of the Video sound lane (see refreshVideoSoundLane). */
+function paintVideoSoundWaveform(el, part) {
+  const video = getVideo();
+  const url = video?.currentSrc || video?.src;
+  const fileLength = getSourceDuration();
+  const span = part.end - part.start;
+  if (!url || !(fileLength > 0) || !(span > 0)) return;
+  const stretches = getSegments()
+    .filter((seg) => !seg.blank && seg.timelineEnd > part.start && seg.timelineStart < part.end)
+    .map((seg) => {
+      const a = Math.max(part.start, seg.timelineStart);
+      const b = Math.min(part.end, seg.timelineEnd);
+      const toSource = (t) => seg.sourceIn + (t - seg.timelineStart) * seg.speed;
+      return { left: (a - part.start) / span, width: (b - a) / span, from: toSource(a) / fileLength, to: toSource(b) / fileLength };
+    });
+  const canvases = stretches.map((s) => {
+    const canvas = document.createElement('canvas');
+    canvas.className = 'timeline-audio-clip-wave timeline-video-sound-wave';
+    canvas.setAttribute('aria-hidden', 'true');
+    canvas.style.left = `${s.left * 100}%`;
+    canvas.style.width = `${s.width * 100}%`;
+    el.appendChild(canvas);
+    return { canvas, s };
+  });
+  getWaveformPeaks(url).then((peaks) => {
+    if (!peaks) return;
+    const draw = () => canvases.forEach(({ canvas, s }) => {
+      if (canvas.isConnected) drawWaveform(canvas, peaks, { startFraction: s.from, endFraction: Math.max(s.from + 1e-6, s.to) });
+    });
+    draw();
+    // Redrawn when the lane is resized (zoom); the part is rebuilt when its data changes.
+    const observer = new ResizeObserver(draw);
+    observer.observe(el);
   });
 }
 
@@ -3885,6 +3937,39 @@ function tick() {
   }
 
   rafId = requestAnimationFrame(tick);
+}
+
+/**
+ * A header row that scrolls sideways on a phone, wrapped with an arrow at each
+ * end that has more beyond it — it says so, moves there when tapped, and hides
+ * once that end is reached (V2.9.11, as CapCut does). Where everything fits
+ * (a computer) neither arrow shows.
+ */
+function withScrollHints(row, extraClass = '') {
+  const wrap = document.createElement('div');
+  wrap.className = `timeline-controls-wrap ${extraClass}`.trim();
+  const makeHint = (side) => {
+    const hint = document.createElement('button');
+    hint.type = 'button';
+    hint.className = `timeline-scroll-hint is-${side}`;
+    hint.hidden = true;
+    hint.setAttribute('aria-label', side === 'left' ? 'More controls to the left' : 'More controls to the right');
+    hint.innerHTML = `<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="${side === 'left' ? 'm15 18-6-6 6-6' : 'm9 18 6-6-6-6'}" /></svg>`;
+    hint.addEventListener('click', () => row.scrollBy({ left: (side === 'left' ? -1 : 1) * row.clientWidth * 0.7, behavior: 'smooth' }));
+    return hint;
+  };
+  const hintLeft = makeHint('left');
+  const hintRight = makeHint('right');
+  const sync = () => {
+    const max = row.scrollWidth - row.clientWidth;
+    hintLeft.hidden = !(max > 2 && row.scrollLeft > 2);
+    hintRight.hidden = !(max > 2 && row.scrollLeft < max - 2);
+  };
+  row.addEventListener('scroll', sync, { passive: true });
+  new ResizeObserver(sync).observe(row);
+  wrap.append(hintLeft, row, hintRight);
+  requestAnimationFrame(sync);
+  return wrap;
 }
 
 export function initTimelinePanel(container, options = {}) {

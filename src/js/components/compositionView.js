@@ -66,23 +66,27 @@ export function fitFrame() {
   if (!frame || !area) return;
   const comp = getComposition();
   const cs = getComputedStyle(area);
-  const padX = parseFloat(cs.paddingLeft) + parseFloat(cs.paddingRight);
   const availH = area.clientHeight - parseFloat(cs.paddingTop) - parseFloat(cs.paddingBottom);
-  // The workspace runs UNDER the side panels (fixed, on top of it), and the
-  // frame is centred in the whole workspace — so its width is what fits
-  // between its centre and the nearer panel, on both sides. A portrait frame
-  // never reached them; a wide one does.
+  // The frame is centred in the workspace's CONTENT box — its padding already
+  // makes room for an open side panel (it runs under the panels, which are
+  // fixed on top of it). A panel that still reaches into that box (one the
+  // padding does not know about) narrows it from that side; the frame's width
+  // is what fits between the centre and the nearer edge. Measuring from the
+  // whole workspace AND taking the padding off counted the panel twice: a
+  // 9:16 frame shrank to 40px wide on a tablet or an unfolded phone.
   const ar = area.getBoundingClientRect();
-  const centre = ar.left + ar.width / 2;
-  let visibleLeft = ar.left;
-  let visibleRight = ar.right;
+  const contentLeft = ar.left + parseFloat(cs.paddingLeft);
+  const contentRight = ar.right - parseFloat(cs.paddingRight);
+  const centre = (contentLeft + contentRight) / 2;
+  let visibleLeft = contentLeft;
+  let visibleRight = contentRight;
   for (const id of ['desktop-side-panel', 'sound-library-panel']) {
     const r = document.getElementById(id)?.getBoundingClientRect();
     if (!r || r.width === 0 || r.bottom <= ar.top || r.top >= ar.bottom) continue;
     if (r.left > centre) visibleRight = Math.min(visibleRight, r.left);
     else if (r.right < centre) visibleLeft = Math.max(visibleLeft, r.right);
   }
-  const availW = 2 * Math.min(centre - visibleLeft, visibleRight - centre) - padX;
+  const availW = 2 * Math.min(centre - visibleLeft, visibleRight - centre);
   const border = parseFloat(getComputedStyle(frame).borderTopWidth) || 0;
   const maxW = Math.max(40, availW - 2 * border);
   const maxH = Math.max(40, Math.min(availH, NATURAL_LONG_SIDE) - 2 * border);

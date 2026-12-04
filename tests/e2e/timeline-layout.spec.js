@@ -69,5 +69,5 @@ test('the timeline slides taller and shorter from its top edge; the preview make
   expect(Math.abs((await page.locator('#timeline-panel-container').boundingBox()).height - kept)).toBeLessThan(2);
   // Double-click the edge: back to the default.
   await page.locator('#timeline-resize-handle').dblclick();
-  expect(Math.abs((await page.locator('#timeline-panel-container').boundingBox()).height - 272)).toBeLessThan(2);
+  expect(Math.abs((await page.locator('#timeline-panel-container').boundingBox()).height - 288)).toBeLessThan(2); // TIMELINE_DEFAULT_HEIGHT
 });

@@ -19,7 +19,6 @@ import { imageUploadProblem } from '../../../shared/imageFormats.js';
 import { setMotionInList } from '../../../shared/motion/motion.js';
 import { rememberImageFile, getSavedImageFile } from '../projectPersistence.js';
 import { getPlayheadTime } from './textElements.js';
-import { placeAboveInLayerOrder } from './layerStack.js';
 import { getTimelineDuration } from '../timelineClock.js';
 import { routeLayerEdit, shiftForNewStart } from '../../../shared/layerKeyframes.js';
 
@@ -254,20 +253,6 @@ export function trimImageLayer(id, edge, time, options) {
 // restacked — but nothing writes it any more.
 
 /** A copy with its own identity, placed directly above the original and selected. */
-export function duplicateImageLayer(id) {
-  const layers = getImageLayers();
-  const idx = layers.findIndex((img) => img.id === id);
-  if (idx === -1) return null;
-  // A deep copy (via JSON — the layer is plain data), so editing the copy can
-  // never reach into the original's nested transform/crop/appearance.
-  const copy = normalizeImageLayer({ ...JSON.parse(JSON.stringify(layers[idx])), id: undefined });
-  const next = layers.slice();
-  next.splice(idx + 1, 0, copy);
-  updateState({ imageLayers: next, ...placeAboveInLayerOrder(copy.id, id) }, { recordHistory: true });
-  selectImageLayer(copy.id);
-  return copy;
-}
-
 export function removeImageLayer(id) {
   const layers = getImageLayers();
   if (!layers.some((img) => img.id === id)) return;

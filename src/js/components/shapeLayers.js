@@ -11,7 +11,6 @@ import { appState, updateState } from '../state.js';
 import { createShapeLayer, normalizeShapeLayer, SHAPE_KINDS } from '../../../shared/shapeLayer.js';
 import { setMotionInList } from '../../../shared/motion/motion.js';
 import { getPlayheadTime } from './textElements.js';
-import { placeAboveInLayerOrder } from './layerStack.js';
 import { getTimelineDuration } from '../timelineClock.js';
 import { routeLayerEdit, shiftForNewStart } from '../../../shared/layerKeyframes.js';
 
@@ -107,18 +106,6 @@ export function trimShapeLayer(id, edge, time, options) {
   return updateShapeLayer(id, { end: Math.max(t, shape.start + MIN_DURATION) }, options);
 }
 
-/** A copy with its own identity — deep, so nothing nested is shared — directly above the original, selected. */
-export function duplicateShapeLayer(id) {
-  const shapes = getShapeLayers();
-  const idx = shapes.findIndex((s) => s.id === id);
-  if (idx === -1) return null;
-  const copy = normalizeShapeLayer({ ...JSON.parse(JSON.stringify(shapes[idx])), id: undefined });
-  const next = shapes.slice();
-  next.splice(idx + 1, 0, copy);
-  updateState({ shapeLayers: next, ...placeAboveInLayerOrder(copy.id, id) }, { recordHistory: true });
-  selectShapeLayer(copy.id);
-  return copy;
-}
 
 export function removeShapeLayer(id) {
   const shapes = getShapeLayers();

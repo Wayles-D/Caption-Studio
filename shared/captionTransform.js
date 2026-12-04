@@ -107,12 +107,21 @@ export function migrateCaptionTransformKeys(transforms, events) {
  * scale/alpha the same way it already composes everything else.
  */
 export function resolvePhraseParams(baseParams, phrase, currentTime) {
+  // EVERY caption's opacity and size (the Basic card's "All captions"): a
+  // base each caption's own value multiplies.
+  const allOpacity = Number.isFinite(Number(baseParams?.captionOpacity)) ? Number(baseParams.captionOpacity) : 100;
+  const allScale = Number.isFinite(Number(baseParams?.captionScale)) && Number(baseParams.captionScale) > 0 ? Number(baseParams.captionScale) : 1;
+  const withAll = (p) => (allOpacity === 100 && allScale === 1 ? p : {
+    ...p,
+    captionScaleMultiplier: (p.captionScaleMultiplier != null ? p.captionScaleMultiplier : 1) * allScale,
+    opacity: ((p.opacity != null ? p.opacity : 100) * allOpacity) / 100
+  });
   const overrides = baseParams && baseParams.captionTransforms;
-  if (!overrides) return baseParams;
+  if (!overrides) return withAll(baseParams);
 
   const key = getPhraseTransformKey(phrase);
   const override = overrides[key];
-  if (!override) return baseParams;
+  if (!override) return withAll(baseParams);
 
   const merged = { ...baseParams };
 
@@ -171,7 +180,7 @@ export function resolvePhraseParams(baseParams, phrase, currentTime) {
     };
   }
 
-  return merged;
+  return withAll(merged);
 }
 
 /**

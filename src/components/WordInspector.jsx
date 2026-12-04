@@ -22,6 +22,8 @@
  * so preview and export stay in lockstep with no export-side work.
  */
 import { useEffect, useRef, useState } from 'react';
+import { BasicCard } from './BasicCard.jsx';
+import { wordBasicTarget } from '../js/components/basicTransform.js';
 import { appState, subscribe } from '../js/state.js';
 import {
   getSelectedWordStyleTarget,
@@ -464,6 +466,9 @@ export function WordInspector() {
 
       {/* Any word can carry an icon (V2.9.15); Auto is for keywords. */}
       <KeywordIconPicker text={text} isKeyword={isKeyword} value={style.keywordIcon || 'auto'} onChoose={(id) => set({ keywordIcon: id === 'auto' ? null : id })} />
+
+      {/* --- Basic (V2.9.24): this word's size, turn and opacity, keyframeable. --- */}
+      <BasicCard target={wordBasicTarget()} idPrefix="word" />
 
       {/* --- Typeface --- */}
       <div className={CARD}>

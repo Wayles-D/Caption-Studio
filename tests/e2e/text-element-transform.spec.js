@@ -194,7 +194,11 @@ test('the corner handle resizes the overlay without touching the caption', async
   await page.waitForTimeout(300);
 
   const beforeText = await textLayerStats(page);
-  const beforeSize = await page.evaluate(() => window.__appState.textElements[0].style.fontSize ?? window.__appState.fontSize);
+  // The corner handle changes its SCALE (keyframeable), not its font size (V2.9.24).
+  const scaleOf = () => page.evaluate(() => window.__appState.textElements[0].style.captionScaleMultiplier ?? 1);
+  const fontOf = () => page.evaluate(() => window.__appState.textElements[0].style.fontSize ?? null);
+  const beforeSize = await scaleOf();
+  const beforeFont = await fontOf();
 
   const handle = page.locator('#caption-transform-box .caption-transform-handle[data-handle]').first();
   await expect(handle).toBeVisible();
@@ -210,10 +214,11 @@ test('the corner handle resizes the overlay without touching the caption', async
   await page.mouse.up();
   await page.waitForTimeout(500);
 
-  const afterSize = await page.evaluate(() => window.__appState.textElements[0].style.fontSize);
+  const afterSize = await scaleOf();
   const afterText = await textLayerStats(page);
-  console.log('fontSize', beforeSize, '->', afterSize, 'drawn', beforeText.drawn, '->', afterText.drawn);
+  console.log('scale', beforeSize, '->', afterSize, 'drawn', beforeText.drawn, '->', afterText.drawn);
   expect(afterSize).toBeGreaterThan(beforeSize);
+  expect(await fontOf()).toBe(beforeFont);
   expect(afterText.drawn).toBeGreaterThan(beforeText.drawn);
   expect(await page.evaluate(() => Object.keys(window.__appState.captionTransforms || {}).length)).toBe(0);
 });

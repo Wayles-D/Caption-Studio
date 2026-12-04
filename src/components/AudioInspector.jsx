@@ -50,11 +50,13 @@ const clock = (t) => `${Math.floor(t / 60)}:${String(Math.floor(t % 60)).padStar
 function VideoSoundPart({ partId }) {
   // Re-read on every change of the parts (the store re-renders this card).
   useAudioStore((st) => st.videoSoundClips);
-  const part = videoSound.getVideoSoundClip(partId);
+  const time = usePlayheadTime(!partId);
+  const part = (partId && videoSound.getVideoSoundClip(partId)) || videoSound.getVideoSoundClipAt(time);
   if (!part) return null;
+  const pick = () => { if (part.id !== partId) videoSound.selectVideoSound(part.id); };
   const write = (fields, opts) => videoSound.updateVideoSoundClip(part.id, fields, opts);
   return (
-    <div className="flex flex-col gap-2 border-t border-[var(--border-color)] pt-3" id="video-sound-part">
+    <div className="flex flex-col gap-2 border-t border-[var(--border-color)] pt-3" id="video-sound-part" onPointerDownCapture={pick}>
       <div className="flex items-center justify-between gap-2">
         <span className="text-[12px] font-semibold text-[var(--text-primary)]">This part · {clock(part.start)}–{clock(part.end)}</span>
         <button
@@ -482,20 +484,23 @@ export function AudioInspector({ onNotify }) {
             onChange={(e) => audio.setVideoMuted(!e.target.checked)}
           />
         </div>
-        <p className={HINT}>Your video's own sound, on its own lane under the video. This level is for all of it; pick a part on the lane to change just that part.</p>
-        <div className="flex items-center gap-2">
-          <input
-            type="range" min="0" max="200" step="1" className={SLIDER}
-            disabled={videoMuted}
-            value={Math.round(videoVolume * 100)}
-            onChange={(e) => audio.setVideoVolume(Number(e.target.value) / 100, { recordHistory: false })}
-            onPointerUp={(e) => audio.setVideoVolume(Number(e.target.value) / 100)}
-          />
-          <span className="text-[11px] font-semibold text-[var(--text-secondary)] w-9 text-right shrink-0">
-            {videoMuted ? 'Muted' : `${Math.round(videoVolume * 100)}%`}
-          </span>
-        </div>
-        {selectedVideoSoundId && <VideoSoundPart partId={selectedVideoSoundId} />}
+        <p className={HINT}>Your video's own sound, on its own lane under the video. Its volume is the part under the playhead (or the part you picked on the lane) — keyframe it and every change becomes a keyframe where the playhead is.</p>
+        {/* ONE volume (V2.9.24): the part's, keyframeable. The old whole-video
+            level only shows where a project already changed it, so it can be put back. */}
+        {Math.abs(videoVolume - 1) > 1e-3 && (
+          <div className="flex items-center gap-2" id="video-volume-legacy">
+            <span className="text-[11px] font-semibold text-[var(--text-muted)] w-12 shrink-0">Whole</span>
+            <input
+              type="range" min="0" max="200" step="1" className={SLIDER}
+              disabled={videoMuted} aria-label="Whole video level"
+              value={Math.round(videoVolume * 100)}
+              onChange={(e) => audio.setVideoVolume(Number(e.target.value) / 100, { recordHistory: false })}
+              onPointerUp={(e) => audio.setVideoVolume(Number(e.target.value) / 100)}
+            />
+            <span className="text-[11px] font-semibold text-[var(--text-secondary)] w-9 text-right shrink-0">{Math.round(videoVolume * 100)}%</span>
+          </div>
+        )}
+        <VideoSoundPart partId={selectedVideoSoundId} />
       </div>
 
       {/* --- Automatic sound effects --- */}

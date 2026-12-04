@@ -5,6 +5,7 @@
 //
 // Hits :5173 explicitly (see interlude.spec.js). Requires `npm run dev:all`.
 import { test, expect } from '@playwright/test';
+import { showTool } from './helpers/dock.js';
 
 const APP_URL = 'http://localhost:5173/?splash=0';
 const PIECES = { segments: [{ id: 'A', sourceIn: 0, sourceOut: 4 }, { id: 'B', sourceIn: 4, sourceOut: 8 }, { id: 'C', sourceIn: 8, sourceOut: 12 }] };
@@ -156,4 +157,27 @@ test('a part of the video sound takes volume keyframes like an audio clip; Shift
   // Shift+Delete removes 4–12 from the timeline: picture and voice.
   await page.keyboard.press('Shift+Delete');
   await expect.poll(async () => (await state(page)).length).toBeCloseTo(4, 1);
+});
+
+test('ONE volume: the part under the playhead, with nothing picked; once keyed, each change is a keyframe where the playhead is', async ({ page }) => {
+  await setup(page);
+  await showTool(page, 'Audio');
+  // The old whole-video level is gone from a new project; one Volume, the part's.
+  await expect(page.locator('#video-volume-legacy')).toHaveCount(0);
+  await expect(page.locator('#video-sound-part input[aria-label="Volume"]')).toHaveCount(1);
+  await seek(page, 2);
+  // Nothing picked yet: touching the slider picks the part (so Keyframe acts on it) and keys it.
+  await page.evaluate(() => window.__videoSound.selectVideoSound(null));
+  const slider = page.locator('#video-sound-part input[aria-label="Volume"]');
+  await slider.dispatchEvent('pointerdown');
+  expect(await page.evaluate(() => window.__videoSound.getSelectedVideoSound())).toBeTruthy();
+  await page.locator('#timeline-add-keyframe-btn').click();
+  await seek(page, 6);
+  await slider.fill('30');
+  await slider.dispatchEvent('pointerup');
+  const part = await page.evaluate(() => window.__videoSound.getVideoSoundClips()[0]);
+  expect(part.keyframes.map((k) => [+k.t.toFixed(2), +(k.values?.volume ?? k.volume).toFixed(2)])).toEqual([[2, 1], [6, 0.3]]);
+  // An older project that changed the whole level still shows it, to put back.
+  await page.evaluate(() => window.__audioTimeline.setVideoVolume(0.5));
+  await expect(page.locator('#video-volume-legacy')).toBeVisible();
 });

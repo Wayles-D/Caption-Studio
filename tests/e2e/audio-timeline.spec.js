@@ -354,12 +354,13 @@ test('an audio clip draws a real waveform that follows its trim', async ({ page 
 
   const clip = page.locator('#timeline-audio-track .timeline-audio-clip');
   await expect(clip).toHaveCount(1);
-  const canvas = page.locator('.timeline-audio-clip-wave');
+  // The Audio lane's own (the Video sound lane draws its voice too).
+  const canvas = page.locator('#timeline-audio-track .timeline-audio-clip-wave');
   await expect(canvas).toHaveCount(1);
 
   /** Ink height per sampled column — a real waveform varies, a fake texture does not. */
   const profile = () => page.evaluate(() => {
-    const c = document.querySelector('.timeline-audio-clip-wave');
+    const c = document.querySelector('#timeline-audio-track .timeline-audio-clip-wave');
     if (!c || !c.width) return null;
     const d = c.getContext('2d').getImageData(0, 0, c.width, c.height).data;
     const cols = [];
