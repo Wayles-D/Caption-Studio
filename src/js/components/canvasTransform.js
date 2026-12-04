@@ -3200,7 +3200,9 @@ function beginTextResize(e, corner) {
     corner,
     startStyle: textElementSnapshot(selectedTextElementId),
     startDist: Math.hypot(x - box.centerX / scale, y - box.centerY / scale) || 1,
-    startFontSize: effectiveTextElementValue(selectedTextElementId, 'fontSize', appState.fontSize)
+    startFontSize: effectiveTextElementValue(selectedTextElementId, 'fontSize', appState.fontSize),
+    // The corner handle sizes by SCALE (V2.9.24, the user's choice): keyframeable, unlike the font size.
+    startScale: getCurrentTextElementValue('scale', selectedTextElementId) || 1
   };
   e.target.setPointerCapture(e.pointerId);
 }
@@ -3243,13 +3245,11 @@ function onTextPointerMove(e) {
       positionY: Math.max(0, Math.min(100, drag.startPosYPct + (yPct - drag.startPointerYPct)))
     }, { recordHistory: false });
   } else if (drag.kind === 'resize') {
-    // fontSize is a plain style field, not one of the five animatable
-    // properties (scale is captionScaleMultiplier) — exactly as a caption's
-    // own corner-resize writes fontSize rather than keyframing scale.
+    // V2.9.24: the corner changes the text's SCALE — one of the animatable
+    // properties, so a keyframed text gets a keyframe at the playhead (a text
+    // can grow over time); its font size stays a style setting.
     const ratio = (Math.hypot(x - centerX, y - centerY) || 1) / drag.startDist;
-    updateTextElementStyle(id, {
-      fontSize: Math.max(6, Math.min(150, Math.round(drag.startFontSize * ratio)))
-    }, { recordHistory: false });
+    setTextElementValues({ scale: Math.max(0.1, Math.min(10, drag.startScale * ratio)) }, { recordHistory: false });
   } else if (drag.kind === 'rotate') {
     setTextElementValues({ rotation: rotationNow(drag, e) }, { recordHistory: false });
   }
@@ -3386,8 +3386,14 @@ function beginResize(e, corner) {
   const startFontSize = wordIndex != null
     ? effectiveWordValue(wordIndex, 'fontScale', 1)
     : effectiveValue(currentBox.phrase, 'fontSize', appState.fontSize);
+  // A whole caption is sized by SCALE (V2.9.24): this caption's own, or every caption's base.
+  const startScale = appState.transformApplyScope === 'this' && currentBox.phrase
+    ? (phraseValueNow(currentBox.phrase, 'scale', getPlayheadTime()) || 1)
+    : (appState.captionScale ?? 1);
   drag = {
-    kind: 'resize', pointerId: e.pointerId, startDist, startFontSize, corner, phrase: currentBox.phrase, wordIndex,
+    kind: 'resize', pointerId: e.pointerId, startDist, startFontSize, startScale, corner, phrase: currentBox.phrase, wordIndex,
+    // The whole caption's resize is one Undo from here (it writes scale, this caption's or every caption's).
+    before: wordIndex == null && !isGroupFanOut ? captureDocument() : null,
     groupId: isGroupFanOut ? selectedGroupId : null, groupMembers, groupStart
   };
   e.target.setPointerCapture(e.pointerId);
@@ -3570,8 +3576,12 @@ function onPointerMove(e) {
         applyWordTransformFields(idx, { fontScale: nextScale }, { recordHistory: false });
       });
     } else {
-      const nextFontSize = Math.max(6, Math.min(150, Math.round(drag.startFontSize * ratio)));
-      applyTransformFields({ fontSize: nextFontSize }, { recordHistory: false, phrase: drag.phrase });
+      // The whole caption: its SCALE (V2.9.24) — keyframeable, so a keyframed
+      // caption gets a keyframe at the playhead. "All captions" sizes every
+      // caption's base (shared/captionTransform.js).
+      const nextScale = Math.max(0.1, Math.min(10, drag.startScale * ratio));
+      if (appState.transformApplyScope === 'this' && drag.phrase) writePhraseFields(drag.phrase, { captionScaleMultiplier: nextScale }, { recordHistory: false });
+      else updateState({ captionScale: nextScale }, { recordHistory: false });
     }
   } else if (drag.kind === 'rotate') {
     const rotated = rotationNow(drag, e);
@@ -3686,7 +3696,8 @@ function endDrag() {
       customPosY: effectiveValue(phrase, 'customPosY', appState.customPosY)
     }, { recordHistory: true, phrase });
   } else if (kind === 'resize') {
-    applyTransformFields({ fontSize: effectiveValue(phrase, 'fontSize', appState.fontSize) }, { recordHistory: true, phrase });
+    // Its scale (V2.9.24), written live without history: one Undo for the drag.
+    commitAsOneUndo(finished.before);
   } else if (kind === 'rotate') {
     applyTransformFields({ rotation: effectiveValue(phrase, 'rotation', appState.rotation) }, { recordHistory: true, phrase });
   }

@@ -6,9 +6,12 @@
  * (LayerInspectorControls.jsx), writing through
  * src/js/components/shapeLayers.js.
  */
+import { BasicCard } from './BasicCard.jsx';
+import { shapeBasicTarget } from '../js/components/basicTransform.js';
 import { useEffect, useState } from 'react';
 import { appState, subscribe } from '../js/state.js';
 import * as shapeLayers from '../js/components/shapeLayers.js';
+import { duplicateObject } from '../js/components/objectClipboard.js';
 import { SHAPE_KINDS, SHAPE_LABELS, ROUNDABLE_KINDS, shapeOutlineSvg } from '../../shared/shapeLayer.js';
 import { KEYWORD_ICON_SET } from '../../shared/motion/keywordIcons.js';
 import { KeywordIconGlyph } from './KeywordIconGlyph.jsx';
@@ -168,15 +171,11 @@ function ShapeEditorAtPlayhead({ shape }) {
 function ShapeEditor({ shape }) {
   const [openField, setOpenField] = useState(null);
   const id = shape.id;
-  const t = shape.transform;
   const a = shape.appearance;
-  const transform = (fields, opts) => shapeLayers.patchShapeLayer(id, 'transform', fields, opts);
   const setAppearance = (fields, opts) => shapeLayers.patchShapeLayer(id, 'appearance', fields, opts);
   const setFill = (fields, opts) => shapeLayers.patchShapeLayer(id, 'fill', fields, opts);
   const setBorder = (fields, opts) => shapeLayers.patchShapeLayer(id, 'border', fields, opts);
   const setShadow = (fields, opts) => shapeLayers.patchShapeLayer(id, 'shadow', fields, opts);
-  const pct = (v) => `${Math.round(v * 10) / 10}%`;
-  const isLine = shape.kind === 'line' || shape.kind === 'arrow';
 
   return (
     <>
@@ -193,24 +192,16 @@ function ShapeEditor({ shape }) {
           <TimeField id="shape-duration" label="Duration" value={shape.end - shape.start} onCommit={(v) => shapeLayers.trimShapeLayer(id, 'end', shape.start + v)} />
         </div>
         <div className="flex gap-2">
-          <button type="button" id="shape-duplicate" className={`${SECONDARY_BTN} flex-1`} onClick={() => shapeLayers.duplicateShapeLayer(id)}>Duplicate</button>
+          <button type="button" id="shape-duplicate" className={`${SECONDARY_BTN} flex-1`} onClick={() => duplicateObject('shape', id)}>Duplicate</button>
           <button type="button" id="shape-delete" className={`${SECONDARY_BTN} flex-1`} onClick={() => shapeLayers.removeShapeLayer(id)}>Delete</button>
         </div>
       </div>
 
       <LayerOrderControls id={id} idPrefix="shape" />
 
-      <div className={CARD}>
-        <span className={SECTION_TITLE}>Size &amp; position</span>
-        <Slider id="shape-x" layerId={id} label="Position X" value={t.x} min={0} max={100} step={0.5} format={pct} onLive={(v, o) => transform({ x: v }, o)} />
-        <Slider id="shape-y" layerId={id} label="Position Y" value={t.y} min={0} max={100} step={0.5} format={pct} onLive={(v, o) => transform({ y: v }, o)} />
-        <Slider id="shape-width" layerId={id} label={isLine ? 'Length' : 'Width'} value={t.width} min={1} max={150} step={0.5} format={pct} onLive={(v, o) => transform({ width: v }, o)} />
-        <Slider id="shape-height" layerId={id} label={shape.kind === 'line' ? 'Thickness' : 'Height'} value={t.height} min={0.5} max={150} step={0.5} format={pct} onLive={(v, o) => transform({ height: v }, o)} />
-        <Slider id="shape-scale" layerId={id} label="Scale" value={t.scale} min={0.1} max={5} step={0.05} format={(v) => `${v.toFixed(2)}x`} onLive={(v, o) => transform({ scale: v }, o)} />
-        <Slider id="shape-rotation" layerId={id} label="Rotation" value={t.rotation} min={-180} max={180} step={1} unit="°" onLive={(v, o) => transform({ rotation: v }, o)} />
-        <Slider id="shape-opacity" layerId={id} label="Opacity" value={t.opacity} min={0} max={100} step={1} unit="%" onLive={(v, o) => transform({ opacity: v }, o)} />
-        <p className={HINT}>Drag it on the video to move it; the corners resize it and the top handle rotates it.</p>
-      </div>
+      {/* The ONE Basic card every object has (V2.9.24); a shape adds its width and height. */}
+      <BasicCard target={shapeBasicTarget(id, { kind: shape.kind })} idPrefix="shape"
+        hint="Drag it on the video to move it; the corners resize it and the top handle rotates it." />
 
       <Transform3DCard idPrefix="shape" layerId={id} api={SHAPE_API} value={normalizeTransform3d(shape.transform3d)}
         onChange={(fields, o) => shapeLayers.patchShapeLayer(id, 'transform3d', fields, o)} />

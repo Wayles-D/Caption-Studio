@@ -143,8 +143,10 @@ test('a sound\'s volume keyframed with ◆ and the Audio panel; the panel shows 
   await expect.poll(async () => (await sound()).keyframes?.length).toBe(1);
   const level = (await sound()).volume;
   await seek(page, 4);
-  const slider = page.locator('input[aria-label="Volume"]').first();
-  await setSlider(page, 'input[aria-label="Volume"]', 20);
+  // The sound's own Volume (the Video sound card above has one too).
+  const VOLUME = 'input[aria-label="Volume"]:not(#video-sound-part input)';
+  const slider = page.locator(VOLUME).first();
+  await setSlider(page, VOLUME, 20);
   await expect.poll(async () => (await sound()).keyframes?.length).toBe(2);
   const s = await sound();
   expect(s.volume).toBe(level);

@@ -18,6 +18,19 @@
  * find. Keeping both extremes gives the familiar symmetric envelope.
  */
 import { getDecodedAudio } from './audioEngine.js';
+import { useThemeStore } from '../../store/themeStore.js';
+
+// THE INK COMES FROM THE THEME: a trace is drawn in its canvas's CSS `color`
+// (style.css, per lane), so it reads on its clip in light and dark alike. A
+// canvas keeps what it last drew, and flipping the mode redraws every trace.
+const drawn = new Set();
+useThemeStore.subscribe((state, previous) => {
+  if (state.theme === previous.theme) return;
+  requestAnimationFrame(() => drawn.forEach((canvas) => {
+    if (!canvas.isConnected) { drawn.delete(canvas); return; }
+    drawWaveform(canvas, ...canvas.__waveform);
+  }));
+});
 
 /**
  * Buckets summarised per file. Chosen so that even a clip stretched across a
@@ -117,9 +130,14 @@ export function getWaveformPeaks(url) {
  *
  * @param {HTMLCanvasElement} canvas
  * @param {{min: Float32Array, max: Float32Array}} peaks
- * @param {object} options - `{ startFraction, endFraction, color }`
+ * @param {object} options - `{ startFraction, endFraction, color }`; with no
+ *   colour the trace takes the canvas's CSS `color` (the theme's).
  */
-export function drawWaveform(canvas, peaks, { startFraction = 0, endFraction = 1, color = '#ffffff' } = {}) {
+export function drawWaveform(canvas, peaks, options = {}) {
+  const { startFraction = 0, endFraction = 1 } = options;
+  canvas.__waveform = [peaks, options];
+  drawn.add(canvas);
+  const color = options.color || getComputedStyle(canvas).color;
   const rect = canvas.getBoundingClientRect();
   if (!rect.width || !rect.height) return false;
 

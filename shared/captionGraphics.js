@@ -1461,6 +1461,21 @@ function renderResolvedFrame(ctx, { canvasWidth, canvasHeight, activePhrase, cur
     return;
   }
 
+  // SEE-THROUGH AS ONE PICTURE (V2.9.24): below full opacity the caption is
+  // painted whole onto a canvas of its own and laid down once at that
+  // opacity — as an editor fades a clip. Faded piece by piece, its outline
+  // showed through its letters and the overlaps came out denser than asked.
+  if (totalAlpha < 0.999 && createOffscreenCanvas) {
+    const offscreen = createOffscreenCanvas(canvasWidth, canvasHeight);
+    paintSentenceComposite(offscreen.getContext('2d'), paintArgs);
+    ctx.save();
+    applyMotionTransform(ctx, anim, centerX, centerY, geometry.fontSizePx, kfScale);
+    ctx.globalAlpha = totalAlpha;
+    ctx.drawImage(offscreen, 0, 0);
+    ctx.restore();
+    return;
+  }
+
   // None/Individual shadow mode (byte-for-byte the same output as before the
   // Unified-shadow branch above existed): rotation and the phrase-level
   // entrance animation are applied directly around the live paint, no

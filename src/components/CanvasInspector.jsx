@@ -5,10 +5,12 @@
  * as the Image and Shape panels (LayerInspectorControls.jsx), so a slider
  * drag is one undo step here too.
  */
+import { BasicCard } from './BasicCard.jsx';
+import { videoBasicTarget } from '../js/components/basicTransform.js';
 import { useEffect, useState } from 'react';
 import { appState, subscribe, updateState } from '../js/state.js';
 import * as composition from '../js/components/composition.js';
-import { getCurrentVideoValue, setVideoValue, setVideoTransform3d, getCurrentVideoTransform3d } from '../js/components/videoTransform.js';
+import { setVideoTransform3d, getCurrentVideoTransform3d } from '../js/components/videoTransform.js';
 import { Transform3DCard } from './Transform3DCard.jsx';
 import { getPropertyTrack } from '../../shared/keyframes.js';
 import { ASPECT_RATIOS, ASPECT_RATIO_LABELS, ASPECT_RATIO_HINTS } from '../../shared/composition.js';
@@ -58,7 +60,6 @@ export function CanvasInspector() {
   const settings = composition.getCompositionSettings();
   const style = composition.getVideoStyle();
   const bg = settings.background.color;
-  const v = (p) => getCurrentVideoValue(p);
 
   return (
     <div className="flex flex-col gap-4" id="canvas-editor">
@@ -90,26 +91,19 @@ export function CanvasInspector() {
         />
       </div>
 
-      <div className={CARD}>
-        <div className="flex items-center justify-between">
-          <span className={SECTION_TITLE}>Video</span>
+      {/* The video's place, size, turn and opacity: the ONE Basic card every
+          object has (V2.9.24), with the video's own quick placements. */}
+      <BasicCard target={videoBasicTarget()} idPrefix="video" title="Video">
+        <div className="flex items-center justify-between gap-2">
+          <span className={GROUP_LABEL}>Position</span>
           <button type="button" id="video-reset" className={`${SECONDARY_BTN} px-3 h-7`} onClick={() => composition.resetVideo()}>Reset</button>
         </div>
-        <span className={GROUP_LABEL}>Position</span>
         <div className="flex gap-1.5">
           {POSITIONS.map((p) => (
             <button key={p} type="button" id={`video-pos-${p}`} className={`${SECONDARY_BTN} flex-1 px-0 h-8 capitalize`} onClick={() => composition.alignVideo(p)}>{p}</button>
           ))}
         </div>
-        <Slider id="video-x" label="X" value={v('positionX')} min={-100} max={100} step={0.5} unit="%" api={TRANSFORM_API}
-          onLive={(val, opts) => setVideoValue('positionX', val, opts)} />
-        <Slider id="video-y" label="Y" value={v('positionY')} min={-100} max={100} step={0.5} unit="%" api={TRANSFORM_API}
-          onLive={(val, opts) => setVideoValue('positionY', val, opts)} />
-        <Slider id="video-scale" label="Scale" value={v('scale')} min={0.1} max={3} step={0.01} api={TRANSFORM_API}
-          format={(s) => `${Math.round(s * 100)}%`} onLive={(val, opts) => setVideoValue('scale', val, opts)} />
-        <Slider id="video-rotation" label="Rotation" value={v('rotation')} min={-180} max={180} step={1} unit="°" api={TRANSFORM_API}
-          onLive={(val, opts) => setVideoValue('rotation', val, opts)} />
-      </div>
+      </BasicCard>
 
       <Transform3DCard
         idPrefix="video" api={TRANSFORM_API} value={getCurrentVideoTransform3d()}

@@ -7,7 +7,9 @@
  *   ← / →               one frame back / forward (Shift: one second)
  *   Home / End          the start / the end
  *   S                   split the selected clip at the playhead
- *   Ctrl/⌘+D            duplicate the selected image or shape
+ *   Ctrl/⌘+D            duplicate what is selected (objectClipboard.js)
+ *   Ctrl/⌘+C / V        copy what is selected / a copy at the playhead
+ *   Ctrl/⌘+Alt+C / V    copy edits / paste edits
  *   Esc                 deselect
  *   ?                   this list
  *
@@ -22,8 +24,7 @@
  * never do something its button doesn't.
  */
 import { appState, updateState, undo, redo } from '../state.js';
-import { duplicateImageLayer } from './imageLayers.js';
-import { duplicateShapeLayer } from './shapeLayers.js';
+import { duplicateSelection, copyEdits, openPasteEdits, canPasteEdits, copyObjects, pasteObjects, useEditClipboard } from './objectClipboard.js';
 import { splitSelectedAtPlayhead } from './splitClip.js';
 import { getTimelineTime, seekTimeline, getTimelineDuration } from '../timelineClock.js';
 import { canNudgeSelection, nudgeBy, nudgeEnd } from './canvasTransform.js';
@@ -37,13 +38,15 @@ export const SHORTCUTS = [
   ['Ctrl+Z', 'Undo'],
   ['Ctrl+Shift+Z  ·  Ctrl+Y', 'Redo'],
   ['Space', 'Play / pause'],
-  ['Left  ·  Right', 'Step one frame (nothing selected on the video)'],
-  ['Shift+Left  ·  Right', 'Step one second (nothing selected on the video)'],
+  ['Left  ·  Right', 'Step the playhead one frame — to put a keyframe on the next moment'],
+  ['Shift+Left  ·  Right', 'Step the playhead one second'],
   ['Alt+Left  ·  Right', 'Move the keyframe under the playhead a frame earlier / later (Shift: 10 frames)'],
-  ['Arrow keys', 'Move what is selected on the video 1 px (Shift: 10 px) — a whole object or one word'],
+  ['Up  ·  Down', 'Move what is selected on the video up or down 1 px (Shift: 10 px)'],
   ['Home  ·  End', 'Go to the start / end'],
   ['S', 'Split the selected clip at the playhead (nothing selected: the video)'],
-  ['Ctrl+D', 'Duplicate the selected image or shape'],
+  ['Ctrl+D', 'Duplicate what is selected — the copy goes right after it (a caption: as a free text)'],
+  ['Ctrl+C  ·  Ctrl+V', 'Copy what is selected; put a copy of it at the playhead'],
+  ['Ctrl+Alt+C  ·  Ctrl+Alt+V', 'Copy the edits made to what is selected; paste them onto something else'],
   ['Delete  ·  Backspace', 'Delete the selection (a part of the video: its picture goes, your voice plays on through the gap; again: bring it back)'],
   ['Shift+Delete', 'Delete the selected part of the video, voice and all — the rest moves up'],
   // Several at once (V2.9.8).
@@ -100,11 +103,8 @@ function togglePlay() {
   else v.pause();
 }
 
-function duplicateSelection() {
-  if (appState.selectedImageLayerId) return !!duplicateImageLayer(appState.selectedImageLayerId);
-  if (appState.selectedShapeLayerId) return !!duplicateShapeLayer(appState.selectedShapeLayerId);
-  return false;
-}
+// Ctrl+C / Ctrl+V stay the browser's while text is selected on the page.
+const pageTextSelected = () => !!window.getSelection?.()?.toString();
 
 function deselect() {
   const ids = ['selectedImageLayerId', 'selectedShapeLayerId', 'selectedTextElementId', 'selectedAudioClipId', 'selectedObjectEffectId', 'selectedCaptionEventId', 'selectedVideoSegmentId', 'selectedVideoSoundId'];
@@ -165,8 +165,13 @@ export function shortcutFor(e) {
     if (key === 'z' && !e.shiftKey) return 'undo';
     if ((key === 'z' && e.shiftKey) || (key === 'y' && !e.shiftKey)) return 'redo';
     if (key === 'd' && !e.shiftKey) return 'duplicate';
+    if (key === 'c' && !e.shiftKey) return 'copy';
+    if (key === 'v' && !e.shiftKey) return 'paste';
     return null;
   }
+  // Ctrl+Alt+C / V: copy what was done to it, put it on something else (V2.9.25).
+  if (mod && e.altKey && !e.shiftKey && (e.code === 'KeyC' || key === 'c')) return 'copy-edits';
+  if (mod && e.altKey && !e.shiftKey && (e.code === 'KeyV' || key === 'v')) return 'paste-edits';
   // Alt + left/right: the keyframe under the playhead, a frame at a time (V2.9.19).
   if (e.altKey && !mod && key === 'ArrowLeft') return 'keyframe-earlier';
   if (e.altKey && !mod && key === 'ArrowRight') return 'keyframe-later';
@@ -184,10 +189,11 @@ export function shortcutFor(e) {
 
 let started = false;
 
-// The arrows MOVE what is selected on the video (V2.9.11), as in a design
-// tool; with nothing to move, ← → still step through the video. A key held
+// Up and Down move what is selected on the video (V2.9.11). Left and Right
+// are the PLAYHEAD's, always (V2.9.24): a frame at a time (Shift: a second)
+// to the next moment for a keyframe, whatever is selected. A key held
 // down — however long — is one Undo.
-const NUDGE_KEYS = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] };
+const NUDGE_KEYS = { ArrowUp: [0, -1], ArrowDown: [0, 1] };
 const heldArrows = new Set();
 function nudgeKey(e) {
   const dir = NUDGE_KEYS[e.key];
@@ -250,6 +256,11 @@ export function initKeyboardShortcuts() {
       case 'end': e.preventDefault(); seekTo(video()?.duration ?? 0); break;
       // Ctrl+D is also the browser's "bookmark this page": taken only when there is something to duplicate.
       case 'duplicate': if (duplicateSelection()) e.preventDefault(); break;
+      // Copy and paste stay the browser's for selected page text, and when there is nothing of ours to copy or paste.
+      case 'copy': if (!pageTextSelected() && copyObjects()) e.preventDefault(); break;
+      case 'paste': if (useEditClipboard.getState().object && pasteObjects()) e.preventDefault(); break;
+      case 'copy-edits': if (copyEdits()) e.preventDefault(); break;
+      case 'paste-edits': if (canPasteEdits()) { e.preventDefault(); openPasteEdits(); } break;
       // Esc stays everyone's too (menus and dialogs close on it): this only adds deselecting.
       case 'escape': deselect(); break;
       // Only taken when there is something to cut, so 's' stays free otherwise.

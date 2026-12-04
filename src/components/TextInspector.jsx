@@ -18,7 +18,6 @@
  * syncTextElementsCanvas and backend/utils/graphicsFrameGenerator.js's
  * composite pass), so the two cannot disagree.
  */
-import { clampStretch, TEXT_STRETCH_MIN, TEXT_STRETCH_MAX } from '../../shared/captionGraphics.js';
 import { createContext, useContext, useEffect, useRef, useState } from 'react';
 import { appState, subscribe } from '../js/state.js';
 import * as textElements from '../js/components/textElements.js';
@@ -33,6 +32,8 @@ import { HoverSelect } from './HoverSelect.jsx';
 import { previewTextElement } from '../js/hoverPreview.js';
 import { LayerOrderControls } from './LayerControls.jsx';
 import { Transform3DCard } from './Transform3DCard.jsx';
+import { BasicCard } from './BasicCard.jsx';
+import { textBasicTarget } from '../js/components/basicTransform.js';
 import { CurveCard } from './CurveCard.jsx';
 import { SceneBackground, SceneTransition } from './SceneCard.jsx';
 import { current3d } from '../js/components/transform3dEdit.js';
@@ -150,28 +151,6 @@ function StyleSlider({ id, label, value, min, max, step = 1, unit = '', onChange
         <span className={VALUE_BADGE}>{isSet ? `${value}${unit}` : defaultValue != null ? `${defaultValue}${unit}` : 'auto'}</span>
       </div>
     </div>
-  );
-}
-
-/**
- * STRETCH (V2.9.10): the text wider or narrower without growing taller — the
- * same value the side handles on the video set. Stored as a factor (1 = as
- * typed), shown as a percentage.
- */
-function StretchSlider({ id, element }) {
-  // The stretch drawn at the playhead — an animated one included (V2.9.12).
-  const animated = (element.keyframes || []).some((k) => k?.values && 'stretch' in k.values);
-  const now = textElements.getCurrentTextElementValue('stretch', element.id);
-  const value = animated || element.style?.textStretch != null ? Math.round(clampStretch(now) * 100) : null;
-  // Through the keyframe routing: an animated text takes it as a keyframe at the playhead.
-  const set = (factor) => textElements.setTextElementValues({ stretch: factor }, { id: element.id });
-  return (
-    <StyleSlider
-      id={id} label="Stretch" value={value} defaultValue={100}
-      min={Math.round(TEXT_STRETCH_MIN * 100)} max={Math.round(TEXT_STRETCH_MAX * 100)} step={1} unit="%"
-      onChange={(v) => set(v / 100)}
-      onClear={() => set(1)}
-    />
   );
 }
 
@@ -371,7 +350,6 @@ function InterludeLayout({ element, apply }) {
           ))}
         </div>
       </div>
-      <StretchSlider id="interlude-stretch" element={element} />
       <StyleSlider
         id="interlude-letter-spacing" label="Letter spacing" value={style.letterSpacing}
         min={-2} max={20} step={0.5} unit="px"
@@ -517,7 +495,6 @@ function TextElementStyle({ element }) {
           onChange={(v) => apply({ wordSpacing: v })}
           onClear={() => apply({ wordSpacing: null })}
         />
-        <StretchSlider id="textel-stretch" element={element} />
 
         {/* Italic/underline are plain on/off: neither has a caption-level
             value to inherit, so "off" and "inherit" are the same state. */}
@@ -668,41 +645,18 @@ function TextElementStyle({ element }) {
         )}
       </div>
 
-      {/* --- Placement --- */}
-      <div className={CARD}>
-        <span className={SECTION_TITLE}>Placement</span>
-        <p className={HINT}>
-          You can also just drag it on the video — that writes the same two numbers.
-        </p>
+      {/* --- Basic (V2.9.24): where the text sits, its size, turn and opacity —
+          the same card every object has. Dragging it on the video writes the
+          same numbers. --- */}
+      <BasicCard target={textBasicTarget(element.id)} idPrefix="textel"
+        hint="Drag it on the video to move it. Opacity fades the whole text — its letters, outline, box and shadow together.">
         <StyleSelect
           id="textel-position" label="Anchor" value={style.position}
           options={POSITION_OPTIONS}
           onChange={(v) => apply({ position: v })}
-        onPreview={(v) => preview({ position: v })}
+          onPreview={(v) => preview({ position: v })}
         />
-        {style.position === 'manual' && (
-          <>
-            <StyleSlider
-              id="textel-pos-x" label="Horizontal" value={style.customPosX}
-              min={0} max={100} step={0.5} unit="%"
-              onChange={(v) => apply({ customPosX: v })}
-              onClear={() => apply({ customPosX: null })}
-            />
-            <StyleSlider
-              id="textel-pos-y" label="Vertical" value={style.customPosY}
-              min={0} max={100} step={0.5} unit="%"
-              onChange={(v) => apply({ customPosY: v })}
-              onClear={() => apply({ customPosY: null })}
-            />
-          </>
-        )}
-        <StyleSlider
-          id="textel-rotation" label="Rotation" value={style.rotation}
-          min={-180} max={180} unit="°"
-          onChange={(v) => apply({ rotation: v })}
-          onClear={() => apply({ rotation: null })}
-        />
-      </div>
+      </BasicCard>
 
       {/* --- Animation --- */}
       <div className={CARD}>

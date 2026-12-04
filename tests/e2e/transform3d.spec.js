@@ -206,7 +206,7 @@ test('undo, redo, duplicate and reopening the project keep the 3D settings', asy
   expect(await get()).toMatchObject({ enabled: true, rotateX: 24, rotateY: -18 });
 
   // Duplicated: the copy stands at the same angle.
-  const copyId = await page.evaluate((i) => window.__shapeLayers.duplicateShapeLayer?.(i)?.id || null, id);
+  const copyId = await page.evaluate((i) => window.__objectClipboard.duplicateObject('shape', i)?.id || null, id);
   if (copyId) expect(await page.evaluate((i) => window.__shapeLayers.getShapeLayer(i).transform3d, copyId)).toMatchObject({ rotateX: 24, rotateY: -18 });
 
   // Reopened: the project autosaves; a reload brings it back tilted.

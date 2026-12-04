@@ -80,6 +80,11 @@ export const STYLE_DEFAULTS = {
   // motion, and how far it curves. null = straight.
   textCurve: null,
   textCurveAmount: null,
+  // Every caption's whole-object opacity (0–100) and size (×) — the BASIC
+  // card's "All captions" (shared/captionTransform.js multiplies a caption's
+  // own value by these). Not the text colour's own alpha (textOpacity).
+  captionOpacity: 100,
+  captionScale: 1,
   // Emphasis layout (V2.6.8, shared/emphasisLayout.js): 'flow' (words in
   // lines) or 'emphasis' (each keyword on its own bigger line); its size, and
   // whether a keyword grows onto its line as it is said.

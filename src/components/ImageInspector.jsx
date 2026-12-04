@@ -8,9 +8,12 @@
  * src/js/components/imageLayers.js; a slider previews live while it is
  * dragged and commits ONE undo step when it is let go.
  */
+import { BasicCard } from './BasicCard.jsx';
+import { imageBasicTarget } from '../js/components/basicTransform.js';
 import { useEffect, useState } from 'react';
 import { appState, subscribe } from '../js/state.js';
 import * as imageLayers from '../js/components/imageLayers.js';
+import { duplicateObject } from '../js/components/objectClipboard.js';
 import { ObjectMotionGallery } from './ObjectMotionGallery.jsx';
 import { LayerOrderControls } from './LayerControls.jsx';
 import { Transform3DCard } from './Transform3DCard.jsx';
@@ -66,14 +69,11 @@ function ImageEditorAtPlayhead({ layer }) {
 function ImageEditor({ layer }) {
   const [openField, setOpenField] = useState(null);
   const id = layer.id;
-  const t = layer.transform;
   const { crop, appearance } = layer;
-  const transform = (fields, opts) => imageLayers.patchImageLayer(id, 'transform', fields, opts);
   const setCrop = (fields, opts) => imageLayers.patchImageLayer(id, 'crop', fields, opts);
   const setAppearance = (fields, opts) => imageLayers.patchImageLayer(id, 'appearance', fields, opts);
   const setBorder = (fields, opts) => imageLayers.patchImageLayer(id, 'border', fields, opts);
   const setShadow = (fields, opts) => imageLayers.patchImageLayer(id, 'shadow', fields, opts);
-  const pct = (v) => `${Math.round(v)}%`;
 
   return (
     <>
@@ -88,7 +88,7 @@ function ImageEditor({ layer }) {
           <TimeField id="img-duration" label="Duration" value={layer.end - layer.start} onCommit={(v) => imageLayers.trimImageLayer(id, 'end', layer.start + v)} />
         </div>
         <div className="flex gap-2">
-          <button type="button" id="img-duplicate" className={`${SECONDARY_BTN} flex-1`} onClick={() => imageLayers.duplicateImageLayer(id)}>Duplicate</button>
+          <button type="button" id="img-duplicate" className={`${SECONDARY_BTN} flex-1`} onClick={() => duplicateObject('image', id)}>Duplicate</button>
           <button type="button" id="img-delete" className={`${SECONDARY_BTN} flex-1`} onClick={() => imageLayers.removeImageLayer(id)}>Delete</button>
         </div>
       </div>
@@ -98,17 +98,9 @@ function ImageEditor({ layer }) {
       {/* Its place in the ONE layer stack — above or below captions, text,
           other pictures and shapes alike (shared/visualLayers.js). */}
       <LayerOrderControls id={id} idPrefix="img" />
-      <p className={HINT}>Drag it on the video to move it; use the corners to resize and the top handle to rotate.</p>
-
-      <div className={CARD}>
-        <span className={SECTION_TITLE}>Transform</span>
-        <Slider id="img-x" layerId={id} label="Position X" value={t.x} min={0} max={100} step={0.5} format={pct} onLive={(v, o) => transform({ x: v }, o)} />
-        <Slider id="img-y" layerId={id} label="Position Y" value={t.y} min={0} max={100} step={0.5} format={pct} onLive={(v, o) => transform({ y: v }, o)} />
-        <Slider id="img-width" layerId={id} label="Size" value={t.width} min={5} max={150} step={1} format={pct} onLive={(v, o) => transform({ width: v }, o)} />
-        <Slider id="img-scale" layerId={id} label="Scale" value={t.scale} min={0.1} max={5} step={0.05} format={(v) => `${v.toFixed(2)}x`} onLive={(v, o) => transform({ scale: v }, o)} />
-        <Slider id="img-rotation" layerId={id} label="Rotation" value={t.rotation} min={-180} max={180} step={1} unit="°" onLive={(v, o) => transform({ rotation: v }, o)} />
-        <Slider id="img-opacity" layerId={id} label="Opacity" value={t.opacity} min={0} max={100} step={1} unit="%" onLive={(v, o) => transform({ opacity: v }, o)} />
-      </div>
+      {/* The ONE Basic card every object has (V2.9.24). */}
+      <BasicCard target={imageBasicTarget(id)} idPrefix="img"
+        hint="Drag it on the video to move it; use the corners to resize and the top handle to rotate." />
 
       <Transform3DCard idPrefix="img" layerId={id} api={IMAGE_API} value={normalizeTransform3d(layer.transform3d)}
         onChange={(fields, o) => imageLayers.patchImageLayer(id, 'transform3d', fields, o)} />

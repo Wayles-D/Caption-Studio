@@ -40,8 +40,8 @@ test('a side handle stretches a text wider without making it taller; one Undo; t
 
   // The Text panel's Stretch slider shows the same value.
   await showTool(page, 'Overlay');
-  const pct = Math.round((await stretch()) * 100);
-  await expect(page.locator('#textel-stretch, #interlude-stretch').first()).toHaveValue(String(pct));
+  // (The Basic card's Stretch slider holds the stretch itself; it reads it as a percentage.)
+  await expect(page.locator('#textel-stretch')).toHaveValue(String(Math.round((await stretch()) * 100) / 100));
 
   // One Undo puts it back.
   await page.keyboard.press('Escape');

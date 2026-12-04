@@ -82,6 +82,8 @@ import { initHoverPreview } from './js/hoverPreview.js';
 import { videoUploadProblem } from '../shared/uploadLimits.js';
 import { followProxy, swapVideoSourceKeepingPlace, cancelProxyWait } from './js/proxyPlayback.js';
 import { TimelinePanel, readStoredTimelineHeight } from './components/TimelinePanel.jsx';
+import { PasteEditsSheet } from './components/PasteEditsSheet.jsx';
+import * as objectClipboardApi from './js/components/objectClipboard.js';
 import { useClickOutside } from './hooks/useClickOutside.js';
 import { useMediaQuery } from './hooks/useMediaQuery.js';
 import { seekTimeline, timelineSpanAt } from './js/timelineClock.js';
@@ -728,6 +730,7 @@ export function App() {
       window.__textElements = textElementsApi;
       window.__imageLayers = imageLayersApi;
       window.__shapeLayers = shapeLayersApi;
+      window.__objectClipboard = objectClipboardApi;
       window.__layerStack = layerStackApi;
       // The video's own placement (videoTransform.js) rides along: it is the
       // composition object the panel and the on-video gestures move.
@@ -1584,6 +1587,7 @@ export function App() {
         onExport={(size) => { setExportDialogOpen(false); handleDownloadVideo(size); }}
       />
 
+      <PasteEditsSheet />
       <div
         id="app-toast"
         role="status"

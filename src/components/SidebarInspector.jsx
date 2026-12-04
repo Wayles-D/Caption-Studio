@@ -55,6 +55,7 @@ import { ToggleSwitch } from './ToggleSwitch.jsx';
 import { HoverSelect } from './HoverSelect.jsx';
 import { CaptionProfiles } from './CaptionProfiles.jsx';
 import { Caption3DCard } from './Caption3DCard.jsx';
+import { CaptionBasicCard } from './CaptionBasicCard.jsx';
 import { CaptionCurveCard } from './CaptionCurveCard.jsx';
 import { previewState, committedValue } from '../js/hoverPreview.js';
 import { setBuildUpLines } from '../js/components/captionEvents.js';
@@ -896,6 +897,7 @@ export function SidebarInspector({ sectionFilter } = {}) {
         </AccordionSection>}
 
         {/* 3D for captions (V2.9.18): every caption, or the selected one. */}
+        {show('position-spacing') && <CaptionBasicCard />}
         {show('position-spacing') && <Caption3DCard />}
         {/* Curved captions (V2.9.19): an arc, a circle or a wave — moving along it if chosen. */}
         {show('position-spacing') && <CaptionCurveCard />}

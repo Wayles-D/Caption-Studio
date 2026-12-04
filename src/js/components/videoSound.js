@@ -12,7 +12,7 @@
  */
 import { appState, updateState, subscribe } from '../state.js';
 import { getTimelineDuration, getTimelineTime } from '../timelineClock.js';
-import { normalizeVideoSound, isDefaultVideoSound, splitVideoSoundAt, normalizeVideoSoundClip } from '../../../shared/videoSound.js';
+import { normalizeVideoSound, isDefaultVideoSound, splitVideoSoundAt, normalizeVideoSoundClip, videoSoundClipAt } from '../../../shared/videoSound.js';
 import { routeVolumeEdit, keyframeVolumeNow } from '../../../shared/audioKeyframes.js';
 
 let memo = { raw: undefined, length: -1, clips: null, plain: true };
@@ -30,6 +30,8 @@ export function getVideoSound() {
 
 export const getVideoSoundClips = () => getVideoSound().clips;
 export const getVideoSoundClip = (id) => getVideoSoundClips().find((c) => c.id === id) || null;
+/** The part under timeline time `t`. */
+export const getVideoSoundClipAt = (t) => videoSoundClipAt(getVideoSoundClips(), t);
 
 /** Stores the parts — or nothing again, when they are one plain part over the whole timeline. */
 function write(clips, options) {
