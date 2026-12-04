@@ -18,6 +18,45 @@ import { OBJECT_EFFECT_TYPES, OBJECT_EFFECT_LABELS } from '../../shared/objects/
 import { IMAGE_ACCEPT } from '../../shared/imageFormats.js';
 import { BACKGROUND_MODES, BACKGROUND_MODE_LABELS, SUBJECT_LOOKS, SUBJECT_LOOK_LABELS, MAX_EXPAND, MAX_FEATHER } from '../../shared/objects/subject.js';
 import { CutoutLooks } from './CutoutLooks.jsx';
+import * as tamSeg from '../js/components/tamSegmentation.js';
+import { useFollowStore } from '../store/followStore.js';
+
+/**
+ * FINE EDGE (cut-out looks): follows the person again with the matting
+ * engine over this effect's own time (tamSegmentation.js refineEffectEdge),
+ * so hair and fingers keep their edge — what a silhouette needs. Progress and
+ * problems come from the same store the layer panel's "behind a subject" uses.
+ */
+function FineEdgeControl({ effect }) {
+  const job = useFollowStore((st) => (st.job?.layerId === effect.id ? st.job : null));
+  const problem = useFollowStore((st) => (st.problem?.layerId === effect.id ? st.problem.message : null));
+  const track = effects.getEffectTrack(effect);
+  const record = track ? segmentation.getSegmentationFor(effect.trackKey, track) : null;
+  const fine = !!record?.config?.matte;
+  if (job) {
+    const counts = job.total ? `${job.done} of ${job.total}` : 'starting';
+    const left = job.secondsLeft != null ? ` — about ${job.secondsLeft}s left` : '';
+    return (
+      <div className="flex flex-col gap-1.5" id="object-fine-edge-busy">
+        <p className={HINT} role="status" id="object-fine-edge-progress">Sharpening the edge… {counts}{left}</p>
+        <button type="button" className={BTN} id="object-fine-edge-cancel" onClick={() => tamSeg.cancelTamSegmentation()}>Cancel</button>
+      </div>
+    );
+  }
+  return (
+    <div className="flex flex-col gap-1.5" id="object-fine-edge">
+      <button type="button" className={BTN} id="object-fine-edge-start" onClick={() => tamSeg.refineEffectEdge(effect.id)}>
+        {fine ? 'Sharpen the edge again' : 'Sharpen the edge'}
+      </button>
+      <p className={HINT}>
+        {fine
+          ? 'This uses the fine edge: hair and fingers are kept.'
+          : 'Follows you again over this effect’s time with a finer model, so hair and fingers keep their edge. Slower, and best for a silhouette.'}
+      </p>
+      {problem && <p className="text-[12px] text-[var(--text-primary)] m-0" role="alert">{problem}</p>}
+    </div>
+  );
+}
 import * as imageLayers from '../js/components/imageLayers.js';
 import { SELECT, Slider as SharedSlider, Toggle, ColorRow, TimeField } from './LayerInspectorControls.jsx';
 import { getSourceTime, seekSource } from '../js/timelineClock.js';
@@ -105,6 +144,7 @@ function BackgroundEditor({ effect, colour, openField, setOpenField }) {
           <ColorRow id="object-subject-color" label="Silhouette" value={a.subjectColor} openField={openField} setOpenField={setOpenField} apply={(hex, o) => look({ subjectColor: hex }, o)} />
         )}
       </div>
+      <FineEdgeControl effect={effect} />
       <Slider id="object-effect-opacity" layerId={id} label="Opacity" value={a.opacity} min={0} max={1} step={0.01} format={pct} onLive={(v, o) => look({ opacity: v }, o)} />
       <Slider id="object-effect-expand" layerId={id} label="Grow edge" value={a.expand} min={0} max={MAX_EXPAND} step={1} unit="px" onLive={(v, o) => look({ expand: v }, o)} />
       <Slider id="object-effect-feather" layerId={id} label="Soften edge" value={a.feather} min={0} max={MAX_FEATHER} step={1} unit="px" onLive={(v, o) => look({ feather: v }, o)} />

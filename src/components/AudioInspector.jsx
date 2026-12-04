@@ -36,6 +36,48 @@ import { seekSource } from '../js/timelineClock.js';
 import { usePlayheadTime } from '../lib/usePlayheadTime.js';
 import { hasVolumeKeyframes, volumeAt } from '../../shared/audioKeyframes.js';
 import { Icon } from './Icon.jsx';
+import * as videoSound from '../js/components/videoSound.js';
+import { VIDEO_SOUND_MAX_FADE } from '../../shared/videoSound.js';
+import { GestureSlider } from './LayerInspectorControls.jsx';
+
+const clock = (t) => `${Math.floor(t / 60)}:${String(Math.floor(t % 60)).padStart(2, '0')}`;
+
+/**
+ * THE SELECTED PART of the video's sound (V2.9.25, its lane under the video
+ * strip): its own level (keyframed with ◆ like any audio clip), fades, and
+ * whether it is heard at all. Silencing never moves the voice.
+ */
+function VideoSoundPart({ partId }) {
+  // Re-read on every change of the parts (the store re-renders this card).
+  useAudioStore((st) => st.videoSoundClips);
+  const part = videoSound.getVideoSoundClip(partId);
+  if (!part) return null;
+  const write = (fields, opts) => videoSound.updateVideoSoundClip(part.id, fields, opts);
+  return (
+    <div className="flex flex-col gap-2 border-t border-[var(--border-color)] pt-3" id="video-sound-part">
+      <div className="flex items-center justify-between gap-2">
+        <span className="text-[12px] font-semibold text-[var(--text-primary)]">This part · {clock(part.start)}–{clock(part.end)}</span>
+        <button
+          type="button" id="video-sound-part-mute" aria-pressed={part.muted}
+          className={`${SECONDARY_BTN} px-3`}
+          onClick={() => videoSound.toggleVideoSoundMuted(part.id)}
+        >{part.muted ? 'Bring sound back' : 'Silence this part'}</button>
+      </div>
+      {!part.muted && (
+        <>
+          <div className="flex items-center gap-2" id="video-sound-part-volume">
+            <VolumeSlider clip={part} start={part.start} get={videoSound.getVideoSoundClip} update={videoSound.updateVideoSoundClip} />
+          </div>
+          <GestureSlider id="video-sound-fade-in" label="Fade in" value={part.fadeIn} min={0} max={VIDEO_SOUND_MAX_FADE} step={0.1}
+            format={(v) => `${v.toFixed(1)}s`} write={(fadeIn, o) => write({ fadeIn }, o)} />
+          <GestureSlider id="video-sound-fade-out" label="Fade out" value={part.fadeOut} min={0} max={VIDEO_SOUND_MAX_FADE} step={0.1}
+            format={(v) => `${v.toFixed(1)}s`} write={(fadeOut, o) => write({ fadeOut }, o)} />
+        </>
+      )}
+      <p className={HINT}>S splits this part at the playhead. The timeline's Keyframe button keyframes its level. Shift+Delete cuts this stretch out, picture and voice.</p>
+    </div>
+  );
+}
 
 /**
  * The library as <option>s, grouped by section and family. A flat list stopped
@@ -136,10 +178,10 @@ function useScrollIntoViewWhen(on) {
  * began is put back before the result is recorded (the live writes keep no
  * history, so recording the last of them made Undo do nothing).
  */
-function VolumeSlider({ clip, get, update }) {
+function VolumeSlider({ clip, get, update, start = clip.startTime }) {
   const keyed = hasVolumeKeyframes(clip);
   const time = usePlayheadTime(keyed);
-  const shown = keyed ? volumeAt(clip, time - clip.startTime) : clip.volume;
+  const shown = keyed ? volumeAt(clip, time - start) : clip.volume;
   const startRef = useRef(null);
   const commit = () => {
     const start = startRef.current;
@@ -360,6 +402,7 @@ export function AudioInspector({ onNotify }) {
   const selectedId = useAudioStore((s) => s.selectedAudioClipId);
   const videoVolume = useAudioStore((s) => s.videoVolume);
   const videoMuted = useAudioStore((s) => s.videoMuted);
+  const selectedVideoSoundId = useAudioStore((s) => s.selectedVideoSoundId);
   const words = useEditorStore((s) => s.words);
 
   const [isAnalyzing, setIsAnalyzing] = useState(false);
@@ -431,7 +474,7 @@ export function AudioInspector({ onNotify }) {
           "volume" means one thing everywhere in the editor. */}
       <div className={CARD}>
         <div className="flex items-center justify-between">
-          <span className={SECTION_TITLE}>Video Volume</span>
+          <span className={SECTION_TITLE}>Video sound</span>
           <ToggleSwitch
             id="video-audio-muted"
             defaultChecked={!videoMuted}
@@ -439,7 +482,7 @@ export function AudioInspector({ onNotify }) {
             onChange={(e) => audio.setVideoMuted(!e.target.checked)}
           />
         </div>
-        <p className={HINT}>The original audio from your video. Applies to both the preview and the exported file.</p>
+        <p className={HINT}>Your video's own sound, on its own lane under the video. This level is for all of it; pick a part on the lane to change just that part.</p>
         <div className="flex items-center gap-2">
           <input
             type="range" min="0" max="200" step="1" className={SLIDER}
@@ -452,6 +495,7 @@ export function AudioInspector({ onNotify }) {
             {videoMuted ? 'Muted' : `${Math.round(videoVolume * 100)}%`}
           </span>
         </div>
+        {selectedVideoSoundId && <VideoSoundPart partId={selectedVideoSoundId} />}
       </div>
 
       {/* --- Automatic sound effects --- */}

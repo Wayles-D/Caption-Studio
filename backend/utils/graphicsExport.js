@@ -59,7 +59,7 @@ function hasVisualObjects(params) {
     || normalizeListList(params.lists).some((l) => l.enabled !== false && l.t)
     || normalizeObjectEffectList(params.objectEffects).some((e) => e.enabled !== false)
     // An effect at the video's own cuts (shared/cutEffects.js) is drawn here too.
-    || (!!normalizeCutEffects(params.cutEffects) && !!params.videoEdits);
+    || (!!normalizeCutEffects(params.cutEffects) && !!(params.pictureEdits || params.videoEdits));
 }
 import { groupWordsToPhrases, sanitizePhraseTimings } from './phraseGrouper.js';
 import { normalizeCaptionEventList, resolveCaptionPhrases } from '../../shared/captionEvent.js';
@@ -116,6 +116,17 @@ export function getLastGraphicsFailure() {
 export function exportVideoSegments(params, sourceDuration, frameRate) {
   const edits = snapEditsToFrames(normalizeVideoEdits(params?.videoEdits, sourceDuration), frameRateValue(frameRate), sourceDuration);
   return edits && !isIdentityEdits(edits, sourceDuration) ? resolveSegments(edits, sourceDuration) : null;
+}
+
+/**
+ * THE PICTURE'S pieces (V2.9.24): its own list when it was cut on its own
+ * (params.pictureEdits), else the same as the sound's. What the frames are
+ * cut from; the sound is cut from exportVideoSegments.
+ */
+export function exportPictureSegments(params, sourceDuration, frameRate) {
+  return params?.pictureEdits
+    ? exportVideoSegments({ videoEdits: params.pictureEdits }, sourceDuration, frameRate)
+    : exportVideoSegments(params, sourceDuration, frameRate);
 }
 
 // The edit option (V2.5.0): the fallback burned onto the EDITED video (editedFallback.js),
@@ -291,6 +302,8 @@ export async function prepareGraphicsRender(videoPath, words, styles, framesDir,
     // and the compositor plays the original's pieces end to end
     // (backend/utils/editedSource.js). No edits: exactly as before.
     const videoSegments = exportVideoSegments(params, sourceDuration, frameRate);
+    // The PICTURE's pieces (V2.9.24) — the same length on the timeline.
+    const pictureSegments = exportPictureSegments(params, sourceDuration, frameRate);
     const duration = videoSegments ? videoSegments[videoSegments.length - 1].timelineEnd : sourceDuration;
     // THE COMPOSITION (shared/composition.js): everything below renders at the
     // CANVAS's size, which is the source's own unless the project reshaped it.
@@ -326,6 +339,9 @@ export async function prepareGraphicsRender(videoPath, words, styles, framesDir,
         // The transcript's captions live in SOURCE time: drawn over the
         // original's length, then laid onto the edited timeline.
         edit: videoSegments ? { segments: videoSegments, sourceDuration } : null,
+        // ...and what is IN the frame (masks, tracked objects, cut effects,
+        // blurred-speaker scenes) follows the picture's own list.
+        pictureEdit: pictureSegments ? { segments: pictureSegments, sourceDuration } : null,
         // What a blurred-speaker scene draws (shared/scene.js).
         sourcePath: source
       });
@@ -345,7 +361,7 @@ export async function prepareGraphicsRender(videoPath, words, styles, framesDir,
       // ...and a zoom punch at a cut of the video (shared/cutEffects.js).
       videoTransform: withCutZooms(
         withScenePushes(params.videoTransform, normalizeTextElementList(params.textElements)),
-        videoSegments ? cutsWithEffects(videoSegments, params.cutEffects) : []
+        pictureSegments ? cutsWithEffects(pictureSegments, params.cutEffects) : []
       ),
       // The picture's own height: what the focus flash's blur is a share of.
       sourceHeight,
@@ -379,8 +395,10 @@ export async function prepareGraphicsRender(videoPath, words, styles, framesDir,
       // data the live preview schedules its playback from.
       audio: params.audio,
       hasSourceAudio: hasAudio,
-      // The kept pieces, on the timeline (null: the video is uncut).
+      // The kept pieces, on the timeline (null: the video is uncut) — the
+      // sound's, and the picture's (V2.9.24; the frames are cut from these).
       videoSegments,
+      pictureSegments,
       // The keyword focus flash (shared/motion/focusFlash.js): worked out in
       // source time, like the words, then laid onto the edited timeline.
       focusFlash: focusFlashSpans(phrases, params).flatMap((s) => (videoSegments

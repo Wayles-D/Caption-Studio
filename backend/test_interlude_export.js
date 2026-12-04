@@ -524,6 +524,76 @@ console.log('\n[Test 13] Scenes part 2: effects at the video\'s own cuts (flash,
   assert.ok(zoomBack > 0.9, `and settles back to its own size (${(zoomBack * 100).toFixed(0)}% match)`);
 }
 console.log('✓ Flash, blur and zoom punch at a cut are in the exported file');
+console.log('\n[Test 14] V2.9.24: the picture cut on its own — a gap shows black while the voice plays on; a moved piece shows its footage over the same voice');
+{
+  // The sound's list: uncut. The picture's: 0-1.5, a GAP over 1.5-2.5, then
+  // 2.5-4 — and, in a second render, its pieces reordered (b-roll from the
+  // same footage).
+  const gapEdits = { segments: [{ id: 'a', sourceIn: 0, sourceOut: 1.5 }, { id: 'b', sourceIn: 1.5, sourceOut: 2.5, blank: true }, { id: 'c', sourceIn: 2.5, sourceOut: 4 }] };
+  const gapOut = path.join(work, 'picture-gap.mp4');
+  assert.strictEqual(await tryRenderCaptionsWithGraphics(src, [{ word: 'HI', start: 0, end: 0.4 }], baseParams({ pictureEdits: gapEdits, textElements: [] }), gapOut, path.join(work, 'frames-picture-gap')), true, 'the picture-cut export renders through the graphics pipeline');
+  const inGap = await readFrame(gapOut, 2.0);
+  const dark = inGap.count((c) => c[0] < 24 && c[1] < 24 && c[2] < 24) / (WIDTH * HEIGHT);
+  assert.ok(dark > 0.97, `the picture's gap is black (${(dark * 100).toFixed(1)}%)`);
+  const before = await readFrame(gapOut, 1.0);
+  const srcBefore = await readFrame(src, 1.0);
+  let same = 0;
+  for (let y = 0; y < HEIGHT; y += 8) for (let x = 0; x < WIDTH; x += 8) if (near(before.px(x, y), srcBefore.px(x, y), 40)) same++;
+  assert.ok(same / ((HEIGHT / 8) * (WIDTH / 8)) > 0.85, 'before the gap the picture is the video');
+  // The VOICE plays on through the gap: the sound there is the source's own.
+  const a = await decodeAudio(gapOut);
+  const b = await decodeAudio(src);
+  const level = (arr, from, to) => { let m = 0; for (let i = Math.floor(from * 48000); i < Math.floor(to * 48000); i++) m = Math.max(m, Math.abs(arr[i] || 0)); return m; };
+  assert.ok(level(a, 1.7, 2.3) > level(b, 1.7, 2.3) * 0.7, `the sound plays on through the picture's gap (${level(a, 1.7, 2.3).toFixed(3)} vs ${level(b, 1.7, 2.3).toFixed(3)})`);
+  // The video is as long as the voice's list.
+  assert.ok(Math.abs(a.length / 48000 - DURATION) < 0.15, `the file runs the whole length (${(a.length / 48000).toFixed(2)}s)`);
+
+  // MOVED: the picture's last piece first, on a source that is one colour a
+  // second (red, green, blue, yellow) with a tone under it. At 0.5s the frame
+  // is the source's 3.0s (yellow) while the voice is still its own 0.5s.
+  const colours = path.join(work, 'colours.mp4');
+  await run(['-y',
+    ...['red', 'lime', 'blue', 'yellow'].flatMap((c) => ['-f', 'lavfi', '-i', `color=c=${c}:s=${WIDTH}x${HEIGHT}:d=1:r=${FPS}`]),
+    '-f', 'lavfi', '-i', 'sine=frequency=440:sample_rate=48000:duration=4',
+    '-filter_complex', '[0:v][1:v][2:v][3:v]concat=n=4:v=1[v]', '-map', '[v]', '-map', '4:a',
+    '-c:v', 'libx264', '-pix_fmt', 'yuv420p', '-c:a', 'aac', '-shortest', colours]);
+  const moved = { segments: [{ id: 'c', sourceIn: 2.5, sourceOut: 4 }, { id: 'a', sourceIn: 0, sourceOut: 2.5 }] };
+  const movedOut = path.join(work, 'picture-moved.mp4');
+  assert.strictEqual(await tryRenderCaptionsWithGraphics(colours, [{ word: 'HI', start: 0, end: 0.4 }], baseParams({ pictureEdits: moved, textElements: [] }), movedOut, path.join(work, 'frames-picture-moved')), true, 'the moved-picture export renders');
+  const isYellow = (c) => c[0] > 200 && c[1] > 200 && c[2] < 80;
+  assert.ok(cornersAre(await readFrame(movedOut, 0.5), isYellow), 'at 0.5s the moved piece (the source at 3s, yellow) is on screen');
+  assert.ok(cornersAre(await readFrame(movedOut, 1.9), isRed), 'and after it the source from its start (red)');
+  const b2 = await decodeAudio(colours);
+  const ma = await decodeAudio(movedOut);
+  // The voice is untouched: the same samples as the source near the start.
+  let diff = 0;
+  for (let i = 4800; i < 4800 * 4; i++) diff += Math.abs((ma[i] || 0) - (b2[i] || 0));
+  assert.ok(diff / (4800 * 3) < 0.05, `the voice stays where it was (mean difference ${(diff / (4800 * 3)).toFixed(4)})`);
+}
+console.log('✓ A gap in the picture is black with the voice playing on; a moved piece shows its footage over the same voice');
+console.log('\n[Test 15] V2.9.25: the video\'s sound as parts — a silenced part is silent, a part at half level is half as loud, the rest untouched');
+{
+  const clips = [
+    { id: 'p1', start: 0, end: 1.5 },
+    { id: 'p2', start: 1.5, end: 2.5, muted: true },
+    { id: 'p3', start: 2.5, end: 4, volume: 0.5 }
+  ];
+  const out = path.join(work, 'video-sound.mp4');
+  const params = baseParams({ textElements: [], audio: { soundEvents: [], audioTracks: [], video: { volume: 1, muted: false, clips } } });
+  assert.strictEqual(await tryRenderCaptionsWithGraphics(src, [{ word: 'HI', start: 0, end: 0.4 }], params, out, path.join(work, 'frames-video-sound')), true, 'the export renders');
+  const a = await decodeAudio(out);
+  const b = await decodeAudio(src);
+  const rms = (arr, from, to) => { let s = 0; let n = 0; for (let i = Math.floor(from * 48000); i < Math.floor(to * 48000); i++) { s += (arr[i] || 0) ** 2; n++; } return Math.sqrt(s / Math.max(1, n)); };
+  const first = rms(a, 0.3, 1.3) / rms(b, 0.3, 1.3);
+  const silenced = rms(a, 1.7, 2.3) / rms(b, 1.7, 2.3);
+  const half = rms(a, 2.8, 3.8) / rms(b, 2.8, 3.8);
+  assert.ok(Math.abs(first - 1) < 0.1, `the first part is as recorded (×${first.toFixed(2)})`);
+  assert.ok(silenced < 0.02, `the silenced part is silent (×${silenced.toFixed(3)})`);
+  assert.ok(Math.abs(half - 0.5) < 0.08, `the part at 50% plays at half level (×${half.toFixed(2)})`);
+}
+console.log('✓ The video\'s sound parts reach the exported file: silenced, half level, untouched');
+
+
 
 fs.rmSync(work, { recursive: true, force: true });
 console.log('\n--- All cinematic text interlude export checks passed ---');

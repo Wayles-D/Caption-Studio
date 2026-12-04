@@ -13,7 +13,7 @@ import os from 'os';
 import ffmpegPath from 'ffmpeg-static';
 import { buildVideoTransformFilterChain } from './videoTransformFilter.js';
 import { buildAudioMixGraph } from './audioMixFilter.js';
-import { sourcePiecesForRange } from '../../shared/timelineMap.js';
+import { sourcePiecesForRange, resolveSegments } from '../../shared/timelineMap.js';
 import { focusFlashFfmpeg } from '../../shared/motion/focusFlash.js';
 import { pieceInputArgs, soundInputArgs, videoJoinStages, audioJoinStages } from './editedSource.js';
 import { trackFfmpeg, currentProgressJob } from './exportProgress.js';
@@ -547,9 +547,11 @@ export function compositeGraphicsCaptionTrack(inputVideoPath, segments, outputPa
     // (backend/utils/editedSource.js), and joined into [vedit] — which then
     // stands where [0:v] stands for an uncut video. Every layer is already
     // in timeline time, so nothing else changes.
-    const editSegments = Array.isArray(videoTransformOpts.videoSegments) && videoTransformOpts.videoSegments.length
-      ? videoTransformOpts.videoSegments
-      : null;
+    // The FRAMES are cut from the picture's pieces (V2.9.24), the sound
+    // below from the sound's.
+    const listOf = (segments) => (Array.isArray(segments) && segments.length ? segments : null);
+    const editSegments = listOf(videoTransformOpts.pictureSegments) || listOf(videoTransformOpts.videoSegments);
+    const soundSegments = listOf(videoTransformOpts.videoSegments);
     const pieces = editSegments
       ? sourcePiecesForRange(
         editSegments,
@@ -811,7 +813,11 @@ export function compositeGraphicsCaptionTrack(inputVideoPath, segments, outputPa
       inputArgs.push(...soundInputArgs(inputVideoPath));
       nextInputIndex += 1;
     }
-    if (editAudio) editStages.push(...audioJoinStages(pieces, soundIndex, '[aedit]'));
+    // The sound's own pieces; uncut while the picture is cut: the whole file, from its start.
+    const soundPieces = pieces
+      ? sourcePiecesForRange(soundSegments || resolveSegments(null, duration), 0, duration)
+      : null;
+    if (editAudio) editStages.push(...audioJoinStages(soundPieces, soundIndex, '[aedit]'));
     if (audioMix) inputArgs.push(...audioMix.inputArgs);
 
     const filterComplex = [

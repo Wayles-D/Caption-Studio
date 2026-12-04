@@ -132,6 +132,9 @@ export function PreviewStage({
               next piece (src/js/cutPlayback.js). Given a source only once the
               video has a cut; hidden except for those few frames. */}
           <video id="preview-video-standby" playsInline preload="auto" aria-hidden="true" tabIndex={-1} />
+          {/* The PICTURE where it is cut on its own (V2.9.24, src/js/pictureLayer.js):
+              muted, shown only where it differs from what the voice's player shows. */}
+          <video id="preview-video-picture" playsInline muted preload="auto" aria-hidden="true" tabIndex={-1} />
           {previewNotice && (
             <div className="preview-notice" id="preview-notice" role="status" aria-live="polite">
               <span className="preview-notice-spinner" aria-hidden="true" />

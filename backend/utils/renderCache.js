@@ -296,7 +296,8 @@ async function runPass(job, want) {
     const hashFile = fileHasher();
     const streams = streamsOf(segments, compositeOpts);
     const globalHash = sha1(globalPart(source, compositeOpts, want.exportSize, hashFile));
-    const chunks = planChunks(compositeOpts.duration, fps).map((c) => ({ ...c, hash: chunkHash(c, globalHash, streams, hashFile, compositeOpts.videoSegments) }));
+    // A chunk is frames only: what it shows is the PICTURE's pieces (V2.9.24).
+    const chunks = planChunks(compositeOpts.duration, fps).map((c) => ({ ...c, hash: chunkHash(c, globalHash, streams, hashFile, compositeOpts.pictureSegments || compositeOpts.videoSegments) }));
     job.plan = { exportSize: want.exportSize, chunks, audio: compositeOpts.audio, hasSourceAudio: compositeOpts.hasSourceAudio, duration: compositeOpts.duration, videoSegments: compositeOpts.videoSegments || null };
     adoptAndSweep(job, chunks, framesDir);
     const stale = chunks.filter((c) => {

@@ -24,10 +24,10 @@ const THUMB_EFFECT_SECONDS = 0.45;
 function useCutEffects() {
   return useSyncExternalStore(
     (onChange) => {
-      const stops = ['cutEffects', 'videoEdits'].map((key) => subscribe(key, onChange));
+      const stops = ['cutEffects', 'videoEdits', 'pictureEdits'].map((key) => subscribe(key, onChange));
       return () => stops.forEach((stop) => stop());
     },
-    () => `${JSON.stringify(appState.cutEffects || null)}|${JSON.stringify(appState.videoEdits || null)}`
+    () => `${JSON.stringify(appState.cutEffects || null)}|${JSON.stringify(appState.videoEdits || null)}|${JSON.stringify(appState.pictureEdits || null)}`
   );
 }
 

@@ -22,6 +22,12 @@ export const COMPOSITION_STORE_DEFAULTS = {
   // the original, in which order. null = no edits, the whole video as it is.
   // Here, not in the transform store, so "Reset Style" never undoes a cut.
   videoEdits: null,
+  // THE PICTURE'S OWN EDIT LIST (V2.9.24): null = the picture follows
+  // videoEdits, which is then the SOUND's list (voice, words, captions). Set
+  // once the picture is cut on its own — a piece deleted (its gap filled by a
+  // scene while the voice plays on) or moved (b-roll from the same footage).
+  // Always the same length as videoEdits (src/js/components/videoEditing.js).
+  pictureEdits: null,
   // Effects at the video's own cuts (shared/cutEffects.js): every cut, or one.
   cutEffects: null,
   // The video piece selected on the timeline (src/js/components/videoEditing.js).
@@ -29,6 +35,6 @@ export const COMPOSITION_STORE_DEFAULTS = {
   selectedVideoSegmentId: null
 };
 
-export const COMPOSITION_DOCUMENT_KEYS = ['composition', 'videoStyle', 'videoEdits', 'cutEffects'];
+export const COMPOSITION_DOCUMENT_KEYS = ['composition', 'videoStyle', 'videoEdits', 'pictureEdits', 'cutEffects'];
 
 export const useCompositionStore = create(() => ({ ...COMPOSITION_STORE_DEFAULTS }));

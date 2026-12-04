@@ -46,6 +46,8 @@ const state = (page) => page.evaluate(() => {
   return {
     length: +clock.getTimelineDuration().toFixed(3),
     pieces: clock.getSegments().map((s) => [s.id, +s.timelineStart.toFixed(3), +s.timelineEnd.toFixed(3), s.speed, s.keepPitch]),
+    // The strip's pieces: the PICTURE's (V2.9.24).
+    picture: clock.getPictureSegments().map((s) => s.id),
     shape: window.__appState.shapeLayers.map((s) => [s.start, s.end].map((x) => +x.toFixed(3)))[0],
     three: clock.timelineTimeAt(9)
   };
@@ -131,7 +133,7 @@ test('speed: 2× halves the piece, what follows slides up, the timeline keeps it
   expect(errors).toEqual([]);
 });
 
-test('reorder: drag the selected piece to the front; the shape stays, the words go with their footage, one undo', async ({ page }) => {
+test('reorder: drag the selected piece to the front; its PICTURE moves, the voice and its words stay, the shape stays, one undo', async ({ page }) => {
   const errors = [];
   page.on('pageerror', (e) => errors.push(e.message));
   await setup(page);
@@ -149,14 +151,16 @@ test('reorder: drag the selected piece to the front; the shape stays, the words 
   await page.mouse.up();
 
   const s = await state(page);
-  expect(s.pieces.map((p) => p[0])).toEqual(['C', 'A', 'B']);
+  // V2.9.24: the picture moves (b-roll from the same footage); the voice does not.
+  expect(s.picture).toEqual(['C', 'A', 'B']);
+  expect(s.pieces.map((p) => p[0])).toEqual(['A', 'B', 'C']);
   expect(s.length).toBe(12);
   expect(s.shape, 'placed on the timeline: stays where it was').toEqual([9, 10]);
-  expect(s.three, '"THREE" (source 9) now plays 1s in').toBeCloseTo(1, 3);
+  expect(s.three, '"THREE" (source 9) still plays where it was said').toBeCloseTo(9, 3);
   await expect(page.locator('.timeline-video-drop-marker')).toHaveCount(0);
-  // The caption box on the timeline follows too.
   await page.keyboard.press('Control+z');
-  await expect.poll(async () => (await state(page)).pieces.map((p) => p[0])).toEqual(['A', 'B', 'C']);
+  await expect.poll(async () => (await state(page)).picture).toEqual(['A', 'B', 'C']);
+  expect(await page.evaluate(() => window.__appState.pictureEdits)).toBeNull();
   expect(errors).toEqual([]);
 });
 

@@ -44,6 +44,8 @@ const state = (page) => page.evaluate(() => {
   return {
     length: +clock.getTimelineDuration().toFixed(3),
     pieces: clock.getSegments().map((s) => [+s.sourceIn.toFixed(3), +s.sourceOut.toFixed(3), s.blank]),
+    // The strip's pieces: the PICTURE's (V2.9.24 — the same as the sound's until it is cut on its own).
+    picture: clock.getPictureSegments().map((s) => [+s.sourceIn.toFixed(3), +s.sourceOut.toFixed(3), s.blank]),
     shapes: window.__appState.shapeLayers.map((s) => [s.start, s.end].map((x) => +x.toFixed(3))),
     boxes: document.querySelectorAll('#timeline-video-pieces .timeline-video-piece').length
   };
@@ -89,7 +91,8 @@ test('split twice, ripple delete the middle: everything after moves up, one Undo
 
   await clickStripAt(page, 4.5);
   await expect(page.locator('#timeline-video-pieces .timeline-video-piece.selected')).toHaveCount(1);
-  await page.keyboard.press('Backspace');
+  // V2.9.24: Shift+Delete removes picture and voice and closes the gap (Delete leaves a picture gap).
+  await page.keyboard.press('Shift+Delete');
   await expect.poll(async () => (await state(page)).length).toBe(9);
   const cut = await state(page);
   console.log('after the ripple delete:', JSON.stringify(cut));
@@ -112,41 +115,45 @@ test('split twice, ripple delete the middle: everything after moves up, one Undo
   expect(errors).toEqual([]);
 });
 
-test('Shift+Delete leaves a black, silent gap with no captions; again brings it back; Delete closes it', async ({ page }) => {
+test('Delete leaves a black gap in the PICTURE the voice plays through, captions and all; again brings it back; Shift+Delete closes it', async ({ page }) => {
   await setup(page);
   await splitAt3And6(page);
   await clickStripAt(page, 4.5);
-  await page.keyboard.press('Shift+Delete');
-  await expect.poll(async () => (await state(page)).pieces[1][2]).toBe(true);
+  await page.keyboard.press('Delete');
+  await expect.poll(async () => (await state(page)).picture[1][2]).toBe(true);
   const gap = await state(page);
   expect(gap.length).toBe(12);
   expect(gap.shapes).toEqual([[7, 8], [2, 5]]); // nothing moves
+  // The voice's list is untouched — its words and captions are still there.
+  expect(gap.pieces.some((p) => p[2])).toBe(false);
   await expect(page.locator('#timeline-video-pieces .timeline-video-piece.is-blank')).toHaveCount(1);
-  expect(await captionAt(page, 'CUT AWAY')).toBeNull();
+  expect(await captionAt(page, 'CUT AWAY')).toBe(4);
 
   await seek(page, 4.5);
   const inGap = await page.evaluate(() => ({
-    blank: document.getElementById('state-video').classList.contains('is-blank'),
+    blank: document.getElementById('state-video').classList.contains('is-picture-blank'),
     filter: getComputedStyle(document.getElementById('preview-video')).filter,
     muted: document.getElementById('preview-video').muted
   }));
   expect(inGap.blank).toBe(true);
   expect(inGap.filter).toContain('brightness(0)');
-  expect(inGap.muted).toBe(true);
+  expect(inGap.muted).toBe(false);
   await seek(page, 7.5);
-  expect(await page.evaluate(() => document.getElementById('state-video').classList.contains('is-blank'))).toBe(false);
+  expect(await page.evaluate(() => document.getElementById('state-video').classList.contains('is-picture-blank'))).toBe(false);
 
+  // Delete on the gap brings the footage back: the picture follows the voice again.
   await clickStripAt(page, 4.5);
-  await page.keyboard.press('Shift+Delete');
-  await expect.poll(async () => (await state(page)).pieces[1][2]).toBe(false);
-  await expect.poll(() => captionAt(page, 'CUT AWAY')).toBe(4);
-
-  // Delete on a gap closes it, as in CapCut.
-  await page.keyboard.press('Shift+Delete');
-  await expect.poll(async () => (await state(page)).pieces[1][2]).toBe(true);
   await page.keyboard.press('Delete');
+  await expect.poll(async () => (await state(page)).picture[1][2]).toBe(false);
+  expect(await page.evaluate(() => window.__appState.pictureEdits)).toBeNull();
+
+  // Shift+Delete on a gap closes it, voice and all.
+  await page.keyboard.press('Delete');
+  await expect.poll(async () => (await state(page)).picture[1][2]).toBe(true);
+  await page.keyboard.press('Shift+Delete');
   await expect.poll(async () => (await state(page)).length).toBe(9);
   expect((await state(page)).pieces).toEqual([[0, 3, false], [6, 12, false]]);
+  expect((await state(page)).picture).toEqual([[0, 3, false], [6, 12, false]]);
 });
 
 test('trimming a piece hides footage and ripples what follows; dragging back out restores it', async ({ page }) => {
@@ -195,7 +202,7 @@ test('the edits survive a reload', async ({ page }) => {
   await setup(page);
   await splitAt3And6(page);
   await clickStripAt(page, 4.5);
-  await page.keyboard.press('Delete');
+  await page.keyboard.press('Shift+Delete');
   await expect.poll(async () => (await state(page)).length).toBe(9);
   await page.waitForTimeout(1500); // the autosave is debounced
   await page.reload();
@@ -266,7 +273,7 @@ test('caption keyframe diamonds sit on their moment after a cut through the capt
   await seek(page, 1.7);
   await page.keyboard.press('s');
   await clickStripAt(page, 1.6);
-  await page.keyboard.press('Delete');
+  await page.keyboard.press('Shift+Delete');
   await expect.poll(async () => (await state(page)).length).toBeCloseTo(11.8, 2);
   await page.keyboard.press('Escape');
   await page.waitForTimeout(500);

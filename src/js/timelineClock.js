@@ -53,6 +53,58 @@ export function isUncut() {
   return memo.identity;
 }
 
+// --- THE PICTURE'S LIST (V2.9.24) ---------------------------------------------
+// Everything above is the SOUND's list (appState.videoEdits): the player, the
+// clock, the voice, words and captions follow it. The frames follow
+// appState.pictureEdits — or, while that is null, the same list.
+
+let pictureMemo = { edits: undefined, duration: -1, segments: null };
+
+/** Whether the picture simply follows the sound's list (no edits of its own). */
+export function isPictureLinked() {
+  return appState.pictureEdits == null;
+}
+
+/** The picture's pieces, resolved on the timeline. */
+export function getPictureSegments() {
+  if (isPictureLinked()) return getSegments();
+  const raw = appState.pictureEdits;
+  const duration = getSourceDuration();
+  if (pictureMemo.edits !== raw || pictureMemo.duration !== duration) {
+    pictureMemo = { edits: raw, duration, segments: resolveSegments(normalizeVideoEdits(raw, duration || null), duration) };
+  }
+  return pictureMemo.segments;
+}
+
+/** The source moment the PICTURE shows at timeline time `t` (masks, tracks, detections read it). */
+export function pictureSourceAt(t) {
+  if (isPictureLinked()) return sourceTimeAt(t);
+  return timelineToSource(getPictureSegments(), t).source;
+}
+
+/** Whether the picture is a gap (black, or a scene laid over it) at timeline time `t`. */
+export function isPictureBlankAt(t) {
+  if (isPictureLinked()) return isBlankAt(t);
+  return !!timelineToSource(getPictureSegments(), t).segment?.blank;
+}
+
+/**
+ * Whether the picture at `t` is NOT what the player (following the sound)
+ * shows: another moment of the footage, another speed, or footage over a
+ * stretch whose sound was taken out. Then the picture player shows it
+ * (src/js/pictureLayer.js).
+ */
+export function pictureDiffersAt(t) {
+  if (isPictureLinked()) return false;
+  const p = timelineToSource(getPictureSegments(), t);
+  if (!p.segment || p.segment.blank) return false;
+  const s = isUncut() ? { segment: { speed: 1, blank: false }, source: t } : timelineToSource(getSegments(), t);
+  if (!s.segment || s.segment.blank) return true;
+  return Math.abs(p.source - s.source) > 0.02 || Math.abs((p.segment.speed || 1) - (s.segment.speed || 1)) > 1e-6;
+}
+
+const picturePlayer = () => document.getElementById('preview-video-picture');
+
 // The segment the player is in. Disambiguates a source moment that more than
 // one segment shows (a duplicated piece).
 let activeIndex = 0;
@@ -131,8 +183,14 @@ export function timelineSpanAt(start, end = start) {
  * effects): null inside a deleted piece left as a gap, where the picture is black.
  */
 export function getPicturePlayer() {
-  const v = getVisiblePlayer();
-  return v && !isBlankAt(getTimelineTime()) ? v : null;
+  const t = getTimelineTime();
+  if (isPictureBlankAt(t)) return null;
+  // The picture cut on its own shows here from its own player (pictureLayer.js).
+  if (pictureDiffersAt(t)) {
+    const p = picturePlayer();
+    return p && p.readyState >= 2 ? p : null;
+  }
+  return getVisiblePlayer();
 }
 
 /** The playhead, in timeline time. */

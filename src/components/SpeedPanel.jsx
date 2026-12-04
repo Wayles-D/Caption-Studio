@@ -10,7 +10,7 @@
  */
 import { useRef, useSyncExternalStore } from 'react';
 import { appState, subscribe } from '../js/state.js';
-import { getSegments } from '../js/timelineClock.js';
+import { getPictureSegments } from '../js/timelineClock.js';
 import { SPEED_RANGE } from '../../shared/timelineMap.js';
 import * as videoEditing from '../js/components/videoEditing.js';
 import { CARD, SECTION_TITLE, HINT, GROUP_LABEL, SLIDER, VALUE_BADGE, TOGGLE_BTN_BASE, TOGGLE_BTN_ON, TOGGLE_BTN_OFF, Toggle } from './LayerInspectorControls.jsx';
@@ -24,13 +24,14 @@ const formatSpeed = (v) => `${Number(v.toFixed(2))}×`;
 function useSelectedPiece() {
   useSyncExternalStore(
     (onChange) => {
-      const stops = ['videoEdits', 'selectedVideoSegmentId'].map((key) => subscribe(key, onChange));
+      const stops = ['videoEdits', 'pictureEdits', 'selectedVideoSegmentId'].map((key) => subscribe(key, onChange));
       return () => stops.forEach((stop) => stop());
     },
-    () => `${appState.selectedVideoSegmentId}|${JSON.stringify(appState.videoEdits || null)}`
+    () => `${appState.selectedVideoSegmentId}|${JSON.stringify(appState.videoEdits || null)}|${JSON.stringify(appState.pictureEdits || null)}`
   );
   const id = appState.selectedVideoSegmentId;
-  return id ? getSegments().find((seg) => seg.id === id) || null : null;
+  // The strip's pieces are the PICTURE's (V2.9.24).
+  return id ? getPictureSegments().find((seg) => seg.id === id) || null : null;
 }
 
 export function SpeedPanel() {
@@ -73,7 +74,7 @@ export function SpeedPanel() {
   };
 
   // A piece after a cut (not the first, not next to a gap) can have its own effect there.
-  const segments = getSegments();
+  const segments = getPictureSegments();
   const index = segments.findIndex((seg) => seg.id === piece.id);
   const afterCut = index > 0 && !segments[index - 1].blank;
 

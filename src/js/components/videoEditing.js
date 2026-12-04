@@ -20,16 +20,16 @@
  * A plain delete leaves a blank gap and moves nothing.
  */
 import { appState, updateState, subscribe } from '../state.js';
-import { getSourceDuration, getSegments, getTimelineTime, seekTimeline, getSourceTime, getActiveIndex, timelineTimeAt } from '../timelineClock.js';
+import { getSourceDuration, getSegments, getPictureSegments, isPictureLinked, getTimelineTime, seekTimeline, getSourceTime, getActiveIndex, timelineTimeAt } from '../timelineClock.js';
 import {
   simplifyEdits, splitEditsAt, trimSegmentEdge, setSegmentBlank, rippleDeleteSegment,
   rippleTime, rippleSpan, removeTimelineRanges, sourceSpanToTimeline, setSegmentSpeed, moveSegment,
-  resolveSegments, timelineToSource
+  resolveSegments, timelineToSource, normalizeVideoEdits
 } from '../../../shared/timelineMap.js';
 
 // --- Selection (editor UI only) --------------------------------------------------
 
-const OTHER_SELECTIONS = ['selectedTextElementId', 'selectedImageLayerId', 'selectedShapeLayerId', 'selectedObjectEffectId', 'selectedCaptionEventId', 'selectedAudioClipId'];
+const OTHER_SELECTIONS = ['selectedTextElementId', 'selectedImageLayerId', 'selectedShapeLayerId', 'selectedObjectEffectId', 'selectedCaptionEventId', 'selectedAudioClipId', 'selectedVideoSoundId'];
 
 /** Selects a video piece on the timeline (null clears it); one selection at a time. */
 export function selectVideoSegment(id) {
@@ -41,7 +41,7 @@ export function selectVideoSegment(id) {
 /** The selected piece (with its timeline place), or null. */
 export function getSelectedVideoSegment() {
   const id = appState.selectedVideoSegmentId;
-  return id ? getSegments().find((s) => s.id === id) || null : null;
+  return id ? getPictureSegments().find((s) => s.id === id) || null : null;
 }
 
 let started = false;
@@ -52,10 +52,13 @@ export function initVideoEditing() {
   OTHER_SELECTIONS.forEach((key) => subscribe(key, () => {
     if (appState[key] && appState.selectedVideoSegmentId) updateState({ selectedVideoSegmentId: null }, { recordHistory: false });
   }));
-  subscribe('videoEdits', () => {
+  // The strip shows the PICTURE's pieces (V2.9.24).
+  const dropGone = () => {
     const id = appState.selectedVideoSegmentId;
-    if (id && !getSegments().some((s) => s.id === id)) updateState({ selectedVideoSegmentId: null }, { recordHistory: false });
-  });
+    if (id && !getPictureSegments().some((s) => s.id === id)) updateState({ selectedVideoSegmentId: null }, { recordHistory: false });
+  };
+  subscribe('videoEdits', dropGone);
+  subscribe('pictureEdits', dropGone);
 }
 
 // --- Rippling what lives in timeline time -------------------------------------------
@@ -128,6 +131,12 @@ function ripplePatch(ripple, base = appState) {
   list('occlusions', rippleItem);
   list('soundEvents', rippleSound);
   list('audioTracks', rippleSound);
+  // The video's sound as parts (V2.9.25): spans move, keyframes (their own
+  // seconds) stay; shared/videoSound.js tidies any overlap a cut leaves.
+  list('videoSoundClips', (item, r) => {
+    const span = rippleSpan(item.start, item.end, r);
+    return Math.abs(span.start - item.start) < 1e-9 && Math.abs(span.end - item.end) < 1e-9 ? item : { ...item, start: span.start, end: span.end };
+  });
   const vt = base.videoTransform;
   if (vt?.keyframes?.length) {
     const keyframes = rippleKeyframes(vt.keyframes, ripple);
@@ -139,7 +148,7 @@ function ripplePatch(ripple, base = appState) {
 // Everything a ripple can change, for a drag's rewind-then-commit (see
 // timelinePanel.js's beginPieceTrim): each move is applied to the project as
 // it was when the drag began, and the gesture is committed once.
-const RIPPLED_KEYS = ['videoEdits', 'textElements', 'imageLayers', 'shapeLayers', 'objectEffects', 'occlusions', 'soundEvents', 'audioTracks', 'videoTransform'];
+const RIPPLED_KEYS = ['videoEdits', 'pictureEdits', 'videoSoundClips', 'textElements', 'imageLayers', 'shapeLayers', 'objectEffects', 'occlusions', 'soundEvents', 'audioTracks', 'videoTransform'];
 
 export function snapshotForTrim() {
   return Object.fromEntries(RIPPLED_KEYS.map((key) => [key, appState[key]]));
@@ -162,15 +171,78 @@ function commit(result, extra = {}) {
   return true;
 }
 
+// --- THE PICTURE ON ITS OWN (V2.9.24) ----------------------------------------
+// The video strip cuts the PICTURE: a split, a deleted piece (its gap left for
+// a scene while the voice plays on) and a moved piece change appState.pictureEdits
+// only. What is about the speech — pauses, a ripple delete, speed, a trim —
+// cuts both lists at the same places on the timeline, so they keep the same
+// length and the voice, words and captions stay where they are.
+
+/** The picture's list as stored (the sound's, while it has none of its own). */
+function pictureList() {
+  return appState.pictureEdits ?? appState.videoEdits;
+}
+
+/** The picture's next list, stored — or null again when it is the sound's list after all. */
+function pictureValue(edits, d, soundEdits = appState.videoEdits) {
+  const same = JSON.stringify(normalizeVideoEdits(edits, d)?.segments || null) === JSON.stringify(normalizeVideoEdits(soundEdits, d)?.segments || null);
+  return same ? null : edits;
+}
+
 /** Splits the video at timeline time `t` (the playhead by default). Nothing moves. */
 export function splitVideoAt(t = getTimelineTime()) {
   const d = sourceDuration();
   if (!(d > 0)) return null;
-  const result = splitEditsAt(appState.videoEdits, d, t);
+  // Linked, both lists are one: the split is made in it (nothing audible changes).
+  if (isPictureLinked()) {
+    const result = splitEditsAt(appState.videoEdits, d, t);
+    if (!result) return null;
+    // The stored list is made explicit here, so the ids just returned are the ones kept.
+    updateState({ videoEdits: result.edits });
+    return { leftId: result.leftId, rightId: result.rightId };
+  }
+  const result = splitEditsAt(pictureList(), d, t);
   if (!result) return null;
-  // The stored list is made explicit here, so the ids just returned are the ones kept.
-  updateState({ videoEdits: result.edits });
+  updateState({ pictureEdits: result.edits });
   return { leftId: result.leftId, rightId: result.rightId };
+}
+
+/** A picture-only change (delete, restore, move): its list stored, the sound untouched. */
+function commitPicture(result, extra = {}) {
+  if (!result) return false;
+  const d = sourceDuration();
+  updateState({ pictureEdits: pictureValue(result.edits, d), ...extra });
+  return true;
+}
+
+/** Cuts one stretch of the timeline out, picture and voice together (the Video sound lane's Shift+Delete). */
+export function removeTimelineStretch(t0, t1) {
+  return removeIntervalsBoth([[t0, t1]], { selectedVideoSegmentId: null, selectedVideoSoundId: null }) > 0;
+}
+
+/**
+ * Removes the same TIMELINE stretches from both lists (the sound's and, when
+ * it has its own, the picture's) and ripples everything in timeline time once.
+ * `intervals` are [t0, t1) on the timeline. Returns how many were removed.
+ */
+function removeIntervalsBoth(intervals, extra = {}, options) {
+  const d = sourceDuration();
+  if (!(d > 0) || !intervals?.length) return 0;
+  const sound = removeTimelineRanges(appState.videoEdits, d, intervals);
+  if (!sound) return 0;
+  const picture = isPictureLinked() ? null : removeTimelineRanges(pictureList(), d, intervals);
+  // Each ripple applied to the state the one before it left.
+  let working = snapshotForTrim();
+  sound.ripples.forEach((ripple) => { working = { ...working, ...ripplePatch(ripple, working) }; });
+  const { videoEdits: _v, pictureEdits: _p, ...moved } = working;
+  const soundEdits = simplifyEdits(sound.edits, d);
+  updateState({
+    videoEdits: soundEdits,
+    ...(picture ? { pictureEdits: pictureValue(picture.edits, d, soundEdits) } : {}),
+    ...moved,
+    ...extra
+  }, options);
+  return sound.ripples.length;
 }
 
 /**
@@ -182,28 +254,53 @@ export function splitVideoAt(t = getTimelineTime()) {
 export function trimVideoSegment(id, edge, sourceTime, options) {
   const d = sourceDuration();
   if (!(d > 0)) return false;
+  // The picture cut on its own: a trim takes the trimmed stretch out of BOTH
+  // lists (the voice there goes too, as with a ripple delete). Bringing
+  // footage back would need sound the voice's list does not have there, so a
+  // trim only shortens then.
+  if (!isPictureLinked()) {
+    const seg = getPictureSegments().find((x) => x.id === id);
+    if (!seg || !Number.isFinite(sourceTime)) return false;
+    const cut = edge === 'in'
+      ? [seg.timelineStart, seg.timelineStart + (Math.min(sourceTime, seg.sourceOut - 0.05) - seg.sourceIn) / seg.speed]
+      : [seg.timelineEnd - (seg.sourceOut - Math.max(sourceTime, seg.sourceIn + 0.05)) / seg.speed, seg.timelineEnd];
+    if (!(cut[1] - cut[0] > 1e-3)) return false;
+    return removeIntervalsBoth([cut], {}, options) > 0;
+  }
   const result = trimSegmentEdge(appState.videoEdits, d, id, edge, sourceTime);
   if (!result) return false;
   updateState({ videoEdits: simplifyEdits(result.edits, d), ...ripplePatch(result.ripple) }, options);
   return true;
 }
 
-/** Deletes a piece and leaves its gap (black, silent). Nothing moves. */
+/**
+ * Deletes a piece of the PICTURE and leaves its gap (V2.9.24): the voice plays
+ * on through it, and a scene can fill it. Nothing moves.
+ */
 export function deleteVideoSegment(id) {
   const d = sourceDuration();
-  return commit(setSegmentBlank(appState.videoEdits, d, id, true));
+  return commitPicture(setSegmentBlank(pictureList(), d, id, true));
 }
 
-/** Brings a deleted (blank) piece back. */
+/** Brings a deleted piece of the picture back. */
 export function restoreVideoSegment(id) {
   const d = sourceDuration();
-  return commit(setSegmentBlank(appState.videoEdits, d, id, false));
+  return commitPicture(setSegmentBlank(pictureList(), d, id, false));
 }
 
-/** Deletes a piece and closes the gap: everything after it moves up. */
+/** Deletes a piece and closes the gap: everything after it moves up — its voice too. */
 export function rippleDeleteVideoSegment(id) {
   const d = sourceDuration();
-  const before = getSegments().find((s) => s.id === id);
+  const before = getPictureSegments().find((s) => s.id === id);
+  if (!isPictureLinked()) {
+    if (!before || getPictureSegments().length < 2) return false;
+    const done = removeIntervalsBoth([[before.timelineStart, before.timelineEnd]], { selectedVideoSegmentId: null }) > 0;
+    if (done) {
+      const t = getTimelineTime();
+      if (t >= before.timelineStart) seekTimeline(rippleTime(t, { at: before.timelineStart, delta: -(before.timelineEnd - before.timelineStart) }));
+    }
+    return done;
+  }
   const done = commit(rippleDeleteSegment(appState.videoEdits, d, id), { selectedVideoSegmentId: null });
   // The playhead stays on the same picture where it can; inside the removed piece, at the cut.
   if (done && before) {
@@ -224,27 +321,23 @@ export function rippleDeleteVideoSegment(id) {
 export function removeSourceRanges(ranges, options) {
   const d = sourceDuration();
   if (!(d > 0) || !ranges?.length) return 0;
+  // Found in the VOICE (its list), and cut from the picture at the same places.
   const segments = getSegments();
   const intervals = ranges.flatMap(([a, b]) => sourceSpanToTimeline(segments, a, b).map((piece) => [piece.start, piece.end]));
-  const result = removeTimelineRanges(appState.videoEdits, d, intervals);
-  if (!result) return 0;
-  // Each ripple applied to the state the one before it left.
-  let working = snapshotForTrim();
-  result.ripples.forEach((ripple) => { working = { ...working, ...ripplePatch(ripple, working) }; });
-  const { videoEdits: _ignored, ...moved } = working;
-  updateState({ videoEdits: simplifyEdits(result.edits, d), ...moved, selectedVideoSegmentId: null }, options);
-  return result.ripples.length;
+  return removeIntervalsBoth(intervals, { selectedVideoSegmentId: null }, options);
 }
 
 /**
- * For the keyboard: what Delete does to the selected piece. As in CapCut, it
- * goes and the gap closes (on a gap, the gap closes). `keepGap` (Shift) leaves
- * the gap instead — and on a gap, brings the footage back.
+ * For the keyboard: what Delete does to the selected piece (V2.9.24, the
+ * video's sound being its own): the PICTURE goes and its gap stays, the voice
+ * playing on through it for a scene to fill — on a gap, the footage comes
+ * back. `closeGap` (Shift) removes the piece AND its voice, and everything
+ * after moves up.
  */
-export function deleteSelectedVideoSegment({ keepGap = false } = {}) {
+export function deleteSelectedVideoSegment({ closeGap = false } = {}) {
   const seg = getSelectedVideoSegment();
   if (!seg) return false;
-  if (!keepGap) return rippleDeleteVideoSegment(seg.id);
+  if (closeGap) return rippleDeleteVideoSegment(seg.id);
   return seg.blank ? restoreVideoSegment(seg.id) : deleteVideoSegment(seg.id);
 }
 
@@ -281,6 +374,7 @@ function automaticSoundsFollow(sounds, before, nextEdits, d) {
 export function setVideoSegmentSpeed(id, speed, keepPitch = true, options) {
   const d = sourceDuration();
   if (!(d > 0)) return false;
+  if (!isPictureLinked()) return setSpeedBoth(id, speed, keepPitch, options);
   const result = setSegmentSpeed(appState.videoEdits, d, id, speed, keepPitch);
   if (!result) return false;
   const picture = getSourceTime();
@@ -294,6 +388,47 @@ export function setVideoSegmentSpeed(id, speed, keepPitch = true, options) {
 }
 
 /**
+ * SPEED with the picture cut on its own: the picture piece's stretch of the
+ * timeline plays at `speed` in BOTH lists (lips and words stay together),
+ * each list cut at its edges first; what lies inside stretches with it.
+ */
+function setSpeedBoth(id, speed, keepPitch, options) {
+  const d = sourceDuration();
+  const seg = getPictureSegments().find((x) => x.id === id);
+  if (!seg) return false;
+  const span = (list) => {
+    let edits = splitEditsAt(list, d, seg.timelineEnd)?.edits || list;
+    edits = splitEditsAt(edits, d, seg.timelineStart)?.edits || edits;
+    return edits;
+  };
+  // Every piece inside the stretch, one at a time, each ripple applied to what the last left.
+  const apply = (list) => {
+    let edits = span(list);
+    const ripples = [];
+    let from = seg.timelineStart;
+    for (;;) {
+      const segs = resolveSegments(normalizeVideoEdits(edits, d), d);
+      const next = segs.find((x) => x.timelineStart >= from - 1e-6 && x.timelineStart < from + 1e-6);
+      if (!next || next.timelineStart >= seg.timelineEnd + (ripples.reduce((a, r) => a + r.delta, 0)) - 1e-6) break;
+      const result = setSegmentSpeed(edits, d, next.id, speed, keepPitch);
+      if (result) { edits = result.edits; ripples.push(result.ripple); }
+      from = resolveSegments(normalizeVideoEdits(edits, d), d).find((x) => x.id === next.id).timelineEnd;
+    }
+    return { edits, ripples };
+  };
+  const sound = apply(appState.videoEdits);
+  const picture = apply(pictureList());
+  if (!sound.ripples.length && !picture.ripples.length) return false;
+  let working = snapshotForTrim();
+  sound.ripples.forEach((ripple) => { working = { ...working, ...ripplePatch(ripple, working) }; });
+  const { videoEdits: _v, pictureEdits: _p, ...moved } = working;
+  const soundEvents = automaticSoundsFollow(moved.soundEvents || appState.soundEvents, getSegments(), sound.edits, d);
+  const soundEdits = simplifyEdits(sound.edits, d);
+  updateState({ videoEdits: soundEdits, pictureEdits: pictureValue(picture.edits, d, soundEdits), ...moved, ...(soundEvents !== appState.soundEvents ? { soundEvents } : {}) }, options);
+  return true;
+}
+
+/**
  * MOVES a piece to position `toIndex` (dragging it along the video strip).
  * The timeline keeps its length, so nothing placed on it moves — text,
  * stickers and effects stay where they are (as in CapCut) — while captions
@@ -302,16 +437,17 @@ export function setVideoSegmentSpeed(id, speed, keepPitch = true, options) {
  */
 export function moveVideoSegment(id, toIndex) {
   const d = sourceDuration();
-  const result = moveSegment(appState.videoEdits, d, id, toIndex);
+  // V2.9.24: the PICTURE moves; the voice — and its words, captions and word
+  // sounds — stay where they are (b-roll from the same footage).
+  const result = moveSegment(pictureList(), d, id, toIndex);
   if (!result) return false;
   const t = getTimelineTime();
-  const soundEvents = automaticSoundsFollow(appState.soundEvents, getSegments(), result.edits, d);
-  commit(result, { selectedVideoSegmentId: id, ...(soundEvents !== appState.soundEvents ? { soundEvents } : {}) });
+  commitPicture(result, { selectedVideoSegmentId: id });
   seekTimeline(t);
   return true;
 }
 
-/** The edit list, explicit — for the timeline to draw pieces even before the first cut. */
+/** The PICTURE's pieces, explicit — for the timeline to draw the strip even before the first cut. */
 export function getVideoPieces() {
-  return getSegments();
+  return getPictureSegments();
 }
