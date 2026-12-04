@@ -41,6 +41,15 @@ export const AUDIO_ACCEPT = 'audio/mpeg,audio/mp3,audio/wav,audio/x-wav,audio/mp
  * @throws {Error} With a user-presentable message when the upload is rejected or fails.
  */
 export async function importAudioFile(file, options = {}) {
+  return addAudioTrack(await importAudioAsset(file), options);
+}
+
+/**
+ * Uploads `file` and keeps it with the project, WITHOUT placing it: the
+ * asset addAudioTrack takes — `{ name, assetId, url, duration }` — for the
+ * Media panel to place whenever it is dragged in.
+ */
+export async function importAudioAsset(file) {
   if (!file) throw new Error('No file selected.');
 
   const formData = new FormData();
@@ -67,12 +76,12 @@ export async function importAudioFile(file, options = {}) {
   // the server's probed duration.
   const decodedDuration = await readAudioDuration(url).catch(() => null);
 
-  return addAudioTrack({
+  return {
     name: file.name,
     assetId: payload.assetId,
     url,
     duration: decodedDuration ?? payload.duration ?? null
-  }, options);
+  };
 }
 
 /**

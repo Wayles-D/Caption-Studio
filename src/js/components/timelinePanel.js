@@ -1723,10 +1723,16 @@ function activeKeyframeHost(duration) {
  * glance without selecting it. `activeEntries` is skipped (it is drawn as the
  * editable set).
  */
-function passiveKeyframeHosts(duration, activeEntries) {
+function passiveKeyframeHosts(duration, activeEntries, activeKey = null) {
   const byKey = new Map();
-  const add = (key, el, span, entries) => {
-    if (!el || !entries?.length || entries === activeEntries) return;
+  // Skipped: only the ACTIVE target's own set (drawn as the editable one). A
+  // selected object that is NOT the target (the video was picked after it)
+  // keeps its diamonds here — before, it lost them altogether. `ownClip`: a
+  // picture, shape, effect or sound, whose clip holds just its own set (so
+  // the active one's clip is skipped whole); a caption's clip also holds its
+  // words' sets, so there only the very same list is skipped.
+  const add = (key, el, span, entries, ownClip = false) => {
+    if (!el || !entries?.length || entries === activeEntries || (ownClip && key === activeKey)) return;
     const host = byKey.get(key) || { key, el, span, times: new Set() };
     // Only entries with a real time get a diamond (damaged data must not stop the timeline).
     entries.forEach((k) => { if (k && Number.isFinite(k.t)) host.times.add(k.t); });
@@ -1739,19 +1745,19 @@ function passiveKeyframeHosts(duration, activeEntries) {
   // Pictures and shapes (V2.9.0): their keyframes count from their start. The
   // selected one's are the editable set, drawn elsewhere.
   [...(appState.imageLayers || []), ...(appState.shapeLayers || []), ...(appState.objectEffects || [])].forEach((layer) => {
-    if (!layer?.keyframes?.length || layer.id === appState.selectedImageLayerId || layer.id === appState.selectedShapeLayerId || layer.id === appState.selectedObjectEffectId) return;
-    add(layer.id, clipElement(layer.id), { start: layer.start, end: layer.end, clamp: true }, layer.keyframes.map((k) => ({ t: k.t + layer.start })));
+    if (!layer?.keyframes?.length) return;
+    add(layer.id, clipElement(layer.id), { start: layer.start, end: layer.end, clamp: true }, layer.keyframes.map((k) => ({ t: k.t + layer.start })), true);
   });
   // Sounds and tracks with volume keyframes (V2.9.0), counted from their start too.
   [...(appState.soundEvents || []), ...(appState.audioTracks || [])].forEach((clip) => {
-    if (!clip?.keyframes?.length || clip.id === appState.selectedAudioClipId) return;
+    if (!clip?.keyframes?.length) return;
     const span = audioKeyframeTarget.audioClipSpan(clip.id);
-    if (span) add(clip.id, clipElement(clip.id), { ...span, clamp: true }, clip.keyframes.map((k) => ({ t: k.t + clip.startTime })));
+    if (span) add(clip.id, clipElement(clip.id), { ...span, clamp: true }, clip.keyframes.map((k) => ({ t: k.t + clip.startTime })), true);
   });
   // Parts of the video's own sound (V2.9.25), counted from their start.
   videoSound.getVideoSoundClips().forEach((part) => {
-    if (!part.keyframes?.length || part.id === appState.selectedVideoSoundId) return;
-    add(part.id, clipElement(part.id), { start: part.start, end: part.end, clamp: true }, part.keyframes.map((k) => ({ t: k.t + part.start })));
+    if (!part.keyframes?.length) return;
+    add(part.id, clipElement(part.id), { start: part.start, end: part.end, clamp: true }, part.keyframes.map((k) => ({ t: k.t + part.start })), true);
   });
   Object.entries(appState.captionTransforms || {}).forEach(([key, override]) => {
     if (!override?.keyframes?.length) return;
@@ -1791,7 +1797,7 @@ function refreshLanes(duration) {
     // Only entries with a real time are drawn (damaged data must not stop the timeline).
     const entries = Array.isArray(raw) && raw.every((k) => k && Number.isFinite(k.t)) ? raw : (raw || []).filter((k) => k && Number.isFinite(k.t));
     const active = activeKeyframeHost(duration);
-    const passive = passiveKeyframeHosts(duration, raw);
+    const passive = passiveKeyframeHosts(duration, raw, entries.length ? active.key : null);
     const wanted = new Map();
     const want = (host, build, sig) => {
       const layer = markerLayer(host.el);

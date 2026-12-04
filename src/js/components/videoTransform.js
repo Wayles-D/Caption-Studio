@@ -11,7 +11,7 @@
  * `isVideoTargetSelected()`/`onVideoTargetChange` back the "Video" target
  * chip's active state in src/js/components/timelinePanel.js.
  */
-import { appState, updateState } from '../state.js';
+import { appState, updateState, subscribe } from '../state.js';
 import {
   VIDEO_FIELD_TO_PROPERTY,
   KEYFRAME_PROPERTIES,
@@ -131,8 +131,19 @@ export function moveVideoKeyframeAt(oldTime, newTime) {
 let videoTargetSelected = false;
 const listeners = [];
 
+// ONE KEYFRAME TARGET: whatever was picked LAST (V2.9.26). The video used to
+// keep the target once picked — click a sound, a shape or a text after it and
+// the Keyframe button still keyed the video, and that object's own diamonds
+// vanished (shown neither as its editable ones nor as passive ones). Now
+// picking the video lets go of any picked object, and picking an object takes
+// the target from the video.
+const OBJECT_SELECTIONS = ['selectedTextElementId', 'selectedImageLayerId', 'selectedShapeLayerId', 'selectedAudioClipId', 'selectedVideoSoundId', 'selectedObjectEffectId', 'selectedCaptionEventId'];
+OBJECT_SELECTIONS.forEach((key) => subscribe(key, () => { if (appState[key]) deselectVideoTarget(); }));
+
 export function selectVideoTarget() {
   if (videoTargetSelected) return;
+  const picked = OBJECT_SELECTIONS.filter((key) => appState[key]);
+  if (picked.length) updateState(Object.fromEntries(picked.map((key) => [key, null])), { recordHistory: false });
   videoTargetSelected = true;
   listeners.forEach((cb) => cb());
 }

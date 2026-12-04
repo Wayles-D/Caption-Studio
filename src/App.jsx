@@ -83,6 +83,8 @@ import { videoUploadProblem } from '../shared/uploadLimits.js';
 import { followProxy, swapVideoSourceKeepingPlace, cancelProxyWait } from './js/proxyPlayback.js';
 import { TimelinePanel, readStoredTimelineHeight } from './components/TimelinePanel.jsx';
 import { PasteEditsSheet } from './components/PasteEditsSheet.jsx';
+import { MediaPanel } from './components/MediaPanel.jsx';
+import { useMediaPanelStore, MEDIA_PANEL_WIDTH, MEDIA_RAIL_WIDTH, PANEL_GAP } from './store/mediaPanelStore.js';
 import * as objectClipboardApi from './js/components/objectClipboard.js';
 import { useClickOutside } from './hooks/useClickOutside.js';
 import { useMediaQuery } from './hooks/useMediaQuery.js';
@@ -272,6 +274,7 @@ const DESKTOP_SIDE_PANEL_DEFAULT = 'video-info';
 // bar on phones), so it lives in ONE place — the --dock-h custom property in
 // style.css — and everything that sits above the dock reads it from there.
 const DOCK_HEIGHT = 'var(--dock-h)';
+const MEDIA_PANEL_QUERY = '(min-width: 840px) and (min-height: 600px)';
 const DESKTOP_BREAKPOINT_QUERY = '(min-width: 1024px)'; // Tailwind's `lg`
 
 // Bottom-sheet resize: the sheet used to always render at `max-h-[65vh]`
@@ -308,6 +311,27 @@ function textLossNote() {
 
 export function App() {
   const videoFileInputRef = useRef(null);
+  // THE SIDEBAR CARDS (V2.9.26) line up with the stage's real top and bottom
+  // — measured, not worked out from the header's and the timeline's sizes,
+  // which differ with the browser's zoom and the screen. The fixed side
+  // panel and sound library read them as --stage-top / --stage-bottom.
+  // A callback ref: the stage comes and goes (the home screen first), and is
+  // measured whenever it is there.
+  const stageRef = useCallback((stage) => {
+    if (!stage || typeof ResizeObserver !== 'function') return undefined;
+    const root = document.documentElement;
+    const measure = () => {
+      const r = stage.getBoundingClientRect();
+      root.style.setProperty('--stage-top', `${Math.round(r.top)}px`);
+      root.style.setProperty('--stage-bottom', `${Math.round(window.innerHeight - r.bottom)}px`);
+    };
+    const observer = new ResizeObserver(measure);
+    observer.observe(stage);
+    window.addEventListener('resize', measure);
+    measure();
+    // React 19 runs this when the stage goes away.
+    return () => { observer.disconnect(); window.removeEventListener('resize', measure); };
+  }, []);
   // null = no sheet open (matches CapCut's default: full preview, nothing
   // docked open until a tool icon is tapped). Tapping the already-active
   // icon again closes its sheet.
@@ -389,6 +413,11 @@ export function App() {
   // and closing either reverts to Video Inspector rather than hiding the
   // panel itself.
   const isDesktop = useMediaQuery(DESKTOP_BREAKPOINT_QUERY);
+  // The Media panel (V2.9.26): beside the video wherever there is room for
+  // both — a computer, a big tablet, an unfolded phone — never on a phone.
+  const roomForMedia = useMediaQuery(MEDIA_PANEL_QUERY);
+  const mediaSide = useMediaPanelStore((st) => st.side);
+  const mediaRail = useMediaPanelStore((st) => st.folded || st.autoFolded);
 
   // The selection's options (scope, animation, reset, rotation) used to float
   // over the video above whatever was selected, covering the text being edited.
@@ -757,6 +786,9 @@ export function App() {
   }, []);
 
   const [viewState, setViewState] = useState('upload'); // 'upload' | 'processing' | 'video'
+  // The Media panel shows once there is a video to put things on.
+  const showMedia = roomForMedia && viewState === 'video';
+  const mediaWidth = mediaRail ? MEDIA_RAIL_WIDTH : MEDIA_PANEL_WIDTH;
   // THE PROJECTS HOME (V2.8.0) covers the editor whenever no project is
   // open — decided from the address on the first render, so a reload of an
   // open project never flashes the home screen.
@@ -1349,7 +1381,15 @@ export function App() {
         {/* The stage: a quiet dotted ground the canvas floats on. On desktop it
             leaves room for the panel on the right, so the video is centred
             in what you can actually see rather than half under the panel. */}
-        <main className="bhynd-stage flex-1 flex flex-col items-center justify-center relative p-5 min-h-0 overflow-hidden lg:pr-[380px]">
+        <main
+          ref={stageRef}
+          className="bhynd-stage flex-1 flex flex-col items-center justify-center relative p-5 min-h-0 overflow-hidden lg:pr-[380px]"
+          style={showMedia ? { [mediaSide === 'left' ? 'paddingLeft' : 'paddingRight']: (mediaSide === 'right' && isDesktop ? 380 : 20) + mediaWidth + PANEL_GAP } : undefined}
+        >
+          {/* The Media panel fills the stage's height on its side; the padding above gives the video the rest. */}
+          {showMedia && (
+            <MediaPanel style={{ [mediaSide]: PANEL_GAP + (mediaSide === 'right' && isDesktop ? 360 : 0) }} />
+          )}
           <PreviewStage
             viewState={viewState}
             processingTitle={processingTitle}
@@ -1411,8 +1451,8 @@ export function App() {
       {soundLibraryOpen && (
         <div
           id="sound-library-panel"
-          className="flex flex-col fixed top-14 left-0 z-40 w-[300px] bg-[var(--bg-sidebar)] border-r border-[var(--border-color)]"
-          style={{ bottom: `calc(${DOCK_HEIGHT} + ${timelineHeight}px)` }}
+          className="sidebar-card flex flex-col fixed z-40 w-[300px] bg-[var(--bg-sidebar)]"
+          style={{ top: `calc(var(--stage-top, 56px) + ${PANEL_GAP}px)`, left: PANEL_GAP, bottom: `calc(var(--stage-bottom, calc(${DOCK_HEIGHT} + ${timelineHeight}px)) + ${PANEL_GAP}px)` }}
         >
           <SoundLibraryPanel onClose={closeSoundLibrary} replaceTargetId={soundReplaceTargetId} attachToTextElementId={soundAttachTargetId} placeAt={soundPlaceAt} placeWord={soundPlaceWord} />
         </div>
@@ -1448,8 +1488,8 @@ export function App() {
           ref={desktopSidePanelElRef}
           id="desktop-side-panel"
           aria-label={PANEL_TITLES[desktopSidePanel] || 'Project'}
-          className="flex flex-col fixed top-14 right-0 z-40 w-[360px] bg-[var(--bg-sidebar)] border-l border-[var(--border-color)]"
-          style={{ bottom: `calc(${DOCK_HEIGHT} + ${timelineHeight}px)` }}
+          className="sidebar-card flex flex-col fixed z-40 bg-[var(--bg-sidebar)]"
+          style={{ top: `calc(var(--stage-top, 56px) + ${PANEL_GAP}px)`, right: PANEL_GAP, width: 360 - PANEL_GAP, bottom: `calc(var(--stage-bottom, calc(${DOCK_HEIGHT} + ${timelineHeight}px)) + ${PANEL_GAP}px)` }}
         >
           <div className="flex items-center justify-between gap-2 h-12 pl-4 pr-2 border-b border-[var(--border-color)] shrink-0">
             <span className="flex items-center gap-2 min-w-0 text-[13px] font-semibold tracking-[-0.01em] text-[var(--text-primary)]">

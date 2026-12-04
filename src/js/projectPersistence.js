@@ -298,6 +298,11 @@ export function rememberClipFile(assetId, file) {
   return putFile(clipKey(assetId), file);
 }
 
+/** A remembered audio file, or null. */
+export function getSavedAudioFile(assetId) {
+  return assetId ? getFile(audioKey(assetId)) : Promise.resolve(null);
+}
+
 /** A remembered scene clip, or null. */
 export function getSavedClipFile(assetId) {
   return assetId ? getFile(clipKey(assetId)) : Promise.resolve(null);

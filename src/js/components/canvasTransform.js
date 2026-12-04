@@ -4454,7 +4454,14 @@ export function initCanvasTransform() {
  * button, the timeline markers) hide themselves entirely in that case.
  */
 export function getKeyframeTarget() {
-  if (!selected) return null;
+  if (!selected) {
+    // A caption picked on its TIMELINE clip (V2.9.26) is the target too —
+    // before, only a tap on the video made it one, so from the timeline its
+    // diamonds could be seen but never clicked, moved or removed.
+    const eventId = appState.selectedCaptionEventId;
+    const phrase = eventId ? (appState.phrases || []).find((p) => p.captionEventId === eventId) : null;
+    return phrase ? { kind: 'caption', wordIndexes: null, phrase } : null;
+  }
   if (selectedWordIndex != null) {
     return { kind: isKeywordIndex(selectedWordIndex) ? 'keyword' : 'word', wordIndexes: [selectedWordIndex], phrase: currentBox?.phrase || null };
   }

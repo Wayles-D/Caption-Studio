@@ -1404,10 +1404,12 @@ body.light-theme .phone-frame.is-playing {
 
 .timeline-keyframe-overlay .timeline-marker {
   pointer-events: auto;
-  /* Pinned to the bottom edge of the frame strip — legible against the video
-     thumbnails without covering their centre. */
-  top: auto;
-  bottom: 3px;
+  /* Centred on the strip, top to bottom, as in every editor (V2.9.26) — it
+     used to sit along the frame strip's bottom edge. Its outline keeps it
+     legible against the thumbnails. */
+  top: 50%;
+  bottom: auto;
+  margin-top: -4.5px;
   transform: rotate(45deg);
   box-shadow: 0 0 0 1.5px rgba(0, 0, 0, 0.55);
 }
@@ -2116,8 +2118,9 @@ body.light-theme .phone-frame.is-playing {
 .timeline-shape-clip-swatch.kind-arrow { clip-path: polygon(0 35%, 60% 35%, 60% 0, 100% 50%, 60% 100%, 60% 65%, 0 65%); }
 
 /* KEYFRAMES ON THEIR OWN CLIP (timelinePanel.js's refreshLanes): a caption's
-   or text clip's diamonds sit inside that clip, along its bottom edge, so
-   it reads as "this clip is animated" without covering its label. */
+   or text clip's diamonds sit inside that clip, centred top to bottom
+   (V2.9.26: the quiet ones used to drop to the bottom edge once the clip was
+   no longer picked). */
 .timeline-kf-layer {
   position: absolute;
   inset: 0;
@@ -2127,11 +2130,11 @@ body.light-theme .phone-frame.is-playing {
 
 .timeline-kf-layer .timeline-marker {
   pointer-events: auto;
-  top: auto;
-  bottom: 1px;
+  top: 50%;
+  bottom: auto;
   width: 7px;
   height: 7px;
-  margin-left: -3.5px;
+  margin: -3.5px 0 0 -3.5px;
   transform: rotate(45deg);
   box-shadow: 0 0 0 1.5px rgba(0, 0, 0, 0.55);
 }
@@ -4378,9 +4381,9 @@ body.light-theme { --auth-error: #C62828; }
    nudge arrows behind the timeline in the landscape layout. */
 .bhynd-stage > #preview-container { position: relative; }
 
-/* V2.9.16: the EDITABLE diamonds on a selected clip — bigger, centred on the
-   clip, outlined, so they read at a glance (the quiet ones on other clips keep
-   their small place along the bottom edge). The one the playhead sits on grows
+/* V2.9.16: the EDITABLE diamonds on a selected clip — bigger, outlined, so
+   they read at a glance (the quiet ones on other clips are smaller and dimmer,
+   in the same centred place). The one the playhead sits on grows
    and glows, showing on both sides of the playhead's line. */
 .timeline-kf-layer .timeline-marker:not(.is-passive) {
   top: 50%;
@@ -4447,4 +4450,228 @@ body.light-theme { --auth-error: #C62828; }
    phones and tablets (even with a keyboard case) keep the arrows. */
 @media (hover: hover) and (pointer: fine) {
   .timeline-keyframe-nudge:not([hidden]) { display: none; }
+}
+
+/* THE MEDIA PANEL (V2.9.26, src/components/MediaPanel.jsx): beside the video,
+   the full height of the stage. Theme tokens throughout, so both modes read. */
+.media-panel {
+  position: absolute;
+  top: 10px;
+  bottom: 10px;
+  z-index: 30;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 12px 12px 10px;
+  background: var(--bg-sidebar);
+  color: var(--text-primary);
+  box-sizing: border-box;
+}
+.media-panel.is-file-over { box-shadow: inset 0 0 0 2px var(--accent-color); }
+.media-head { display: flex; align-items: center; justify-content: space-between; }
+.media-title { display: inline-flex; align-items: center; gap: 8px; font-size: 14px; font-weight: 700; letter-spacing: -0.01em; }
+.media-head-actions { display: flex; gap: 4px; }
+.media-icon-btn,
+.media-rail-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border: 1px solid transparent;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--text-secondary);
+  cursor: pointer;
+}
+.media-icon-btn { width: 30px; height: 30px; }
+.media-icon-btn:hover,
+.media-rail-btn:hover { color: var(--text-primary); background: var(--bg-hover); }
+.media-icon-btn:focus-visible,
+.media-rail-btn:focus-visible,
+.media-tile:focus-visible,
+.media-import:focus-visible,
+.media-filter:focus-visible { outline: 2px solid var(--accent-color); outline-offset: 2px; }
+.media-import {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  height: 38px;
+  border: 0;
+  border-radius: 10px;
+  background: var(--accent-gradient, var(--accent-color));
+  color: var(--text-on-accent);
+  font-size: 13px;
+  font-weight: 700;
+  cursor: pointer;
+}
+.media-import:hover { filter: brightness(1.06); }
+.media-filters { display: flex; gap: 4px; padding: 3px; border-radius: 10px; background: var(--bg-card); border: 1px solid var(--border-color); }
+.media-filter {
+  flex: 1;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  height: 26px;
+  padding: 0 4px;
+  border: 0;
+  border-radius: 7px;
+  background: transparent;
+  color: var(--text-secondary);
+  font-size: 11px;
+  font-weight: 600;
+  cursor: pointer;
+  white-space: nowrap;
+}
+.media-filter[aria-pressed="true"] { background: var(--bg-hover); color: var(--text-primary); }
+.media-filter-count { font-size: 10px; color: var(--text-muted); font-variant-numeric: tabular-nums; }
+.media-scroll { flex: 1; min-height: 0; overflow-y: auto; margin: 0 -4px; padding: 0 4px; scrollbar-width: thin; }
+.media-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; padding-bottom: 4px; }
+.media-tile { display: flex; flex-direction: column; gap: 5px; border-radius: 10px; cursor: grab; touch-action: pan-y; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; }
+.media-tile:active { cursor: grabbing; }
+.media-thumb {
+  position: relative;
+  aspect-ratio: 1 / 1;
+  border-radius: 10px;
+  overflow: hidden;
+  background: var(--bg-card);
+  border: 1px solid var(--border-color);
+  transition: border-color 120ms;
+}
+.media-tile:hover .media-thumb { border-color: var(--accent-color); }
+.media-thumb img { width: 100%; height: 100%; object-fit: cover; display: block; pointer-events: none; }
+.media-thumb-wait { position: absolute; inset: 0; display: grid; place-items: center; color: var(--text-muted); }
+.media-spin { animation: media-spin 0.9s linear infinite; }
+@keyframes media-spin { to { transform: rotate(360deg); } }
+@media (prefers-reduced-motion: reduce) { .media-spin { animation: none; } }
+.media-tile[data-kind="audio"] .media-thumb { background: color-mix(in srgb, var(--lane-audio) 14%, var(--bg-card)); }
+.media-wave { position: absolute; left: 8px; top: 28%; width: calc(100% - 16px); height: 44%; color: color-mix(in srgb, var(--lane-audio) 70%, var(--text-primary)); }
+/* Labels on a picture: a dark plate, so they read on any image in either mode. */
+.media-kind,
+.media-length,
+.media-used {
+  position: absolute;
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  height: 18px;
+  padding: 0 5px;
+  border-radius: 6px;
+  background: rgba(0, 0, 0, 0.62);
+  color: #FFFFFF;
+  font-size: 10px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  pointer-events: none;
+}
+.media-kind { top: 6px; left: 6px; padding: 0 4px; }
+.media-length { bottom: 6px; right: 6px; }
+.media-used { bottom: 6px; left: 6px; background: color-mix(in srgb, var(--accent-color) 88%, #000); color: var(--text-on-accent); }
+.media-add,
+.media-remove,
+.media-play {
+  position: absolute;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border: 0;
+  border-radius: 999px;
+  cursor: pointer;
+}
+.media-add { top: 6px; right: 6px; width: 26px; height: 26px; background: var(--accent-color); color: var(--text-on-accent); box-shadow: 0 2px 6px rgba(0, 0, 0, 0.35); }
+.media-remove { top: 6px; right: 36px; width: 26px; height: 26px; background: rgba(0, 0, 0, 0.62); color: #FFFFFF; }
+.media-play { left: 50%; top: 50%; width: 34px; height: 34px; transform: translate(-50%, -50%); background: rgba(0, 0, 0, 0.62); color: #FFFFFF; }
+.media-play[aria-pressed="true"] { background: var(--accent-color); color: var(--text-on-accent); }
+/* With a mouse the corner buttons appear on hover; a finger always sees them. */
+@media (hover: hover) and (pointer: fine) {
+  .media-add, .media-remove { opacity: 0; transition: opacity 120ms; }
+  .media-tile:hover .media-add, .media-tile:hover .media-remove,
+  .media-tile:focus-within .media-add, .media-tile:focus-within .media-remove { opacity: 1; }
+}
+.media-name { font-size: 11px; font-weight: 600; color: var(--text-secondary); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; padding: 0 2px; }
+.media-tile.is-pending { cursor: default; opacity: 0.8; }
+.media-empty {
+  width: 100%;
+  min-height: 180px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  padding: 18px 14px;
+  border: 1.5px dashed var(--border-color-hover, var(--border-color));
+  border-radius: 12px;
+  background: transparent;
+  color: var(--text-secondary);
+  text-align: center;
+  cursor: pointer;
+}
+.media-empty:hover { border-color: var(--accent-color); color: var(--text-primary); }
+.media-empty-title { font-size: 13px; font-weight: 700; color: var(--text-primary); }
+.media-empty-hint { font-size: 11.5px; line-height: 1.45; color: var(--text-muted); }
+.media-hint { margin: 0; font-size: 11px; line-height: 1.4; color: var(--text-muted); }
+/* Folded: a slim strip. */
+.media-panel.is-rail { align-items: center; padding: 12px 6px; gap: 8px; }
+.media-rail-btn { position: relative; width: 38px; height: 38px; }
+.media-rail-count {
+  position: absolute;
+  top: -3px;
+  right: -3px;
+  min-width: 16px;
+  height: 16px;
+  padding: 0 4px;
+  border-radius: 999px;
+  background: var(--accent-color);
+  color: var(--text-on-accent);
+  font-size: 10px;
+  font-weight: 700;
+  line-height: 16px;
+}
+/* Dragging: the tile under the pointer, the video glowing where it would
+   land, and on the timeline a line with the time. */
+.media-drag-ghost {
+  position: fixed;
+  left: 0;
+  top: 0;
+  z-index: 2000;
+  width: 84px;
+  margin: -42px 0 0 -42px;
+  pointer-events: none;
+  opacity: 0.92;
+  filter: drop-shadow(0 8px 18px rgba(0, 0, 0, 0.45));
+}
+.media-drag-ghost .media-thumb { border: 2px solid var(--border-color); }
+.media-drag-ghost.is-placeable .media-thumb { border-color: var(--accent-color); }
+.media-drag-ghost .media-add, .media-drag-ghost .media-remove, .media-drag-ghost .media-play { display: none; }
+body.is-media-dragging, body.is-media-dragging * { cursor: grabbing !important; }
+.phone-frame.is-media-drop { box-shadow: 0 0 0 3px var(--accent-color), 0 0 32px color-mix(in srgb, var(--accent-color) 45%, transparent); }
+.media-drop-line {
+  position: fixed;
+  z-index: 1999;
+  width: 2px;
+  margin-left: -1px;
+  background: var(--accent-color);
+  pointer-events: none;
+}
+.media-drop-time {
+  position: absolute;
+  top: 4px;
+  left: 6px;
+  padding: 2px 6px;
+  border-radius: 6px;
+  background: var(--accent-color);
+  color: var(--text-on-accent);
+  font: 700 11px/1.3 ui-monospace, SFMono-Regular, Menlo, monospace;
+  white-space: nowrap;
+}
+
+/* SIDEBARS SIT ON THEIR OWN (V2.9.26): the Media panel and the side panel are
+   cards — rounded, with a little space from the header, the timeline and the
+   screen's edge — rather than walls touching both. */
+.media-panel,
+.sidebar-card {
+  border: 1px solid var(--border-color);
+  border-radius: 14px;
+  overflow: hidden;
+  box-shadow: var(--shadow-md, 0 6px 20px rgba(0, 0, 0, 0.18));
 }

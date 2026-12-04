@@ -144,17 +144,23 @@ export async function importImageAsset(file) {
 }
 
 export async function importImageFile(file, { start = getPlayheadTime() } = {}) {
-  const { assetId, width, height, animation } = await importImageAsset(file);
-  const payload = { assetId };
+  return placeImageAsset(await importImageAsset(file), { start });
+}
 
+/**
+ * A picture already imported (importImageAsset's result, or the Media
+ * panel's), placed at `start` — and, from a drop on the video, centred at
+ * `x`/`y` (% of the canvas). Selected; one Undo.
+ */
+export function placeImageAsset({ assetId, width, height, name = '', animation = null }, { start = getPlayheadTime(), x = null, y = null } = {}) {
   // The CANVAS's shape (shared/composition.js), which is no longer always the video's.
   const comp = getComposition();
   const frameAspect = comp.width / comp.height;
   const duration = videoDuration();
   const at = clampToTimeline(start);
   const layer = createImageLayer({
-    assetId: payload.assetId,
-    name: file.name,
+    assetId,
+    name,
     naturalWidth: width,
     naturalHeight: height,
     // A moving picture plays (looping) from the start; its panel can change that.
@@ -163,6 +169,7 @@ export async function importImageFile(file, { start = getPlayheadTime() } = {}) 
     duration: duration > 0 ? Math.max(MIN_DURATION, Math.min(3, duration - at)) : 3,
     frameAspect
   });
+  if (x != null && y != null) layer.transform = { ...layer.transform, x, y };
   writeImageLayers([...getImageLayers(), layer]);
   selectImageLayer(layer.id);
   return layer;
