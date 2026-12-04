@@ -70,13 +70,17 @@ export function drawStandInVideo(ctx, w, h, dx = 0, dy = 0, { shot = 0 } = {}) {
   g.addColorStop(1, shot ? '#2f4a5e' : '#3a3f4b');
   ctx.fillStyle = g;
   ctx.fillRect(0, 0, w, h);
-  const cx = shot ? w * 0.62 : w / 2;
-  ctx.fillStyle = shot ? '#7f93a6' : '#6b7180';
+  drawStandInFigure(ctx, w, h, shot ? '#7f93a6' : '#6b7180', shot ? w * 0.62 : w / 2);
+  ctx.restore();
+}
+
+/** The stand-in's head and shoulders alone, in `color`, centred at x = cx. */
+export function drawStandInFigure(ctx, w, h, color, cx = w / 2) {
+  ctx.fillStyle = color;
   ctx.beginPath();
   ctx.arc(cx, h * 0.42, h * 0.17, 0, Math.PI * 2);
   ctx.fill();
   ctx.beginPath();
   ctx.ellipse(cx, h * 1.02, h * 0.42, h * 0.38, 0, Math.PI, 0);
   ctx.fill();
-  ctx.restore();
 }

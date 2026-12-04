@@ -311,7 +311,7 @@ let subjectScratch = null;
  * 'destination-in', because a canvas has no "draw this image through that
  * alpha" in one call.
  */
-function drawSubjects(ctx, subjects, { video, placement, canvasWidth, canvasHeight, canvasBackground, cornerRadiusPct }) {
+function drawSubjects(ctx, subjects, { video, placement, canvasWidth, canvasHeight, canvasBackground, cornerRadiusPct, time }) {
   if (!subjects.length || !(video?.videoWidth > 0) || video.readyState < 2) return;
   const make = (w, h) => { const c = document.createElement('canvas'); c.width = w; c.height = h; return c; };
   subjects.forEach(({ effect, state, mask, alpha }) => {
@@ -321,6 +321,18 @@ function drawSubjects(ctx, subjects, { video, placement, canvasWidth, canvasHeig
     // An image that hasn't loaded yet: nothing is drawn rather than a wrong
     // background flashing up — the next frame has it.
     if (effect.appearance.mode === 'image' && !image) return;
+    const background = {
+      appearance: effect.appearance, presence: state.presence, placement, canvasWidth, canvasHeight, image, canvasBackground, cornerRadiusPct, time
+    };
+    // A SILHOUETTE: the person as a flat shape over the background — the
+    // video's own pixels are not put back (the export draws it the same way).
+    if (effect.appearance.subject === 'silhouette') {
+      subject.drawSubjectBackground(ctx, background);
+      subject.drawSubjectSilhouette(ctx, {
+        mask, alpha, color: effect.appearance.subjectColor, presence: state.presence, placement, canvasWidth, canvasHeight, createCanvas: make
+      });
+      return;
+    }
     if (!subjectScratch) subjectScratch = document.createElement('canvas');
     if (subjectScratch.width !== canvasWidth) subjectScratch.width = canvasWidth;
     if (subjectScratch.height !== canvasHeight) subjectScratch.height = canvasHeight;
@@ -338,9 +350,7 @@ function drawSubjects(ctx, subjects, { video, placement, canvasWidth, canvasHeig
     subject.drawMaskAlpha(sc, mask, alpha, placement, canvasWidth, canvasHeight, make);
     sc.globalCompositeOperation = 'source-over';
 
-    subject.drawSubjectBackground(ctx, {
-      appearance: effect.appearance, presence: state.presence, placement, canvasWidth, canvasHeight, image, canvasBackground, cornerRadiusPct
-    });
+    subject.drawSubjectBackground(ctx, background);
     ctx.globalAlpha = Math.max(0, Math.min(1, state.presence));
     ctx.drawImage(subjectScratch, 0, 0);
     ctx.globalAlpha = 1;
@@ -395,7 +405,9 @@ export function syncObjectEffectsCanvas(time) {
       canvasHeight: H,
       canvasBackground: appState.composition?.background?.color || '#000000',
       // The video's own rounded corners: the new background stops where they do.
-      cornerRadiusPct: appState.videoStyle?.cornerRadius || 0
+      cornerRadiusPct: appState.videoStyle?.cornerRadius || 0,
+      // A wave moves with the timeline.
+      time
     });
     drawObjectEffects(ctx, resolved, {
       canvasWidth: W,

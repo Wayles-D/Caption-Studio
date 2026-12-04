@@ -35,8 +35,29 @@
  */
 import { videoToComposition } from './coordinates.js';
 
-export const BACKGROUND_MODES = ['transparent', 'color', 'image'];
-export const BACKGROUND_MODE_LABELS = { transparent: 'Transparent', color: 'Colour', image: 'Image' };
+export const BACKGROUND_MODES = ['transparent', 'color', 'image', 'wave'];
+export const BACKGROUND_MODE_LABELS = { transparent: 'Transparent', color: 'Colour', image: 'Image', wave: 'Wave' };
+
+/** How the person is drawn over it: as filmed, or as a flat SILHOUETTE. */
+export const SUBJECT_LOOKS = ['video', 'silhouette'];
+export const SUBJECT_LOOK_LABELS = { video: 'As filmed', silhouette: 'Silhouette' };
+
+/**
+ * One-tap CUT-OUT LOOKS (pro edits 2): appearance presets for a background
+ * effect — the person on a flat colour, as a black silhouette on colour, or
+ * on white with a moving coloured wave. The panel's cards apply these; every
+ * field stays editable after.
+ */
+export const CUTOUT_LOOKS = [
+  { id: 'on-colour', label: 'On colour', description: 'You, on a flat colour.', appearance: { mode: 'color', color: '#FFD400', subject: 'video' } },
+  { id: 'silhouette', label: 'Silhouette', description: 'Your shape in black, on colour.', appearance: { mode: 'color', color: '#FF2A1F', subject: 'silhouette', subjectColor: '#000000' } },
+  { id: 'wave', label: 'Wave', description: 'You, on white with a moving wave.', appearance: { mode: 'wave', color: '#FFFFFF', waveColor: '#2F80ED', subject: 'video' } }
+];
+
+/** Whether a background effect's appearance is this look (for marking its card). */
+export function isCutoutLook(appearance, look) {
+  return Object.entries(look.appearance).every(([k, v]) => appearance?.[k] === v);
+}
 
 /**
  * Edge work, in REFERENCE PIXELS (the canvas's shorter side = 1080, as every
@@ -232,7 +253,7 @@ export function drawMaskAlpha(ctx, mask, alpha, placement, canvasWidth, canvasHe
  * @param {string|null} [canvasBackground]  the composition's background colour, for 'transparent'
  * @param {number} [cornerRadiusPct]  the video's own rounded corners (videoStyle.cornerRadius)
  */
-export function drawSubjectBackground(ctx, { appearance, presence, placement, canvasWidth, canvasHeight, image = null, canvasBackground = null, cornerRadiusPct = 0 }) {
+export function drawSubjectBackground(ctx, { appearance, presence, placement, canvasWidth, canvasHeight, image = null, canvasBackground = null, cornerRadiusPct = 0, time = 0 }) {
   const mode = BACKGROUND_MODES.includes(appearance?.mode) ? appearance.mode : 'transparent';
   const alpha = clamp01((appearance?.opacity ?? 1) * presence);
   if (alpha <= 0.001) return false;
@@ -256,6 +277,14 @@ export function drawSubjectBackground(ctx, { appearance, presence, placement, ca
     const h = imageAspect > videoAspect ? 1 : videoAspect / imageAspect;
     ctx.drawImage(image, (1 - w) / 2, (1 - h) / 2, w, h);
     ctx.setTransform(1, 0, 0, 1, 0, 0);
+  } else if (mode === 'wave') {
+    ctx.fillStyle = appearance.color || '#FFFFFF';
+    ctx.fillRect(0, 0, canvasWidth, canvasHeight);
+    // In VIDEO space, like an image: the wave rises from the bottom of the
+    // video's own rectangle, turned and scaled with it.
+    ctx.setTransform(...videoTransformFor(placement, canvasWidth, canvasHeight));
+    drawWave(ctx, appearance.waveColor || '#2F80ED', 1, 1, time);
+    ctx.setTransform(1, 0, 0, 1, 0, 0);
   } else {
     ctx.fillStyle = mode === 'color' ? (appearance.color || '#000000') : (canvasBackground || '#000000');
     ctx.fillRect(0, 0, canvasWidth, canvasHeight);
@@ -263,6 +292,61 @@ export function drawSubjectBackground(ctx, { appearance, presence, placement, ca
   ctx.restore();
   ctx.setTransform(1, 0, 0, 1, 0, 0);
   return true;
+}
+
+const hexRgb = (hex) => {
+  const n = parseInt(String(hex).slice(1), 16);
+  return [(n >> 16) & 255, (n >> 8) & 255, n & 255];
+};
+
+/**
+ * The WAVE: two soft swells of colour rising from the bottom of the frame,
+ * drifting at their own speeds, fading upwards into the base colour, over a
+ * w × h box. Pure function of time, so the preview and the export draw the
+ * same wave.
+ */
+export function drawWave(ctx, color, w, h, time) {
+  const [r, g, b] = hexRgb(color);
+  const layers = [
+    { base: 0.62, amp: 0.07, waves: 1.3, speed: 0.35, alpha: 0.55 },
+    { base: 0.72, amp: 0.05, waves: 2.1, speed: -0.5, alpha: 0.9 }
+  ];
+  layers.forEach((L) => {
+    const crest = h * (L.base - L.amp);
+    const grad = ctx.createLinearGradient(0, crest, 0, h);
+    grad.addColorStop(0, `rgba(${r},${g},${b},0)`);
+    grad.addColorStop(0.45, `rgba(${r},${g},${b},${(L.alpha * 0.6).toFixed(3)})`);
+    grad.addColorStop(1, `rgba(${r},${g},${b},${L.alpha})`);
+    ctx.beginPath();
+    ctx.moveTo(0, h);
+    const step = w / 64;
+    for (let x = 0; x <= w + step; x += step) {
+      const y = h * (L.base + L.amp * Math.sin((x / w) * Math.PI * 2 * L.waves + time * L.speed * Math.PI * 2));
+      ctx.lineTo(Math.min(x, w), y);
+    }
+    ctx.lineTo(w, h);
+    ctx.closePath();
+    ctx.fillStyle = grad;
+    ctx.fill();
+  });
+}
+
+/**
+ * The person as a flat SILHOUETTE: the mask, filled with `color`, at the
+ * effect's strength. Drawn by the preview and onto the export's background
+ * layer, in place of the person's own pixels.
+ */
+export function drawSubjectSilhouette(ctx, { mask, alpha, color, presence, placement, canvasWidth, canvasHeight, createCanvas }) {
+  const layer = createCanvas(canvasWidth, canvasHeight);
+  const lctx = layer.getContext('2d');
+  drawMaskAlpha(lctx, mask, alpha, placement, canvasWidth, canvasHeight, createCanvas);
+  lctx.globalCompositeOperation = 'source-in';
+  lctx.fillStyle = color || '#000000';
+  lctx.fillRect(0, 0, canvasWidth, canvasHeight);
+  ctx.save();
+  ctx.globalAlpha = clamp01(presence);
+  ctx.drawImage(layer, 0, 0);
+  ctx.restore();
 }
 
 /**

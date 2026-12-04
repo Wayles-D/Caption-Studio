@@ -48,7 +48,7 @@
  */
 import { getTrackAtTime } from './tracking.js';
 import { videoBoxToComposition } from './coordinates.js';
-import { BACKGROUND_MODES } from './subject.js';
+import { BACKGROUND_MODES, SUBJECT_LOOKS } from './subject.js';
 import { effectAlpha, colouredMaskLayer, cellsPerReferencePixel } from './effectShapes.js';
 import { videoToComposition } from './coordinates.js';
 import { effectKeyframesField, effectAtTime, blurStrengthsOf, hasEffectKeyframes } from './effectKeyframes.js';
@@ -116,7 +116,10 @@ export const EFFECT_DEFAULTS = {
   // Subject isolation (shared/objects/subject.js): what goes BEHIND the
   // object once its own pixels are kept. No padding or corner radius — its
   // region is the mask, not a rectangle.
-  background: { mode: 'transparent', color: '#000000', opacity: 1, imageAssetId: '', expand: 2, feather: 2 }
+  // CUT-OUT LOOKS (pro edits 2): a moving WAVE behind the person
+  // (waveColor over the base colour), and the person drawn as a SILHOUETTE
+  // in subjectColor instead of as filmed.
+  background: { mode: 'transparent', color: '#000000', opacity: 1, imageAssetId: '', expand: 2, feather: 2, waveColor: '#2F80ED', subject: 'video', subjectColor: '#000000' }
 };
 
 const RANGES = {
@@ -152,7 +155,7 @@ export function flickerAt(time, rate = 9, intensity = 0.85, seed = 0) {
 }
 
 /** Appearance fields that are not numbers and not colours. */
-const CHOICES = { mode: BACKGROUND_MODES, shape: ['object', 'box'] };
+const CHOICES = { mode: BACKGROUND_MODES, shape: ['object', 'box'], subject: SUBJECT_LOOKS };
 
 const clamp = (v, lo, hi) => Math.min(hi, Math.max(lo, v));
 const finite = (v, d) => (Number.isFinite(+v) && v !== null && v !== '' ? +v : d);
@@ -174,7 +177,7 @@ export function normalizeObjectEffect(raw) {
   const given = raw.appearance && typeof raw.appearance === 'object' ? raw.appearance : {};
   const appearance = {};
   Object.entries(defaults).forEach(([k, d]) => {
-    if (k === 'color') appearance[k] = isColor(given[k]) ? given[k] : d;
+    if (k === 'color' || k === 'waveColor' || k === 'subjectColor') appearance[k] = isColor(given[k]) ? given[k] : d;
     else if (CHOICES[k]) appearance[k] = CHOICES[k].includes(given[k]) ? given[k] : d;
     // An asset id is an opaque string (an image the project already holds).
     else if (k === 'imageAssetId') appearance[k] = typeof given[k] === 'string' ? given[k].slice(0, 200) : d;

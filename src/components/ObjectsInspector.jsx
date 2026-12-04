@@ -16,7 +16,8 @@ import * as segmentation from '../js/components/objectSegmentation.js';
 import { DETECTION_MODELS, DEFAULT_MODEL_ID } from '../../shared/objects/detections.js';
 import { OBJECT_EFFECT_TYPES, OBJECT_EFFECT_LABELS } from '../../shared/objects/effects.js';
 import { IMAGE_ACCEPT } from '../../shared/imageFormats.js';
-import { BACKGROUND_MODES, BACKGROUND_MODE_LABELS, MAX_EXPAND, MAX_FEATHER } from '../../shared/objects/subject.js';
+import { BACKGROUND_MODES, BACKGROUND_MODE_LABELS, SUBJECT_LOOKS, SUBJECT_LOOK_LABELS, MAX_EXPAND, MAX_FEATHER } from '../../shared/objects/subject.js';
+import { CutoutLooks } from './CutoutLooks.jsx';
 import * as imageLayers from '../js/components/imageLayers.js';
 import { SELECT, Slider as SharedSlider, Toggle, ColorRow, TimeField } from './LayerInspectorControls.jsx';
 import { getSourceTime, seekSource } from '../js/timelineClock.js';
@@ -33,7 +34,7 @@ const pct = (v) => `${Math.round(v * 100)}%`;
  * mask is where the object ends and the background begins — so when there
  * isn't one it says so instead of silently drawing nothing.
  */
-function BackgroundEditor({ effect, colour }) {
+function BackgroundEditor({ effect, colour, openField, setOpenField }) {
   const id = effect.id;
   const a = effect.appearance;
   const look = (fields, opts) => effects.patchObjectEffectAppearance(id, fields, opts);
@@ -61,6 +62,7 @@ function BackgroundEditor({ effect, colour }) {
           This needs the object’s exact pixels. Press “Segment object” above first — until then the video is left as it is.
         </p>
       )}
+      <CutoutLooks appearance={a} onChoose={(fields) => look(fields)} />
       <div className="flex gap-1" id="object-background-modes">
         {BACKGROUND_MODES.map((m) => (
           <button
@@ -72,6 +74,12 @@ function BackgroundEditor({ effect, colour }) {
       </div>
       {a.mode === 'transparent' && <p className={HINT}>The canvas shows through where the object isn’t. A video file has no transparency, so the exported frame carries the canvas’s own background.</p>}
       {a.mode === 'color' && colour('Background')}
+      {a.mode === 'wave' && (
+        <>
+          {colour('Background')}
+          <ColorRow id="object-background-wave-color" label="Wave" value={a.waveColor} openField={openField} setOpenField={setOpenField} apply={(hex, o) => look({ waveColor: hex }, o)} />
+        </>
+      )}
       {a.mode === 'image' && (
         <div className="flex flex-col gap-2" id="object-background-image">
           <label className={`${BTN} flex items-center justify-center`}>
@@ -82,6 +90,21 @@ function BackgroundEditor({ effect, colour }) {
           {!a.imageAssetId && !error && <p className={HINT}>No image yet — the video is left as it is until you choose one.</p>}
         </div>
       )}
+      <div className="flex flex-col gap-1.5" id="object-subject-looks">
+        <span className="text-[12px] font-medium text-[var(--text-secondary)]">Person</span>
+        <div className="flex gap-1">
+          {SUBJECT_LOOKS.map((m) => (
+            <button
+              type="button" key={m} id={`object-subject-${m}`} aria-pressed={a.subject === m}
+              className={`h-7 flex-1 rounded-[3px] border text-[12px] font-bold cursor-pointer ${a.subject === m ? 'border-[var(--accent-color)] text-[var(--accent-color)]' : 'border-[var(--border-color)] text-[var(--text-muted)]'}`}
+              onClick={() => look({ subject: m })}
+            >{SUBJECT_LOOK_LABELS[m]}</button>
+          ))}
+        </div>
+        {a.subject === 'silhouette' && (
+          <ColorRow id="object-subject-color" label="Silhouette" value={a.subjectColor} openField={openField} setOpenField={setOpenField} apply={(hex, o) => look({ subjectColor: hex }, o)} />
+        )}
+      </div>
       <Slider id="object-effect-opacity" layerId={id} label="Opacity" value={a.opacity} min={0} max={1} step={0.01} format={pct} onLive={(v, o) => look({ opacity: v }, o)} />
       <Slider id="object-effect-expand" layerId={id} label="Grow edge" value={a.expand} min={0} max={MAX_EXPAND} step={1} unit="px" onLive={(v, o) => look({ expand: v }, o)} />
       <Slider id="object-effect-feather" layerId={id} label="Soften edge" value={a.feather} min={0} max={MAX_FEATHER} step={1} unit="px" onLive={(v, o) => look({ feather: v }, o)} />
@@ -199,7 +222,7 @@ function EffectEditor({ effect }) {
           </p>
         </>
       )}
-      {effect.type === 'background' && <BackgroundEditor effect={effect} colour={colour} />}
+      {effect.type === 'background' && <BackgroundEditor effect={effect} colour={colour} openField={openField} setOpenField={setOpenField} />}
       {effect.type === 'blur' && (
         <>
           <Slider id="object-effect-strength" layerId={id} label="Strength" value={a.strength} min={0} max={1} step={0.01} format={pct} onLive={(v, o) => look({ strength: v }, o)} />

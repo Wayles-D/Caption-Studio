@@ -57,7 +57,7 @@ import { normalizeOcclusionList, occludedLayersAt, stackWithSubjects, isOcclusio
 import {
   normalizeObjectEffectList, resolveObjectEffects, drawObjectEffects, drawObjectEffectMasks, blurSigmas, objectEffectBoundaryTimes, effectUnit, MASK_EFFECT_TYPES, effectMaskTrackKeys
 } from '../../shared/objects/effects.js';
-import { resolveSubjects, drawSubjectBackground, drawMaskAlpha, hasBackgroundEffect, maskWithEdges } from '../../shared/objects/subject.js';
+import { resolveSubjects, drawSubjectBackground, drawSubjectSilhouette, drawMaskAlpha, hasBackgroundEffect, maskWithEdges } from '../../shared/objects/subject.js';
 import { createMaskReader, getMaskAtTime, normalizeSegmentation } from '../../shared/objects/segmentation.js';
 import { getTrackAtTime } from '../../shared/objects/tracking.js';
 import { normalizeVideoStyle } from '../../shared/composition.js';
@@ -1023,15 +1023,24 @@ async function buildObjectEffectSegments(params, canvasWidth, canvasHeight, vide
       const bgCanvas = await frames.canvas(canvasWidth, canvasHeight);
       const bgCtx = bgCanvas.getContext('2d');
       let drewBackground = false;
-      subjects.forEach(({ effect, state }) => {
+      subjects.forEach(({ effect, state, mask, alpha }) => {
         const image = effect.appearance.mode === 'image' && effect.appearance.imageAssetId
           ? imageSources?.get(effect.appearance.imageAssetId) || null
           : null;
         if (effect.appearance.mode === 'image' && !image) return;
         drewBackground = drawSubjectBackground(bgCtx, {
           appearance: effect.appearance, presence: state.presence, placement: place, canvasWidth, canvasHeight, image, canvasBackground,
-          cornerRadiusPct: videoCornerRadius
+          cornerRadiusPct: videoCornerRadius, time: start
         }) || drewBackground;
+        // A SILHOUETTE (cut-out looks): the person as a flat shape, on this
+        // same layer — and left out of the matte below, so the video's own
+        // pixels are not put back over it.
+        if (effect.appearance.subject === 'silhouette') {
+          drawSubjectSilhouette(bgCtx, {
+            mask, alpha, color: effect.appearance.subjectColor, presence: state.presence, placement: place, canvasWidth, canvasHeight, createCanvas: offscreen
+          });
+          drewBackground = true;
+        }
       });
       const bgFile = path.join(outDir, `ofxbg-${Math.round(start * 1000)}.png`);
       if (drewBackground) {
@@ -1042,7 +1051,8 @@ async function buildObjectEffectSegments(params, canvasWidth, canvasHeight, vide
       }
       const mCanvas = await frames.canvas(canvasWidth, canvasHeight);
       const mCtx = mCanvas.getContext('2d');
-      subjects.forEach(({ mask, alpha }) => drawMaskAlpha(mCtx, mask, alpha, place, canvasWidth, canvasHeight, offscreen));
+      subjects.filter(({ effect }) => effect.appearance.subject !== 'silhouette')
+        .forEach(({ mask, alpha }) => drawMaskAlpha(mCtx, mask, alpha, place, canvasWidth, canvasHeight, offscreen));
       const mFile = path.join(outDir, `ofxsubj-${Math.round(start * 1000)}.png`);
       frames.write(mCanvas, mFile);
       subjectMask.push({ start, end, file: mFile });
