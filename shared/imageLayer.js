@@ -29,6 +29,7 @@
  */
 import { createClipId } from './audioTimeline.js';
 import { layerKeyframesField, layerAtTime, layerKeyframeSpans } from './layerKeyframes.js';
+import { normalizeAdjust, isNeutralAdjust, applyAdjustToPixels, fadeFactor, fadeSpans, normalizeFade } from './adjust.js';
 import { normalizeMotionList, evaluateMotions, motionActiveSpans } from './motion/motion.js';
 import { resolveTransform3d, drawWithTransform3d, pivotFor, rotatedBounds, transform3dField } from './transform3d.js';
 
@@ -142,6 +143,11 @@ export function normalizeImageLayer(raw) {
       }
     },
     motions: normalizeMotionList(raw.motions),
+    // V2.9.27: its colour (shared/adjust.js) and its fades — absent until set,
+    // so older projects keep their exact shape.
+    ...(raw.adjust ? { adjust: normalizeAdjust(raw.adjust) } : {}),
+    ...(normalizeFade(raw.fadeIn) > 0 ? { fadeIn: normalizeFade(raw.fadeIn) } : {}),
+    ...(normalizeFade(raw.fadeOut) > 0 ? { fadeOut: normalizeFade(raw.fadeOut) } : {}),
     // V2.9.0: its keyframes (shared/layerKeyframes.js) — times from its own start.
     ...layerKeyframesField(raw.keyframes),
     // Where its own animation clock starts (its entrance), when that is not
@@ -210,8 +216,8 @@ export function getImageLayerBoundaryTimes(layers) {
 
 /** Where the layer's motions move it — what the exporter samples densely. */
 export function imageLayerMotionSpans(layer) {
-  // ...and wherever its keyframes move it.
-  return [...motionActiveSpans(layer.motions, layer), ...layerKeyframeSpans(layer)];
+  // ...and wherever its keyframes move it, and its fades (V2.9.27).
+  return [...motionActiveSpans(layer.motions, layer), ...layerKeyframeSpans(layer), ...fadeSpans(layer.start, layer.end, layer.fadeIn, layer.fadeOut).map(([start, end]) => ({ start, end }))];
 }
 
 // --- Moving pictures ---------------------------------------------------------------
@@ -377,7 +383,8 @@ export function drawImageLayer(ctx, keyframedLayer, source, { canvasWidth, canva
   if (!source || !createOffscreenCanvas || g.width < 0.5 || g.height < 0.5) return g;
 
   const motion = evaluateMotions(layer.motions, time, layer);
-  const alpha = (layer.transform.opacity / 100) * motion.opacity;
+  // Its fade in and out (V2.9.27) on top of its opacity and motion.
+  const alpha = (layer.transform.opacity / 100) * motion.opacity * fadeFactor(time, layer.start, layer.end, layer.fadeIn, layer.fadeOut);
   if (alpha <= 0) return g;
 
   const { crop, appearance } = layer;
@@ -398,6 +405,14 @@ export function drawImageLayer(ctx, keyframedLayer, source, { canvasWidth, canva
   roundedRectPath(o, 0, 0, g.width, g.height, radius);
   o.clip();
   o.drawImage(source, sx, sy, sw, sh, 0, 0, g.width, g.height);
+  // Its colour (V2.9.27, shared/adjust.js): the shared matrix on the picture's
+  // own pixels — any canvas, no ctx.filter needed — before its border, which
+  // keeps its own colour.
+  if (layer.adjust && !isNeutralAdjust(layer.adjust)) {
+    const pixels = o.getImageData(0, 0, offW, offH);
+    applyAdjustToPixels(pixels.data, layer.adjust);
+    o.putImageData(pixels, 0, 0);
+  }
   // The border sits INSIDE the edge (a stroke centred on the clipped path,
   // whose outer half is clipped away), so it never changes the image's size.
   if (appearance.border.enabled && appearance.border.width > 0) {

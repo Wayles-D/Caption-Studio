@@ -25,13 +25,19 @@ import { resolveAnimatableField } from './keyframes.js';
 import { resolveTransform3d, homographyFor, pivotFor } from './transform3d.js';
 import { scenePushOffsetAt } from './scene.js';
 import { cutZoomScaleAt } from './cutEffects.js';
+import { ADJUST_FIELDS, fadeFactor, normalizeFade } from './adjust.js';
 
 export const VIDEO_TRANSFORM_DEFAULTS = {
   offsetXPct: 0, // % of frame width, translate from center (+right/-left)
   offsetYPct: 0, // % of frame height, translate from center (+down/-up)
   scale: 1,
   rotation: 0, // degrees
-  opacity: 100 // 0-100
+  opacity: 100, // 0-100
+  // ADJUST (V2.9.27, shared/adjust.js): -100 to +100, 0 = as shot.
+  brightness: 0,
+  contrast: 0,
+  saturation: 0,
+  warmth: 0
 };
 
 /**
@@ -40,10 +46,19 @@ export const VIDEO_TRANSFORM_DEFAULTS = {
  * base value (or the default), exactly like every other target.
  * @param {object|undefined} videoTransform - appState.videoTransform.
  * @param {number} currentTime
- * @returns {{offsetXPct:number, offsetYPct:number, scale:number, rotation:number, opacity:number}}
+ * @param {number|null} [timelineEnd] - the video's length on the timeline, for its fade out (V2.9.27).
+ * @returns {{offsetXPct:number, offsetYPct:number, scale:number, rotation:number, opacity:number, brightness:number, contrast:number, saturation:number, warmth:number}}
  */
-export function resolveVideoTransformAtTime(videoTransform, currentTime) {
+export function resolveVideoTransformAtTime(videoTransform, currentTime, timelineEnd = null) {
   const override = videoTransform || {};
+  // Its fade in from the start and out to the end (V2.9.27): the opacity, so
+  // the preview's CSS and the export's opacity ramp follow without a new path.
+  // The drawn transform carries the timeline's length (`timelineEnd`) — the
+  // preview's drawnVideoTransform and the export's options add it.
+  const end = timelineEnd ?? override.timelineEnd ?? null;
+  const fade = fadeFactor(currentTime, 0, end ?? Infinity, normalizeFade(override.fadeIn), end != null ? normalizeFade(override.fadeOut) : 0);
+  const adjust = {};
+  ADJUST_FIELDS.forEach((f) => { adjust[f] = resolveAnimatableField(override, f, currentTime, override[f] ?? 0); });
   // A scene's push moves the video on top of its own position (shared/scene.js).
   const push = scenePushOffsetAt(override.scenePushes, currentTime);
   return {
@@ -52,9 +67,20 @@ export function resolveVideoTransformAtTime(videoTransform, currentTime) {
     // ...and a zoom punch at a cut scales it (shared/cutEffects.js).
     scale: resolveAnimatableField(override, 'scale', currentTime, override.scale ?? VIDEO_TRANSFORM_DEFAULTS.scale) * cutZoomScaleAt(override.cutZooms, currentTime),
     rotation: resolveAnimatableField(override, 'rotation', currentTime, override.rotation ?? VIDEO_TRANSFORM_DEFAULTS.rotation),
-    opacity: resolveAnimatableField(override, 'opacity', currentTime, override.opacity ?? VIDEO_TRANSFORM_DEFAULTS.opacity)
+    opacity: resolveAnimatableField(override, 'opacity', currentTime, override.opacity ?? VIDEO_TRANSFORM_DEFAULTS.opacity) * fade,
+    ...adjust
   };
 }
+
+/** Whether the video's colour is changed anywhere (a static value or a keyframed one). */
+export function videoHasAdjust(videoTransform) {
+  const vt = videoTransform || {};
+  if (ADJUST_FIELDS.some((f) => vt[f])) return true;
+  return (vt.keyframes || []).some((k) => ADJUST_FIELDS.some((f) => k?.values?.[f] != null && k.values[f] !== 0));
+}
+
+/** Whether the video fades in or out (V2.9.27). */
+export const videoHasFade = (videoTransform) => normalizeFade(videoTransform?.fadeIn) > 0 || normalizeFade(videoTransform?.fadeOut) > 0;
 
 /** Whether the video has ANY keyframes at all — export uses this to decide whether the new filter stage is needed at all (byte-identical passthrough when false). */
 export function hasAnyVideoKeyframes(videoTransform) {
@@ -67,6 +93,7 @@ export function isIdentityVideoTransform(videoTransform) {
   if (videoTransform?.scenePushes?.length || videoTransform?.cutZooms?.length) return false;
   if (resolveTransform3d(videoTransform?.transform3d)) return false;
   const t = videoTransform || {};
+  if (videoHasFade(t)) return false; // its colour has its own stage (videoHasAdjust)
   return (t.offsetXPct ?? 0) === 0 && (t.offsetYPct ?? 0) === 0 && (t.scale ?? 1) === 1 && (t.rotation ?? 0) === 0 && (t.opacity ?? 100) === 100;
 }
 

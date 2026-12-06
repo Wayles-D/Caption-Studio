@@ -28,6 +28,7 @@ import { ANNOTATION_KINDS, ANNOTATION_LABELS, DEFAULT_DRAW_SECONDS, DRAW_DIRECTI
  */
 import { createClipId } from './audioTimeline.js';
 import { layerKeyframesField, layerAtTime, layerKeyframeSpans } from './layerKeyframes.js';
+import { fadeFactor, fadeSpans, normalizeFade } from './adjust.js';
 import { keywordIconPaths, isKeywordIcon } from './motion/keywordIcons.js';
 import { normalizeMotionList, evaluateMotions, motionActiveSpans } from './motion/motion.js';
 
@@ -161,6 +162,9 @@ export function normalizeShapeLayer(raw) {
       }
     },
     motions: normalizeMotionList(raw.motions),
+    // V2.9.27: its fades — absent until set.
+    ...(normalizeFade(raw.fadeIn) > 0 ? { fadeIn: normalizeFade(raw.fadeIn) } : {}),
+    ...(normalizeFade(raw.fadeOut) > 0 ? { fadeOut: normalizeFade(raw.fadeOut) } : {}),
     // V2.9.0: its keyframes (shared/layerKeyframes.js) — times from its own start.
     ...layerKeyframesField(raw.keyframes),
     // Where its own animation clock starts (its entrance), when that is not
@@ -200,7 +204,7 @@ export function getShapeLayerBoundaryTimes(shapes) {
 /** Where the shape's motions move it — what the exporter samples densely. */
 export function shapeLayerMotionSpans(shape) {
   // Its motions, and wherever its keyframes move it (V2.9.0).
-  const spans = [...motionActiveSpans(shape.motions, shape), ...layerKeyframeSpans(shape)];
+  const spans = [...motionActiveSpans(shape.motions, shape), ...layerKeyframeSpans(shape), ...fadeSpans(shape.start, shape.end, shape.fadeIn, shape.fadeOut).map(([start, end]) => ({ start, end }))];
   // A HAND-DRAWN ANNOTATION animates without a motion: it draws itself on
   // over its first moments. The exporter samples densely only where a shape
   // MOVES, so without this its whole clip would be one frozen frame taken at
@@ -412,7 +416,8 @@ export function drawShapeLayer(ctx, keyframedShape, { canvasWidth, canvasHeight,
   const g = resolveShapeGeometry(shape, canvasWidth, canvasHeight);
   if (!createOffscreenCanvas || g.width < 0.5 || g.height < 0.2) return g;
   const motion = evaluateMotions(shape.motions, time, shape);
-  const alpha = (shape.transform.opacity / 100) * motion.opacity;
+  // Its fade in and out (V2.9.27) on top of its opacity and motion.
+  const alpha = (shape.transform.opacity / 100) * motion.opacity * fadeFactor(time, shape.start, shape.end, shape.fadeIn, shape.fadeOut);
   if (alpha <= 0) return g;
 
   const { appearance, kind } = shape;

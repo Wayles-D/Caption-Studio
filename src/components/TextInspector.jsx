@@ -33,7 +33,8 @@ import { previewTextElement } from '../js/hoverPreview.js';
 import { LayerOrderControls } from './LayerControls.jsx';
 import { Transform3DCard } from './Transform3DCard.jsx';
 import { BasicCard } from './BasicCard.jsx';
-import { textBasicTarget } from '../js/components/basicTransform.js';
+import { textBasicTarget, textFadesTarget } from '../js/components/basicTransform.js';
+import { FadesCard } from './FadesCard.jsx';
 import { CurveCard } from './CurveCard.jsx';
 import { SceneBackground, SceneTransition } from './SceneCard.jsx';
 import { current3d } from '../js/components/transform3dEdit.js';
@@ -657,6 +658,11 @@ function TextElementStyle({ element }) {
           onPreview={(v) => preview({ position: v })}
         />
       </BasicCard>
+
+      {/* Its fade in and out (V2.9.27) — a scene has its own way in and out. */}
+      {element.kind !== 'interlude' && (
+        <FadesCard target={textFadesTarget(element.id)} idPrefix="textel" hint="The whole text fades, on top of its entrance and exit." />
+      )}
 
       {/* --- Animation --- */}
       <div className={CARD}>

@@ -16,6 +16,7 @@
 import { clipUploadProblem } from '../../../shared/uploadLimits.js';
 import { rememberClipFile, getSavedClipFile } from '../projectPersistence.js';
 import { getPicturePlayer } from '../timelineClock.js';
+import { videoAdjustedCopy } from './videoAdjustDraw.js';
 
 const API_BASE_URL = import.meta.env.VITE_API_URL || 'http://localhost:5000';
 // How far a playing clip may drift from the timeline before it is put back.
@@ -62,9 +63,10 @@ function previewVideo() {
  */
 export function getSceneVideoFrame(bg, clipTime) {
   if (bg?.type === 'speaker') {
-    // The player whose picture is on screen (the stand-in while a cut is crossed).
+    // The player whose picture is on screen (the stand-in while a cut is
+    // crossed) — in the video's colour (V2.9.27): the speaker IS the video.
     const v = getPicturePlayer();
-    return v && v.readyState >= 2 ? v : null;
+    return v && v.readyState >= 2 ? videoAdjustedCopy(v) : null;
   }
   if (bg?.type !== 'clip' || !bg.assetId) return null;
   const p = playerFor(bg.assetId);

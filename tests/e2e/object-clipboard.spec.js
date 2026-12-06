@@ -1,6 +1,7 @@
 // DUPLICATE, COPY EDITS, PASTE EDITS (V2.9.25, objectClipboard.js): on every
 // object, from the timeline's buttons (so a phone has them) and the keyboard.
-// A duplicate lands RIGHT AFTER its original; a caption's is a free text.
+// A duplicate is STACKED on its original — the same moment, the row just
+// under it — and a caption's is a free text.
 // Copied edits go onto other objects — only what they share — with keyframes
 // at the same distance from each object's start. One Undo each.
 //
@@ -20,7 +21,7 @@ async function setup(page, viewport = { width: 1400, height: 900 }) {
 const shapes = (page) => page.evaluate(() => window.__appState.shapeLayers.map((s) => ({ id: s.id, start: s.start, end: s.end, x: s.transform.x, keyframes: s.keyframes || [] })));
 const texts = (page) => page.evaluate(() => window.__appState.textElements);
 
-test('Duplicate on a shape: the copy goes right after it, in the same place; one Undo', async ({ page }) => {
+test('Duplicate on a shape: the copy is stacked under it — same moment, the row below, same place; one Undo', async ({ page }) => {
   await setup(page);
   await page.evaluate(() => {
     const s = window.__shapeLayers.addShapeLayer('rectangle', { start: 1 });
@@ -28,8 +29,11 @@ test('Duplicate on a shape: the copy goes right after it, in the same place; one
   });
   await page.locator('#timeline-duplicate-btn').click();
   const [a, b] = await shapes(page);
-  expect(b.start).toBeCloseTo(a.end, 3);
-  expect(b.end - b.start).toBeCloseTo(a.end - a.start, 3);
+  expect(b.start).toBeCloseTo(a.start, 3);
+  expect(b.end).toBeCloseTo(a.end, 3);
+  // On the timeline: the row just under the original's.
+  const row = (id) => page.locator(`.timeline-text-clip.is-shape[data-clip-id="${id}"]`).getAttribute('data-stack-row');
+  await expect.poll(async () => Number(await row(b.id))).toBe(Number(await row(a.id)) + 1);
   expect(b.x).toBe(30);
   // The copy is the one selected.
   expect(await page.evaluate(() => window.__appState.selectedShapeLayerId)).toBe(b.id);
@@ -46,8 +50,8 @@ test('Duplicate on a text carries its keyframes along; on a caption it makes a f
   });
   await page.keyboard.press('Control+d');
   const [orig, copy] = await texts(page);
-  expect(copy.start).toBeCloseTo(3, 3);
-  expect(copy.keyframes[0].t).toBeCloseTo(3.5, 3);
+  expect(copy.start).toBeCloseTo(2, 3);
+  expect(copy.keyframes[0].t).toBeCloseTo(2.5, 3);
   expect(orig.keyframes[0].t).toBeCloseTo(2.5, 3);
 
   // A caption.
@@ -63,7 +67,7 @@ test('Duplicate on a text carries its keyframes along; on a caption it makes a f
   expect(await page.evaluate(() => window.__appState.captionEvents.length)).toBe(1);
   const made = (await texts(page)).find((t) => t.text === 'ONE TWO');
   expect(made).toBeTruthy();
-  expect(made.start).toBeCloseTo(5.95, 2);
+  expect(made.start).toBeCloseTo(5, 2);
 });
 
 test('Copy edits from a flickering text, Paste edits onto a shape: only what they share, keyframes from its own start; one Undo', async ({ page }) => {

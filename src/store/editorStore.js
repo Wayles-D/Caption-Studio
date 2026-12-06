@@ -85,6 +85,10 @@ export const STYLE_DEFAULTS = {
   // own value by these). Not the text colour's own alpha (textOpacity).
   captionOpacity: 100,
   captionScale: 1,
+  // Every caption's fade in / out, in seconds (V2.9.27, the Fades card's
+  // "All captions"); a caption's own replaces them.
+  captionFadeIn: 0,
+  captionFadeOut: 0,
   // Emphasis layout (V2.6.8, shared/emphasisLayout.js): 'flow' (words in
   // lines) or 'emphasis' (each keyword on its own bigger line); its size, and
   // whether a keyword grows onto its line as it is said.

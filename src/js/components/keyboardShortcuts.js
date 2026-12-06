@@ -44,7 +44,7 @@ export const SHORTCUTS = [
   ['Up  ·  Down', 'Move what is selected on the video up or down 1 px (Shift: 10 px)'],
   ['Home  ·  End', 'Go to the start / end'],
   ['S', 'Split the selected clip at the playhead (nothing selected: the video)'],
-  ['Ctrl+D', 'Duplicate what is selected — the copy goes right after it (a caption: as a free text)'],
+  ['Ctrl+D', 'Duplicate what is selected — the copy is stacked under it, ready to drag (a caption: as a free text)'],
   ['Ctrl+C  ·  Ctrl+V', 'Copy what is selected; put a copy of it at the playhead'],
   ['Ctrl+Alt+C  ·  Ctrl+Alt+V', 'Copy the edits made to what is selected; paste them onto something else'],
   ['Delete  ·  Backspace', 'Delete the selection (a part of the video: its picture goes, your voice plays on through the gap; again: bring it back)'],

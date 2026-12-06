@@ -6,11 +6,12 @@
  * drag is one undo step here too.
  */
 import { BasicCard } from './BasicCard.jsx';
-import { videoBasicTarget } from '../js/components/basicTransform.js';
+import { videoBasicTarget, videoAdjustTarget, videoFadesTarget } from '../js/components/basicTransform.js';
+import { FadesCard } from './FadesCard.jsx';
 import { useEffect, useState } from 'react';
 import { appState, subscribe, updateState } from '../js/state.js';
 import * as composition from '../js/components/composition.js';
-import { setVideoTransform3d, getCurrentVideoTransform3d } from '../js/components/videoTransform.js';
+import { setVideoTransform3d, getCurrentVideoTransform3d, resetVideoAdjust } from '../js/components/videoTransform.js';
 import { Transform3DCard } from './Transform3DCard.jsx';
 import { getPropertyTrack } from '../../shared/keyframes.js';
 import { ASPECT_RATIOS, ASPECT_RATIO_LABELS, ASPECT_RATIO_HINTS } from '../../shared/composition.js';
@@ -104,6 +105,14 @@ export function CanvasInspector() {
           ))}
         </div>
       </BasicCard>
+
+      {/* Its colour (V2.9.27, shared/adjust.js) — the same card as its place,
+          keyframed the same way — and its fade in and out. */}
+      <BasicCard target={videoAdjustTarget()} idPrefix="video-adjust" title="Adjust"
+        hint="Brightness, contrast, saturation and warmth. Keyframe the video to change them over time.">
+        <button type="button" id="video-adjust-reset" className={`${SECONDARY_BTN} px-3 h-7 self-start`} onClick={() => resetVideoAdjust()}>Reset colour</button>
+      </BasicCard>
+      <FadesCard target={videoFadesTarget()} idPrefix="video" hint="The video fades in from the canvas colour at its start and out to it at its end." />
 
       <Transform3DCard
         idPrefix="video" api={TRANSFORM_API} value={getCurrentVideoTransform3d()}

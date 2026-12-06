@@ -38,6 +38,10 @@ import { STYLE_KEYFRAME_PROPERTIES, TEXT_STYLE_KEYFRAME_PROPERTIES, KEYFRAME_INH
 import { resolveTransform3d, pivotFor, rotatedBounds, transform3dField } from './transform3d.js';
 import { evaluateMotions, motionsFromParams } from './motion/motion.js';
 import { normalizeSceneBackground, normalizeSceneTransition } from './scene.js';
+import { fadeFactor, fadeSpans, normalizeFade } from './adjust.js';
+
+/** Where a text's fades (V2.9.27) animate it — the exporter samples there densely. */
+export const textElementFadeSpans = (element) => fadeSpans(element.start, element.end, element.fadeIn, element.fadeOut).map(([start, end]) => ({ start, end }));
 
 export const TEXT_ELEMENT_KINDS = ['caption', 'overlay', 'interlude'];
 
@@ -184,6 +188,9 @@ export function normalizeTextElement(raw) {
     end,
     text: typeof raw.text === 'string' ? raw.text : '',
     enabled: raw.enabled !== false,
+    // Its fades (V2.9.27) — absent until set.
+    ...(normalizeFade(raw.fadeIn) > 0 ? { fadeIn: normalizeFade(raw.fadeIn) } : {}),
+    ...(normalizeFade(raw.fadeOut) > 0 ? { fadeOut: normalizeFade(raw.fadeOut) } : {}),
     style: raw.style && typeof raw.style === 'object' ? { ...raw.style } : {},
     // Kept OUTSIDE `style` on purpose. `style` is spread straight over the
     // caption params (see resolveTextElementParams), and params has no
@@ -569,8 +576,11 @@ export function resolveTextElementParams(baseParams, element, currentTime) {
     // animations, keyed by transcript position.
     captionTransforms: element.wordTransforms || {}
   };
+  // Its fades (V2.9.27): on its opacity, after everything else.
+  const fade = currentTime != null ? fadeFactor(currentTime, element.start, element.end, element.fadeIn, element.fadeOut) : 1;
+  const faded = (p) => (fade === 1 ? p : { ...p, opacity: ((p.opacity != null ? p.opacity : 100) * fade) });
   const keyframes = element.keyframes;
-  if (!Array.isArray(keyframes) || !keyframes.length || currentTime == null) return merged;
+  if (!Array.isArray(keyframes) || !keyframes.length || currentTime == null) return faded(merged);
 
   const override = { keyframes };
   const posX = resolveAnimatableField(override, 'positionX', currentTime, merged.customPosX);
@@ -606,7 +616,7 @@ export function resolveTextElementParams(baseParams, element, currentTime) {
     const value = resolveAnimatableField(override, property, currentTime, undefined);
     if (value !== undefined && value !== KEYFRAME_INHERIT) merged[property] = value;
   });
-  return merged;
+  return faded(merged);
 }
 
 /**

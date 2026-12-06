@@ -112,6 +112,18 @@ const canvasPixel = (page, x, y) => page.evaluate(([sx, sy]) => {
   return Array.from(c.getContext('2d').getImageData(px, py, 1, 1).data);
 }, [x, y]);
 
+/** The most opaque pixel within `reach` canvas px of a screen point. */
+const strongestInk = (page, x, y, reach = 3) => page.evaluate(([sx, sy, n]) => {
+  const c = document.getElementById('object-effects-canvas');
+  const r = c.getBoundingClientRect();
+  const px = Math.round(((sx - r.left) * c.width) / r.width);
+  const py = Math.round(((sy - r.top) * c.height) / r.height);
+  const d = c.getContext('2d').getImageData(px - n, py - n, 2 * n + 1, 2 * n + 1).data;
+  let best = [0, 0, 0, 0];
+  for (let i = 0; i < d.length; i += 4) if (d[i + 3] > best[3]) best = [d[i], d[i + 1], d[i + 2], d[i + 3]];
+  return best;
+}, [x, y, reach]);
+
 test('track a person, add a glow and an outline: they follow him as you scrub, on screen where the maths says, with no keyframes', async ({ page }) => {
   const errs = [];
   page.on('pageerror', (e) => errs.push(e.message));
@@ -145,7 +157,10 @@ test('track a person, add a glow and an outline: they follow him as you scrub, o
     const scale = await page.evaluate(() => { const c = document.getElementById('object-effects-canvas'); return c.getBoundingClientRect().width / c.width; });
     const g = o.geometry;
     const top = { x: o.screen.x + Math.sin(g.angle) * (g.height / 2) * scale, y: o.screen.y - Math.cos(g.angle) * (g.height / 2) * scale };
-    const [r, gg, , a] = await canvasPixel(page, top.x, top.y);
+    // The strongest ink within a couple of pixels: the outline's width on
+    // screen follows the frame's size (smaller beside the Media panel), so a
+    // single pixel can land on its soft edge.
+    const [r, gg, , a] = await strongestInk(page, top.x, top.y);
     expect(a, `ink on the outline at ${t}s`).toBeGreaterThan(150);
     expect(gg).toBeGreaterThan(r);
     const far = await canvasPixel(page, o.rect.left + 6, o.rect.top + 6);

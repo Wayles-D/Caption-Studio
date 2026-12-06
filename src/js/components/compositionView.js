@@ -23,6 +23,7 @@ import { cssMatrix3d } from '../../../shared/transform3d.js';
 import { withScenePushes } from '../../../shared/scene.js';
 import { withCutZooms } from '../../../shared/cutEffects.js';
 import { getCutsWithEffects } from './cutEffects.js';
+import { getTimelineDuration } from '../timelineClock.js';
 
 function getVideo() {
   return document.getElementById('preview-video');
@@ -135,8 +136,10 @@ let drawnCache = { videoTransform: null, textElements: null, cuts: null, value: 
 export function drawnVideoTransform() {
   const { videoTransform, textElements } = appState;
   const cuts = getCutsWithEffects();
-  if (drawnCache.videoTransform !== videoTransform || drawnCache.textElements !== textElements || drawnCache.cuts !== cuts) {
-    drawnCache = { videoTransform, textElements, cuts, value: withCutZooms(withScenePushes(videoTransform, textElements), cuts) };
+  // ...and the timeline's length, for the video's fade out (V2.9.27).
+  const timelineEnd = getTimelineDuration();
+  if (drawnCache.videoTransform !== videoTransform || drawnCache.textElements !== textElements || drawnCache.cuts !== cuts || drawnCache.timelineEnd !== timelineEnd) {
+    drawnCache = { videoTransform, textElements, cuts, timelineEnd, value: { ...(withCutZooms(withScenePushes(videoTransform, textElements), cuts) || {}), timelineEnd } };
   }
   return drawnCache.value;
 }

@@ -661,7 +661,7 @@ function buildDom(container, options) {
     const state = `${what}|${one}|${paste}`;
     if (state === editsState) return;
     editsState = state;
-    name(duplicateBtn, !!what, what ? `Duplicate the selected ${what} — the copy goes right after it (Ctrl+D)` : 'Select something to duplicate it');
+    name(duplicateBtn, !!what, what ? `Duplicate the selected ${what} — the copy is stacked under it, ready to drag (Ctrl+D)` : 'Select something to duplicate it');
     name(copyEditsBtn, one, one ? 'Copy the edits made to it — its keyframes, look, motion, place (Ctrl+Alt+C)' : 'Select one thing to copy its edits');
     name(pasteEditsBtn, paste, paste ? 'Paste the copied edits onto what is selected (Ctrl+Alt+V)' : useEditClipboard.getState().edits ? 'Select something those edits can go on' : 'Copy the edits of something first');
   };

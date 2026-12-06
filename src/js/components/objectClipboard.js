@@ -8,9 +8,12 @@
  * the keyboard and anything else; a new kind of object gets all three by
  * adding a row.
  *
- *   Duplicate     the copy lands RIGHT AFTER the original, in the same place
- *                 on the video. A caption belongs to the words spoken, so its
- *                 copy is a free TEXT with the same words, look and motion.
+ *   Duplicate     the copy is STACKED on the original: the same moment, in
+ *                 the row just under it on the timeline (V2.9.27 — it used to
+ *                 start where the original ended), and the same place on the
+ *                 video; from there it is dragged wherever it should go. A
+ *                 caption belongs to the words spoken, so its copy is a free
+ *                 TEXT with the same words, look and motion.
  *   Copy edits    what was done to an object, by group (below), kept until
  *                 something else is copied.
  *   Paste edits   onto one or several objects: only the groups both share;
@@ -29,7 +32,6 @@ import { captionOverrideKey, getWordTransformKey } from '../../../shared/caption
 import { textElementFromCaption, shiftTextElementAnimation, normalizeTextElement } from '../../../shared/textElement.js';
 import { normalizeImageLayer } from '../../../shared/imageLayer.js';
 import { normalizeShapeLayer } from '../../../shared/shapeLayer.js';
-import { soundEventDuration, getAudioTrackDuration } from '../../../shared/audioTimeline.js';
 import { timelineTimeAt, getTimelineTime } from '../timelineClock.js';
 import { parseRef } from './objectGroups.js';
 import { getSelectedRefs } from './canvasTransform.js';
@@ -123,7 +125,7 @@ function layerKind(type, api, normalize, listKey) {
       const l = get(id);
       if (!l) return null;
       const length = l.end - l.start;
-      const start = at ?? l.end;
+      const start = at ?? l.start;
       const delta = start - l.start;
       const copy = normalize({ ...clone(l), id: undefined, start, end: start + length, ...(Number.isFinite(l.timeOrigin) ? { timeOrigin: l.timeOrigin + delta } : {}) });
       const list = appState[listKey] || [];
@@ -185,7 +187,7 @@ const KINDS = {
     duplicate(id, at) {
       const el = textElements.getTextElement(id);
       if (!el) return null;
-      const start = at ?? el.end;
+      const start = at ?? el.start;
       const delta = start - el.start;
       // Its own copy: linked sounds stay with the original.
       const copy = normalizeTextElement({ ...clone(el), ...shiftTextElementAnimation(el, delta), id: undefined, start, end: el.end + delta, soundIds: undefined });
@@ -242,7 +244,7 @@ const KINDS = {
       updateState({ captionTransforms: transforms }, { recordHistory: true });
     },
     // A caption is the words being spoken: its copy is a free text with the
-    // same words, look, motion and keyframes, right after it.
+    // same words, look, motion and keyframes, stacked under it.
     duplicate(id, at) {
       const event = KINDS.caption.get(id);
       if (!event) return null;
@@ -258,10 +260,10 @@ const KINDS = {
         if (entry) own[getWordTransformKey(i)] = clone(entry);
       });
       if (Object.keys(own).length) element.wordTransforms = own;
-      // On the timeline's clock, right after the caption.
+      // On the timeline's clock, at the caption's own moment.
       const shownStart = timelineTimeAt(event.start);
       const shownEnd = timelineTimeAt(event.end);
-      const start = at ?? shownEnd;
+      const start = at ?? shownStart;
       const placed = { ...element, start, end: start + Math.max(0.1, shownEnd - shownStart), source: undefined };
       const copy = normalizeTextElement({ ...placed, ...shiftTextElementAnimation(element, start - event.start) });
       updateState({ textElements: [...(appState.textElements || []), copy].sort((a, b) => a.start - b.start) }, { recordHistory: true });
@@ -320,8 +322,7 @@ const KINDS = {
       const clip = KINDS.sound.get(id);
       if (!clip) return null;
       const isTrack = (appState.audioTracks || []).some((t) => t.id === id);
-      const length = (isTrack ? getAudioTrackDuration(clip) : soundEventDuration(clip)) ?? 0.5;
-      const start = at ?? clip.startTime + Math.max(0.05, length);
+      const start = at ?? clip.startTime;
       // A copy of its own: not tied to a word, a text or an AI moment.
       const { id: _id, startTime: _start, attachedTo: _attached, eventKey: _key, eventType: _type, ...rest } = clone(clip);
       if (isTrack) return audioTimeline.addAudioTrack(rest, { ...rest, startTime: start });
@@ -352,7 +353,7 @@ const KINDS = {
       const fx = KINDS.effect.get(id);
       if (!fx) return null;
       const length = fx.end - fx.start;
-      const start = at ?? fx.end;
+      const start = at ?? fx.start;
       const copy = normalizeObjectEffect({ ...clone(fx), id: undefined, start, end: start + length });
       updateState({ objectEffects: [...(appState.objectEffects || []), copy] }, { recordHistory: true });
       objectEffects.selectObjectEffect(copy.id);
@@ -389,7 +390,7 @@ const NAMES = { image: 'image', shape: 'shape', text: 'text', caption: 'caption'
 const nameOf = (objects) => (objects.length > 1 ? `${objects.length} objects` : NAMES[objects[0]?.kind] || 'object');
 
 // ── Duplicate ────────────────────────────────────────────────────────────────
-/** Duplicates one object (right after it, or starting at `at`). Returns the copy. */
+/** Duplicates one object (stacked on it, or starting at `at`). Returns the copy. */
 export function duplicateObject(kind, id, at = null) {
   return KINDS[kind]?.duplicate?.(id, at) || null;
 }
@@ -401,7 +402,7 @@ export function duplicatableSelection() {
 }
 
 /**
- * Duplicates the selection — each copy right after its original (or, with
+ * Duplicates the selection — each copy stacked on its original (or, with
  * `at`, starting at that timeline time: Paste at the playhead). One Undo.
  */
 export function duplicateSelection({ at = null } = {}) {
