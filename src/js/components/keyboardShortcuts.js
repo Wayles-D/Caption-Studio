@@ -107,7 +107,7 @@ function togglePlay() {
 const pageTextSelected = () => !!window.getSelection?.()?.toString();
 
 function deselect() {
-  const ids = ['selectedImageLayerId', 'selectedShapeLayerId', 'selectedTextElementId', 'selectedAudioClipId', 'selectedObjectEffectId', 'selectedCaptionEventId', 'selectedVideoSegmentId', 'selectedVideoSoundId'];
+  const ids = ['selectedImageLayerId', 'selectedShapeLayerId', 'selectedGraphicLayerId', 'selectedTextElementId', 'selectedAudioClipId', 'selectedObjectEffectId', 'selectedCaptionEventId', 'selectedVideoSegmentId', 'selectedVideoSoundId'];
   const patch = Object.fromEntries(ids.filter((k) => appState[k]).map((k) => [k, null]));
   if (Object.keys(patch).length) updateState(patch, { recordHistory: false });
 }

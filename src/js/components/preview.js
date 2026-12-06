@@ -11,6 +11,7 @@ import { initCanvasTransform, updateCanvasTransformOverlay, hideCanvasTransformO
 import { phase } from '../debug/hangWatch.js';
 import { isImageLayerActive, drawImageLayer, imageLayerSourceId } from '../../../shared/imageLayer.js';
 import { isShapeLayerActive, drawShapeLayer } from '../../../shared/shapeLayer.js';
+import { drawGraphicLayer, isGraphicLayerActive } from '../../../shared/graphicLayer.js';
 import { resolveLayerStack, layerRuns } from '../../../shared/visualLayers.js';
 import { getImagePicture, setImagePictureListener } from './imageLayers.js';
 import { getSceneVideoFrame, setSceneClipListener, pauseIdleSceneClips } from './sceneClips.js';
@@ -377,10 +378,31 @@ function paintShapeLayer(ctx, shape, currentTime, prepped) {
   };
 }
 
+/** One graphic (V2.9.29, shared/graphicLayer.js's drawGraphicLayer — the exporter's call). Returns its resting box. */
+function paintGraphicLayer(ctx, graphic, currentTime, prepped) {
+  const g = drawGraphicLayer(ctx, graphic, {
+    canvasWidth: prepped.targetW,
+    canvasHeight: prepped.targetH,
+    time: currentTime,
+    createOffscreenCanvas: makeOffscreenCanvas
+  });
+  return {
+    id: graphic.id,
+    type: 'graphic',
+    box: {
+      x: g.centerX - g.width / 2, y: g.centerY - g.height / 2, width: g.width, height: g.height,
+      centerX: g.centerX, centerY: g.centerY, rotationDeg: g.rotationDeg,
+      cssPxScale: prepped.targetW / prepped.cssPixelWidth,
+      homography: null
+    }
+  };
+}
+
 const isOnScreen = (entry, t) => (
   entry.type === 'text' ? getActiveTextElements([entry.item], t).length > 0
     : entry.type === 'image' ? isImageLayerActive(entry.item, t)
       : entry.type === 'shape' ? isShapeLayerActive(entry.item, t)
+        : entry.type === 'graphic' ? isGraphicLayerActive(entry.item, t)
         : entry.type === 'list' ? isListActive(entry.item, t)
           : false
 );
@@ -442,6 +464,7 @@ function syncTextElementsCanvas(currentTime, baseStyleParams) {
     textElements: appState.textElements || [],
     imageLayers: appState.imageLayers || [],
     shapeLayers: appState.shapeLayers || [],
+    graphicLayers: appState.graphicLayers || [],
     lists: appState.lists || []
   });
   // Effects at the video's own cuts (shared/cutEffects.js): short scenes
@@ -493,6 +516,8 @@ function syncTextElementsCanvas(currentTime, baseStyleParams) {
         graphicBoxes.push({ ...paintImageLayer(prepped.ctx, item, currentTime, prepped), type: 'image' });
       } else if (type === 'shape') {
         graphicBoxes.push(paintShapeLayer(prepped.ctx, item, currentTime, prepped));
+      } else if (type === 'graphic') {
+        graphicBoxes.push(paintGraphicLayer(prepped.ctx, item, currentTime, prepped));
       } else if (type === 'list') {
         // A list of cards (V2.8.6) draws itself, as the exporter draws it.
         const cards = drawListLayer(prepped.ctx, item, {

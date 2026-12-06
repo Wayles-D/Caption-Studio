@@ -34,6 +34,7 @@
  */
 import { getSessionUser } from './auth.js';
 import { appState, subscribe, getProjectSnapshot, restoreProjectSnapshot } from './state.js';
+import { userSoundAssetId } from '../../shared/soundRegistry.js';
 import { scenePictureAssets, sceneClipAssets } from '../../shared/scene.js';
 
 const DB_NAME = 'bhynd';
@@ -507,7 +508,11 @@ export async function ensureServerHasProjectFiles(apiBase) {
   // other); the video and audio only for a real upload, as before.
   const isRealUpload = !!appState.baseName && !appState.uploadedFile?.demo;
   const baseName = isRealUpload ? appState.baseName : null;
-  const assetIds = isRealUpload ? (appState.audioTracks || []).map((t) => t?.assetId).filter(Boolean) : [];
+  // ...and your own sounds used as sound effects (V2.9.28), the same imported files.
+  const assetIds = isRealUpload ? [
+    ...(appState.audioTracks || []).map((t) => t?.assetId),
+    ...(appState.soundEvents || []).map((e) => userSoundAssetId(e?.soundId))
+  ].filter(Boolean) : [];
   // Image layers AND an image used as a replaced BACKGROUND (V2.1 subject
   // isolation): both are the user's own pictures, purged alike, and an
   // export without the background image would quietly lose it.

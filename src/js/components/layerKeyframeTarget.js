@@ -14,15 +14,18 @@ import {
 } from '../../../shared/layerKeyframes.js';
 import * as imageLayers from './imageLayers.js';
 import * as shapeLayers from './shapeLayers.js';
+import * as graphicLayers from './graphicLayers.js';
 
 const TARGETS = {
   image: { selected: () => appState.selectedImageLayerId, get: imageLayers.getImageLayer, update: imageLayers.updateImageLayer },
-  shape: { selected: () => appState.selectedShapeLayerId, get: shapeLayers.getShapeLayer, update: shapeLayers.updateShapeLayer }
+  shape: { selected: () => appState.selectedShapeLayerId, get: shapeLayers.getShapeLayer, update: shapeLayers.updateShapeLayer },
+  // A graphic (V2.9.29): keyed exactly as a shape is.
+  graphic: { selected: () => appState.selectedGraphicLayerId, get: graphicLayers.getGraphicLayer, update: graphicLayers.updateGraphicLayer }
 };
 
 /** The selected picture or shape, if one is: { type, layer, api }. */
 export function selectedLayerTarget() {
-  for (const type of ['shape', 'image']) {
+  for (const type of ['graphic', 'shape', 'image']) {
     const api = TARGETS[type];
     const id = api.selected();
     const layer = id ? api.get(id) : null;

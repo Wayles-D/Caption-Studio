@@ -57,6 +57,8 @@ import { initFollowAlongLayers } from './js/components/tamSegmentation.js';
 import { useWorkspaceStore } from './store/workspaceStore.js';
 import { ImageInspector } from './components/ImageInspector.jsx';
 import { ShapeInspector } from './components/ShapeInspector.jsx';
+import { GraphicInspector } from './components/GraphicInspector.jsx';
+import * as graphicLayersApi from './js/components/graphicLayers.js';
 import { CanvasInspector } from './components/CanvasInspector.jsx';
 import { ObjectsInspector } from './components/ObjectsInspector.jsx';
 import { LayersPanel } from './components/LayerControls.jsx';
@@ -176,6 +178,12 @@ const MOBILE_TOOLS = [
     // Generated shapes over the video (shared/shapeLayer.js).
     key: 'shape-layer', label: 'Shape', group: 'shape', section: 'Add', title: 'Shape',
     icon: <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" className="w-5 h-5"><rect x="3" y="3" width="10" height="10" rx="1" /><circle cx="16" cy="16" r="5" /></svg>
+  },
+  {
+    // Ready-made graphics (V2.9.29, shared/graphicLayer.js): a highlight label,
+    // a lower-third, a tag pill, a typed card, an icon tile.
+    key: 'graphic-layer', label: 'Graphic', group: 'graphic', section: 'Add', title: 'Graphics',
+    icon: <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" className="w-5 h-5"><rect x="3" y="13" width="14" height="6" rx="1.5" /><path d="M3 9h9" /><path d="M3 5h6" /><path d="m18 4 1.2 2.6L22 8l-2.8 1.2L18 12l-1.2-2.8L14 8l2.8-1.4z" /></svg>
   },
   {
     // The one layer stack (shared/visualLayers.js): every visual object, top first.
@@ -759,6 +767,7 @@ export function App() {
       window.__textElements = textElementsApi;
       window.__imageLayers = imageLayersApi;
       window.__shapeLayers = shapeLayersApi;
+      window.__graphicLayers = graphicLayersApi;
       window.__objectClipboard = objectClipboardApi;
       window.__layerStack = layerStackApi;
       // The video's own placement (videoTransform.js) rides along: it is the
@@ -917,6 +926,27 @@ export function App() {
       if (id === lastId) return;
       lastId = id;
       if (id && isDesktopRef.current && desktopSidePanelRef.current !== 'layers') setDesktopSidePanel('shape-layer');
+    });
+  }, []);
+
+  // The timeline's Graphic buttons open the Graphics panel and its gallery.
+  useEffect(() => {
+    const open = () => {
+      if (isDesktopRef.current) setDesktopSidePanel('graphic-layer');
+      else setMobileActivePanel('graphic-layer');
+    };
+    window.addEventListener('bhynd:open-graphics', open);
+    return () => window.removeEventListener('bhynd:open-graphics', open);
+  }, []);
+
+  // ...and selecting a GRAPHIC brings up the Graphics panel (V2.9.29).
+  useEffect(() => {
+    let lastId = appState.selectedGraphicLayerId;
+    return subscribe('selectedGraphicLayerId', () => {
+      const id = appState.selectedGraphicLayerId;
+      if (id === lastId) return;
+      lastId = id;
+      if (id && isDesktopRef.current && desktopSidePanelRef.current !== 'layers') setDesktopSidePanel('graphic-layer');
     });
   }, []);
 
@@ -1305,6 +1335,7 @@ export function App() {
       case 'textel': return <div className="p-4"><TextInspector onAddSoundAt={openSoundLibraryAt} /></div>;
       case 'image': return <div className="p-4"><ImageInspector /></div>;
       case 'shape': return <div className="p-4"><ShapeInspector /></div>;
+      case 'graphic': return <div className="p-4"><GraphicInspector /></div>;
       case 'layers': return <div className="p-4"><LayersPanel /></div>;
       case 'canvas': return <div className="p-4"><CanvasInspector /></div>;
       case 'objects': return <div className="p-4"><ObjectsInspector /></div>;

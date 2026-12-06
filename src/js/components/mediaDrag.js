@@ -37,7 +37,9 @@ export function dropTargetAt(x, y) {
   const track = [...document.querySelectorAll('.timeline-lane-track')].map((t) => t.getBoundingClientRect()).find((r) => r.width > 0);
   if (!track || x < Math.max(sr.left, track.left)) return null;
   const time = clamp(((x - track.left) / track.width) * getTimelineDuration(), 0, getTimelineDuration());
-  return { type: 'timeline', time, lineX: x, top: sr.top, bottom: sr.bottom };
+  // ...and which lane: a sound dropped on the SFX or Audio lane becomes that kind (V2.9.28).
+  const lane = under?.closest?.('[data-lane]')?.dataset.lane || null;
+  return { type: 'timeline', time, lane, lineX: x, top: sr.top, bottom: sr.bottom };
 }
 
 // ── What it looks like while dragging ────────────────────────────────────────
@@ -60,7 +62,9 @@ function showTarget(target) {
 }
 
 /** Where it goes, in words, for screen readers and the ghost. */
-const placeFor = (target) => (target.type === 'video' || target.type === 'timeline' ? { time: target.time, ...(target.type === 'video' ? { x: target.x, y: target.y } : {}) } : null);
+const placeFor = (target) => (target.type === 'video' || target.type === 'timeline'
+  ? { time: target.time, ...(target.type === 'video' ? { x: target.x, y: target.y } : {}), ...(target.lane ? { lane: target.lane } : {}) }
+  : null);
 
 // ── A tile dragged out of the panel ──────────────────────────────────────────
 const HOLD_MS = 280;

@@ -39,6 +39,7 @@ import { normalizeAudioTimeline, hasAnyAudio } from '../../shared/audioTimeline.
 import { normalizeTextElementList, isTextElementRenderable } from '../../shared/textElement.js';
 import { normalizeImageLayerList } from '../../shared/imageLayer.js';
 import { normalizeShapeLayerList } from '../../shared/shapeLayer.js';
+import { normalizeGraphicLayerList } from '../../shared/graphicLayer.js';
 import { normalizeObjectEffectList } from '../../shared/objects/effects.js';
 import { compositionNeedsRender } from '../utils/videoDecoration.js';
 import { isValidProgressId, runWithProgress, currentProgressJob, trackFfmpeg, finishProgress, cancelProgress, ExportCancelled } from '../utils/exportProgress.js';
@@ -462,6 +463,8 @@ async function regenerateCaptionsWithProgress(req, res, next, progressId) {
   const hasTextElements = normalizeTextElementList(styles?.textElements).some(isTextElementRenderable)
     || normalizeImageLayerList(styles?.imageLayers).some((img) => img.enabled !== false)
     || normalizeShapeLayerList(styles?.shapeLayers).some((s) => s.enabled !== false)
+    // ...or a graphic (V2.9.29).
+    || normalizeGraphicLayerList(styles?.graphicLayers).some((g) => g.enabled !== false)
     // ...or object-aware effects (shared/objects/effects.js).
     || normalizeObjectEffectList(styles?.objectEffects).some((e) => e.enabled !== false)
     // ...or a reshaped canvas / decorated video (shared/composition.js).

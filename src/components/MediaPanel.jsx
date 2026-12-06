@@ -16,7 +16,7 @@ import { subscribe } from '../js/state.js';
 import { Icon } from './Icon.jsx';
 import { useMediaPanelStore, MEDIA_PANEL_WIDTH, MEDIA_RAIL_WIDTH } from '../store/mediaPanelStore.js';
 import {
-  getMediaItems, usedAssetIds, removeMediaItem, promptForMedia, placeMediaItem, ensureMediaThumb, audioUrlFor,
+  getMediaItems, usedAssetIds, removeMediaItem, promptForMedia, placeMediaItem, ensureMediaThumb, audioUrlFor, roleOf, setMediaRole,
   useMediaImports, useMediaThumbs
 } from '../js/components/mediaLibrary.js';
 import { pressMediaTile, listenForFileDrops } from '../js/components/mediaDrag.js';
@@ -28,8 +28,12 @@ const FILTERS = [
   { id: 'all', label: 'All' },
   { id: 'image', label: 'Pictures' },
   { id: 'video', label: 'Videos' },
-  { id: 'audio', label: 'Audio' }
+  // Sounds, as music or as sound effects (V2.9.28, mediaLibrary.js roleOf).
+  { id: 'music', label: 'Music' },
+  { id: 'sfx', label: 'SFX' }
 ];
+/** Which filter an item is under. */
+const filterOf = (item) => (item.kind === 'audio' ? roleOf(item) : item.kind);
 const KIND_NAME = { image: 'Picture', video: 'Video clip', audio: 'Sound' };
 const KIND_ICON = { image: 'picture', video: 'film', audio: 'sound' };
 
@@ -75,14 +79,15 @@ function Tile({ item, used }) {
   const unscrub = () => { if (imgRef.current && thumb?.url) imgRef.current.src = thumb.url; };
   const add = (e) => { e.stopPropagation(); placeMediaItem(item); };
   const canRemove = !used && !item.id.startsWith('asset:');
-  const name = `${KIND_NAME[item.kind]}: ${item.name}`;
+  const role = roleOf(item);
+  const name = `${item.kind === 'audio' ? (role === 'sfx' ? 'Sound effect' : 'Music') : KIND_NAME[item.kind]}: ${item.name}`;
   return (
     <div
       className="media-tile" data-kind={item.kind} data-asset-id={item.assetId} role="button" tabIndex={0}
       aria-label={`${name}. Drag it onto the video or the timeline, or press Enter to add it at the playhead.`}
       ref={(el) => { if (el) ensureMediaThumb(item); }}
       // A press on the play button can still become a drag (it is most of a sound's tile); + and the bin cannot.
-      onPointerDown={(e) => { if (!e.target.closest('.media-add, .media-remove')) pressMediaTile(item, e, thumbRef.current); }}
+      onPointerDown={(e) => { if (!e.target.closest('.media-add, .media-remove, .media-role')) pressMediaTile(item, e, thumbRef.current); }}
       onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); placeMediaItem(item); } }}
     >
       <div className="media-thumb" ref={thumbRef} onPointerMove={item.kind === 'video' ? scrub : undefined} onPointerLeave={item.kind === 'video' ? unscrub : undefined}>
@@ -109,6 +114,14 @@ function Tile({ item, used }) {
         )}
       </div>
       <span className="media-name" title={item.name}>{item.name}</span>
+      {item.kind === 'audio' && (
+        // Music on the Audio lane, or a sound effect on the SFX lane (V2.9.28).
+        <div className="media-role" role="group" aria-label={`Use ${item.name} as`}>
+          {[['music', 'Music'], ['sfx', 'SFX']].map(([id, label]) => (
+            <button key={id} type="button" aria-pressed={role === id} onClick={(e) => { e.stopPropagation(); setMediaRole(item, id); }}>{label}</button>
+          ))}
+        </div>
+      )}
     </div>
   );
 }
@@ -162,9 +175,11 @@ export function MediaPanel({ style }) {
   useEffect(() => listenForFileDrops(), []);
   useAutoFold();
   const rail = folded || autoFolded;
-  const counts = { all: items.length, image: 0, video: 0, audio: 0 };
-  items.forEach((i) => { counts[i.kind] += 1; });
-  const shown = filter === 'all' ? items : items.filter((i) => i.kind === filter);
+  const counts = { all: items.length, image: 0, video: 0, music: 0, sfx: 0 };
+  items.forEach((i) => { counts[filterOf(i)] += 1; });
+  // A filter remembered from before Music and SFX were apart shows everything.
+  const activeFilter = FILTERS.some((f) => f.id === filter) ? filter : 'all';
+  const shown = activeFilter === 'all' ? items : items.filter((i) => filterOf(i) === activeFilter);
 
   if (rail) {
     return (
@@ -198,7 +213,7 @@ export function MediaPanel({ style }) {
       </button>
       <div className="media-filters" role="group" aria-label="Show">
         {FILTERS.map((f) => (
-          <button key={f.id} type="button" className="media-filter" id={`media-filter-${f.id}`} aria-pressed={filter === f.id} onClick={() => setFilter(f.id)}>
+          <button key={f.id} type="button" className="media-filter" id={`media-filter-${f.id}`} aria-pressed={activeFilter === f.id} onClick={() => setFilter(f.id)}>
             {f.label}<span className="media-filter-count">{counts[f.id]}</span>
           </button>
         ))}
@@ -207,8 +222,8 @@ export function MediaPanel({ style }) {
         {shown.length === 0 && pending.length === 0 ? (
           <button type="button" className="media-empty" onClick={promptForMedia}>
             <Icon name="upload" size={22} />
-            <span className="media-empty-title">{filter === 'all' ? 'Bring in your media' : `No ${FILTERS.find((f) => f.id === filter).label.toLowerCase()} yet`}</span>
-            <span className="media-empty-hint">Drop files here, or choose them. Pictures (GIF and HEIC too), video clips and sounds.</span>
+            <span className="media-empty-title">{activeFilter === 'all' ? 'Bring in your media' : activeFilter === 'sfx' ? 'No sound effects yet' : `No ${FILTERS.find((f) => f.id === activeFilter).label.toLowerCase()} yet`}</span>
+            <span className="media-empty-hint">Drop files here, or choose them. Pictures (GIF and HEIC too), video clips, music and sound effects.</span>
           </button>
         ) : (
           <div className="media-grid">

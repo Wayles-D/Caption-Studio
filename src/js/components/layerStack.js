@@ -13,6 +13,8 @@ import { resolveLayerStack, moveInLayerOrder, layerOrderOf, CAPTIONS_LAYER_ID } 
 import { SHAPE_LABELS } from '../../../shared/shapeLayer.js';
 import * as imageLayers from './imageLayers.js';
 import * as shapeLayers from './shapeLayers.js';
+import * as graphicLayers from './graphicLayers.js';
+import { GRAPHIC_TEMPLATES } from '../../../shared/graphicLayer.js';
 import * as textElements from './textElements.js';
 
 /** The project's stack, bottom to top: entries { type, id, item }. */
@@ -22,6 +24,7 @@ export function getLayerStack() {
     textElements: appState.textElements || [],
     imageLayers: appState.imageLayers || [],
     shapeLayers: appState.shapeLayers || [],
+    graphicLayers: appState.graphicLayers || [],
     lists: appState.lists || []
   });
 }
@@ -57,7 +60,7 @@ export function placeAboveInLayerOrder(newId, refId) {
 
 /** The entry currently selected, if any (one selection at a time). */
 export function getSelectedLayerId() {
-  return appState.selectedShapeLayerId || appState.selectedImageLayerId || appState.selectedTextElementId || null;
+  return appState.selectedGraphicLayerId || appState.selectedShapeLayerId || appState.selectedImageLayerId || appState.selectedTextElementId || null;
 }
 
 /** Selects an entry through its own module (the captions entry selects nothing). */
@@ -65,6 +68,7 @@ export function selectLayerEntry(entry) {
   if (!entry) return;
   if (entry.type === 'image') imageLayers.selectImageLayer(entry.id);
   else if (entry.type === 'shape') shapeLayers.selectShapeLayer(entry.id);
+  else if (entry.type === 'graphic') graphicLayers.selectGraphicLayer(entry.id);
   else if (entry.type === 'text') textElements.selectTextElement(entry.id);
 }
 
@@ -73,6 +77,7 @@ export function removeLayerEntry(entry) {
   if (!entry) return;
   if (entry.type === 'image') imageLayers.removeImageLayer(entry.id);
   else if (entry.type === 'shape') shapeLayers.removeShapeLayer(entry.id);
+  else if (entry.type === 'graphic') graphicLayers.removeGraphicLayer(entry.id);
   else if (entry.type === 'text') textElements.removeTextElement(entry.id);
 }
 
@@ -83,6 +88,7 @@ export function describeLayerEntry(entry) {
   if (entry.id === CAPTIONS_LAYER_ID) return { badge: 'CAP', label: 'Captions (transcript)' };
   if (entry.type === 'image') return { badge: 'IMG', label: entry.item.name || 'Image' };
   if (entry.type === 'shape') return { badge: 'SHP', label: SHAPE_LABELS[entry.item.kind] || 'Shape' };
+  if (entry.type === 'graphic') return { badge: 'GFX', label: GRAPHIC_TEMPLATES[entry.item.kind]?.label || 'Graphic' };
   if (entry.type === 'list') return { badge: 'LST', label: entry.item.name ? `List · ${entry.item.name}` : 'List' };
   const text = String(entry.item.text || '').replace(/\s+/g, ' ').trim();
   return { badge: entry.item.kind === 'interlude' ? 'CIN' : entry.item.kind === 'caption' ? 'MAN' : 'TXT', label: text || TEXT_KIND_LABEL[entry.item.kind] || 'Text' };

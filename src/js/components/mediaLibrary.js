@@ -15,11 +15,12 @@
  * is never empty.
  */
 import { create } from 'zustand';
-import { appState, updateState, asOneUndo } from '../state.js';
+import { appState, updateState, asOneUndo, subscribe } from '../state.js';
 import { getTimelineTime, getTimelineDuration } from '../timelineClock.js';
 import { importImageAsset, placeImageAsset, getImagePicture, getImagePictureUrl } from './imageLayers.js';
 import { importAudioAsset, AUDIO_ACCEPT } from './audioImport.js';
-import { addAudioTrack } from './audioTimeline.js';
+import { addAudioTrack, addSoundEvent } from './audioTimeline.js';
+import { userSoundId, userSoundAssetId, registerUserSound, getSoundDefinition } from '../../../shared/soundRegistry.js';
 import { importClipAsset } from './sceneClips.js';
 import { addInterlude } from './textElements.js';
 import { getSavedAudioFile, getSavedClipFile } from '../projectPersistence.js';
@@ -46,19 +47,45 @@ export function kindOfFile(file) {
 // ── The list ─────────────────────────────────────────────────────────────────
 const newId = () => `med_${Date.now().toString(36)}${Math.random().toString(36).slice(2, 7)}`;
 
+// ── Music and sound effects (V2.9.28) ──────────────────────────────────────
+/** A sound up to this long comes in as a sound effect; longer, as music. */
+export const SFX_MAX_SECONDS = 10;
+
+/** 'sfx' | 'music' for a sound (its own choice, else by its length); null for a picture or clip. */
+export function roleOf(item) {
+  if (item?.kind !== 'audio') return null;
+  if (item.role === 'sfx' || item.role === 'music') return item.role;
+  return Number(item.duration) > 0 && Number(item.duration) <= SFX_MAX_SECONDS ? 'sfx' : 'music';
+}
+
+/** Switches a sound between music and sound effect (the tile's switch). */
+export function setMediaRole(item, role) {
+  const own = appState.mediaLibrary || [];
+  const next = own.some((i) => i.id === item.id)
+    ? own.map((i) => (i.id === item.id ? { ...i, role } : i))
+    // One the project uses but Media did not list yet: listed now, with its choice.
+    : [{ ...item, id: newId(), addedAt: Date.now(), role }, ...own];
+  updateState({ mediaLibrary: next }, { recordHistory: false });
+}
+
 let derivedCache = { key: null, items: [] };
 /** What the project already uses, as Media items (an older project's, or one placed before it was listed). */
 function itemsInUse() {
-  const { imageLayers = [], audioTracks = [], textElements = [] } = appState;
-  if (derivedCache.key && derivedCache.key[0] === imageLayers && derivedCache.key[1] === audioTracks && derivedCache.key[2] === textElements) return derivedCache.items;
+  const { imageLayers = [], audioTracks = [], textElements = [], soundEvents = [] } = appState;
+  if (derivedCache.key && derivedCache.key[0] === imageLayers && derivedCache.key[1] === audioTracks && derivedCache.key[2] === textElements && derivedCache.key[3] === soundEvents) return derivedCache.items;
   const items = [];
+  // Your own sounds used as sound effects (V2.9.28).
+  soundEvents.forEach((e) => {
+    const assetId = userSoundAssetId(e.soundId);
+    if (assetId) items.push({ id: `asset:${assetId}`, kind: 'audio', role: 'sfx', name: getSoundDefinition(e.soundId).label, assetId, duration: getSoundDefinition(e.soundId).duration ?? null });
+  });
   imageLayers.forEach((l) => items.push({ id: `asset:${l.assetId}`, kind: 'image', name: l.name || 'Picture', assetId: l.assetId, width: l.naturalWidth, height: l.naturalHeight, ...(l.animation ? { animation: l.animation } : {}) }));
-  audioTracks.forEach((t) => t.assetId && items.push({ id: `asset:${t.assetId}`, kind: 'audio', name: t.name || 'Sound', assetId: t.assetId, duration: t.duration ?? null, url: t.url }));
+  audioTracks.forEach((t) => t.assetId && items.push({ id: `asset:${t.assetId}`, kind: 'audio', role: 'music', name: t.name || 'Sound', assetId: t.assetId, duration: t.duration ?? null, url: t.url }));
   textElements.forEach((el) => {
     const bg = el.background;
     if (bg?.type === 'clip' && bg.assetId) items.push({ id: `asset:${bg.assetId}`, kind: 'video', name: bg.name || 'Clip', assetId: bg.assetId, duration: bg.duration ?? null });
   });
-  derivedCache = { key: [imageLayers, audioTracks, textElements], items };
+  derivedCache = { key: [imageLayers, audioTracks, textElements, soundEvents], items };
   return items;
 }
 
@@ -111,7 +138,7 @@ async function importOne(file) {
 
 /**
  * Brings files into Media, one after another (each its own upload), each
- * listed as soon as it is in. With \`place\`, each is also placed as it
+ * listed as soon as it is in. With `place`, each is also placed as it
  * arrives — a file dropped straight onto the video or the timeline. Returns
  * the items brought in; a file that fails is said in plain words and skipped.
  */
@@ -165,11 +192,11 @@ export async function audioUrlFor(item) {
 }
 
 /**
- * Places a Media item at timeline time \`time\` (the playhead by default) —
- * and a picture, at \`x\`/\`y\` (% of the canvas) when dropped on the video.
+ * Places a Media item at timeline time `time` (the playhead by default) —
+ * and a picture, at `x`/`y` (% of the canvas) when dropped on the video.
  * One Undo. Returns what was made.
  */
-export async function placeMediaItem(item, { time = getTimelineTime(), x = null, y = null } = {}) {
+export async function placeMediaItem(item, { time = getTimelineTime(), x = null, y = null, lane = null } = {}) {
   const total = getTimelineDuration();
   const at = Math.max(0, Math.min(time, Math.max(0, total - 0.1)));
   if (item.kind === 'image') {
@@ -178,6 +205,13 @@ export async function placeMediaItem(item, { time = getTimelineTime(), x = null,
   if (item.kind === 'audio') {
     const url = await audioUrlFor(item);
     if (!url) { toast(`"${item.name}" is not saved on this device. Import it again to use it here.`); return null; }
+    // Dropped on the SFX or Audio lane, it becomes that kind, whatever its tile says.
+    const role = lane === 'sfx' ? 'sfx' : lane === 'audio' ? 'music' : roleOf(item);
+    if (role === 'sfx') {
+      // A sound effect on the SFX lane, like the library's own (shared/soundRegistry.js user sounds).
+      registerUserSound({ assetId: item.assetId, name: item.name, duration: item.duration, url });
+      return addSoundEvent(userSoundId(item.assetId), at, { volume: 1, userSound: { name: item.name, duration: item.duration ?? null } });
+    }
     return addAudioTrack({ name: item.name, assetId: item.assetId, url, duration: item.duration ?? null }, { startTime: at });
   }
   // A clip: a b-roll scene for its own length (never past the end).
@@ -223,3 +257,27 @@ export function ensureMediaThumb(item) {
     audioUrlFor(item).then((url) => (url ? getWaveformPeaks(url) : null)).then((peaks) => { if (peaks) setThumb(item.assetId, { peaks }); }).catch(() => {});
   }
 }
+
+// ── Your sounds as sound effects, playable in this browser ────────────────────
+// A sound effect made from one of your sounds needs a playable URL here: this
+// device's saved copy, found once per sound — after a reload too. The SFX lane
+// is redrawn once a URL arrives, so its waveform appears.
+const urlAsked = new Set();
+function findUserSoundUrls() {
+  (appState.soundEvents || []).forEach((e) => {
+    const assetId = userSoundAssetId(e.soundId);
+    if (!assetId) return;
+    // Its name and length, from the sound effect itself: a reopened project's
+    // effects are not read through normalizeSoundEvent, which registers them.
+    if (e.userSound && !getSoundDefinition(e.soundId).duration) registerUserSound({ assetId, name: e.userSound.name, duration: e.userSound.duration });
+    if (urlAsked.has(assetId) || getSoundDefinition(e.soundId).url) return;
+    urlAsked.add(assetId);
+    audioUrlFor({ assetId }).then((url) => {
+      if (!url) return;
+      registerUserSound({ assetId, url });
+      updateState({ soundEvents: [...(appState.soundEvents || [])] }, { recordHistory: false });
+    });
+  });
+}
+subscribe('soundEvents', findUserSoundUrls);
+findUserSoundUrls();

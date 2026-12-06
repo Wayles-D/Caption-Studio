@@ -28,7 +28,8 @@ async function importFiles(page, files) {
 
 /** Drags a Media tile with the mouse to a point on screen. */
 async function dragTile(page, kind, x, y) {
-  const t = await page.locator(`.media-tile[data-kind="${kind}"]`).first().boundingBox();
+  // Grabbed by its picture (a sound's tile has its Music / SFX switch below).
+  const t = await page.locator(`.media-tile[data-kind="${kind}"] .media-thumb`).first().boundingBox();
   await page.mouse.move(t.x + 12, t.y + t.height - 12);
   await page.mouse.down();
   await page.mouse.move(t.x + 40, t.y + t.height - 12, { steps: 4 });
@@ -54,13 +55,15 @@ test('import a picture and a sound; drag the picture onto the video, the sound o
     const s = document.getElementById('timeline-scroll').getBoundingClientRect();
     return { left: r.left, width: r.width, y: s.top + s.height * 0.7, total: window.__timelineClock.getTimelineDuration() };
   });
+  // A 2 s sound comes in as a sound effect (V2.9.28): on the SFX lane, at 4 s.
   await dragTile(page, 'audio', axis.left + (4 / axis.total) * axis.width, axis.y);
-  await expect.poll(() => page.evaluate(() => window.__appState.audioTracks.length)).toBe(1);
-  expect(await page.evaluate(() => window.__appState.audioTracks[0].startTime)).toBeCloseTo(4, 1);
+  await expect.poll(() => page.evaluate(() => (window.__appState.soundEvents || []).length)).toBe(1);
+  expect(await page.evaluate(() => window.__appState.soundEvents[0].soundId)).toMatch(/^user:/);
+  expect(await page.evaluate(() => window.__appState.soundEvents[0].startTime)).toBeCloseTo(4, 1);
   await expect(page.locator('.media-tile .media-used')).toHaveCount(2);
   // One Undo takes the sound back off; it stays in Media.
   await page.keyboard.press('Control+z');
-  expect(await page.evaluate(() => window.__appState.audioTracks.length)).toBe(0);
+  expect(await page.evaluate(() => (window.__appState.soundEvents || []).length)).toBe(0);
   await expect(page.locator('.media-tile')).toHaveCount(2);
 });
 
@@ -113,4 +116,25 @@ test.describe('on a phone', () => {
     await setup(page, { width: 390, height: 844 });
     await expect(page.locator('#media-panel')).toHaveCount(0);
   });
+});
+
+test('a sound is Music or SFX: short ones start as SFX, the switch changes it, and the lane it is dropped on decides', async ({ page }) => {
+  await setup(page);
+  await importFiles(page, [SOUND]);
+  const tile = page.locator('.media-tile[data-kind="audio"]');
+  await expect(tile.locator('.media-role button', { hasText: 'SFX' })).toHaveAttribute('aria-pressed', 'true');
+  await expect(page.locator('#media-filter-sfx')).toContainText('1');
+  // Switched to Music: + puts it on the Audio lane.
+  await tile.locator('.media-role button', { hasText: 'Music' }).click();
+  await expect(page.locator('#media-filter-music')).toContainText('1');
+  await page.evaluate(() => window.__timelineClock.seekTimeline(1));
+  await tile.hover();
+  await tile.locator('.media-add').click();
+  await expect.poll(() => page.evaluate(() => window.__appState.audioTracks.length)).toBe(1);
+  // Dropped on the SFX lane, it is a sound effect whatever the switch says.
+  const lane = await page.locator('.timeline-audio-lane[data-lane="sfx"] .timeline-lane-track').boundingBox();
+  const total = await page.evaluate(() => window.__timelineClock.getTimelineDuration());
+  await dragTile(page, 'audio', lane.x + (7 / total) * lane.width, lane.y + lane.height / 2);
+  await expect.poll(() => page.evaluate(() => (window.__appState.soundEvents || []).length)).toBe(1);
+  expect(await page.evaluate(() => window.__appState.soundEvents[0].startTime)).toBeCloseTo(7, 1);
 });

@@ -23,6 +23,7 @@ import { getCurrentTextElementValue, setTextElementValue, getTextElement, update
 import { getCurrentVideoValue, setVideoValue, getVideoFades, setVideoFades } from './videoTransform.js';
 import { getImageLayer, patchImageLayer, updateImageLayer } from './imageLayers.js';
 import { getShapeLayer, patchShapeLayer, updateShapeLayer } from './shapeLayers.js';
+import { getGraphicLayer, patchGraphicLayer, updateGraphicLayer } from './graphicLayers.js';
 import { ADJUST_FIELDS, ADJUST_LABELS, normalizeAdjust, normalizeFade } from '../../../shared/adjust.js';
 
 const pct = (v) => `${Math.round(v * 10) / 10}%`;
@@ -173,6 +174,13 @@ export function shapeBasicTarget(id, { kind } = {}) {
   ]);
 }
 
+/** A graphic (V2.9.29): its place, size (scale), turn and opacity — keyframed as a shape's. */
+export function graphicBasicTarget(id) {
+  return layerTarget('graphic', id, getGraphicLayer, patchGraphicLayer, [
+    field.x('gfx-x'), field.y('gfx-y'), field.scale('gfx-scale'), field.rotation('gfx-rotation'), field.opacity('gfx-opacity')
+  ]);
+}
+
 // --- ADJUST (V2.9.27, shared/adjust.js) --------------------------------------
 // The video's and a picture's colour, on the same card (BasicCard titled
 // "Adjust"): each value keyframes like any other once the object is keyed.
@@ -221,8 +229,8 @@ export function videoFadesTarget() {
 }
 
 export function layerFadesTarget(kind, id) {
-  const get = kind === 'image' ? getImageLayer : getShapeLayer;
-  const update = kind === 'image' ? updateImageLayer : updateShapeLayer;
+  const get = kind === 'image' ? getImageLayer : kind === 'graphic' ? getGraphicLayer : getShapeLayer;
+  const update = kind === 'image' ? updateImageLayer : kind === 'graphic' ? updateGraphicLayer : updateShapeLayer;
   return {
     key: `${kind}-fades:${id}`,
     get: () => ({ fadeIn: normalizeFade(get(id)?.fadeIn), fadeOut: normalizeFade(get(id)?.fadeOut) }),

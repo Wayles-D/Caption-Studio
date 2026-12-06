@@ -60,6 +60,7 @@ import { getTextElement, updateTextElement, updateTextElementStyle, setTextEleme
 import { textElementToPhrase } from '../../../shared/textElement.js';
 import { getImageLayer, updateImageLayer, patchImageLayer, selectImageLayer } from './imageLayers.js';
 import { getShapeLayer, updateShapeLayer, patchShapeLayer, selectShapeLayer } from './shapeLayers.js';
+import { getGraphicLayer, updateGraphicLayer, patchGraphicLayer, selectGraphicLayer } from './graphicLayers.js';
 import { resolveLayerStack } from '../../../shared/visualLayers.js';
 import { getCanvasContentRect } from '../utils/canvasGeometry.js';
 import { wordOffsetToCanvasPx, canvasPxToWordOffset } from '../../../shared/captionGraphics.js';
@@ -219,6 +220,8 @@ let selectedGraphicType = null;
 const GRAPHICS = {
   image: { get: getImageLayer, update: updateImageLayer, patchTransform: (id, f, o) => patchImageLayer(id, 'transform', f, o), select: selectImageLayer, stateKey: 'selectedImageLayerId' },
   shape: { get: getShapeLayer, update: updateShapeLayer, patchTransform: (id, f, o) => patchShapeLayer(id, 'transform', f, o), select: selectShapeLayer, stateKey: 'selectedShapeLayerId' },
+  // A graphic (V2.9.29): moved, sized (its scale) and turned exactly as a shape.
+  graphic: { get: getGraphicLayer, update: updateGraphicLayer, patchTransform: (id, f, o) => patchGraphicLayer(id, 'transform', f, o), select: selectGraphicLayer, stateKey: 'selectedGraphicLayerId' },
   listcard: { get: getListCardGraphic, update: (id, g, o) => updateState({ lists: g.snapshot.lists, soundEvents: g.snapshot.soundEvents }, o), patchTransform: patchListCards, select: selectListCard }
 };
 
@@ -269,7 +272,7 @@ function selectListCard(key) {
   const store = useListSelectionStore.getState();
   if (!key) { if (store.listId) store.clear(); return; }
   const { listId, itemId } = parseListCardKey(key);
-  updateState({ selectedTextElementId: null, selectedCaptionEventId: null, selectedAudioClipId: null, selectedImageLayerId: null, selectedShapeLayerId: null, selectedObjectEffectId: null }, { recordHistory: false });
+  updateState({ selectedTextElementId: null, selectedCaptionEventId: null, selectedAudioClipId: null, selectedImageLayerId: null, selectedShapeLayerId: null, selectedGraphicLayerId: null, selectedObjectEffectId: null }, { recordHistory: false });
   if (store.listId === listId && store.itemIds.includes(itemId)) return;
   store.select(listId, [itemId]);
 }
@@ -1886,7 +1889,7 @@ function clientToCssPoint(clientX, clientY) {
  */
 export function setGraphicBoxes(boxes) {
   graphicBoxes = Array.isArray(boxes) ? boxes : [];
-  const stateType = appState.selectedImageLayerId ? 'image' : appState.selectedShapeLayerId ? 'shape' : null;
+  const stateType = appState.selectedImageLayerId ? 'image' : appState.selectedShapeLayerId ? 'shape' : appState.selectedGraphicLayerId ? 'graphic' : null;
   const stateId = stateType ? appState[GRAPHICS[stateType].stateKey] : null;
   // A list card's selection lives in the list selection store (see syncListCardSelection).
   if (!stateId && selectedGraphicType === 'listcard') {
@@ -1949,7 +1952,7 @@ function applyMultiBarHost() {
 /** The ref of whatever a press hit (see topmostHitAt), or null. */
 function refForHit(top) {
   if (!top) return null;
-  if (top.type === 'image' || top.type === 'shape') return makeRef(top.type, top.hit.id);
+  if (top.type === 'image' || top.type === 'shape' || top.type === 'graphic') return makeRef(top.type, top.hit.id);
   if (top.type === 'list') return makeRef('listcard', listCardKey(top.listId, top.itemId));
   if (top.type === 'text') return makeRef('text', top.hit.id);
   if (top.type === 'captions') { const id = currentBox?.phrase?.captionEventId; return id ? makeRef('caption', id) : null; }
@@ -1980,6 +1983,7 @@ export function getSelectedRefs() {
   if (one) return [one];
   if (appState.selectedImageLayerId) return [makeRef('image', appState.selectedImageLayerId)];
   if (appState.selectedShapeLayerId) return [makeRef('shape', appState.selectedShapeLayerId)];
+  if (appState.selectedGraphicLayerId) return [makeRef('graphic', appState.selectedGraphicLayerId)];
   if (appState.selectedTextElementId) return [makeRef('text', appState.selectedTextElementId)];
   if (appState.selectedCaptionEventId) return [makeRef('caption', appState.selectedCaptionEventId)];
   const cards = useListSelectionStore.getState();
@@ -1990,7 +1994,7 @@ export function getSelectedRefs() {
 /** A member's box on screen now (canvas px), or null when it is not on screen. */
 function memberBox(ref) {
   const { type, id } = parseRef(ref);
-  if (type === 'image' || type === 'shape') return graphicBoxes.find((b) => b.id === id && b.type === type)?.box || null;
+  if (type === 'image' || type === 'shape' || type === 'graphic') return graphicBoxes.find((b) => b.id === id && b.type === type)?.box || null;
   if (type === 'listcard') return graphicBoxById(id)?.box || null;
   if (type === 'text') return textElementBoxes.find((b) => b.id === id)?.box || null;
   if (type === 'caption') return currentBox && currentBox.phrase?.captionEventId === id ? currentBox : null;
@@ -2054,7 +2058,7 @@ function dropSingleSelection() {
   if (selectedTextElementId) clearTextElementSelection();
   deselectCanvasSelection();
   if (useListSelectionStore.getState().listId) useListSelectionStore.getState().clear();
-  updateState({ selectedTextElementId: null, selectedCaptionEventId: null, selectedImageLayerId: null, selectedShapeLayerId: null, selectedObjectEffectId: null, selectedAudioClipId: null }, { recordHistory: false });
+  updateState({ selectedTextElementId: null, selectedCaptionEventId: null, selectedImageLayerId: null, selectedShapeLayerId: null, selectedGraphicLayerId: null, selectedObjectEffectId: null, selectedAudioClipId: null }, { recordHistory: false });
 }
 
 /** Makes these refs THE selection: several → the frame; one → that object alone. */
@@ -2074,7 +2078,7 @@ export function selectRefs(refs, { includeLocked = false } = {}) {
 /** One object selected on the video, as a click on it would. */
 function selectSingleRef(ref) {
   const { type, id } = parseRef(ref);
-  if (type === 'image' || type === 'shape' || type === 'listcard') {
+  if (type === 'image' || type === 'shape' || type === 'graphic' || type === 'listcard') {
     selectGraphicTarget(type, id);
     if (boxEl && graphicBoxById(id)) { boxEl.hidden = false; positionBoxElement(); }
   } else if (type === 'text') {
@@ -2103,7 +2107,7 @@ function memberStart(ref, box, rect) {
   const s = box.cssPxScale || 1;
   const m = { ref, type, id, cx: box.centerX / s, cy: box.centerY / s };
   const t = getTimelineTime();
-  if (type === 'image' || type === 'shape') {
+  if (type === 'image' || type === 'shape' || type === 'graphic') {
     const layer = GRAPHICS[type].get(id);
     if (!layer) return null;
     m.t = { ...layerAtTime(layer, t).transform };
@@ -2191,7 +2195,7 @@ const clampTo = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
 
 function writeMember(m, kind, dx, dy, ratio, rot, cards) {
   const o = { recordHistory: false };
-  if (m.type === 'image' || m.type === 'shape') {
+  if (m.type === 'image' || m.type === 'shape' || m.type === 'graphic') {
     const f = { x: m.t.x + dx, y: m.t.y + dy };
     if (kind === 'resize') f.scale = clampTo(m.t.scale * ratio, 0.05, 20);
     if (kind === 'rotate') f.rotation = m.t.rotation + rot;
@@ -2381,7 +2385,7 @@ export function keyframeMultiSelection() {
     const cards = {};
     refs.forEach((ref) => {
       const { type, id } = parseRef(ref);
-      if (type === 'image' || type === 'shape') keyframeLayerAtPlayhead(type, id);
+      if (type === 'image' || type === 'shape' || type === 'graphic') keyframeLayerAtPlayhead(type, id);
       else if (type === 'text') addOrUpdateTextElementKeyframeAtPlayhead(id);
       else if (type === 'listcard') { const { listId, itemId } = parseListCardKey(id); (cards[listId] ||= []).push(itemId); }
       else if (type === 'caption') {
@@ -2443,7 +2447,7 @@ function onMarqueeMove(e) {
 function onScreenRefs() {
   const refs = [];
   graphicBoxes.forEach((g) => {
-    if (g.type === 'image' || g.type === 'shape') refs.push(makeRef(g.type, g.id));
+    if (g.type === 'image' || g.type === 'shape' || g.type === 'graphic') refs.push(makeRef(g.type, g.id));
     if (g.type === 'list') (g.cards || []).forEach((c) => refs.push(makeRef('listcard', listCardKey(g.id, c.itemId))));
   });
   textElementBoxes.forEach((b) => refs.push(makeRef('text', b.id)));
@@ -2740,6 +2744,7 @@ function topmostHitAt(clientX, clientY) {
     textElements: appState.textElements || [],
     imageLayers: appState.imageLayers || [],
     shapeLayers: appState.shapeLayers || [],
+    graphicLayers: appState.graphicLayers || [],
     lists: appState.lists || []
   });
   for (let i = stack.length - 1; i >= 0; i--) {
@@ -2750,7 +2755,7 @@ function topmostHitAt(clientX, clientY) {
       if (pointHitsCaption(clientX, clientY)) return { type: 'captions' };
       continue;
     }
-    if ((entry.type === 'image' || entry.type === 'shape' || entry.type === 'text') && isLocked(makeRef(entry.type, entry.id))) continue;
+    if ((entry.type === 'image' || entry.type === 'shape' || entry.type === 'graphic' || entry.type === 'text') && isLocked(makeRef(entry.type, entry.id))) continue;
     if (entry.type === 'text') {
       const b = textElementBoxes.find((tb) => tb.id === entry.id);
       const textHit = b ? textElementHitAt(b, clientX, clientY) : null;
@@ -3927,7 +3932,7 @@ export function initCanvasTransform() {
     const top = topmostHitAt(e.clientX, e.clientY);
     // Several at once, groups, the drag box (V2.9.8).
     if (handleMultiPress(e, top)) return;
-    if (top && (top.type === 'image' || top.type === 'shape')) { pressGraphic(e, top.type, top.hit); return; }
+    if (top && (top.type === 'image' || top.type === 'shape' || top.type === 'graphic')) { pressGraphic(e, top.type, top.hit); return; }
     // A list's card tapped on the video (V2.9.5): that card selected — its
     // look opens in the List panel; everything else let go.
     // Pressed and dragged, it moves — with every other ticked card (V2.9.6).
