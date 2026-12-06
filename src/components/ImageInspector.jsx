@@ -9,7 +9,8 @@
  * dragged and commits ONE undo step when it is let go.
  */
 import { BasicCard } from './BasicCard.jsx';
-import { imageBasicTarget } from '../js/components/basicTransform.js';
+import { imageBasicTarget, imageAdjustTarget, resetImageAdjust, layerFadesTarget } from '../js/components/basicTransform.js';
+import { FadesCard } from './FadesCard.jsx';
 import { useEffect, useState } from 'react';
 import { appState, subscribe } from '../js/state.js';
 import * as imageLayers from '../js/components/imageLayers.js';
@@ -101,6 +102,12 @@ function ImageEditor({ layer }) {
       {/* The ONE Basic card every object has (V2.9.24). */}
       <BasicCard target={imageBasicTarget(id)} idPrefix="img"
         hint="Drag it on the video to move it; use the corners to resize and the top handle to rotate." />
+      {/* Its colour (V2.9.27) and its fade in and out. */}
+      <BasicCard target={imageAdjustTarget(id)} idPrefix="img-adjust" title="Adjust"
+        hint="Brightness, contrast, saturation and warmth. Keyframe the picture to change them over time.">
+        <button type="button" id="img-adjust-reset" className={`${SECONDARY_BTN} px-3 h-7 self-start`} onClick={() => resetImageAdjust(id)}>Reset colour</button>
+      </BasicCard>
+      <FadesCard target={layerFadesTarget('image', id)} idPrefix="img" />
 
       <Transform3DCard idPrefix="img" layerId={id} api={IMAGE_API} value={normalizeTransform3d(layer.transform3d)}
         onChange={(fields, o) => imageLayers.patchImageLayer(id, 'transform3d', fields, o)} />

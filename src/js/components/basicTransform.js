@@ -19,10 +19,11 @@ import { captionOverrideKey } from '../../../shared/captionTransform.js';
 import { layerAtTime } from '../../../shared/layerKeyframes.js';
 import { getTimelineTime, seekTimeline } from '../timelineClock.js';
 import { writeCaptionFields, captionValueNow, getCurrentValueForProperty, setPropertyValueForCurrentSelection } from './canvasTransform.js';
-import { getCurrentTextElementValue, setTextElementValue, getTextElement } from './textElements.js';
-import { getCurrentVideoValue, setVideoValue } from './videoTransform.js';
-import { getImageLayer, patchImageLayer } from './imageLayers.js';
-import { getShapeLayer, patchShapeLayer } from './shapeLayers.js';
+import { getCurrentTextElementValue, setTextElementValue, getTextElement, updateTextElement } from './textElements.js';
+import { getCurrentVideoValue, setVideoValue, getVideoFades, setVideoFades } from './videoTransform.js';
+import { getImageLayer, patchImageLayer, updateImageLayer } from './imageLayers.js';
+import { getShapeLayer, patchShapeLayer, updateShapeLayer } from './shapeLayers.js';
+import { ADJUST_FIELDS, ADJUST_LABELS, normalizeAdjust, normalizeFade } from '../../../shared/adjust.js';
 
 const pct = (v) => `${Math.round(v * 10) / 10}%`;
 const times = (v) => `${Math.round(v * 100)}%`;
@@ -170,4 +171,87 @@ export function shapeBasicTarget(id, { kind } = {}) {
     { key: 'height', label: line ? 'Thickness' : 'Height', id: 'shape-height', min: 0.5, max: 150, step: 0.5, format: pct },
     field.scale('shape-scale'), field.rotation('shape-rotation'), field.opacity('shape-opacity')
   ]);
+}
+
+// --- ADJUST (V2.9.27, shared/adjust.js) --------------------------------------
+// The video's and a picture's colour, on the same card (BasicCard titled
+// "Adjust"): each value keyframes like any other once the object is keyed.
+
+const signed = (v) => { const n = Math.round(v); return n > 0 ? `+${n}` : String(n); };
+const adjustFields = (prefix) => ADJUST_FIELDS.map((f) => ({ key: f, label: ADJUST_LABELS[f], id: `${prefix}-${f}`, min: -100, max: 100, step: 1, format: signed }));
+
+export function videoAdjustTarget() {
+  return {
+    key: 'video-adjust',
+    fields: adjustFields('video'),
+    get: (p) => getCurrentVideoValue(p) ?? 0,
+    set: (p, v, options) => setVideoValue(p, v, options),
+    keyed: () => !!appState.videoTransform?.keyframes?.length
+  };
+}
+
+export function imageAdjustTarget(id) {
+  const shown = () => { const layer = getImageLayer(id); return layer ? layerAtTime(layer, getTimelineTime()) : null; };
+  return {
+    key: `image-adjust:${id}`,
+    fields: adjustFields('img'),
+    get: (p) => shown()?.adjust?.[p] ?? 0,
+    // Through the picture's own update, so a keyed picture keys its colour at the playhead.
+    set: (p, v, options) => updateImageLayer(id, { adjust: { ...normalizeAdjust(getImageLayer(id)?.adjust), [p]: v } }, options),
+    keyed: () => !!getImageLayer(id)?.keyframes?.length
+  };
+}
+
+/** A picture's colour back to as shot: its values and its colour keyframes. One Undo. */
+export function resetImageAdjust(id) {
+  const layer = getImageLayer(id);
+  if (!layer) return;
+  const keyframes = (layer.keyframes || [])
+    .map((k) => ({ ...k, values: Object.fromEntries(Object.entries(k.values || {}).filter(([p]) => !ADJUST_FIELDS.includes(p))) }))
+    .filter((k) => Object.keys(k.values).length);
+  updateImageLayer(id, { adjust: undefined, keyframes });
+}
+
+// --- FADES (V2.9.27) -----------------------------------------------------------
+// A fade in and a fade out on every object, as one shared card (FadesCard):
+// each target reads { fadeIn, fadeOut } (seconds) and writes either.
+
+export function videoFadesTarget() {
+  return { key: 'video-fades', get: getVideoFades, set: (fields, options) => setVideoFades(fields, options) };
+}
+
+export function layerFadesTarget(kind, id) {
+  const get = kind === 'image' ? getImageLayer : getShapeLayer;
+  const update = kind === 'image' ? updateImageLayer : updateShapeLayer;
+  return {
+    key: `${kind}-fades:${id}`,
+    get: () => ({ fadeIn: normalizeFade(get(id)?.fadeIn), fadeOut: normalizeFade(get(id)?.fadeOut) }),
+    // `keyframes` passed as they are, so a fade length never becomes a keyframe.
+    set: (fields, options) => update(id, { ...fields, keyframes: get(id)?.keyframes }, options)
+  };
+}
+
+export function textFadesTarget(id) {
+  return {
+    key: `text-fades:${id}`,
+    get: () => ({ fadeIn: normalizeFade(getTextElement(id)?.fadeIn), fadeOut: normalizeFade(getTextElement(id)?.fadeOut) }),
+    set: (fields, options) => updateTextElement(id, fields, options)
+  };
+}
+
+/** One caption's fades (its own replace every caption's), or — with no eventId — every caption's. */
+export function captionFadesTarget(eventId) {
+  if (eventId) {
+    const own = () => appState.captionTransforms?.[captionOverrideKey(eventId)] || {};
+    return {
+      key: `caption-fades:${eventId}`,
+      get: () => ({ fadeIn: normalizeFade(own().fadeIn ?? appState.captionFadeIn), fadeOut: normalizeFade(own().fadeOut ?? appState.captionFadeOut) }),
+      set: (fields, options) => writeCaptionFields(eventId, fields, options)
+    };
+  }
+  return {
+    key: 'caption-fades:all',
+    get: () => ({ fadeIn: normalizeFade(appState.captionFadeIn), fadeOut: normalizeFade(appState.captionFadeOut) }),
+    set: (fields, options) => updateState(Object.fromEntries(Object.entries(fields).map(([k, v]) => [k === 'fadeIn' ? 'captionFadeIn' : 'captionFadeOut', v])), options)
+  };
 }

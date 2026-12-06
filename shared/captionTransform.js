@@ -17,6 +17,25 @@
  */
 
 import { resolveAnimatableField, evaluatePropertyAtTime, isSteppedProperty, WORD_STYLE_KEYFRAME_FIELDS, KEYFRAME_INHERIT } from './keyframes.js';
+import { fadeFactor, fadeSpans, normalizeFade } from './adjust.js';
+
+/**
+ * A caption's FADES (V2.9.27): its own fade in / out, else every caption's
+ * (the Fades card's "All captions"), in seconds.
+ */
+export function phraseFades(baseParams, phrase) {
+  const own = phrase ? baseParams?.captionTransforms?.[getPhraseTransformKey(phrase)] : null;
+  return {
+    fadeIn: normalizeFade(own?.fadeIn ?? baseParams?.captionFadeIn),
+    fadeOut: normalizeFade(own?.fadeOut ?? baseParams?.captionFadeOut)
+  };
+}
+
+/** Where a caption's fades animate it (the exporter samples there densely); `keyPhrase` names whose settings. */
+export function phraseFadeSpans(baseParams, phrase, keyPhrase = phrase) {
+  const { fadeIn, fadeOut } = phraseFades(baseParams, keyPhrase);
+  return fadeSpans(phrase.start, phrase.end, fadeIn, fadeOut).map(([start, end]) => ({ start, end }));
+}
 
 /**
  * THE KEY A CAPTION'S OWN OVERRIDE (and its keyframes) LIVES UNDER in
@@ -111,10 +130,13 @@ export function resolvePhraseParams(baseParams, phrase, currentTime) {
   // base each caption's own value multiplies.
   const allOpacity = Number.isFinite(Number(baseParams?.captionOpacity)) ? Number(baseParams.captionOpacity) : 100;
   const allScale = Number.isFinite(Number(baseParams?.captionScale)) && Number(baseParams.captionScale) > 0 ? Number(baseParams.captionScale) : 1;
-  const withAll = (p) => (allOpacity === 100 && allScale === 1 ? p : {
+  // ...and its fades (V2.9.27), on top of both.
+  const { fadeIn, fadeOut } = phraseFades(baseParams, phrase);
+  const fade = phrase && currentTime != null ? fadeFactor(currentTime, phrase.start, phrase.end, fadeIn, fadeOut) : 1;
+  const withAll = (p) => (allOpacity === 100 && allScale === 1 && fade === 1 ? p : {
     ...p,
     captionScaleMultiplier: (p.captionScaleMultiplier != null ? p.captionScaleMultiplier : 1) * allScale,
-    opacity: ((p.opacity != null ? p.opacity : 100) * allOpacity) / 100
+    opacity: ((p.opacity != null ? p.opacity : 100) * allOpacity * fade) / 100
   });
   const overrides = baseParams && baseParams.captionTransforms;
   if (!overrides) return withAll(baseParams);

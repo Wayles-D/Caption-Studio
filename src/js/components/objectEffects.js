@@ -34,6 +34,7 @@ import * as subject from '../../../shared/objects/subject.js';
 import { getMaskAt, segmentationPayloadFor, awaitSegmentations } from './objectSegmentation.js';
 import { getImagePicture } from './imageLayers.js';
 import { getTimelineDuration, getPicturePlayer, pictureSourceAt, isPictureBlankAt } from '../timelineClock.js';
+import { drawVideoAdjusted } from './videoAdjustDraw.js';
 
 /**
  * The segmentation mask an effect's object has at `time` — what subject
@@ -266,13 +267,13 @@ function makePreviewBlur(video, placement, canvasWidth, canvasHeight) {
     const sc = blurScratch.getContext('2d');
     sc.setTransform(1, 0, 0, 1, 0, 0);
     sc.clearRect(0, 0, sw, sh);
-    sc.filter = `blur(${(sigma * scale).toFixed(2)}px)`;
     sc.setTransform(scale, 0, 0, scale, 0, 0);
     sc.translate(cx, cy);
     sc.rotate((t.rotation * Math.PI) / 180);
     sc.scale(t.scale, t.scale);
     sc.globalAlpha = Math.max(0, Math.min(1, (t.opacity ?? 100) / 100));
-    sc.drawImage(video, -bw / 2, -bh / 2, bw, bh);
+    // In the video's colour, then blurred (V2.9.27) — the export's order.
+    drawVideoAdjusted(sc, video, [-bw / 2, -bh / 2, bw, bh], `blur(${(sigma * scale).toFixed(2)}px)`);
     sc.filter = 'none';
     ctx.save();
     if (shapedLayer) {
@@ -343,7 +344,8 @@ function drawSubjects(ctx, subjects, { video, placement, canvasWidth, canvasHeig
     // The video where the composition puts it...
     const t = subject.videoTransformFor(placement, canvasWidth, canvasHeight);
     sc.setTransform(...t);
-    sc.drawImage(video, 0, 0, 1, 1);
+    // ...in the video's colour (V2.9.27).
+    drawVideoAdjusted(sc, video, [0, 0, 1, 1]);
     sc.setTransform(1, 0, 0, 1, 0, 0);
     // ...kept only where the mask is.
     sc.globalCompositeOperation = 'destination-in';

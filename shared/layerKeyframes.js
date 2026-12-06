@@ -44,12 +44,17 @@ export const LAYER_PROPERTY_FIELDS = {
   pictureZoom: { path: ['appearance', 'fill', 'zoom'], label: 'Picture zoom', min: 1, max: 5, shapesOnly: true },
   picturePanX: { path: ['appearance', 'fill', 'panX'], label: 'Picture left / right', min: -100, max: 100, shapesOnly: true },
   picturePanY: { path: ['appearance', 'fill', 'panY'], label: 'Picture up / down', min: -100, max: 100, shapesOnly: true },
-  pictureRotation: { path: ['appearance', 'fill', 'rotation'], label: 'Picture turn', min: -180, max: 180, shapesOnly: true }
+  pictureRotation: { path: ['appearance', 'fill', 'rotation'], label: 'Picture turn', min: -180, max: 180, shapesOnly: true },
+  // A picture's colour (V2.9.27, shared/adjust.js).
+  brightness: { path: ['adjust', 'brightness'], label: 'Brightness', min: -100, max: 100, imagesOnly: true },
+  contrast: { path: ['adjust', 'contrast'], label: 'Contrast', min: -100, max: 100, imagesOnly: true },
+  saturation: { path: ['adjust', 'saturation'], label: 'Saturation', min: -100, max: 100, imagesOnly: true },
+  warmth: { path: ['adjust', 'warmth'], label: 'Warmth', min: -100, max: 100, imagesOnly: true }
 };
 
 /** The properties a layer of this type can keyframe. */
 export function layerKeyframeProperties(type) {
-  return Object.keys(LAYER_PROPERTY_FIELDS).filter((p) => type === 'shape' || !LAYER_PROPERTY_FIELDS[p].shapesOnly);
+  return Object.keys(LAYER_PROPERTY_FIELDS).filter((p) => (type === 'shape' ? !LAYER_PROPERTY_FIELDS[p].imagesOnly : !LAYER_PROPERTY_FIELDS[p].shapesOnly));
 }
 
 /** The properties the ◆ button captures — its whole look at that moment, minus what it does not use. */

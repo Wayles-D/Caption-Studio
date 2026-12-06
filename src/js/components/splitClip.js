@@ -159,8 +159,9 @@ export function splitClip(kind, id, time) {
   const found = find(kind, id);
   if (!found || !canSplit(kind, id, time)) return null;
   const { spec, list, index, item } = found;
-  // An effect's edge fades: the left half keeps its fade in, the right its fade out.
-  const edgeFades = kind === 'effect';
+  // Edge fades — an effect's, and since V2.9.27 a picture's, a shape's and a
+  // text's: the left half keeps its fade in, the right its fade out.
+  const edgeFades = true;
   const left = spec.normalize({ ...JSON.parse(JSON.stringify(item)), end: time, ...(edgeFades ? { fadeOut: 0 } : {}) });
   // The right half's animation clock keeps running from where the original's
   // started (its timeOrigin): its entrance carries on where the original's

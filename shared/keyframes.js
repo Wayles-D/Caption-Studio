@@ -81,6 +81,8 @@ export const EFFECT_NUMBER_KEYFRAME_PROPERTIES = ['thickness', 'intensity', 'rad
  * with the video and single words, which have no stretch.
  */
 export const TEXT_NUMBER_KEYFRAME_PROPERTIES = ['stretch', 'curve'];
+/** ADJUST (V2.9.27, shared/adjust.js): the video's and a picture's colour, eased. */
+export const ADJUST_NUMBER_KEYFRAME_PROPERTIES = ['brightness', 'contrast', 'saturation', 'warmth'];
 export const COLOUR_KEYFRAME_PROPERTIES = ['textColor', 'fillColor', 'borderColor', 'shadowColor', 'iconColor', 'effectColor', 'color', 'outlineColor', 'bgColor', 'sayingColor'];
 
 /**
@@ -111,7 +113,7 @@ export const KEYFRAME_INHERIT = 'inherit';
 /** How a property moves between keyframes: 'number' | 'angle' | 'colour' | 'step'. */
 export function interpolationOf(property) {
   if (property === 'rotation') return 'angle';
-  if (KEYFRAME_PROPERTIES.includes(property) || TRANSFORM_3D_KEYFRAME_PROPERTIES.includes(property) || LAYER_NUMBER_KEYFRAME_PROPERTIES.includes(property) || AUDIO_NUMBER_KEYFRAME_PROPERTIES.includes(property) || EFFECT_NUMBER_KEYFRAME_PROPERTIES.includes(property) || TEXT_NUMBER_KEYFRAME_PROPERTIES.includes(property) || STYLE_NUMBER_KEYFRAME_PROPERTIES.includes(property) || WORD_LOOK_NUMBER_KEYFRAME_PROPERTIES.includes(property)) return 'number';
+  if (KEYFRAME_PROPERTIES.includes(property) || TRANSFORM_3D_KEYFRAME_PROPERTIES.includes(property) || LAYER_NUMBER_KEYFRAME_PROPERTIES.includes(property) || AUDIO_NUMBER_KEYFRAME_PROPERTIES.includes(property) || EFFECT_NUMBER_KEYFRAME_PROPERTIES.includes(property) || TEXT_NUMBER_KEYFRAME_PROPERTIES.includes(property) || ADJUST_NUMBER_KEYFRAME_PROPERTIES.includes(property) || STYLE_NUMBER_KEYFRAME_PROPERTIES.includes(property) || WORD_LOOK_NUMBER_KEYFRAME_PROPERTIES.includes(property)) return 'number';
   if (COLOUR_KEYFRAME_PROPERTIES.includes(property)) return 'colour';
   return 'step';
 }
@@ -185,7 +187,12 @@ export const VIDEO_FIELD_TO_PROPERTY = {
   offsetYPct: 'positionY',
   rotation: 'rotation',
   scale: 'scale',
-  opacity: 'opacity'
+  opacity: 'opacity',
+  // Its colour (V2.9.27, shared/adjust.js): the same names as the keyframes'.
+  brightness: 'brightness',
+  contrast: 'contrast',
+  saturation: 'saturation',
+  warmth: 'warmth'
 };
 
 function isValidList(list) {

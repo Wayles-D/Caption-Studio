@@ -15,7 +15,9 @@ import fs from 'fs';
 import path from 'path';
 import { spawn } from 'child_process';
 import ffmpegPath from 'ffmpeg-static';
-import { loadImage } from '@napi-rs/canvas';
+import { loadImage, createCanvas } from '@napi-rs/canvas';
+import { resolveVideoTransformAtTime, videoHasAdjust } from '../../shared/videoTransform.js';
+import { applyAdjustToPixels, isNeutralAdjust } from '../../shared/adjust.js';
 import { normalizeSceneBackground, clipTimeAt } from '../../shared/scene.js';
 import { resolveClipAssetPath } from './clipAssets.js';
 
@@ -53,8 +55,9 @@ function contiguousRuns(wanted, fps) {
  * @param {string|null} o.sourcePath - the talking head's video (for 'speaker').
  * @param {(t:number) => number|null} o.sourceAt - timeline → source time (edits).
  * @param {number} o.fps - the export's frame rate.
+ * @param {object|null} [o.videoTransform] - the video's own settings: a speaker scene wears its colour (V2.9.27).
  */
-export async function prepareSceneFrames({ elements, sourcePath, sourceAt = (t) => t, fps, canvasWidth, canvasHeight, outDir }) {
+export async function prepareSceneFrames({ elements, sourcePath, sourceAt = (t) => t, fps, canvasWidth, canvasHeight, outDir, videoTransform = null }) {
   const scenes = (elements || [])
     .filter((el) => el?.kind === 'interlude' && el.enabled !== false)
     .map((el) => ({ el, bg: normalizeSceneBackground(el.background) }))
@@ -109,6 +112,22 @@ export async function prepareSceneFrames({ elements, sourcePath, sourceAt = (t) 
     files.set(el.id, byFrame);
   }
 
+  // A SPEAKER scene is the video itself: it wears the video's colour at that
+  // moment (V2.9.27, shared/adjust.js), as the preview's does — a b-roll clip
+  // keeps its own.
+  const colourful = videoHasAdjust(videoTransform);
+  const speakerInColour = (el, image, time) => {
+    if (!colourful || normalizeSceneBackground(el.background).type !== 'speaker') return image;
+    const adjust = resolveVideoTransformAtTime(videoTransform, time);
+    if (isNeutralAdjust(adjust)) return image;
+    const canvas = createCanvas(image.width, image.height);
+    const ctx = canvas.getContext('2d');
+    ctx.drawImage(image, 0, 0);
+    const pixels = ctx.getImageData(0, 0, image.width, image.height);
+    applyAdjustToPixels(pixels.data, adjust);
+    ctx.putImageData(pixels, 0, 0);
+    return canvas;
+  };
   const decoded = new Map(); // jpg → image, in load order
   const fileAt = (element, time) => files.get(element?.id)?.get(Math.round(time * rate)) || null;
 
@@ -119,7 +138,7 @@ export async function prepareSceneFrames({ elements, sourcePath, sourceAt = (t) 
         if (time < el.start || time >= el.end) continue;
         const jpg = fileAt(el, time);
         if (!jpg || decoded.has(jpg)) continue;
-        try { decoded.set(jpg, await loadImage(jpg)); } catch { /* the scene's colour shows */ }
+        try { decoded.set(jpg, speakerInColour(el, await loadImage(jpg), time)); } catch { /* the scene's colour shows */ }
         while (decoded.size > KEEP_DECODED) decoded.delete(decoded.keys().next().value);
       }
     },

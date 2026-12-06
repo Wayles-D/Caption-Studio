@@ -27,7 +27,7 @@ import { getCSSPreviewFromConfig } from '../../shared/captionConfig.js';
 import { drawCaptionWith3d, measureRollingStackFrameForExport, canDrawCaptionFrame, isGraphicsRendererDefault, drawCaptionFrameForExport, drawRollingStackFrameForExport, measureSentenceFrameForExport } from '../../shared/captionGraphics.js';
 import { drawWithTransform3d } from '../../shared/transform3d.js';
 import { buildRollingStackWindowSlices } from '../../shared/rollingStack.js';
-import { resolvePhraseParams, resolveWordOverride, getPhraseTransformKey } from '../../shared/captionTransform.js';
+import { resolvePhraseParams, resolveWordOverride, getPhraseTransformKey, phraseFadeSpans } from '../../shared/captionTransform.js';
 import { motionsFromParams, motionsFromWordOverride, motionActiveSpans } from '../../shared/motion/motion.js';
 import { textMotionActiveSpans, textMotionExtrasSpans } from '../../shared/motion/textMotion.js';
 import { wordMotionParams, wordMarkSpans, wordMotionOwn } from '../../shared/motion/wordMotion.js';
@@ -48,7 +48,7 @@ import {
   resolveTextElementParams,
   isTextElementRenderable,
   orderForCompositing,
-  resolveTextElementTransform3d, textElement3dPlacement } from '../../shared/textElement.js';
+  resolveTextElementTransform3d, textElement3dPlacement, textElementFadeSpans } from '../../shared/textElement.js';
 import { registerBackendCanvasFonts } from './graphicsFontLoader.js';
 import { normalizeImageLayerList, getImageLayerBoundaryTimes, imageLayerMotionSpans, imageLayerFrameTimes, imageLayerSourceId, drawImageLayer } from '../../shared/imageLayer.js';
 import { normalizeShapeLayerList, getShapeLayerBoundaryTimes, shapeLayerMotionSpans, drawShapeLayer } from '../../shared/shapeLayer.js';
@@ -337,7 +337,7 @@ export async function generatePhraseCaptionFrames(phrase, params, canvasWidth, c
   });
   // The Motion tool's style moving the words (V2.6.0): sampled densely while
   // any word is moving, exactly where the painter moves it.
-  [...wordTextMotionSpans(staticPhraseParams, phrase), ...textCurveMotionSpans(staticPhraseParams, phrase), ...wordMarkSpans(staticPhraseParams, phrase), ...keywordIconSpans(staticPhraseParams, phrase), ...emphasisSpans(staticPhraseParams, phrase), ...hierarchySpans(staticPhraseParams, phrase)].forEach((span) => {
+  [...wordTextMotionSpans(staticPhraseParams, phrase), ...textCurveMotionSpans(staticPhraseParams, phrase), ...wordMarkSpans(staticPhraseParams, phrase), ...keywordIconSpans(staticPhraseParams, phrase), ...emphasisSpans(staticPhraseParams, phrase), ...hierarchySpans(staticPhraseParams, phrase), ...phraseFadeSpans(params, phrase, transformKeyPhrase)].forEach((span) => {
     slices = subdivideSlicesForAnimation(slices, span.start, span.end);
   });
   // Real timeline keyframes on the PHRASE itself (position/scale/rotation/
@@ -734,6 +734,10 @@ async function buildRunSegments(entries, params, canvasWidth, canvasHeight, vide
     });
     // ...a scene's way in and out, and its picture's slow move (V2.9.20, shared/scene.js).
     sceneMotionSpans(element).forEach((span) => {
+      if (span.end > span.start) { addSamples(span.start, span.end); addCut(span.end); }
+    });
+    // ...and its fades (V2.9.27).
+    textElementFadeSpans(element).forEach((span) => {
       if (span.end > span.start) { addSamples(span.start, span.end); addCut(span.end); }
     });
     // ...and each of its words' own entrances and keyframes.
@@ -1264,7 +1268,9 @@ async function buildFullTimelineSegmentsOnGrid(phrases, params, canvasWidth, can
     fps: sampleFps,
     canvasWidth,
     canvasHeight,
-    outDir
+    outDir,
+    // A speaker scene wears the video's colour (V2.9.27).
+    videoTransform: params.videoTransform
   });
   const runs = [];
   for (const run of layerRuns(stackWithOcclusion).filter((r) => r.kind !== 'captions')) {

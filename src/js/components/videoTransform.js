@@ -25,9 +25,12 @@ import {
 import { applyVideoPlacement } from './compositionView.js';
 import { transform3dPatch, keyframeSnapshot3d, current3d } from './transform3dEdit.js';
 import { getTimelineTime } from '../timelineClock.js';
+import { ADJUST_FIELDS, normalizeFade } from '../../../shared/adjust.js';
+import { videoHasAdjust } from '../../../shared/videoTransform.js';
 
-const STATIC_FIELD_BY_PROPERTY = { positionX: 'offsetXPct', positionY: 'offsetYPct', scale: 'scale', rotation: 'rotation', opacity: 'opacity' };
-const PROPERTY_DEFAULTS = { positionX: 0, positionY: 0, scale: 1, rotation: 0, opacity: 100 };
+// Its colour (V2.9.27) is stored and keyed under the same names.
+const STATIC_FIELD_BY_PROPERTY = { positionX: 'offsetXPct', positionY: 'offsetYPct', scale: 'scale', rotation: 'rotation', opacity: 'opacity', brightness: 'brightness', contrast: 'contrast', saturation: 'saturation', warmth: 'warmth' };
+const PROPERTY_DEFAULTS = { positionX: 0, positionY: 0, scale: 1, rotation: 0, opacity: 100, brightness: 0, contrast: 0, saturation: 0, warmth: 0 };
 
 function getPlayheadTime() {
   return getTimelineTime();
@@ -81,6 +84,8 @@ export function addOrUpdateVideoKeyframeAtPlayhead() {
   const time = getPlayheadTime();
   const valuesPatch = {};
   KEYFRAME_PROPERTIES.forEach((property) => { valuesPatch[property] = getCurrentVideoValue(property); });
+  // Its colour too, once it has one (V2.9.27).
+  if (videoHasAdjust(existing)) ADJUST_FIELDS.forEach((property) => { valuesPatch[property] = getCurrentVideoValue(property); });
   // With 3D on, the snapshot holds its tilt too (V2.4.0).
   Object.assign(valuesPatch, keyframeSnapshot3d(existing, time));
   const nextKeyframes = upsertKeyframeEntry(existing.keyframes, time, valuesPatch);
@@ -192,4 +197,23 @@ export function setVideoTransform3d(fields, { recordHistory = true } = {}) {
 /** The video's 3D settings as they are at the playhead. */
 export function getCurrentVideoTransform3d() {
   return current3d(getOverride(), getPlayheadTime());
+}
+
+/** The video's colour back to as shot (V2.9.27): its values and any colour keyframes. One Undo. */
+export function resetVideoAdjust() {
+  const existing = getOverride();
+  const next = { ...existing };
+  ADJUST_FIELDS.forEach((f) => { delete next[f]; });
+  if (Array.isArray(existing.keyframes)) {
+    next.keyframes = existing.keyframes
+      .map((k) => ({ ...k, values: Object.fromEntries(Object.entries(k.values || {}).filter(([p]) => !ADJUST_FIELDS.includes(p))) }))
+      .filter((k) => Object.keys(k.values).length);
+  }
+  updateState({ videoTransform: next }, { recordHistory: true });
+}
+
+/** The video's fade in / fade out lengths (V2.9.27), in seconds. */
+export const getVideoFades = () => ({ fadeIn: normalizeFade(getOverride().fadeIn), fadeOut: normalizeFade(getOverride().fadeOut) });
+export function setVideoFades(fields, { recordHistory = true } = {}) {
+  updateState({ videoTransform: { ...getOverride(), ...fields } }, { recordHistory });
 }

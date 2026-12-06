@@ -28,6 +28,7 @@ import { getMaskAt, getSegmentationFor, awaitSegmentations, segmentationPayloadF
 import { currentPlacement } from './objectOverlay.js';
 import { getPlayheadTime } from './textElements.js';
 import { getTimelineDuration, getPicturePlayer, pictureSourceAt } from '../timelineClock.js';
+import { drawVideoAdjusted } from './videoAdjustDraw.js';
 
 function videoDuration() {
   // The TIMELINE's length (the edited video's — src/js/timelineClock.js).
@@ -189,7 +190,8 @@ export function paintSubjectRun(canvas, entry, time) {
   sc.globalCompositeOperation = 'source-over';
   sc.clearRect(0, 0, W, H);
   sc.setTransform(...videoTransformFor(placement, W, H));
-  sc.drawImage(video, 0, 0, 1, 1);
+  // The subject in the video's colour (V2.9.27), as the export cuts it from the coloured video.
+  drawVideoAdjusted(sc, video, [0, 0, 1, 1]);
   sc.setTransform(1, 0, 0, 1, 0, 0);
   sc.globalCompositeOperation = 'destination-in';
   drawMaskAlpha(sc, mask, alpha, placement, W, H, (w, h) => { const c = document.createElement('canvas'); c.width = w; c.height = h; return c; });

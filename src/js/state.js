@@ -414,6 +414,8 @@ export function getStyleParams() {
     textCurveAmount: appState.textCurveAmount,
     captionOpacity: appState.captionOpacity,
     captionScale: appState.captionScale,
+    captionFadeIn: appState.captionFadeIn,
+    captionFadeOut: appState.captionFadeOut,
     captionLayout: appState.captionLayout,
     emphasisSize: appState.emphasisSize,
     emphasisGrow: appState.emphasisGrow,

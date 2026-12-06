@@ -359,10 +359,14 @@ export async function prepareGraphicsRender(videoPath, words, styles, framesDir,
     const compositeOpts = {
       // A scene that pushes moves the video too (shared/scene.js).
       // ...and a zoom punch at a cut of the video (shared/cutEffects.js).
-      videoTransform: withCutZooms(
-        withScenePushes(params.videoTransform, normalizeTextElementList(params.textElements)),
-        pictureSegments ? cutsWithEffects(pictureSegments, params.cutEffects) : []
-      ),
+      videoTransform: {
+        ...(withCutZooms(
+          withScenePushes(params.videoTransform, normalizeTextElementList(params.textElements)),
+          pictureSegments ? cutsWithEffects(pictureSegments, params.cutEffects) : []
+        ) || {}),
+        // The video's length, for its fade out (V2.9.27, shared/videoTransform.js).
+        timelineEnd: duration
+      },
       // The picture's own height: what the focus flash's blur is a share of.
       sourceHeight,
       // The text layers are laid onto the video's own frame grid (see

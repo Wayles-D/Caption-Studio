@@ -7,7 +7,8 @@
  * src/js/components/shapeLayers.js.
  */
 import { BasicCard } from './BasicCard.jsx';
-import { shapeBasicTarget } from '../js/components/basicTransform.js';
+import { shapeBasicTarget, layerFadesTarget } from '../js/components/basicTransform.js';
+import { FadesCard } from './FadesCard.jsx';
 import { useEffect, useState } from 'react';
 import { appState, subscribe } from '../js/state.js';
 import * as shapeLayers from '../js/components/shapeLayers.js';
@@ -202,6 +203,8 @@ function ShapeEditor({ shape }) {
       {/* The ONE Basic card every object has (V2.9.24); a shape adds its width and height. */}
       <BasicCard target={shapeBasicTarget(id, { kind: shape.kind })} idPrefix="shape"
         hint="Drag it on the video to move it; the corners resize it and the top handle rotates it." />
+      {/* Its fade in and out (V2.9.27). */}
+      <FadesCard target={layerFadesTarget('shape', id)} idPrefix="shape" />
 
       <Transform3DCard idPrefix="shape" layerId={id} api={SHAPE_API} value={normalizeTransform3d(shape.transform3d)}
         onChange={(fields, o) => shapeLayers.patchShapeLayer(id, 'transform3d', fields, o)} />

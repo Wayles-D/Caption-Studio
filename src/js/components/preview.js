@@ -22,6 +22,8 @@ import { paintScene } from '../../../shared/scene.js';
 import { drawWithTransform3d } from '../../../shared/transform3d.js';
 import { initVideoCanvasControls } from './videoCanvasControls.js';
 import { initCompositionView } from './compositionView.js';
+// The video's colour (V2.9.27): the one SVG filter every drawing of the video shares.
+import { videoAdjustFilter } from './videoAdjustDraw.js';
 import { initRhythm } from './rhythm.js';
 import { initObjectDetection } from './objectDetection.js';
 import { initObjectOverlay } from './objectOverlay.js';
@@ -43,7 +45,9 @@ import { isListActive, drawListLayer } from '../../../shared/listCards.js';
 // its stand-in across cuts — filtered for a beat on each keyword. The spans
 // are worked out again only when what they depend on changes.
 let focusCache = { phrases: null, transforms: null, mode: null, spans: [] };
-function applyFocusFlash(previewVideo, sourceTime) {
+// The video's ONE filter: its colour (Adjust) first, then a keyword's focus
+// flash — written together, so neither wipes the other on the next tick.
+function applyFocusFlash(previewVideo, sourceTime, timelineTime) {
   const phrases = appState.phrases;
   const transforms = appState.captionTransforms;
   const mode = appState.focusFlash;
@@ -51,7 +55,8 @@ function applyFocusFlash(previewVideo, sourceTime) {
     focusCache = { phrases, transforms, mode, spans: focusFlashSpans(phrases, getStyleParams()) };
   }
   const showing = sourceTime >= 0 ? focusFlashAt(focusCache.spans, sourceTime) : null;
-  const filter = showing ? focusFlashCss(showing, previewVideo.clientHeight || 0) : '';
+  const flash = showing ? focusFlashCss(showing, previewVideo.clientHeight || 0) : '';
+  const filter = [videoAdjustFilter(timelineTime), flash].filter(Boolean).join(' ');
   [previewVideo, document.getElementById('preview-video-standby')].forEach((v) => {
     if (v && v.style.filter !== filter) v.style.filter = filter;
   });
@@ -943,7 +948,7 @@ export function syncVideoSubtitles() {
   const timelineTime = getTimelineTime();
   // In a deleted piece left as a gap, no caption: its speech was deleted.
   const currentTime = isBlankAt(timelineTime) ? -1 : sourceTimeAt(timelineTime);
-  applyFocusFlash(previewVideo, currentTime);
+  applyFocusFlash(previewVideo, currentTime, timelineTime);
 
   // The video's OWN transform (see shared/videoTransform.js /
   // src/js/components/videoTransform.js) has its OWN continuous refresh loop
