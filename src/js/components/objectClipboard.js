@@ -37,6 +37,8 @@ import { parseRef } from './objectGroups.js';
 import { getSelectedRefs } from './canvasTransform.js';
 import * as imageLayers from './imageLayers.js';
 import * as shapeLayers from './shapeLayers.js';
+import * as graphicLayers from './graphicLayers.js';
+import { normalizeGraphicLayer } from '../../../shared/graphicLayer.js';
 import * as textElements from './textElements.js';
 import * as listCards from './listCards.js';
 import * as audioTimeline from './audioTimeline.js';
@@ -59,7 +61,8 @@ export const EDIT_GROUPS = [
   { id: 'fill', label: 'Fill' },
   { id: 'cardLook', label: 'Card look', hint: 'Card colour, text colour and shape' },
   { id: 'sound', label: 'Volume and fades' },
-  { id: 'effectLook', label: 'Effect look' }
+  { id: 'effectLook', label: 'Effect look' },
+  { id: 'graphicLook', label: 'Graphic look', hint: 'Its colours and how it comes in and goes out' }
 ];
 
 // What a text's style keeps for its place, motion or turn — never part of its "look".
@@ -137,10 +140,49 @@ function layerKind(type, api, normalize, listKey) {
   };
 }
 
+// ── Graphics (V2.9.29): their place, opacity and keyframes like any layer;
+// their colours and way in / out as a "Graphic look" between graphics.
+function graphicKind() {
+  const listKey = 'graphicLayers';
+  const get = (id) => (appState[listKey] || []).find((g) => g.id === id) || null;
+  const layer = layerKind('graphic', { select: graphicLayers.selectGraphicLayer }, normalizeGraphicLayer, listKey);
+  return {
+    ...layer,
+    groups: (g) => ['position', 'opacity', 'keyframes', 'graphicLook'].filter((x) => x !== 'keyframes' || g.keyframes?.length),
+    read(g) {
+      const t = g.transform;
+      return {
+        position: { positionX: t.x, positionY: t.y, scale: t.scale, rotation: t.rotation },
+        opacity: t.opacity,
+        keyframes: clone(g.keyframes || []),
+        graphicLook: { style: clone(g.style), animIn: g.animIn, animOut: g.animOut }
+      };
+    },
+    accepts: () => ['position', 'opacity', 'keyframes', 'graphicLook'],
+    write(id, edits, groups) {
+      const g = get(id);
+      if (!g) return;
+      const next = clone(g);
+      const p = edits.position;
+      if (groups.has('position') && p) Object.assign(next.transform, { x: p.positionX ?? next.transform.x, y: p.positionY ?? next.transform.y, scale: p.scale ?? next.transform.scale, rotation: p.rotation ?? next.transform.rotation });
+      if (groups.has('opacity') && edits.opacity != null) next.transform.opacity = edits.opacity;
+      if (groups.has('keyframes')) next.keyframes = keepProperties(edits.keyframes, layerKeyframeProperties('graphic'));
+      // The look: the colours this kind has (a pill's accent onto a tile's), and its timings.
+      if (groups.has('graphicLook') && edits.graphicLook) {
+        Object.keys(next.style).forEach((k) => { if (edits.graphicLook.style?.[k] != null) next.style[k] = edits.graphicLook.style[k]; });
+        next.animIn = edits.graphicLook.animIn ?? next.animIn;
+        next.animOut = edits.graphicLook.animOut ?? next.animOut;
+      }
+      updateState({ [listKey]: (appState[listKey] || []).map((x) => (x.id === id ? normalizeGraphicLayer(next) : x)) }, { recordHistory: true });
+    }
+  };
+}
+
 // ── The table ────────────────────────────────────────────────────────────────
 const KINDS = {
   image: layerKind('image', { select: imageLayers.selectImageLayer }, normalizeImageLayer, 'imageLayers'),
   shape: layerKind('shape', { select: shapeLayers.selectShapeLayer }, normalizeShapeLayer, 'shapeLayers'),
+  graphic: graphicKind(),
 
   text: {
     type: 'text',
@@ -386,7 +428,7 @@ export function selectedObjects() {
   return [];
 }
 
-const NAMES = { image: 'image', shape: 'shape', text: 'text', caption: 'caption', listcard: 'card', sound: 'sound', effect: 'effect' };
+const NAMES = { image: 'image', shape: 'shape', graphic: 'graphic', text: 'text', caption: 'caption', listcard: 'card', sound: 'sound', effect: 'effect' };
 const nameOf = (objects) => (objects.length > 1 ? `${objects.length} objects` : NAMES[objects[0]?.kind] || 'object');
 
 // ── Duplicate ────────────────────────────────────────────────────────────────

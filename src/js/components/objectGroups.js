@@ -15,11 +15,12 @@
 import { appState, updateState, asOneUndo } from '../state.js';
 import * as imageLayers from './imageLayers.js';
 import * as shapeLayers from './shapeLayers.js';
+import * as graphicLayers from './graphicLayers.js';
 import * as textElements from './textElements.js';
 import * as captionEvents from './captionEvents.js';
 import * as listCards from './listCards.js';
 
-export const REF_TYPES = ['caption', 'text', 'image', 'shape', 'listcard'];
+export const REF_TYPES = ['caption', 'text', 'image', 'shape', 'graphic', 'listcard'];
 
 export const makeRef = (type, id) => `${type}:${id}`;
 export function parseRef(ref) {
@@ -32,6 +33,7 @@ export function refExists(ref) {
   const { type, id } = parseRef(ref);
   if (type === 'image') return !!imageLayers.getImageLayer(id);
   if (type === 'shape') return !!shapeLayers.getShapeLayer(id);
+  if (type === 'graphic') return !!graphicLayers.getGraphicLayer(id);
   if (type === 'text') return !!textElements.getTextElement(id);
   if (type === 'caption') return (appState.phrases || []).some((p) => p.captionEventId === id);
   if (type === 'listcard') {
@@ -94,6 +96,7 @@ export function deleteRefs(refs) {
       const { type, id } = parseRef(ref);
       if (type === 'image') imageLayers.removeImageLayer(id);
       else if (type === 'shape') shapeLayers.removeShapeLayer(id);
+      else if (type === 'graphic') graphicLayers.removeGraphicLayer(id);
       else if (type === 'text') textElements.removeTextElement(id);
       else if (type === 'caption') captionEvents.removeCaptionEvent(id);
       else if (type === 'listcard') { const [listId, itemId] = id.split('|'); (cardsByList[listId] ||= []).push(itemId); }

@@ -95,7 +95,7 @@ export function getActiveTarget() {
   // what gives the selection a target of its own rather than none at all.
   if (isTextTargetSelected()) return { kind: 'text', label: 'Text' };
   const layer = layerTarget.selectedLayerTarget();
-  if (layer) return { kind: layer.type, label: layer.type === 'image' ? 'Image' : 'Shape' };
+  if (layer) return { kind: layer.type, label: { image: 'Image', shape: 'Shape', graphic: 'Graphic' }[layer.type] || 'Layer' };
   const audio = audioTarget.selectedAudioTarget();
   if (audio) return { kind: audio.type, label: audio.type === 'sound' ? 'Sound · volume' : audio.type === 'videosound' ? 'Video sound · volume' : 'Audio · volume' };
   if (isEffectTargetSelected()) return { kind: 'effect', label: 'Effect' };
@@ -227,7 +227,7 @@ export function deleteKeyframeAt(time) {
 
 // A caption's (and its words') keyframes are kept on the speech's clock;
 // everything else's on the timeline's — the same rule the markers' click uses.
-const TIMELINE_CLOCK_KINDS = ['video', 'text', 'image', 'shape', 'sound', 'audio', 'videosound', 'effect'];
+const TIMELINE_CLOCK_KINDS = ['video', 'text', 'image', 'shape', 'graphic', 'sound', 'audio', 'videosound', 'effect'];
 /** One step of KEYFRAME NUDGING (V2.9.19): a frame at 30 fps. */
 export const KEYFRAME_NUDGE_STEP = 1 / 30;
 const SAME_INSTANT = 0.03;

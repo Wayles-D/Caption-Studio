@@ -54,6 +54,8 @@ export const LAYER_PROPERTY_FIELDS = {
 
 /** The properties a layer of this type can keyframe. */
 export function layerKeyframeProperties(type) {
+  // A graphic (V2.9.29): its place, size, turn and opacity — its look is its template's.
+  if (type === 'graphic') return ['positionX', 'positionY', 'scale', 'rotation', 'opacity'];
   return Object.keys(LAYER_PROPERTY_FIELDS).filter((p) => (type === 'shape' ? !LAYER_PROPERTY_FIELDS[p].imagesOnly : !LAYER_PROPERTY_FIELDS[p].shapesOnly));
 }
 

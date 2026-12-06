@@ -31,6 +31,7 @@ import { appState, updateState } from '../state.js';
 import { normalizeTextElement } from '../../../shared/textElement.js';
 import { normalizeImageLayer } from '../../../shared/imageLayer.js';
 import { normalizeShapeLayer } from '../../../shared/shapeLayer.js';
+import { normalizeGraphicLayer } from '../../../shared/graphicLayer.js';
 import { shiftForNewStart } from '../../../shared/layerKeyframes.js';
 import { shiftAudioKeyframesForNewStart } from '../../../shared/audioKeyframes.js';
 import { normalizeObjectEffect } from '../../../shared/objects/effects.js';
@@ -49,6 +50,7 @@ const KINDS = {
   text: { key: 'textElements', normalize: normalizeTextElement, prefix: 'txt' },
   image: { key: 'imageLayers', normalize: normalizeImageLayer, prefix: 'img' },
   shape: { key: 'shapeLayers', normalize: normalizeShapeLayer, prefix: 'shp' },
+  graphic: { key: 'graphicLayers', normalize: normalizeGraphicLayer, prefix: 'gfx' },
   effect: { key: 'objectEffects', normalize: normalizeObjectEffect, prefix: 'ofx' }
 };
 
@@ -170,7 +172,7 @@ export function splitClip(kind, id, time) {
   const origin = Number.isFinite(item.timeOrigin) ? item.timeOrigin : item.start;
   // An image's or shape's keyframes count from its start (V2.9.0): the later
   // half's are moved back by the cut, so each stays where it was on the timeline.
-  const keyframes = kind === 'image' || kind === 'shape' || kind === 'effect' ? shiftForNewStart(item, time) : {};
+  const keyframes = kind === 'image' || kind === 'shape' || kind === 'graphic' || kind === 'effect' ? shiftForNewStart(item, time) : {};
   const right = spec.normalize({ ...JSON.parse(JSON.stringify(item)), id: newId(spec.prefix), start: time, timeOrigin: origin, ...keyframes, ...(edgeFades ? { fadeIn: 0 } : {}) });
   if (!left || !right) return null;
   const next = list.slice();
@@ -187,6 +189,7 @@ export function selectedClip() {
   if (appState.selectedTextElementId) return { kind: 'text', id: appState.selectedTextElementId };
   if (appState.selectedImageLayerId) return { kind: 'image', id: appState.selectedImageLayerId };
   if (appState.selectedShapeLayerId) return { kind: 'shape', id: appState.selectedShapeLayerId };
+  if (appState.selectedGraphicLayerId) return { kind: 'graphic', id: appState.selectedGraphicLayerId };
   if (appState.selectedObjectEffectId) return { kind: 'effect', id: appState.selectedObjectEffectId };
   if (appState.selectedCaptionEventId) return { kind: 'caption', id: appState.selectedCaptionEventId };
   // The audio lane holds sound effects and music tracks under ONE selection

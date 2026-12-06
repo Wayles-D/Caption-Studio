@@ -52,6 +52,7 @@ import {
 import { registerBackendCanvasFonts } from './graphicsFontLoader.js';
 import { normalizeImageLayerList, getImageLayerBoundaryTimes, imageLayerMotionSpans, imageLayerFrameTimes, imageLayerSourceId, drawImageLayer } from '../../shared/imageLayer.js';
 import { normalizeShapeLayerList, getShapeLayerBoundaryTimes, shapeLayerMotionSpans, drawShapeLayer } from '../../shared/shapeLayer.js';
+import { normalizeGraphicLayerList, graphicLayerMotionSpans, drawGraphicLayer } from '../../shared/graphicLayer.js';
 import { resolveLayerStack, layerRuns } from '../../shared/visualLayers.js';
 import { normalizeOcclusionList, occludedLayersAt, stackWithSubjects, isOcclusionActive } from '../../shared/objects/occlusion.js';
 import {
@@ -667,7 +668,7 @@ async function buildRunSegments(entries, params, canvasWidth, canvasHeight, vide
   const drawable = (entries || []).filter(({ type, item }) => (
     type === 'text' ? isTextElementRenderable(item)
       : type === 'image' ? item.enabled !== false && !!imageSources?.has(item.assetId)
-        : type === 'shape' ? item.enabled !== false
+        : type === 'shape' || type === 'graphic' ? item.enabled !== false
           : type === 'list' ? item.enabled !== false && !!item.t
             : false
   ));
@@ -675,6 +676,7 @@ async function buildRunSegments(entries, params, canvasWidth, canvasHeight, vide
   const active = drawable.filter((e) => e.type === 'text').map((e) => e.item);
   const activeImages = drawable.filter((e) => e.type === 'image').map((e) => e.item);
   const activeShapes = drawable.filter((e) => e.type === 'shape').map((e) => e.item);
+  const activeGraphics = drawable.filter((e) => e.type === 'graphic').map((e) => e.item);
   const activeLists = drawable.filter((e) => e.type === 'list').map((e) => e.item);
 
   registerBackendCanvasFonts();
@@ -685,6 +687,8 @@ async function buildRunSegments(entries, params, canvasWidth, canvasHeight, vide
   getTextElementBoundaryTimes(active).forEach(addCut);
   getImageLayerBoundaryTimes(activeImages).forEach(addCut);
   getShapeLayerBoundaryTimes(activeShapes).forEach(addCut);
+  // Graphics (V2.9.29): their own edges.
+  activeGraphics.forEach((g) => { addCut(g.start); addCut(g.end); });
   activeLists.forEach((list) => listBoundaryTimes(list).forEach(addCut));
 
   // ...plus dense sample points wherever an element is actually MOVING. Each
@@ -764,6 +768,10 @@ async function buildRunSegments(entries, params, canvasWidth, canvasHeight, vide
   activeShapes.forEach((shape) => {
     shapeLayerMotionSpans(shape).forEach((span) => addSamples(Math.max(span.start, shape.start), Math.min(span.end, shape.end)));
   });
+  // ...and while a graphic animates: its way in (and typing), out, keyframes, fades.
+  activeGraphics.forEach((g) => {
+    graphicLayerMotionSpans(g).forEach((span) => addSamples(Math.max(span.start, g.start), Math.min(span.end, g.end)));
+  });
   // A list's pops, reveals, pulses and leavings (V2.8.6).
   activeLists.forEach((list) => listMotionSpans(list).forEach((span) => addSamples(span.start, span.end)));
 
@@ -821,6 +829,10 @@ async function buildRunSegments(entries, params, canvasWidth, canvasHeight, vide
       }
       if (type === 'shape') {
         drawShapeLayer(ctx, element, { canvasWidth, canvasHeight, time: start, createOffscreenCanvas: (w, h) => createCanvas(w, h), getPicture: (id) => imageSources?.get(id) });
+        return;
+      }
+      if (type === 'graphic') {
+        drawGraphicLayer(ctx, element, { canvasWidth, canvasHeight, time: start, createOffscreenCanvas: (w, h) => createCanvas(w, h) });
         return;
       }
       if (type === 'list') {
@@ -1164,6 +1176,7 @@ async function buildFullTimelineSegmentsOnGrid(phrases, params, canvasWidth, can
     textElements: normalizeTextElementList(params.textElements),
     imageLayers: normalizeImageLayerList(params.imageLayers),
     shapeLayers: normalizeShapeLayerList(params.shapeLayers),
+    graphicLayers: normalizeGraphicLayerList(params.graphicLayers),
     lists: normalizeListList(Array.isArray(params.lists) ? params.lists : safeJsonList(params.lists))
   });
   // BLEND LAYERS (V2.9.20, shared/wordBlend.js): every blend mode the words
@@ -1241,6 +1254,7 @@ async function buildFullTimelineSegmentsOnGrid(phrases, params, canvasWidth, can
     textElements: allElements,
     imageLayers: normalizeImageLayerList(params.imageLayers),
     shapeLayers: normalizeShapeLayerList(params.shapeLayers),
+    graphicLayers: normalizeGraphicLayerList(params.graphicLayers),
     lists: normalizeListList(Array.isArray(params.lists) ? params.lists : safeJsonList(params.lists))
   });
   // V2.2 DYNAMIC OCCLUSION: each relationship's SUBJECT takes its place in

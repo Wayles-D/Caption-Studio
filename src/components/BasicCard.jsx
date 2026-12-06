@@ -18,7 +18,7 @@ import { Icon } from './Icon.jsx';
 import { flickerFromPlayhead } from '../js/components/basicTransform.js';
 
 // Everything an object's position, size, turn or opacity is stored in.
-const WATCHED = ['captionTransforms', 'textElements', 'videoTransform', 'imageLayers', 'shapeLayers', 'captionOpacity', 'captionScale', 'rotation', 'customPosX', 'customPosY', 'position'];
+const WATCHED = ['captionTransforms', 'textElements', 'videoTransform', 'imageLayers', 'shapeLayers', 'graphicLayers', 'captionOpacity', 'captionScale', 'rotation', 'customPosX', 'customPosY', 'position'];
 
 const subscribeWatched = (onChange) => {
   const stops = WATCHED.map((key) => subscribe(key, onChange));

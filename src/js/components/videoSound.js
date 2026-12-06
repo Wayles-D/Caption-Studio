@@ -39,7 +39,7 @@ function write(clips, options) {
   updateState({ videoSoundClips: plain ? null : clips.map(normalizeVideoSoundClip) }, options);
 }
 
-const OTHER_SELECTIONS = ['selectedAudioClipId', 'selectedVideoSegmentId', 'selectedTextElementId', 'selectedImageLayerId', 'selectedShapeLayerId', 'selectedObjectEffectId', 'selectedCaptionEventId'];
+const OTHER_SELECTIONS = ['selectedAudioClipId', 'selectedVideoSegmentId', 'selectedTextElementId', 'selectedImageLayerId', 'selectedShapeLayerId', 'selectedGraphicLayerId', 'selectedObjectEffectId', 'selectedCaptionEventId'];
 
 /** Selects a part on the lane (null clears it); one selection at a time. */
 export function selectVideoSound(id) {

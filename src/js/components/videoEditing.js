@@ -29,7 +29,7 @@ import {
 
 // --- Selection (editor UI only) --------------------------------------------------
 
-const OTHER_SELECTIONS = ['selectedTextElementId', 'selectedImageLayerId', 'selectedShapeLayerId', 'selectedObjectEffectId', 'selectedCaptionEventId', 'selectedAudioClipId', 'selectedVideoSoundId'];
+const OTHER_SELECTIONS = ['selectedTextElementId', 'selectedImageLayerId', 'selectedShapeLayerId', 'selectedGraphicLayerId', 'selectedObjectEffectId', 'selectedCaptionEventId', 'selectedAudioClipId', 'selectedVideoSoundId'];
 
 /** Selects a video piece on the timeline (null clears it); one selection at a time. */
 export function selectVideoSegment(id) {
@@ -127,6 +127,7 @@ function ripplePatch(ripple, base = appState) {
   list('textElements', rippleItem);
   list('imageLayers', rippleItem);
   list('shapeLayers', rippleItem);
+  list('graphicLayers', rippleItem);
   list('objectEffects', rippleItem);
   list('occlusions', rippleItem);
   list('soundEvents', rippleSound);
@@ -148,7 +149,7 @@ function ripplePatch(ripple, base = appState) {
 // Everything a ripple can change, for a drag's rewind-then-commit (see
 // timelinePanel.js's beginPieceTrim): each move is applied to the project as
 // it was when the drag began, and the gesture is committed once.
-const RIPPLED_KEYS = ['videoEdits', 'pictureEdits', 'videoSoundClips', 'textElements', 'imageLayers', 'shapeLayers', 'objectEffects', 'occlusions', 'soundEvents', 'audioTracks', 'videoTransform'];
+const RIPPLED_KEYS = ['videoEdits', 'pictureEdits', 'videoSoundClips', 'textElements', 'imageLayers', 'shapeLayers', 'graphicLayers', 'objectEffects', 'occlusions', 'soundEvents', 'audioTracks', 'videoTransform'];
 
 export function snapshotForTrim() {
   return Object.fromEntries(RIPPLED_KEYS.map((key) => [key, appState[key]]));

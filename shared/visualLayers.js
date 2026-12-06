@@ -31,6 +31,8 @@ export const CAPTIONS_LAYER_ID = 'captions';
 const textEntry = (item) => ({ type: 'text', id: item.id, item });
 const imageEntry = (item) => ({ type: 'image', id: item.id, item });
 const shapeEntry = (item) => ({ type: 'shape', id: item.id, item });
+// A ready-made graphic (V2.9.29, shared/graphicLayer.js).
+const graphicEntry = (item) => ({ type: 'graphic', id: item.id, item });
 // A list of cards (V2.8.6, shared/listCards.js) — one entry for the whole list.
 const listEntry = (item) => ({ type: 'list', id: item.id, item });
 const CAPTIONS_ENTRY = Object.freeze({ type: 'captions', id: CAPTIONS_LAYER_ID, item: null });
@@ -46,9 +48,10 @@ const CAPTIONS_ENTRY = Object.freeze({ type: 'captions', id: CAPTIONS_LAYER_ID, 
  *   overlays                         (list order)
  *   images placed 'over-text'        (list order)
  *   shapes                           (list order — new in V1.4, on top)
+ *   graphics                         (V2.9.29, list order)
  *   lists of cards                   (V2.8.6, on top of everything)
  */
-export function defaultLayerOrder({ textElements = [], imageLayers = [], shapeLayers = [], lists = [] } = {}) {
+export function defaultLayerOrder({ textElements = [], imageLayers = [], shapeLayers = [], graphicLayers = [], lists = [] } = {}) {
   const imagesAt = (placement) => imageLayers.filter((img) => (img.layer || 'under-captions') === placement).map(imageEntry);
   const cards = textElements.filter((el) => el.kind === 'interlude')
     .slice()
@@ -62,6 +65,7 @@ export function defaultLayerOrder({ textElements = [], imageLayers = [], shapeLa
     ...textElements.filter((el) => el.kind !== 'caption' && el.kind !== 'interlude').map(textEntry),
     ...imagesAt('over-text'),
     ...shapeLayers.map(shapeEntry),
+    ...(graphicLayers || []).map(graphicEntry),
     ...(lists || []).map(listEntry)
   ];
 }
@@ -71,8 +75,8 @@ export function defaultLayerOrder({ textElements = [], imageLayers = [], shapeLa
  * stored `layerOrder` reconciled with what exists (see the module comment),
  * or the derived default order when there is none.
  */
-export function resolveLayerStack({ layerOrder, textElements = [], imageLayers = [], shapeLayers = [], lists = [] } = {}) {
-  const defaults = defaultLayerOrder({ textElements, imageLayers, shapeLayers, lists });
+export function resolveLayerStack({ layerOrder, textElements = [], imageLayers = [], shapeLayers = [], graphicLayers = [], lists = [] } = {}) {
+  const defaults = defaultLayerOrder({ textElements, imageLayers, shapeLayers, graphicLayers, lists });
   if (!Array.isArray(layerOrder) || !layerOrder.length) return defaults;
   const byId = new Map(defaults.map((entry) => [entry.id, entry]));
   const seen = new Set();

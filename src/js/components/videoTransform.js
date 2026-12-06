@@ -142,7 +142,7 @@ const listeners = [];
 // vanished (shown neither as its editable ones nor as passive ones). Now
 // picking the video lets go of any picked object, and picking an object takes
 // the target from the video.
-const OBJECT_SELECTIONS = ['selectedTextElementId', 'selectedImageLayerId', 'selectedShapeLayerId', 'selectedAudioClipId', 'selectedVideoSoundId', 'selectedObjectEffectId', 'selectedCaptionEventId'];
+const OBJECT_SELECTIONS = ['selectedTextElementId', 'selectedImageLayerId', 'selectedShapeLayerId', 'selectedGraphicLayerId', 'selectedAudioClipId', 'selectedVideoSoundId', 'selectedObjectEffectId', 'selectedCaptionEventId'];
 OBJECT_SELECTIONS.forEach((key) => subscribe(key, () => { if (appState[key]) deselectVideoTarget(); }));
 
 export function selectVideoTarget() {

@@ -20,9 +20,12 @@ export const SHAPE_LAYER_DEFAULTS = {
   // Groups (V2.9.8): [{ id, refs: ["image:abc", "caption:xyz", …] }] — clicked as one.
   objectGroups: [],
   // Locked objects (V2.9.8): refs that cannot be picked or moved on the video.
-  lockedObjects: []
+  lockedObjects: [],
+  // GRAPHICS (V2.9.29, shared/graphicLayer.js): the ready-made graphic pieces.
+  graphicLayers: [],
+  selectedGraphicLayerId: null
 };
 
-export const SHAPE_LAYER_DOCUMENT_KEYS = ['shapeLayers', 'layerOrder', 'lists', 'objectGroups', 'lockedObjects'];
+export const SHAPE_LAYER_DOCUMENT_KEYS = ['shapeLayers', 'layerOrder', 'lists', 'objectGroups', 'lockedObjects', 'graphicLayers'];
 
 export const useShapeLayerStore = create(() => ({ ...SHAPE_LAYER_DEFAULTS }));

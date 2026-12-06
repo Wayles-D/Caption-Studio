@@ -12,7 +12,7 @@ import { CARD, SECTION_TITLE, HINT, GestureSlider } from './LayerInspectorContro
 import { FADE_MAX_SECONDS } from '../../shared/adjust.js';
 
 // Everything a fade is stored in.
-const WATCHED = ['videoTransform', 'imageLayers', 'shapeLayers', 'textElements', 'captionTransforms', 'captionFadeIn', 'captionFadeOut'];
+const WATCHED = ['videoTransform', 'imageLayers', 'shapeLayers', 'graphicLayers', 'textElements', 'captionTransforms', 'captionFadeIn', 'captionFadeOut'];
 const subscribeWatched = (onChange) => {
   const stops = WATCHED.map((key) => subscribe(key, onChange));
   return () => stops.forEach((stop) => stop());
