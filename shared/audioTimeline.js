@@ -26,7 +26,7 @@
  * TIME IS ALWAYS IN SECONDS on the same axis as #preview-video.currentTime
  * and the keyframe engine's `t`. There is deliberately no second clock.
  */
-import { getSoundDefinition, isKnownSoundId, FALLBACK_SOUND_ID } from './soundRegistry.js';
+import { getSoundDefinition, isKnownSoundId, FALLBACK_SOUND_ID, isUserSoundId, userSoundAssetId, registerUserSound } from './soundRegistry.js';
 import { normalizeVideoSoundClip, isDefaultVideoSound } from './videoSound.js';
 import { normalizeKeyframeList } from './keyframes.js';
 
@@ -126,6 +126,12 @@ export function createSoundEvent(soundId, startTime, overrides = {}) {
 export function normalizeSoundEvent(raw) {
   if (!raw || typeof raw !== 'object') return null;
   const soundId = isKnownSoundId(raw.soundId) ? raw.soundId : FALLBACK_SOUND_ID;
+  // One of your own sounds (V2.9.28): its name and length travel with it, and
+  // put it in the sound registry wherever the project opens (browser or export).
+  if (isUserSoundId(soundId) && raw.userSound) registerUserSound({ assetId: userSoundAssetId(soundId), name: raw.userSound.name, duration: raw.userSound.duration });
+  const userSound = isUserSoundId(soundId)
+    ? { name: getSoundDefinition(soundId).label, duration: getSoundDefinition(soundId).duration ?? null }
+    : null;
   const duration = raw.duration == null ? null : Math.max(0, finiteOr(raw.duration, 0)) || null;
   return {
     id: typeof raw.id === 'string' && raw.id ? raw.id : createClipId('sfx'),
@@ -149,7 +155,8 @@ export function normalizeSoundEvent(raw) {
     eventType: typeof raw.eventType === 'string' ? raw.eventType : null,
     eventKey: typeof raw.eventKey === 'string' && raw.eventKey ? raw.eventKey : null,
     userModified: raw.userModified === true,
-    attachedTo: raw.attachedTo && typeof raw.attachedTo === 'object' ? raw.attachedTo : null
+    attachedTo: raw.attachedTo && typeof raw.attachedTo === 'object' ? raw.attachedTo : null,
+    ...(userSound ? { userSound } : {})
   };
 }
 

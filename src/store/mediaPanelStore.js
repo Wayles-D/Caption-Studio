@@ -16,7 +16,7 @@ const safeStorage = createJSONStorage(() => ({
   removeItem: (k) => { try { window.localStorage.removeItem(k); } catch { /* nothing to forget */ } }
 }));
 
-export const MEDIA_PANEL_WIDTH = 272;
+export const MEDIA_PANEL_WIDTH = 316;
 export const MEDIA_RAIL_WIDTH = 52;
 /** The space round a sidebar card: from the header, the timeline and the screen's edge (V2.9.26). */
 export const PANEL_GAP = 10;

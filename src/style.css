@@ -4675,3 +4675,42 @@ body.is-media-dragging, body.is-media-dragging * { cursor: grabbing !important; 
   overflow: hidden;
   box-shadow: var(--shadow-md, 0 6px 20px rgba(0, 0, 0, 0.18));
 }
+
+/* A sound's Music / SFX switch on its Media tile (V2.9.28). */
+.media-role { display: flex; gap: 3px; padding: 2px; border-radius: 8px; background: var(--bg-card); border: 1px solid var(--border-color); }
+.media-role button { flex: 1; height: 22px; border: 0; border-radius: 6px; background: transparent; color: var(--text-secondary); font-size: 10.5px; font-weight: 700; cursor: pointer; }
+.media-role button[aria-pressed="true"] { background: var(--bg-hover); color: var(--text-primary); }
+.media-role button:focus-visible { outline: 2px solid var(--accent-color); outline-offset: 1px; }
+
+/* EVERY ROW LABELLED (V2.9.28, timelinePanel.js sizeLaneForRows): a lane with
+   overlapping clips grows rows; each extra row shows the lane's icon (in the
+   lane's colour) and its number, level with it, and the lane's own name sits
+   on its first row (each item centred on that row's middle). */
+.timeline-lane[data-rows] > .timeline-lane-gutter {
+  position: sticky;
+  align-items: flex-start;
+  padding-top: 18px;
+}
+.timeline-lane[data-rows] > .timeline-lane-gutter > :not(.timeline-lane-row-tag) {
+  transform: translateY(-50%);
+}
+.timeline-lane-row-tag {
+  position: absolute;
+  left: 22px;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 10.5px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  color: var(--text-muted);
+  pointer-events: none;
+}
+.timeline-lane-row-icon {
+  width: 12px;
+  height: 12px;
+  background: var(--clip, currentColor);
+  opacity: 0.85;
+  -webkit-mask: var(--lane-icon) center / contain no-repeat;
+  mask: var(--lane-icon) center / contain no-repeat;
+}

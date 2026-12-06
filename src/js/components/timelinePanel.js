@@ -1951,9 +1951,25 @@ function sizeLaneForRows(track, rows) {
   track.style.minHeight = `${height}px`;
   const lane = track.closest('.timeline-lane');
   if (lane) lane.style.minHeight = `${height}px`;
-  // How many rows, beside the lane's icon when the names are folded away (phones).
-  const label = lane?.querySelector('.timeline-lane-label');
-  if (label) { if (rows > 1) label.dataset.rows = String(rows); else delete label.dataset.rows; }
+  // EVERY ROW LABELLED (V2.9.28, as a track in DaVinci): when clips overlap
+  // and the lane grows rows, each extra row gets the lane's icon and its
+  // number in the name column, level with it; the lane's name sits on its
+  // first row. (Replaces the phone's single row-count badge.)
+  const gutter = lane?.querySelector(':scope > .timeline-lane-gutter');
+  if (!gutter) return;
+  if (rows > 1) lane.dataset.rows = String(rows); else delete lane.dataset.rows;
+  const tags = gutter.querySelectorAll(':scope > .timeline-lane-row-tag');
+  if (tags.length === rows - 1) return;
+  tags.forEach((tag) => tag.remove());
+  for (let r = 1; r < rows; r++) {
+    const tag = document.createElement('span');
+    tag.className = 'timeline-lane-row-tag';
+    tag.setAttribute('aria-hidden', 'true');
+    tag.style.top = `${r * (CLIP_ROW_HEIGHT_PX + CLIP_ROW_GAP_PX) + CLIP_ROW_GAP_PX}px`;
+    tag.style.height = `${CLIP_ROW_HEIGHT_PX}px`;
+    tag.innerHTML = `<i class="timeline-lane-row-icon"></i><span>${r + 1}</span>`;
+    gutter.appendChild(tag);
+  }
 }
 
 // Whether a phone shows the lane names (true) or only their icons (the default).

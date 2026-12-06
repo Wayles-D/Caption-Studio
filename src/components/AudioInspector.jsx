@@ -21,7 +21,7 @@ import { useEditorStore } from '../store/editorStore.js';
 import * as audio from '../js/components/audioTimeline.js';
 import { previewSound, previewAudioTrack } from '../js/components/audioEngine.js';
 import { promptForAudioFile } from '../js/components/audioImport.js';
-import { listSoundSections, getSoundDefinition } from '../../shared/soundRegistry.js';
+import { listSoundSections, getSoundDefinition, isUserSoundId } from '../../shared/soundRegistry.js';
 import {
   listSoundProfiles,
   SEMANTIC_EVENT_TYPES,
@@ -253,16 +253,24 @@ function SoundEventRow({ event, isSelected, isPicked, onTogglePicked, onApplyVol
         ><PlayIcon /></button>
 
         {/* Changing which sound an effect plays — one of the user-control
-            requirements an automatically-placed effect must not remove. */}
+            requirements an automatically-placed effect must not remove. On a
+            line of its own (V2.9.28): beside the time, switch and bin it was
+            squeezed to ~38px, too narrow to read any name. */}
         <select
           className={`${SELECT} flex-1 min-w-0`}
+          aria-label="Sound"
           value={event.soundId}
           onClick={(e) => e.stopPropagation()}
           onChange={(e) => audio.setSoundEventSound(event.id, e.target.value)}
         >
+          {/* One of your own sounds (V2.9.28): listed first, by its own name. */}
+          {isUserSoundId(event.soundId) && <option value={event.soundId}>{getSoundDefinition(event.soundId).label} (yours)</option>}
           <SoundOptions />
         </select>
+      </div>
 
+      <div className="flex items-center gap-2">
+        <span className="text-[11px] font-semibold text-[var(--text-muted)] shrink-0">Starts at</span>
         <input
           type="number" step="0.01" min="0"
           className={`${SELECT} w-[72px] text-right`}
@@ -274,6 +282,7 @@ function SoundEventRow({ event, isSelected, isPicked, onTogglePicked, onApplyVol
           }}
           title="Start time (seconds)"
         />
+        <span className="flex-1" />
 
         <ToggleSwitch
           id={`sfx-enabled-${event.id}`}

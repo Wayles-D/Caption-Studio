@@ -32,7 +32,7 @@ import path from 'path';
 import { fileURLToPath } from 'url';
 import { getActiveAudio, normalizeAudioTimeline, isDefaultVideoAudio } from '../../shared/audioTimeline.js';
 import { normalizeVideoSound, isDefaultVideoSound, videoSoundExpression } from '../../shared/videoSound.js';
-import { resolveSoundFileName, SOUNDS_DIR_NAME } from '../../shared/soundRegistry.js';
+import { resolveSoundFileName, SOUNDS_DIR_NAME, isUserSoundId, userSoundAssetId } from '../../shared/soundRegistry.js';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -83,6 +83,8 @@ function delayStage(seconds) {
 
 /** Absolute path to a bundled effect, or null when the asset is missing from disk. */
 export function resolveSoundAssetPath(soundId) {
+  // One of your own sounds used as an SFX (V2.9.28): the imported file itself.
+  if (isUserSoundId(soundId)) return resolveAudioAssetPath(userSoundAssetId(soundId));
   const filePath = path.join(SOUNDS_DIR, resolveSoundFileName(soundId));
   return fs.existsSync(filePath) ? filePath : null;
 }

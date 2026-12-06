@@ -197,8 +197,40 @@ export const FALLBACK_SOUND_ID = 'tick';
 /** Where the assets live relative to the repo root — shared by both resolvers below. */
 export const SOUNDS_DIR_NAME = 'sounds';
 
+// YOUR OWN SOUNDS AS SOUND EFFECTS (V2.9.28): a sound brought in through the
+// Media panel and used as an SFX goes on the SFX lane like a built-in one,
+// under the id `user:<assetId>`. Its entry — name, length, and in the
+// browser a playable URL — is registered here (each sound effect carries its
+// name and length, see shared/audioTimeline.js), so everything that reads a
+// sound's definition (labels, lengths, waveforms, the preview player) treats
+// it as one of the library's. The export finds its file by the asset id.
+const USER_PREFIX = 'user:';
+const USER_SOUNDS = new Map();
+export const userSoundId = (assetId) => `${USER_PREFIX}${assetId}`;
+export const isUserSoundId = (soundId) => typeof soundId === 'string' && soundId.startsWith(USER_PREFIX) && soundId.length > USER_PREFIX.length;
+export const userSoundAssetId = (soundId) => (isUserSoundId(soundId) ? soundId.slice(USER_PREFIX.length) : null);
+
+/** Registers (or completes) one of your own sounds: { assetId, name?, duration?, url? }. */
+export function registerUserSound({ assetId, name, duration, url }) {
+  if (!assetId) return null;
+  const id = userSoundId(assetId);
+  const known = USER_SOUNDS.get(id);
+  const entry = {
+    id,
+    label: name || known?.label || 'Your sound',
+    duration: Number(duration) > 0 ? Number(duration) : known?.duration ?? null,
+    defaultVolume: 1,
+    user: true,
+    assetId,
+    url: url || known?.url || null,
+    file: null
+  };
+  USER_SOUNDS.set(id, entry);
+  return entry;
+}
+
 export function isKnownSoundId(soundId) {
-  return typeof soundId === 'string' && Object.hasOwn(SOUND_REGISTRY, soundId);
+  return typeof soundId === 'string' && (Object.hasOwn(SOUND_REGISTRY, soundId) || isUserSoundId(soundId));
 }
 
 /**
@@ -207,6 +239,7 @@ export function isKnownSoundId(soundId) {
  * would mean a silent, unexplained gap in the exported video.
  */
 export function getSoundDefinition(soundId) {
+  if (isUserSoundId(soundId)) return USER_SOUNDS.get(soundId) || registerUserSound({ assetId: userSoundAssetId(soundId) });
   return SOUND_REGISTRY[soundId] || SOUND_REGISTRY[FALLBACK_SOUND_ID];
 }
 
@@ -300,6 +333,8 @@ export function describeSoundLibraryForPrompt() {
  * no other code change.
  */
 export function resolveSoundUrl(soundId, baseUrl = `/${SOUNDS_DIR_NAME}`) {
+  // One of your own: its own URL (this device's copy), once known.
+  if (isUserSoundId(soundId)) return getSoundDefinition(soundId).url || null;
   const trimmed = String(baseUrl).replace(/\/+$/, '');
   // Encoded, because asset filenames are whatever the sound came with —
   // several ship with spaces and parentheses ("ES_Riser Metallic - SFX
@@ -310,5 +345,6 @@ export function resolveSoundUrl(soundId, baseUrl = `/${SOUNDS_DIR_NAME}`) {
 
 /** Just the file name — for the server-side path resolver, which owns its own directory root. */
 export function resolveSoundFileName(soundId) {
-  return getSoundDefinition(soundId).file;
+  // Your own sounds are not in the library's folder (the export resolves them by asset id).
+  return isUserSoundId(soundId) ? null : getSoundDefinition(soundId).file;
 }
