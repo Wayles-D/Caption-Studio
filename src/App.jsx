@@ -58,7 +58,9 @@ import { useWorkspaceStore } from './store/workspaceStore.js';
 import { ImageInspector } from './components/ImageInspector.jsx';
 import { ShapeInspector } from './components/ShapeInspector.jsx';
 import { GraphicInspector } from './components/GraphicInspector.jsx';
+import { MotionInspector } from './components/MotionInspector.jsx';
 import * as graphicLayersApi from './js/components/graphicLayers.js';
+import * as motionLayersApi from './js/components/motionLayers.js';
 import { CanvasInspector } from './components/CanvasInspector.jsx';
 import { ObjectsInspector } from './components/ObjectsInspector.jsx';
 import { LayersPanel } from './components/LayerControls.jsx';
@@ -184,6 +186,12 @@ const MOBILE_TOOLS = [
     // a lower-third, a tag pill, a typed card, an icon tile.
     key: 'graphic-layer', label: 'Graphic', group: 'graphic', section: 'Add', title: 'Graphics',
     icon: <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" className="w-5 h-5"><rect x="3" y="13" width="14" height="6" rx="1.5" /><path d="M3 9h9" /><path d="M3 5h6" /><path d="m18 4 1.2 2.6L22 8l-2.8 1.2L18 12l-1.2-2.8L14 8l2.8-1.4z" /></svg>
+  },
+  {
+    // Motion scenes (V2.10, Motion Studio — shared/motionLayer.js): a full stop
+    // that becomes a rolling ball, a shape that opens onto the video.
+    key: 'motion-layer', label: 'Studio', group: 'motionstudio', section: 'Add', title: 'Motion Studio',
+    icon: <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" className="w-5 h-5"><circle cx="17" cy="15" r="4" /><path d="M3 7c3 0 4 8 9 8" /><circle cx="4" cy="7" r="1" /></svg>
   },
   {
     // The one layer stack (shared/visualLayers.js): every visual object, top first.
@@ -768,6 +776,7 @@ export function App() {
       window.__imageLayers = imageLayersApi;
       window.__shapeLayers = shapeLayersApi;
       window.__graphicLayers = graphicLayersApi;
+      window.__motionLayers = motionLayersApi;
       window.__objectClipboard = objectClipboardApi;
       window.__layerStack = layerStackApi;
       // The video's own placement (videoTransform.js) rides along: it is the
@@ -937,6 +946,27 @@ export function App() {
     };
     window.addEventListener('bhynd:open-graphics', open);
     return () => window.removeEventListener('bhynd:open-graphics', open);
+  }, []);
+
+  // The timeline's Motion buttons open the Motion panel and its gallery (V2.10)...
+  useEffect(() => {
+    const open = () => {
+      if (isDesktopRef.current) setDesktopSidePanel('motion-layer');
+      else setMobileActivePanel('motion-layer');
+    };
+    window.addEventListener('bhynd:open-motion', open);
+    return () => window.removeEventListener('bhynd:open-motion', open);
+  }, []);
+
+  // ...and selecting a MOTION brings up the Motion panel.
+  useEffect(() => {
+    let lastId = appState.selectedMotionLayerId;
+    return subscribe('selectedMotionLayerId', () => {
+      const id = appState.selectedMotionLayerId;
+      if (id === lastId) return;
+      lastId = id;
+      if (id && isDesktopRef.current && desktopSidePanelRef.current !== 'layers') setDesktopSidePanel('motion-layer');
+    });
   }, []);
 
   // ...and selecting a GRAPHIC brings up the Graphics panel (V2.9.29).
@@ -1336,6 +1366,7 @@ export function App() {
       case 'image': return <div className="p-4"><ImageInspector /></div>;
       case 'shape': return <div className="p-4"><ShapeInspector /></div>;
       case 'graphic': return <div className="p-4"><GraphicInspector /></div>;
+      case 'motionstudio': return <div className="p-4"><MotionInspector /></div>;
       case 'layers': return <div className="p-4"><LayersPanel /></div>;
       case 'canvas': return <div className="p-4"><CanvasInspector /></div>;
       case 'objects': return <div className="p-4"><ObjectsInspector /></div>;

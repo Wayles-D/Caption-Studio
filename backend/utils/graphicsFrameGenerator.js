@@ -53,6 +53,10 @@ import { registerBackendCanvasFonts } from './graphicsFontLoader.js';
 import { normalizeImageLayerList, getImageLayerBoundaryTimes, imageLayerMotionSpans, imageLayerFrameTimes, imageLayerSourceId, drawImageLayer } from '../../shared/imageLayer.js';
 import { normalizeShapeLayerList, getShapeLayerBoundaryTimes, shapeLayerMotionSpans, drawShapeLayer } from '../../shared/shapeLayer.js';
 import { normalizeGraphicLayerList, graphicLayerMotionSpans, drawGraphicLayer } from '../../shared/graphicLayer.js';
+import { normalizeMotionLayerList, motionLayerMotionSpans, drawMotionLayer, motionLayerShowsVideo, motionLayerUsesCode } from '../../shared/motionLayer.js';
+import { loadMotionCode } from '../../shared/motionStudio/code.js';
+import { exportGlyphs, loadMotionGlyphs } from './motionGlyphs.js';
+import { glassLayers, glassSigmas, glassMotionSpans, drawGlassMasks, isGlassOnAt, glassItemSigma } from '../../shared/glassLayers.js';
 import { resolveLayerStack, layerRuns } from '../../shared/visualLayers.js';
 import { normalizeOcclusionList, occludedLayersAt, stackWithSubjects, isOcclusionActive } from '../../shared/objects/occlusion.js';
 import {
@@ -668,7 +672,7 @@ async function buildRunSegments(entries, params, canvasWidth, canvasHeight, vide
   const drawable = (entries || []).filter(({ type, item }) => (
     type === 'text' ? isTextElementRenderable(item)
       : type === 'image' ? item.enabled !== false && !!imageSources?.has(item.assetId)
-        : type === 'shape' || type === 'graphic' ? item.enabled !== false
+        : type === 'shape' || type === 'graphic' || type === 'motion' ? item.enabled !== false
           : type === 'list' ? item.enabled !== false && !!item.t
             : false
   ));
@@ -678,6 +682,13 @@ async function buildRunSegments(entries, params, canvasWidth, canvasHeight, vide
   const activeShapes = drawable.filter((e) => e.type === 'shape').map((e) => e.item);
   const activeGraphics = drawable.filter((e) => e.type === 'graphic').map((e) => e.item);
   const activeLists = drawable.filter((e) => e.type === 'list').map((e) => e.item);
+  // Motion scenes (V2.10): their letters loaded before anything is measured or drawn.
+  const activeMotion = drawable.filter((e) => e.type === 'motion').map((e) => e.item);
+  loadMotionGlyphs(activeMotion);
+  // Code on a part (Stage 4): the sandbox in before the first frame, so no frame is drawn without it.
+  if (activeMotion.some(motionLayerUsesCode) && !(await loadMotionCode())) {
+    throw new Error('The motion code engine could not start, so a motion that uses code cannot be exported.');
+  }
 
   registerBackendCanvasFonts();
 
@@ -689,6 +700,7 @@ async function buildRunSegments(entries, params, canvasWidth, canvasHeight, vide
   getShapeLayerBoundaryTimes(activeShapes).forEach(addCut);
   // Graphics (V2.9.29): their own edges.
   activeGraphics.forEach((g) => { addCut(g.start); addCut(g.end); });
+  activeMotion.forEach((m) => { addCut(m.start); addCut(m.end); });
   activeLists.forEach((list) => listBoundaryTimes(list).forEach(addCut));
 
   // ...plus dense sample points wherever an element is actually MOVING. Each
@@ -772,6 +784,12 @@ async function buildRunSegments(entries, params, canvasWidth, canvasHeight, vide
   activeGraphics.forEach((g) => {
     graphicLayerMotionSpans(g).forEach((span) => addSamples(Math.max(span.start, g.start), Math.min(span.end, g.end)));
   });
+  // ...and while a motion scene moves: every keyframed property, and the whole
+  // time it shows the video (which plays on every frame). Each span also cuts
+  // where it ends, so its last in-between frame is not held.
+  activeMotion.forEach((m) => {
+    motionLayerMotionSpans(m, { canvasWidth, canvasHeight, glyphs: exportGlyphs }).forEach((span) => { addSamples(span.start, span.end); addCut(span.end); });
+  });
   // A list's pops, reveals, pulses and leavings (V2.8.6).
   activeLists.forEach((list) => listMotionSpans(list).forEach((span) => addSamples(span.start, span.end)));
 
@@ -833,6 +851,18 @@ async function buildRunSegments(entries, params, canvasWidth, canvasHeight, vide
       }
       if (type === 'graphic') {
         drawGraphicLayer(ctx, element, { canvasWidth, canvasHeight, time: start, createOffscreenCanvas: (w, h) => createCanvas(w, h) });
+        return;
+      }
+      if (type === 'motion') {
+        // Its 'video' is the source video's frame at this moment (sceneFrames.js).
+        drawMotionLayer(ctx, element, {
+          canvasWidth, canvasHeight, time: start, glyphs: exportGlyphs,
+          media: (source) => {
+            if (source !== 'video') return null;
+            const frame = sceneFrames?.getVideoFrame(null, 0, element, start);
+            return frame ? { image: frame, width: frame.width, height: frame.height } : null;
+          }
+        });
         return;
       }
       if (type === 'list') {
@@ -1101,6 +1131,48 @@ async function buildObjectEffectSegments(params, canvasWidth, canvasHeight, vide
 }
 
 /**
+ * GLASS (V2.9.30, shared/glass.js) as blur MASK streams: one per frost
+ * strength, each glass graphic, shape and picture card in white where its
+ * surface is — drawn by the layer's own painting code, at the same sampled
+ * instants as its motion. The compositor lays a Gaussian-blurred copy of the
+ * video through each (the object blur's own stages), beneath every layer.
+ * @returns {{sigma:number, segments:object[]}[]} empty for a project without glass
+ */
+async function buildGlassMaskSegments(params, canvasWidth, canvasHeight, videoDuration, outDir, blankFile) {
+  const items = glassLayers(params).filter((item) => item.layer.start < videoDuration);
+  if (!items.length) return [];
+  const cuts = new Set([0, videoDuration]);
+  const addCut = (t) => { if (t > 0 && t < videoDuration) cuts.add(t); };
+  items.forEach((item) => {
+    const { start, end } = item.layer;
+    addCut(start);
+    addCut(end);
+    glassMotionSpans(item).forEach((span) => animationSampleTimes(Math.max(span.start, start), Math.min(span.end, end, videoDuration)).forEach(addCut));
+  });
+  const boundaries = Array.from(cuts).sort((a, b) => a - b);
+  const offscreen = (w, h) => createCanvas(w, h);
+  const masks = glassSigmas(items, canvasWidth).map((sigma) => ({ sigma, segments: [] }));
+  for (let i = 0; i < boundaries.length - 1; i++) {
+    const start = boundaries[i];
+    const end = boundaries[i + 1];
+    if (end - start < 0.001) continue;
+    for (let mi = 0; mi < masks.length; mi++) {
+      const m = masks[mi];
+      if (!items.some((item) => isGlassOnAt(item, start) && glassItemSigma(item, canvasWidth) === m.sigma)) {
+        m.segments.push({ start, end, file: blankFile });
+        continue;
+      }
+      const canvas = await frames.canvas(canvasWidth, canvasHeight);
+      drawGlassMasks(canvas.getContext('2d'), items, { canvasWidth, canvasHeight, time: start, sigma: m.sigma, createOffscreenCanvas: offscreen });
+      const file = path.join(outDir, `glass${mi}-${Math.round(start * 1000)}.png`);
+      frames.write(canvas, file);
+      m.segments.push({ start, end, file });
+    }
+  }
+  return masks.filter((m) => m.segments.some((x) => x.file !== blankFile));
+}
+
+/**
  * @param {object} [options]
  * @param {string|number} [options.frameRate] - The output's frame rate (the sampling grid).
  * @param {Map} [options.imageSources] - Decoded pictures for params.imageLayers
@@ -1177,6 +1249,7 @@ async function buildFullTimelineSegmentsOnGrid(phrases, params, canvasWidth, can
     imageLayers: normalizeImageLayerList(params.imageLayers),
     shapeLayers: normalizeShapeLayerList(params.shapeLayers),
     graphicLayers: normalizeGraphicLayerList(params.graphicLayers),
+    motionLayers: normalizeMotionLayerList(params.motionLayers),
     lists: normalizeListList(Array.isArray(params.lists) ? params.lists : safeJsonList(params.lists))
   });
   // BLEND LAYERS (V2.9.20, shared/wordBlend.js): every blend mode the words
@@ -1255,6 +1328,7 @@ async function buildFullTimelineSegmentsOnGrid(phrases, params, canvasWidth, can
     imageLayers: normalizeImageLayerList(params.imageLayers),
     shapeLayers: normalizeShapeLayerList(params.shapeLayers),
     graphicLayers: normalizeGraphicLayerList(params.graphicLayers),
+    motionLayers: normalizeMotionLayerList(params.motionLayers),
     lists: normalizeListList(Array.isArray(params.lists) ? params.lists : safeJsonList(params.lists))
   });
   // V2.2 DYNAMIC OCCLUSION: each relationship's SUBJECT takes its place in
@@ -1277,6 +1351,8 @@ async function buildFullTimelineSegmentsOnGrid(phrases, params, canvasWidth, can
   // their frames pulled once, before any run draws (backend/utils/sceneFrames.js).
   const sceneFrames = await prepareSceneFrames({
     elements: [...allElements, ...cutScenes],
+    // ...and the motion scenes that show the video (V2.10).
+    motionLayers: normalizeMotionLayerList(params.motionLayers).filter(motionLayerShowsVideo),
     sourcePath,
     sourceAt: sourceIsTimeline ? (t) => t : editTimes(picture).sourceAt,
     fps: sampleFps,
@@ -1308,6 +1384,14 @@ async function buildFullTimelineSegmentsOnGrid(phrases, params, canvasWidth, can
     // An effect that cannot be drawn costs the effects, never the export.
     if (err instanceof ExportCancelled) throw err;
     console.error(`[GraphicsExport] Object effects skipped: ${err.message}`, err.stack);
+  }
+  // Glass: more blur masks, laid in by the same compositor stages.
+  try {
+    const glass = await buildGlassMaskSegments(params, canvasWidth, canvasHeight, videoDuration, outDir, blankFile);
+    if (glass.length) objectEffects = { ...objectEffects, masks: [...(objectEffects.masks || []), ...glass] };
+  } catch (err) {
+    if (err instanceof ExportCancelled) throw err;
+    console.error(`[GraphicsExport] Glass blur skipped: ${err.message}`, err.stack);
   }
   partDone();
 

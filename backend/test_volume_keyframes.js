@@ -21,7 +21,7 @@ console.log('--- Volume keyframes (curve, editing, real ffmpeg mix) ---');
 function runExpression(expr, t) {
   const js = expr.replace(/\bif\(/g, '_if(');
   // eslint-disable-next-line no-new-func
-  return new Function('t', `const lt=(a,b)=>+(a<b),gte=(a,b)=>+(a>=b),pow=Math.pow,exp=Math.exp,cos=Math.cos,_if=(c,a,b)=>(c?a:b);return ${js};`)(t);
+  return new Function('t', `const lt=(a,b)=>+(a<b),lte=(a,b)=>+(a<=b),gte=(a,b)=>+(a>=b),pow=Math.pow,exp=Math.exp,cos=Math.cos,sin=Math.sin,sqrt=Math.sqrt,max=Math.max,min=Math.min,floor=Math.floor,ceil=Math.ceil,PI=Math.PI,_if=(c,a,b)=>(c?a:b);return ${js};`)(t);
 }
 
 console.log('\n[1] The export\'s curve is the preview\'s, for every easing');
@@ -96,6 +96,31 @@ try {
   assert.ok(Math.abs(mid - 0.6) < 0.03, 'half way down the ramp');
   assert.ok(Math.abs(low - 0.2) < 0.02, 'held at 20% after the last keyframe');
   console.log('✓ the mixed file follows the volume keyframes');
+
+  // Motion engine V2 (V2.9.31): the new curves' exact forms run in real ffmpeg too.
+  for (const easing of ['elastic-out', 'bounce-in-out', 'spring(0.4)', 'circ-in-out', 'expo-in', 'steps(4)', 'cubic-bezier(0.2, 0.9, 0.3, 1)']) {
+    const curved = normalizeAudioTrack({
+      id: 'aud_bed', assetId, name: 'Bed', startTime: 0, sourceDuration: 4, volume: 1,
+      keyframes: [{ t: 0.5, easing: 'linear', values: { volume: 1 } }, { t: 2.5, easing, values: { volume: 0.2 } }]
+    });
+    const g2 = buildAudioMixGraph({ soundEvents: [], audioTracks: [curved] }, { duration: 4, hasSourceAudio: false, firstInputIndex: 0 });
+    const out2 = path.join(work, 'mix2.wav');
+    await run(['-y', ...g2.inputArgs, '-filter_complex', g2.filterStages.join(';'), '-map', g2.outputLabel, '-t', '4', out2]);
+    const raw2 = path.join(work, 'mix2.f32');
+    await run(['-y', '-i', out2, '-f', 'f32le', '-ac', '1', '-ar', '48000', raw2]);
+    const b2 = fs.readFileSync(raw2);
+    const s2 = new Float32Array(b2.buffer, b2.byteOffset, b2.byteLength / 4);
+    const rms2 = (from, to) => { let sum = 0; let n = 0; for (let i = Math.round(from * 48000); i < Math.round(to * 48000); i++) { sum += s2[i] * s2[i]; n++; } return Math.sqrt(sum / n); };
+    const ref = rms2(0.1, 0.4);
+    const at = rms2(0.98, 1.02) / ref;
+    // ffmpeg sets the level once per audio frame (~21ms), so the measured level
+    // lies within the curve's own range over the window, one frame either side.
+    const along = Array.from({ length: 41 }, (_, i) => volumeAt(curved, 0.955 + i * 0.002));
+    const lo = Math.min(...along); const hi = Math.max(...along);
+    console.log(`  ${easing}: at 1.0s ${at.toFixed(3)} (curve ${lo.toFixed(3)}-${hi.toFixed(3)})`);
+    assert.ok(at > lo - 0.02 && at < hi + 0.02, `${easing} in a real mix follows its curve`);
+  }
+  console.log('✓ the new curves play in real ffmpeg mixes');
 } finally {
   fs.rmSync(asset, { force: true });
   fs.rmSync(work, { recursive: true, force: true });

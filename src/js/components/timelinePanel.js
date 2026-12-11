@@ -38,6 +38,7 @@ import * as videoSound from './videoSound.js';
 import * as imageLayers from './imageLayers.js';
 import * as shapeLayers from './shapeLayers.js';
 import * as graphicLayers from './graphicLayers.js';
+import * as motionLayers from './motionLayers.js';
 import { GRAPHIC_TEMPLATES } from '../../../shared/graphicLayer.js';
 import * as objectEffects from './objectEffects.js';
 import { SHAPE_KINDS, SHAPE_LABELS } from '../../../shared/shapeLayer.js';
@@ -74,7 +75,8 @@ function refFromClip(target) {
   }
   const clip = target.closest('.timeline-text-clip');
   const id = clip?.dataset.clipId;
-  if (!id || clip.classList.contains('is-list')) return null;
+  // A list, and a motion scene (V2.10), are not grouped or copied from here yet.
+  if (!id || clip.classList.contains('is-list') || clip.classList.contains('is-motion')) return null;
   if (clip.classList.contains('is-image')) return makeRef('image', id);
   if (clip.classList.contains('is-shape')) return makeRef('shape', id);
   if (clip.classList.contains('is-graphic')) return makeRef('graphic', id);
@@ -858,6 +860,21 @@ function buildDom(container, options) {
   });
   insertGroup.appendChild(addGraphicBtn);
 
+  // MOTION (V2.10, Motion Studio): the Motion panel — scenes where letters
+  // become shapes, shapes morph and the video opens out of a shape.
+  const addMotionBtn = document.createElement('button');
+  addMotionBtn.type = 'button';
+  addMotionBtn.className = 'timeline-add-keyframe-btn timeline-add-motion-btn';
+  addMotionBtn.id = 'timeline-add-motion-btn';
+  addMotionBtn.innerHTML = '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="17" cy="15" r="4" /><path d="M3 7c3 0 4 8 9 8" /><circle cx="4" cy="7" r="1" /></svg><span class="timeline-btn-label">Studio</span>';
+  addMotionBtn.setAttribute('aria-label', 'Add a motion at the playhead');
+  addMotionBtn.title = 'Add a motion at the playhead: a full stop that becomes a rolling ball, a shape that opens onto the video';
+  addMotionBtn.addEventListener('click', (e) => {
+    e.stopPropagation();
+    window.dispatchEvent(new CustomEvent('bhynd:open-motion'));
+  });
+  insertGroup.appendChild(addMotionBtn);
+
   // Precision (X/Y/scale%/rotation°) numeric fields: shown inline (hidden by
   // default) on mobile/tablet, the same as always — the primary way to set
   // these values is direct manipulation on the canvas (drag/resize/rotate —
@@ -1115,6 +1132,10 @@ function buildDom(container, options) {
   const graphicsLane = buildAudioLane('graphics', 'Graphics', 'Add a graphic at the playhead');
   graphicsLane.row.hidden = true;
   lanesEl.appendChild(graphicsLane.row);
+  // MOTION (V2.10, Motion Studio): its own lane, only once there is one.
+  const motionLane = buildAudioLane('motions', 'Motion', 'Add a motion at the playhead');
+  motionLane.row.hidden = true;
+  lanesEl.appendChild(motionLane.row);
   // LISTS OF CARDS (V2.9.5): their own lane, only once there is one — a list
   // is one clip (one thing to select, delete, put behind someone), its cards
   // marks on it at the moments they are said (each one tapped to edit it,
@@ -1240,6 +1261,7 @@ function buildDom(container, options) {
     imagesTrack: imagesLane.track, imagesRow: imagesLane.row, addImagesLaneBtn: imagesLane.addBtn,
     shapesTrack: shapesLane.track, shapesRow: shapesLane.row, addShapesLaneBtn: shapesLane.addBtn,
     graphicsTrack: graphicsLane.track, graphicsRow: graphicsLane.row, addGraphicsLaneBtn: graphicsLane.addBtn,
+    motionTrack: motionLane.track, motionRow: motionLane.row, addMotionLaneBtn: motionLane.addBtn,
     listsTrack: listsLane.track, listsRow: listsLane.row, addListsLaneBtn: listsLane.addBtn,
     effectsTrack: effectsLane.track, effectsRow: effectsLane.row,
     addSoundBtn: sfxLane.addBtn, addAudioBtn: audioLane.addBtn, addTextBtn: textLane.addBtn,
@@ -2043,6 +2065,8 @@ function attachClipPointerHandlers(el, clip, kind, mode) {
       shapeLayers.selectShapeLayer(clip.id);
     } else if (kind === 'graphic') {
       graphicLayers.selectGraphicLayer(clip.id);
+    } else if (kind === 'motion') {
+      motionLayers.selectMotionLayer(clip.id);
     } else if (kind === 'effect') {
       objectEffects.selectObjectEffect(clip.id);
     } else if (kind === 'text') {
@@ -2089,6 +2113,7 @@ function attachClipPointerHandlers(el, clip, kind, mode) {
       imagesBefore: kind === 'image' ? appState.imageLayers : null,
       shapesBefore: kind === 'shape' ? appState.shapeLayers : null,
       graphicsBefore: kind === 'graphic' ? appState.graphicLayers : null,
+      motionBefore: kind === 'motion' ? appState.motionLayers : null,
       effectsBefore: kind === 'effect' ? appState.objectEffects : null,
       // A caption: its list, its words' timing (a move carries them) and its
       // edits and keyframes (which move with it) — the same rewind-then-commit,
@@ -2172,6 +2197,9 @@ function attachClipPointerHandlers(el, clip, kind, mode) {
       }
       if (dragClip.kind === 'graphic' && dragClip.graphicsBefore) {
         updateState({ graphicLayers: dragClip.graphicsBefore }, { recordHistory: false });
+      }
+      if (dragClip.kind === 'motion' && dragClip.motionBefore) {
+        updateState({ motionLayers: dragClip.motionBefore }, { recordHistory: false });
       }
       if (dragClip.kind === 'effect' && dragClip.effectsBefore) {
         updateState({ objectEffects: dragClip.effectsBefore }, { recordHistory: false });
@@ -2283,7 +2311,7 @@ function clipShownTime(kind, clip, start) {
 }
 
 /** The clip kinds a beat snap applies to — the visual objects. */
-const SNAP_KINDS = new Set(['text', 'image', 'shape', 'graphic', 'effect']);
+const SNAP_KINDS = new Set(['text', 'image', 'shape', 'graphic', 'motion', 'effect']);
 /** How close, on screen, a beat must be to catch an edge. */
 const SNAP_PX = 8;
 
@@ -2306,7 +2334,7 @@ function clipSpan(kind, id) {
     return c ? { start: c.start, end: c.end } : null;
   }
   const list = kind === 'text' ? appState.textElements : kind === 'image' ? appState.imageLayers
-    : kind === 'shape' ? appState.shapeLayers : kind === 'graphic' ? appState.graphicLayers : kind === 'effect' ? appState.objectEffects : null;
+    : kind === 'shape' ? appState.shapeLayers : kind === 'graphic' ? appState.graphicLayers : kind === 'motion' ? appState.motionLayers : kind === 'effect' ? appState.objectEffects : null;
   const item = (list || []).find((x) => x.id === id);
   return item ? { start: item.start, end: item.end } : null;
 }
@@ -2349,7 +2377,7 @@ function clearDragDecoration(el) {
 
 function clipLength(kind, id) {
   const list = kind === 'text' ? appState.textElements : kind === 'image' ? appState.imageLayers : kind === 'shape' ? appState.shapeLayers
-    : kind === 'graphic' ? appState.graphicLayers : kind === 'effect' ? appState.objectEffects : null;
+    : kind === 'graphic' ? appState.graphicLayers : kind === 'motion' ? appState.motionLayers : kind === 'effect' ? appState.objectEffects : null;
   const item = (list || []).find((x) => x.id === id);
   return item ? item.end - item.start : null;
 }
@@ -2442,6 +2470,7 @@ function applyClipDrag(clientX, el, options) {
     else if (dragClip.kind === 'image') imageLayers.moveImageLayer(dragClip.id, nextStart, options);
     else if (dragClip.kind === 'shape') shapeLayers.moveShapeLayer(dragClip.id, nextStart, options);
     else if (dragClip.kind === 'graphic') graphicLayers.moveGraphicLayer(dragClip.id, nextStart, options);
+    else if (dragClip.kind === 'motion') motionLayers.moveMotionLayer(dragClip.id, nextStart, options);
     else if (dragClip.kind === 'effect') objectEffects.moveObjectEffect(dragClip.id, nextStart, options);
     // A caption lives in the ORIGINAL's time: the timeline moment is mapped back (V2.5.0).
     else if (dragClip.kind === 'caption') captionEvents.moveCaptionEventTo(dragClip.id, sourceTimeAt(nextStart), options);
@@ -2467,6 +2496,10 @@ function applyClipDrag(clientX, el, options) {
   }
   if (dragClip.kind === 'graphic') {
     graphicLayers.trimGraphicLayer(dragClip.id, dragClip.mode === 'trim-start' ? 'start' : 'end', pointerTime, options);
+    return;
+  }
+  if (dragClip.kind === 'motion') {
+    motionLayers.trimMotionLayer(dragClip.id, dragClip.mode === 'trim-start' ? 'start' : 'end', pointerTime, options);
     return;
   }
   if (dragClip.kind === 'effect') {
@@ -2843,6 +2876,36 @@ function buildGraphicClip(graphic, duration, isSelected) {
   return el;
 }
 
+/** One clip for one motion scene (V2.10) — the same clip element and gestures, kind 'motion'. */
+function buildMotionClip(layer, duration, isSelected) {
+  const el = document.createElement('div');
+  el.className = 'timeline-text-clip is-motion';
+  if (isSelected) el.classList.add('selected');
+  if (!layer.enabled) el.classList.add('disabled');
+  el.style.left = `${timeToPercent(layer.start, duration)}%`;
+  el.style.width = `${Math.max(1, timeToPercent(layer.end, duration) - timeToPercent(layer.start, duration))}%`;
+  el.style.setProperty('--shape-swatch', layer.params?.ballColor || layer.params?.color || '#A78BFA');
+  el.dataset.clipId = layer.id;
+  el.tabIndex = 0;
+  el.title = `${layer.name} · ${layer.start.toFixed(2)}s → ${layer.end.toFixed(2)}s — drag to move, drag an edge to retime, Delete to remove`;
+  const swatch = document.createElement('span');
+  swatch.className = 'timeline-shape-clip-swatch kind-rounded';
+  el.appendChild(swatch);
+  const label = document.createElement('span');
+  label.className = 'timeline-text-clip-label';
+  label.textContent = layer.params?.text || layer.name;
+  el.appendChild(label);
+  attachClipPointerHandlers(el, layer, 'motion', 'move');
+  ['start', 'end'].forEach((edge) => {
+    const handle = document.createElement('div');
+    handle.className = `timeline-text-clip-handle ${edge}`;
+    handle.title = edge === 'start' ? 'Change when it appears' : 'Change when it disappears';
+    attachClipPointerHandlers(handle, layer, 'motion', edge === 'start' ? 'trim-start' : 'trim-end');
+    el.appendChild(handle);
+  });
+  return el;
+}
+
 /**
  * A LIST's clip (V2.9.5): from its announcement to its end, a mark for each
  * card at the moment it is said. The clip selects the list; a mark selects
@@ -2965,6 +3028,25 @@ function refreshGraphicLane(duration) {
     return clip;
   });
   sizeLaneForRows(els.graphicsTrack, stackClips(els.graphicsTrack, clips));
+}
+
+// MOTION (V2.10): its own lane, only once there is one.
+let lastMotionSignature = null;
+function refreshMotionLane(duration) {
+  const layers = appState.motionLayers || [];
+  const selectedId = appState.selectedMotionLayerId;
+  const signature = JSON.stringify({ layers, selectedId, duration });
+  if (signature === lastMotionSignature || dragClip) return;
+  lastMotionSignature = signature;
+  clearClips(els.motionTrack);
+  els.motionRow.hidden = layers.length === 0;
+  if (!(duration > 0) || !layers.length) return;
+  const clips = layers.map((m) => {
+    const clip = buildMotionClip(m, duration, m.id === selectedId);
+    els.motionTrack.appendChild(clip);
+    return clip;
+  });
+  sizeLaneForRows(els.motionTrack, stackClips(els.motionTrack, clips));
 }
 
 let lastShapeSignature = null;
@@ -3153,8 +3235,8 @@ function buildCaptionEventClip(event, duration, isSelected) {
   convertBtn.type = 'button';
   convertBtn.className = 'timeline-caption-convert';
   convertBtn.dataset.convertCaption = event.id;
-  convertBtn.title = 'Caption options — turn into text, hide or delete';
-  convertBtn.setAttribute('aria-label', 'Caption options: turn into a scene or a text overlay, hide, or delete');
+  convertBtn.title = 'Caption options — turn into text or a graphic, hide or delete';
+  convertBtn.setAttribute('aria-label', 'Caption options: turn into a scene, a text overlay or a graphic, hide, or delete');
   convertBtn.innerHTML = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v4M12 17v4M3 12h4M17 12h4M6 6l2.5 2.5M15.5 15.5 18 18M6 18l2.5-2.5M15.5 8.5 18 6"/></svg>';
   convertBtn.addEventListener('pointerdown', (e) => e.stopPropagation());
   convertBtn.addEventListener('click', (e) => {
@@ -3202,7 +3284,9 @@ function openCaptionConvertMenu(anchor, captionEventId) {
   el.appendChild(heading);
   [
     { kind: 'interlude', label: 'Scene', hint: 'Full-frame card, audio keeps playing' },
-    { kind: 'overlay', label: 'Text overlay', hint: 'Free text over the video' }
+    { kind: 'overlay', label: 'Text overlay', hint: 'Free text over the video' },
+    // V2.9.30: its words on a ready-made graphic, picked from the gallery.
+    { kind: 'graphic', label: 'Graphic', hint: 'Its words on a ready-made graphic' }
   ].forEach((item) => {
     const btn = document.createElement('button');
     btn.type = 'button';
@@ -3215,6 +3299,13 @@ function openCaptionConvertMenu(anchor, captionEventId) {
     btn.addEventListener('click', (e) => {
       e.stopPropagation();
       closeCaptionConvertMenu();
+      if (item.kind === 'graphic') {
+        const caption = captionEvents.getCaptionEvent(captionEventId);
+        const words = appState.words || [];
+        const text = (caption?.wordIndices || []).map((i) => (words[i]?.word ?? '').trim()).filter(Boolean).join(' ');
+        graphicLayers.pickGraphicFor({ captionEventId, text });
+        return;
+      }
       textElements.convertCaptionToTextElement(captionEventId, item.kind);
     });
     el.appendChild(btn);
@@ -3935,6 +4026,7 @@ function tick() {
   refreshImageLane(duration);
   refreshShapeLane(duration);
   refreshGraphicLane(duration);
+  refreshMotionLane(duration);
   markClipStates();
   refreshListLane(duration);
   refreshEffectLane(duration);
@@ -4464,6 +4556,12 @@ export function initTimelinePanel(container, options = {}) {
   els.addGraphicsLaneBtn.addEventListener('click', (e) => {
     e.stopPropagation();
     window.dispatchEvent(new CustomEvent('bhynd:open-graphics'));
+  });
+
+  // The Motion lane's + (V2.10): the Motion panel's gallery.
+  els.addMotionLaneBtn.addEventListener('click', (e) => {
+    e.stopPropagation();
+    window.dispatchEvent(new CustomEvent('bhynd:open-motion'));
   });
 
   els.addImagesLaneBtn.addEventListener('click', (e) => {

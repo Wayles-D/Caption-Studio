@@ -53,6 +53,7 @@ import { useEditorStore } from '../store/editorStore.js';
 import { updateState } from '../js/state.js';
 import { ToggleSwitch } from './ToggleSwitch.jsx';
 import { HoverSelect } from './HoverSelect.jsx';
+import { EASING_GROUPS, easingLabel } from '../../shared/motion/easing.js';
 import { CaptionProfiles } from './CaptionProfiles.jsx';
 import { Caption3DCard } from './Caption3DCard.jsx';
 import { CaptionBasicCard } from './CaptionBasicCard.jsx';
@@ -770,10 +771,12 @@ export function SidebarInspector({ sectionFilter } = {}) {
           <div className={SETTINGS_GROUP} id="caption-animation-easing-group">
             <label htmlFor="caption-animation-easing-select" className={GROUP_LABEL}>Easing</label>
             <HoverSelect id="caption-animation-easing-select" className={SELECT} defaultValue="ease-out" preview={(v) => ({ captionAnimationEasing: v })}>
-              <option value="linear">Linear</option>
-              <option value="ease-in">Ease In</option>
-              <option value="ease-out">Ease Out</option>
-              <option value="ease-in-out">Ease In Out</option>
+              {/* Every named curve of the shared motion engine (V2.9.31), grouped; hover one to see it on the video. */}
+              {EASING_GROUPS.map((group) => (
+                <optgroup key={group.id} label={group.label}>
+                  {group.curves.map((curve) => <option key={curve} value={curve}>{easingLabel(curve)}</option>)}
+                </optgroup>
+              ))}
             </HoverSelect>
           </div>
         </AccordionSection>}

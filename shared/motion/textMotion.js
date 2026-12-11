@@ -14,8 +14,10 @@
  *   early     'all' | 'keywords' — those words are on screen, faint
  *             (GHOST_OPACITY), from the moment the caption appears, and
  *             brighten when said ("software" seen before "It's a")
- *   stagger   seconds: words enter one after another from the caption's
- *             start (a cascade) instead of when each is said
+ *   stagger   words enter one after another from the caption's start (a
+ *             cascade) instead of when each is said: seconds per word, or
+ *             (V2.9.31) { each, from: 'start'|'end'|'center'|'edges'|
+ *             'random', ease } — GSAP's stagger, ./stagger.js
  *   letters   LETTER BY LETTER (V2.6.1): each letter of a word makes this
  *             entrance ({ preset, duration, easing, intensity }), one after
  *             another across the time the word is said — or, with preset
@@ -28,6 +30,7 @@
  */
 import { IDENTITY_DELTA, HIDDEN_DELTA, GHOST_OPACITY } from './presets.js';
 import { normalizeMotion, evaluateMotion, combineMotionDeltas, resolveMotionWindow, motionActiveSpan } from './motion.js';
+import { staggerDelay } from './stagger.js';
 
 const STYLES = [
   {
@@ -80,6 +83,41 @@ const STYLES = [
     id: 'drop', label: 'Drop',
     description: 'Words drop in from above and bounce to rest.',
     word: { preset: 'drop-in', duration: 0.5, easing: 'spring' }
+  },
+  // Motion engine V2 (V2.9.31): staggers from any origin, springs and elastics.
+  {
+    id: 'center-out', label: 'Center Out',
+    description: 'The caption opens from its middle word outwards.',
+    word: { preset: 'zoom-in', duration: 0.4, easing: 'back-out', intensity: 0.8 },
+    stagger: { each: 0.06, from: 'center' }
+  },
+  {
+    id: 'random-pop', label: 'Random Pop',
+    description: 'Words pop in in a playful, scattered order.',
+    word: { preset: 'pop-in', duration: 0.45, easing: 'spring-bouncy' },
+    stagger: { each: 0.06, from: 'random' }
+  },
+  {
+    id: 'slam', label: 'Slam',
+    description: 'Each word slams down from big as it is said; keywords shake the line.',
+    word: { preset: 'zoom-out-in', duration: 0.28, easing: 'expo-out', intensity: 0.6 },
+    keyword: { emphasis: { preset: 'shake-x', duration: 0.35, easing: 'linear', intensity: 0.8 } }
+  },
+  {
+    id: 'elastic', label: 'Elastic',
+    description: 'Words stretch in and snap to size on a springy band.',
+    word: { preset: 'stretch-in', duration: 0.6, easing: 'elastic-out' }
+  },
+  {
+    id: 'whip', label: 'Whip',
+    description: 'Words whip in from the side, one after another.',
+    word: { preset: 'whip-left', duration: 0.35, easing: 'expo-out' },
+    stagger: { each: 0.05, from: 'start' }
+  },
+  {
+    id: 'jelly', label: 'Jelly',
+    description: 'Words land with a squash and a wobble as they are said.',
+    word: { preset: 'squash-in', duration: 0.55, easing: 'linear', intensity: 0.7 }
   },
   // LETTER BY LETTER (V2.6.1).
   {
@@ -149,7 +187,7 @@ function wordPlan(style, word, index, phrase) {
     ? { preset: 'brighten', duration: 0.25, easing: 'ease-out' }
     : (keyword && style.keyword?.entrance) || style.word;
   const entranceFrom = style.stagger && !early
-    ? { start: phrase.start + index * style.stagger, end: phrase.end }
+    ? { start: phrase.start + staggerDelay(index, phrase.words?.length || 1, style.stagger), end: phrase.end }
     : said;
   const plan = [];
   const entrance = normalizeMotion(entranceSpec);
@@ -284,7 +322,10 @@ const EXITS = [
   { id: 'sink', label: 'Sink', description: 'Words drop a little and fade.', motion: { preset: 'sink', duration: 0.3, easing: 'ease-in' } },
   { id: 'fly-up', label: 'Fly Up', description: 'Words lift away one after another.', motion: { preset: 'fly-up', duration: 0.35, easing: 'ease-in' }, stagger: 0.05 },
   { id: 'shrink', label: 'Shrink', description: 'The caption shrinks away.', motion: { preset: 'shrink', duration: 0.25, easing: 'ease-in' } },
-  { id: 'blur-out', label: 'Blur Out', description: 'Words go soft and dissolve.', motion: { preset: 'blur-out', duration: 0.3, easing: 'ease-in' } }
+  { id: 'blur-out', label: 'Blur Out', description: 'Words go soft and dissolve.', motion: { preset: 'blur-out', duration: 0.3, easing: 'ease-in' } },
+  { id: 'zoom-out', label: 'Zoom Out', description: 'The caption shrinks away into the distance.', motion: { preset: 'zoom-out', duration: 0.3, easing: 'expo-in' } },
+  { id: 'drop-away', label: 'Drop Away', description: 'Words fall away one after another.', motion: { preset: 'slide-out-down', duration: 0.35, easing: 'back-in', intensity: 0.8 }, stagger: 0.04 },
+  { id: 'whip-out', label: 'Whip Out', description: 'Words whip away to the side.', motion: { preset: 'whip-out', duration: 0.3, easing: 'expo-in' }, stagger: 0.03 }
 ];
 
 const LOOPS = [
@@ -292,7 +333,11 @@ const LOOPS = [
   { id: 'float', label: 'Float', description: 'Words drift gently up and down, in a wave.', motion: { preset: 'float', duration: 1.8 }, wave: 0.12 },
   { id: 'pulse', label: 'Pulse', description: 'The caption breathes, softly growing and settling.', motion: { preset: 'pulse', duration: 1.3 } },
   { id: 'sway', label: 'Sway', description: 'Words rock gently from side to side.', motion: { preset: 'sway', duration: 2.2 }, wave: 0.18 },
-  { id: 'shake', label: 'Shake', description: 'A nervous jitter — for tension or excitement.', motion: { preset: 'shake', duration: 0.7 }, wave: 0.3 }
+  { id: 'shake', label: 'Shake', description: 'A nervous jitter — for tension or excitement.', motion: { preset: 'shake', duration: 0.7 }, wave: 0.3 },
+  { id: 'wiggle', label: 'Wiggle', description: 'Each word drifts on its own, restless and organic.', motion: { preset: 'wiggle', duration: 1.2, intensity: 0.8 }, wave: 0.37 },
+  { id: 'bob', label: 'Bob', description: 'Words bounce on the spot, in a wave.', motion: { preset: 'bob', duration: 0.9 }, wave: 0.15 },
+  { id: 'breathe', label: 'Breathe', description: 'The caption slowly swells and softens.', motion: { preset: 'breathe', duration: 2.6 } },
+  { id: 'jiggle', label: 'Jiggle', description: 'Words squash and stretch, soft and springy.', motion: { preset: 'jelly-loop', duration: 1.1 }, wave: 0.2 }
 ];
 
 const pick = (list) => list.map(({ id, label, description }) => ({ id, label, description }));

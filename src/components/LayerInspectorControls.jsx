@@ -22,7 +22,8 @@ export const SLIDER = `appearance-none w-full h-1.5 rounded-[3px] bg-[var(--bord
   [&::-webkit-slider-thumb]:bg-[var(--accent-color)] [&::-webkit-slider-thumb]:cursor-pointer`;
 export const VALUE_BADGE = 'text-[11px] font-semibold text-[var(--text-secondary)] w-12 text-right shrink-0';
 export const PRIMARY_BTN = `h-9 bg-[var(--accent-gradient)] border-0 text-[var(--text-on-accent)] font-bold text-xs
-  rounded-[var(--radius-sm)] cursor-pointer transition-colors duration-150 hover:bg-[var(--accent-hover)]`;
+  rounded-[var(--radius-sm)] cursor-pointer transition-colors duration-150 hover:bg-[var(--accent-hover)]
+  disabled:opacity-40 disabled:cursor-default`;
 export const SECONDARY_BTN = `h-9 bg-transparent border border-[var(--border-color)] text-[var(--text-secondary)] font-bold text-xs
   rounded-[var(--radius-sm)] cursor-pointer transition-colors duration-150 hover:border-[var(--accent-color)] hover:text-[var(--accent-color)]
   disabled:opacity-40 disabled:cursor-default`;
@@ -85,35 +86,53 @@ export function Toggle({ id, label, on, onChange }) {
   );
 }
 
-/** A colour that commits when its picker closes (see TextInspector's TextElementColorField for why). */
-export function ColorRow({ id, label, value, openField, setOpenField, apply }) {
+// Negative is darker, positive lighter (the slider's label says which way).
+const shadeLabel = (v) => (v > 0 ? `+${v}%` : `${v}%`);
+
+/**
+ * A colour that commits when its picker closes (see TextInspector's
+ * TextElementColorField for why).
+ *
+ * With a `tone` ({ opacity, shade } — shared/glass.js, V2.9.30) the picker
+ * also sets the colour's opacity — `apply(hex, options, opacity)` writes both
+ * as one change — and a Darker / lighter slider sits under it (`onShade`).
+ */
+export function ColorRow({ id, label, value, openField, setOpenField, apply, tone = null, onShade = null }) {
   const pickedRef = useRef(null);
-  const openedWithRef = useRef(value);
-  return (
+  const openedWithRef = useRef({ hex: value, opacity: tone?.opacity ?? null });
+  const row = (
     <div className="flex items-center justify-between gap-3">
       <span className={GROUP_LABEL}>{label}</span>
       <ColorPickerField
         triggerId={id}
         label={label}
         value={value}
-        opacity={null}
+        opacity={tone ? tone.opacity : null}
         open={openField === id}
         onOpenChange={(isOpen) => {
-          if (isOpen) { pickedRef.current = null; openedWithRef.current = value; } else if (pickedRef.current) {
+          if (isOpen) { pickedRef.current = null; openedWithRef.current = { hex: value, opacity: tone?.opacity ?? null }; } else if (pickedRef.current) {
             const picked = pickedRef.current;
             const before = openedWithRef.current;
             // The live writes while dragging kept no history, so the colour it
             // opened with goes back first (unrecorded): the commit's Undo then
             // returns to it, not to the last live colour.
-            setTimeout(() => { apply(before, { recordHistory: false }); apply(picked, { recordHistory: true }); }, 0);
+            setTimeout(() => { apply(before.hex, { recordHistory: false }, before.opacity); apply(picked.hex, { recordHistory: true }, picked.opacity); }, 0);
           }
           setOpenField(isOpen ? id : null);
         }}
-        onChange={(hex6) => {
-          pickedRef.current = hex6;
-          apply(hex6, { recordHistory: false });
+        onChange={(hex6, opacity) => {
+          pickedRef.current = { hex: hex6, opacity: tone ? opacity : null };
+          apply(hex6, { recordHistory: false }, tone ? opacity : null);
         }}
       />
+    </div>
+  );
+  if (!tone || !onShade) return row;
+  return (
+    <div className="flex flex-col gap-1.5">
+      {row}
+      <GestureSlider id={`${id}-shade`} label={`${label}: darker / lighter`} value={tone.shade} min={-100} max={100} step={5}
+        format={shadeLabel} write={onShade} />
     </div>
   );
 }

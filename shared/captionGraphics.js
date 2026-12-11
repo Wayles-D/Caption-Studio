@@ -56,6 +56,7 @@ import {
 import { resolveFontFace } from './fontRegistry.js';
 import { chunkRawText } from './rollingStack.js';
 import { motionsFromParams, motionsFromWordOverride, evaluateMotions, isIdentityDelta, combineMotionDeltas } from './motion/motion.js';
+import { applyMotionToCanvas } from './motion/canvas.js';
 import { evaluateTextMotion, textMotionShowsEarly, textMotionHasLetters, evaluateTextMotionLetters, hasTextMotion, evaluateTextMotionExtras } from './motion/textMotion.js';
 import { keywordMarkIsBehind, keywordMarkProgress, drawKeywordMark } from './motion/keywordMarks.js';
 import { wordMotionParams, wordMark, wordMotionOwn } from './motion/wordMotion.js';
@@ -94,15 +95,9 @@ function applyWordOwnCase(text, textCase) {
   return applyCaseTransform(text, textCase, true);
 }
 
+// Every motion channel (offset, turn, skew, stretch) through the one shared transform.
 function applyMotionTransform(ctx, d, pivotX, pivotY, unitPx, extraScale = 1) {
-  if (d.offsetX || d.offsetY) ctx.translate(d.offsetX * unitPx, d.offsetY * unitPx);
-  const scale = d.scale * extraScale;
-  if (scale !== 1 || d.rotation) {
-    ctx.translate(pivotX, pivotY);
-    if (d.rotation) ctx.rotate((d.rotation * Math.PI) / 180);
-    if (scale !== 1) ctx.scale(scale, scale);
-    ctx.translate(-pivotX, -pivotY);
-  }
+  applyMotionToCanvas(ctx, d, { pivotX, pivotY, unitPx, extraScale });
 }
 import { resolveWordOverride, resolveWordOverrideAtTime, resolveWordStyleOverride, resolveCaptionTransformsAtTime, hasWordOverride, withoutHiddenWords, isWordHidden } from './captionTransform.js';
 

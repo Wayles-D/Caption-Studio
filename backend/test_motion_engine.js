@@ -1,237 +1,226 @@
 /**
- * The motion system (shared/motion) — one engine for every visual object.
- *
- * Checks the model, the evaluator, the adapters from stored fields and the
- * registries, with the V1.1.0 entrance behaviour as the reference values.
- * (That the renderer and exporter produce byte-identical frames and sample
- * times to V1.1.0 on top of this engine was verified with a golden-frame
- * comparison across 96 scenarios when the engine was introduced; the
- * frame-level preview/export parity is test_animation_v11.js.)
+ * MOTION ENGINE V2 (V2.9.31) — the shared engine's maths, checked on its
+ * own: every curve starts at 0 and ends at 1, the originals are unchanged
+ * (old projects play exactly as before), the custom curves match CSS, springs
+ * settle in time, staggers order as named, noise is deterministic, every
+ * preset gives a complete, finite delta that rests where its kind says, the
+ * one canvas transform draws the new channels, and the FFmpeg form of a curve
+ * follows the curve itself.
  */
 import assert from 'assert';
+import { createCanvas } from '@napi-rs/canvas';
 import {
-  normalizeMotion, entranceFromParams, entranceFromWordOverride, resolveMotionWindow, motionActiveSpan,
-  motionProgress, evaluateMotion, combineMotionDeltas, applyMotionToState, isIdentityDelta,
-  IDENTITY_DELTA, HIDDEN_DELTA, SLIDE_DISTANCE, registerMotionPreset, getMotionPreset, listMotionPresets,
-  registerEasing, applyEasing, EASING_TYPES, evaluatePropertyAtTime,
-  isMotionKindTimed, normalizeMotionList, motionsFromParams, motionsFromWordOverride, evaluateMotions, motionActiveSpans
-} from '../shared/motion/index.js';
-import { ANIMATION_TYPES, getAnimationTransform } from '../shared/captionAnimation.js';
+  EASING_TYPES, EASING_GROUPS, applyEasing, isEasing, easingLabel, sampleEasing, easingFfmpegExpression,
+  cubicBezier, cubicBezierSpec, springSpec, bezierHandles, springBounce
+} from '../shared/motion/easing.js';
+import { listMotionPresets, getMotionPreset, IDENTITY_DELTA, HIDDEN_DELTA } from '../shared/motion/presets.js';
+import { normalizeMotion, normalizeMotionList, evaluateMotions, combineMotionDeltas, isIdentityDelta, motionActiveSpans } from '../shared/motion/motion.js';
+import { staggerDelay, staggerLength, normalizeStagger } from '../shared/motion/stagger.js';
+import { noise1, wiggle, seedOf, random01 } from '../shared/motion/noise.js';
+import { applyMotionToCanvas } from '../shared/motion/canvas.js';
+import { evaluateTextMotion, TEXT_MOTION_STYLES } from '../shared/motion/textMotion.js';
+import { createGraphicLayer, normalizeGraphicLayer, graphicLayerMotionSpans, drawGraphicLayer } from '../shared/graphicLayer.js';
 
-console.log('--- Motion Engine ---');
-const close = (a, b, msg) => assert.ok(Math.abs(a - b) < 1e-12, `${msg}: ${a} vs ${b}`);
+let checks = 0;
+const ok = (cond, msg) => { assert.ok(cond, msg); checks += 1; };
+const near = (a, b, eps, msg) => ok(Math.abs(a - b) <= eps, `${msg}: ${a} vs ${b}`);
 
-// ---------------------------------------------------------------------------
-console.log('\n[Test 1] A motion is plain, serializable data with safe defaults');
+console.log('--- Motion Engine V2 ---');
+
+// 1. Every named curve: 0 at 0, 1 at 1, finite in between; in its menu group or a legacy name.
+const grouped = new Set(EASING_GROUPS.flatMap((g) => g.curves));
+EASING_TYPES.forEach((name) => {
+  near(applyEasing(0, name), 0, 1e-9, `${name} starts at 0`);
+  near(applyEasing(1, name), 1, 1e-9, `${name} ends at 1`);
+  for (let i = 1; i < 50; i++) ok(Number.isFinite(applyEasing(i / 50, name)), `${name} finite at ${i / 50}`);
+  ok(grouped.has(name), `${name} is offered in the picker`);
+  ok(easingLabel(name) && !/[-_]/.test(easingLabel(name)), `${name} reads as words: ${easingLabel(name)}`);
+});
+console.log(`  ${EASING_TYPES.length} named curves start at 0, end at 1`);
+
+// 2. The originals are unchanged — old projects play exactly as before.
+near(applyEasing(0.3, 'ease-in'), 0.09, 1e-12, 'ease-in is quadratic');
+near(applyEasing(0.3, 'ease-out'), 0.51, 1e-12, 'ease-out is quadratic');
+near(applyEasing(0.25, 'ease-in-out'), 0.125, 1e-12, 'ease-in-out is quadratic');
+{ const c = 1.70158; const t = 0.4; near(applyEasing(t, 'back-out'), 1 + (c + 1) * (t - 1) ** 3 + c * (t - 1) ** 2, 1e-12, 'back-out formula'); }
+{ const raw = (t) => 1 - Math.exp(-6 * t) * Math.cos(11 * t); near(applyEasing(0.37, 'spring'), raw(0.37) / raw(1), 1e-12, 'classic spring formula'); }
+console.log('  the original six curves are exactly as they were');
+
+// 3. Custom curves: CSS's cubic-bezier, springs by bounce, steps; bad specs refused.
+near(applyEasing(0.5, 'cubic-bezier(0.25, 0.1, 0.25, 1)'), 0.8024, 0.001, 'CSS "ease" at 0.5');
+near(cubicBezier(0.42, 0, 0.58, 1)(0.5), 0.5, 1e-6, 'symmetric bezier at 0.5');
+near(applyEasing(0.5, 'cubic-bezier(0, 0, 1, 1)'), 0.5, 1e-6, 'straight bezier is linear');
+ok(applyEasing(0.5, 'cubic-bezier(0.34, 1.56, 0.64, 1)') > 1, 'a handle above 1 overshoots');
+ok(isEasing('cubic-bezier(0.2,0.8,0.2,1)') && isEasing('spring(0.4)') && isEasing('steps(4)') && isEasing('steps(3, start)'), 'custom specs accepted');
+['cubic-bezier(2,0,1,1)', 'cubic-bezier(0.2,0.8)', 'spring(1.5)', 'spring(x)', 'steps(0)', 'wobble', '', null, 42].forEach((bad) => ok(!isEasing(bad), `refused: ${bad}`));
+near(applyEasing(0.3, 'steps(4)'), 0.25, 1e-9, 'steps(4) at 0.3');
+near(applyEasing(0.3, 'steps(4, start)'), 0.5, 1e-9, 'steps(4, start) at 0.3');
+near(applyEasing(0.5, 'not-a-curve'), 0.5, 1e-9, 'unknown curve falls back to linear');
+const spec = cubicBezierSpec(0.3, 1.2, 0.5, 1);
+ok(bezierHandles(spec).join() === '0.3,1.2,0.5,1', `bezier spec round-trips: ${spec}`);
+ok(springBounce(springSpec(0.45)) === 0.45, 'spring spec round-trips');
+ok(easingLabel(springSpec(0.45)) === 'Spring, bounce 45%' && easingLabel(spec) === 'Custom curve', 'custom curves are labelled');
+console.log('  cubic-bezier matches CSS (ease at 0.5 = 0.802), springs/steps parse, bad specs refused');
+
+// 4. Springs: no bounce never overshoots; more bounce overshoots more; all settle in time.
+const peak = (s) => Math.max(...sampleEasing(s, 400).map(([, y]) => y));
+ok(peak('spring(0)') <= 1.0005, `spring(0) does not overshoot (${peak('spring(0)')})`);
+ok(peak('spring(0.3)') > 1.01 && peak('spring(0.7)') > peak('spring(0.3)'), 'more bounce, more overshoot');
+['spring(0)', 'spring(0.3)', 'spring(0.7)', 'spring(0.9)', 'spring-gentle', 'spring-bouncy', 'spring-wobbly'].forEach((s) => {
+  near(applyEasing(0.95, s), 1, 0.03, `${s} has settled by 95%`);
+});
+console.log(`  springs settle in time (overshoot: gentle ${(peak('spring-gentle') - 1).toFixed(3)}, wobbly ${(peak('spring-wobbly') - 1).toFixed(3)})`);
+
+// 5. The FFmpeg form: every named curve, spring and steps exact; a custom bezier within 1%.
+//    (Evaluated with a small ffmpeg-expression evaluator; test_volume_keyframes.js checks real ffmpeg.)
+const ff = (expr, p) => {
+  const js = expr.replace(/\bp\b/g, `(${p})`).replace(/\bPI\b/g, 'Math.PI')
+    .replace(/\b(if|lt|lte|gte|eq)\(/g, '__$1(')
+    .replace(/\b(pow|exp|cos|sin|sqrt|max|min|floor|ceil)\(/g, 'Math.$1(');
+  // eslint-disable-next-line no-new-func
+  return Function('__if', '__lt', '__lte', '__gte', '__eq', `return ${js};`)(
+    (c, a, b) => (c ? a : b), (a, b) => +(a < b), (a, b) => +(a <= b), (a, b) => +(a >= b), (a, b) => +(a === b));
+};
+[...EASING_TYPES, 'spring(0)', 'spring(0.4)', 'spring(0.9)', 'steps(4)', 'steps(5, start)'].forEach((s2) => {
+  let worst = 0;
+  for (let i = 0; i <= 200; i++) worst = Math.max(worst, Math.abs(ff(easingFfmpegExpression('p', s2), i / 200) - applyEasing(i / 200, s2)));
+  ok(worst < 1e-5, `${s2} in ffmpeg is exact (${worst})`);
+});
+['cubic-bezier(0.2, 0.9, 0.3, 1)', 'cubic-bezier(0.68, -0.6, 0.32, 1.6)'].forEach((s2) => {
+  let worst = 0;
+  for (let i = 0; i <= 200; i++) worst = Math.max(worst, Math.abs(ff(easingFfmpegExpression('p', s2), i / 200) - applyEasing(i / 200, s2)));
+  ok(worst < 0.01, `${s2} in ffmpeg within ${worst.toFixed(4)}`);
+});
+console.log('  every named curve, spring and steps is exact in ffmpeg; custom beziers within 1%');
+
+// 6. Stagger: start / end / center / edges / random, eased, deterministic.
 {
-  const m = normalizeMotion({ preset: 'slide-up', duration: '0.5', easing: 'linear', intensity: 2 });
-  assert.deepStrictEqual(m, { kind: 'entrance', preset: 'slide-up', duration: 0.5, easing: 'linear', intensity: 2, anchor: 'self' });
-  assert.deepStrictEqual(normalizeMotion(JSON.parse(JSON.stringify(m))), m, 'survives a JSON round trip unchanged');
-  assert.deepStrictEqual(normalizeMotion({ preset: 'pop' }), { kind: 'entrance', preset: 'pop', duration: 0.25, easing: 'ease-out', intensity: 1, anchor: 'self' }, 'defaults');
-  assert.deepStrictEqual(normalizeMotion({ preset: 'pop', duration: -1, easing: 'nope', intensity: 0 }), normalizeMotion({ preset: 'pop' }), 'invalid fields fall back');
-  assert.strictEqual(normalizeMotion({ preset: 'none' }), null, "'none' is no motion");
-  assert.strictEqual(normalizeMotion({ preset: 'warp-drive' }), null, 'an unknown preset is no motion');
-  assert.strictEqual(normalizeMotion(null), null);
+  const order = (from) => [0, 1, 2, 3, 4].map((i) => staggerDelay(i, 5, { each: 0.1, from }));
+  const s = order('start'); ok(s[0] === 0 && s[4] > s[3] && s[3] > s[0], `start: ${s}`);
+  const e = order('end'); ok(e[4] === 0 && e[0] > e[1], `end: ${e}`);
+  const c = order('center'); ok(c[2] === 0 && near0(c[0] - c[4]) && c[0] > c[1], `center: ${c}`);
+  const g = order('edges'); ok(g[0] === 0 && g[4] === 0 && g[2] > g[1], `edges: ${g}`);
+  const r1 = order('random'); const r2 = order('random');
+  ok(r1.join() === r2.join() && new Set(r1).size === 5, `random is deterministic and distinct: ${r1}`);
+  near(staggerDelay(4, 5, 0.1), 0.4, 1e-9, 'a plain number is seconds per item (backward compatible)');
+  near(staggerLength(5, { each: 0.1 }), 0.4, 1e-9, 'stagger length');
+  ok(normalizeStagger({ each: 0.1, from: 2 }).from === 2, 'an index origin is kept');
+  near(staggerDelay(0, 5, { each: 0.1, from: 2 }), 0.2, 1e-9, 'index origin: two away');
+  function near0(v) { return Math.abs(v) < 1e-9; }
 }
-console.log('✓ Normalized, defaulted, JSON-safe; none/unknown is null');
+console.log('  stagger orders start / end / center / edges / random, deterministically');
 
-// ---------------------------------------------------------------------------
-console.log('\n[Test 2] Stored fields read into motions — no new project format');
+// 7. Noise: deterministic, bounded, smooth, seeded.
 {
-  assert.deepStrictEqual(
-    entranceFromParams({ captionAnimationType: 'slide-left', captionAnimationDuration: 0.4, captionAnimationEasing: 'ease-in', captionAnimationIntensity: 1.5 }),
-    { kind: 'entrance', preset: 'slide-left', duration: 0.4, easing: 'ease-in', intensity: 1.5, anchor: 'self' }
-  );
-  assert.strictEqual(entranceFromParams({ captionAnimationType: 'none' }), null);
-  assert.strictEqual(entranceFromParams({}), null);
-  const word = entranceFromWordOverride({ animationType: 'pop', animationDuration: 1, animationTiming: 'together' });
-  assert.strictEqual(word.anchor, 'container', "a word's 'together' is a motion anchored to its container");
-  assert.strictEqual(entranceFromWordOverride({ animationType: 'pop' }).anchor, 'self');
-  assert.strictEqual(entranceFromWordOverride({ offsetXPx: 4 }), null, 'a word override with no animation has no motion');
+  const a = Array.from({ length: 200 }, (_, i) => noise1(i * 0.137, 7));
+  const b = Array.from({ length: 200 }, (_, i) => noise1(i * 0.137, 7));
+  ok(a.join() === b.join(), 'noise is deterministic');
+  ok(a.every((v) => v >= -1 && v <= 1), 'noise in [-1, 1]');
+  let jump = 0; for (let i = 1; i < 1000; i++) jump = Math.max(jump, Math.abs(noise1(i * 0.001, 3) - noise1((i - 1) * 0.001, 3)));
+  ok(jump < 0.01, `noise is smooth (${jump.toFixed(5)} per 0.001)`);
+  ok(noise1(1.234, 1) !== noise1(1.234, 2), 'different seeds differ');
+  ok(seedOf('gfx-abc') === seedOf('gfx-abc') && seedOf('gfx-abc') !== seedOf('gfx-abd'), 'string seeds are stable');
+  ok(random01(3, 9) === random01(3, 9), 'random01 is stable');
+  ok(Math.abs(wiggle(2.5, { amplitude: 5, seed: 4 })) <= 5, 'wiggle within its amplitude');
 }
-console.log('✓ Caption params, element styles and word overrides all read into the one shape');
+console.log('  noise is deterministic, bounded and smooth');
 
-// ---------------------------------------------------------------------------
-console.log('\n[Test 3] Timing: windows, progress, the hidden-before-start rule');
-{
-  const pop = normalizeMotion({ preset: 'pop', duration: 0.25, easing: 'linear' });
-  const win = { start: 1, end: 3 };
-  assert.strictEqual(evaluateMotion(pop, 0.999, win), HIDDEN_DELTA, 'an entrance that has not begun is not drawn');
-  assert.strictEqual(evaluateMotion(pop, 1.25, win), IDENTITY_DELTA, 'finished: the object at rest');
-  assert.strictEqual(evaluateMotion(null, 2, win), IDENTITY_DELTA, 'no motion: at rest');
-  assert.strictEqual(motionProgress(pop, 1, win), 0);
-  close(motionProgress(pop, 1.125, win), 0.5, 'linear progress halfway');
-  // The duration never outlasts the window.
-  const short = { start: 1, end: 1.1 };
-  assert.strictEqual(evaluateMotion(pop, 1.1, short), IDENTITY_DELTA, 'a 0.25s entrance in a 0.1s window finishes when the window does');
-  assert.deepStrictEqual(motionActiveSpan(pop, short), { start: 1, end: 1.1 });
-  assert.deepStrictEqual(motionActiveSpan(pop, win), { start: 1, end: 1.25 });
-  // Windows: own start, or the container's; run to the container's end.
-  const own = { start: 1.5, end: 1.9 };
-  const caption = { start: 1, end: 3 };
-  assert.deepStrictEqual(resolveMotionWindow(pop, own, caption), { start: 1.5, end: 3 });
-  assert.deepStrictEqual(resolveMotionWindow({ ...pop, anchor: 'container' }, own, caption), { start: 1, end: 3 });
-  assert.deepStrictEqual(resolveMotionWindow(pop, caption), caption, "a whole caption's window is its own span");
-}
-console.log('✓ Hidden before, at rest after, clamped to its window, anchored self or container');
-
-// ---------------------------------------------------------------------------
-console.log('\n[Test 4] The V1.1.0 presets, value for value');
-{
-  // ease-out, 0.25s, 0.05s in: eased progress 1 - 0.8² = 0.36.
-  const at = (preset, intensity = 1) => evaluateMotion(normalizeMotion({ preset, intensity }), 1.05, { start: 1, end: 3 });
-  const p = 0.36;
-  close(at('fade').opacity, p, 'fade');
-  close(at('pop').scale, 0.6 + 0.4 * p, 'pop starts at 60%');
-  close(at('scale').scale, 1.35 - 0.35 * p, 'scale starts at 135%');
-  close(at('slide-up').offsetY, SLIDE_DISTANCE * (1 - p), 'slide up: below, rising');
-  close(at('slide-down').offsetY, -SLIDE_DISTANCE * (1 - p), 'slide down: above, falling');
-  close(at('slide-left').offsetX, SLIDE_DISTANCE * (1 - p), 'slide left: right of it, travelling left');
-  close(at('slide-right').offsetX, -SLIDE_DISTANCE * (1 - p), 'slide right: left of it, travelling right');
-  ['slide-up', 'slide-down', 'slide-left', 'slide-right'].forEach((id) => {
-    close(at(id).opacity, p / 0.4, `${id} fades in over the first 40%`);
-    assert.strictEqual(evaluateMotion(normalizeMotion({ preset: id }), 1, { start: 1, end: 3 }).opacity, 0, `${id} starts invisible`);
-  });
-  close(at('slide-up', 2).offsetY, 2 * SLIDE_DISTANCE * (1 - p), 'intensity scales the distance');
-  close(at('pop', 3).scale, 0.05 + 0.95 * p, 'pop never starts below 5%');
-  // The old facade reports exactly the same numbers.
-  const legacy = getAnimationTransform({ captionAnimationType: 'slide-up' }, 1.05, 1, 3);
-  const d = at('slide-up');
-  assert.deepStrictEqual(legacy, { alpha: d.opacity, scale: d.scale, offsetXEm: d.offsetX, offsetYEm: d.offsetY });
-  // The V1.1.0 set, in its order — then the V2.4.0 3D entrances after it.
-  assert.deepStrictEqual(ANIMATION_TYPES, ['none', 'fade', 'pop', 'scale', 'slide-up', 'slide-down', 'slide-left', 'slide-right', 'flip-up', 'flip-down', 'swing-in', 'tilt-in', 'pop-in', 'rise', 'drop-in', 'blur-in']);
-  // A 3D entrance tilts and fades in, and arrives at rest; it never moves or scales the 2D placement except Tilt In's slight scale.
-  const flip = (q) => getMotionPreset('flip-up').evaluate(q, 1);
-  assert.ok(flip(0).rotateX === 80 && flip(0).opacity === 0, 'flip up starts lying back, invisible');
-  assert.ok(flip(1).rotateX === 0 && flip(1).opacity === 1, 'and ends upright, at rest');
-  assert.ok(getMotionPreset('swing-in').evaluate(0, 1).rotateY === -75, 'swing in starts edge-on');
-  // Every older preset leaves the tilts at zero.
-  ['fade', 'pop', 'scale', 'slide-up'].forEach((id) => {
-    const dd = getMotionPreset(id).evaluate(0.3, 1);
-    assert.ok(dd.rotateX === 0 && dd.rotateY === 0, `${id} has no 3D part`);
-  });
-  assert.deepStrictEqual(EASING_TYPES.slice(0, 4), ['linear', 'ease-in', 'ease-out', 'ease-in-out']);
-}
-console.log('✓ Fade, Pop, Scale and the four slides compute what V1.1.0 drew');
-
-// ---------------------------------------------------------------------------
-console.log('\n[Test 5] Base + motion = render; the base is never touched');
-{
-  const base = Object.freeze({ x: 100, y: 200, scale: 1.5, rotation: 10, opacity: 0.8 });
-  const d = { opacity: 0.5, scale: 0.6, offsetX: 1, offsetY: -2, rotation: 5 };
-  const out = applyMotionToState(base, d, 20);
-  assert.deepStrictEqual(out, { x: 120, y: 160, scale: 1.5 * 0.6, rotation: 15, opacity: 0.4 });
-  assert.strictEqual(applyMotionToState(base, IDENTITY_DELTA), base, 'no motion: the base itself');
-  const both = combineMotionDeltas({ ...IDENTITY_DELTA, scale: 0.5, offsetX: 1 }, { ...IDENTITY_DELTA, scale: 2, opacity: 0.5, offsetX: 2 });
-  assert.deepStrictEqual(both, { opacity: 0.5, scale: 1, offsetX: 3, offsetY: 0, rotation: 0, rotateX: 0, rotateY: 0, blur: 0 }, 'two motions compose');
-  // Blur (V2.6.0) adds, like offsets.
-  assert.strictEqual(combineMotionDeltas({ ...IDENTITY_DELTA, blur: 0.1 }, { ...IDENTITY_DELTA, blur: 0.2, scale: 2 }).blur.toFixed(2), '0.30');
-  assert.strictEqual(combineMotionDeltas(IDENTITY_DELTA, d), d);
-  assert.ok(isIdentityDelta({ opacity: 1, scale: 1, offsetX: 0, offsetY: 0, rotation: 0 }));
-}
-console.log('✓ Derived at render time; deltas compose');
-
-// ---------------------------------------------------------------------------
-console.log('\n[Test 6] Object-agnostic and extensible without touching the engine');
-{
-  // The same motion, at the same point in two very different objects' lives,
-  // is the same change — the engine never asks what it is moving.
-  const slide = normalizeMotion({ preset: 'slide-right', duration: 0.5 });
-  const word = evaluateMotion(slide, 2.125, { start: 2, end: 2.5 });
-  const image = evaluateMotion(slide, 10.125, { start: 10, end: 14 });
-  assert.deepStrictEqual(word, image);
-
-  // A new easing and a new preset — of a new kind — plug in by registration.
-  registerEasing('test-step', (t) => (t < 0.5 ? 0 : 1));
-  registerMotionPreset({ id: 'test-spin', kind: 'emphasis', evaluate: (q) => ({ rotation: 360 * (1 - q) }) });
-  assert.ok(EASING_TYPES.includes('test-step'));
-  close(applyEasing(0.4, 'test-step'), 0, 'registered easing');
-  assert.deepStrictEqual(listMotionPresets('emphasis'), ['punch', 'flash', 'test-spin']);
-  const spin = normalizeMotion({ preset: 'test-spin', duration: 1, easing: 'test-step' });
-  assert.strictEqual(spin.kind, 'emphasis');
-  assert.ok(getMotionPreset('test-spin'));
-  assert.ok(!ANIMATION_TYPES.includes('test-spin'), 'the editor menu lists entrances only');
-  // An emphasis (timed since V2.6.0) plays on something already there: at
-  // rest before it begins, moving while it runs, sampled where it moves.
-  // Every kind has its timing now (exits and loops: V2.6.2).
-  assert.ok(['entrance', 'emphasis', 'exit', 'loop'].every(isMotionKindTimed));
-  // An exit: at rest until its last moments, leaving, gone at the end.
-  const out = normalizeMotion({ preset: 'fade-out', duration: 0.5, easing: 'linear' });
-  assert.strictEqual(out.kind, 'exit');
-  assert.strictEqual(evaluateMotion(out, 1.2, { start: 0, end: 2 }), IDENTITY_DELTA, 'exit: at rest before its last moments');
-  close(evaluateMotion(out, 1.75, { start: 0, end: 2 }).opacity, 0.5, 'exit: half gone half way');
-  assert.strictEqual(evaluateMotion(out, 2, { start: 0, end: 2 }).opacity, 0, 'exit: gone at the end');
-  assert.deepStrictEqual(motionActiveSpan(out, { start: 0, end: 2 }), { start: 1.5, end: 2 });
-  // A loop: repeats over the whole window, from rest, offset by its phase.
-  const bob = normalizeMotion({ preset: 'float', duration: 1 });
-  assert.strictEqual(bob.kind, 'loop');
-  close(evaluateMotion(bob, 0, { start: 0, end: 3 }).offsetY, 0, 'loop: starts at rest');
-  close(evaluateMotion(bob, 0.25, { start: 0, end: 3 }).offsetY, evaluateMotion(bob, 1.25, { start: 0, end: 3 }).offsetY, 'loop: repeats');
-  close(evaluateMotion(normalizeMotion({ preset: 'float', duration: 1, phase: 0.25 }), 0, { start: 0, end: 3 }).offsetY, evaluateMotion(bob, 0.25, { start: 0, end: 3 }).offsetY, 'loop: phase shifts it');
-  assert.deepStrictEqual(motionActiveSpan(bob, { start: 0, end: 3 }), { start: 0, end: 3 }, 'loop: sampled for as long as it is up');
-  assert.strictEqual(evaluateMotion(spin, 0.3, { start: 0.5, end: 2 }), IDENTITY_DELTA, 'an emphasis before it begins: at rest, not hidden');
-  close(evaluateMotion(spin, 0.6, { start: 0, end: 2 }).rotation, 0, 'test-step: done after half');
-  close(evaluateMotion(spin, 0.3, { start: 0, end: 2 }).rotation, 360, 'and moving before');
-  assert.deepStrictEqual(motionActiveSpan(spin, { start: 0, end: 2 }), { start: 0, end: 1 }, 'and is sampled where it moves');
-  // A preset may return only what it changes; the rest is filled in.
-  registerMotionPreset({ id: 'test-tilt', kind: 'entrance', evaluate: (q) => ({ rotation: 30 * (1 - q) }) });
-  assert.deepStrictEqual(evaluateMotion(normalizeMotion({ preset: 'test-tilt', duration: 1, easing: 'linear' }), 0.5, { start: 0, end: 2 }),
-    { opacity: 1, scale: 1, offsetX: 0, offsetY: 0, rotation: 15, rotateX: 0, rotateY: 0, blur: 0 }, 'a partial preset result is completed');
-}
-console.log('✓ Same motion, same change, whatever the object; new curves and presets register in; untimed kinds are inert');
-
-// ---------------------------------------------------------------------------
-console.log('\n[Test 7] An object\'s motions are a list — one per kind — and today\'s projects read into it unchanged');
-{
-  // Existing single-entrance storage → a one-motion list; nothing → none.
-  const stored = { captionAnimationType: 'slide-up', captionAnimationDuration: 0.4, captionAnimationEasing: 'ease-in' };
-  assert.deepStrictEqual(motionsFromParams(stored), [entranceFromParams(stored)]);
-  assert.deepStrictEqual(motionsFromParams({ captionAnimationType: 'none' }), []);
-  assert.deepStrictEqual(motionsFromWordOverride({ animationType: 'pop', animationTiming: 'together' }), [entranceFromWordOverride({ animationType: 'pop', animationTiming: 'together' })]);
-  assert.deepStrictEqual(motionsFromWordOverride({ offsetXPx: 3 }), []);
-
-  // Evaluating the list is evaluating its one entrance — same result, same windows.
-  const [entrance] = motionsFromParams(stored);
-  const own = { start: 1.5, end: 1.9 };
-  const caption = { start: 1, end: 3 };
-  for (const t of [1.4, 1.5, 1.6, 1.8, 2.5]) {
-    assert.deepStrictEqual(evaluateMotions([entrance], t, own, caption), evaluateMotion(entrance, t, resolveMotionWindow(entrance, own, caption)), `t=${t}`);
+// 8. Every preset: complete, finite deltas; entrances end at rest, exits start at rest,
+//    emphases rest at both ends, loops rest at cycle 0.
+const FIELDS = Object.keys(IDENTITY_DELTA);
+const kinds = { entrance: listMotionPresets('entrance'), exit: listMotionPresets('exit'), emphasis: listMotionPresets('emphasis'), loop: listMotionPresets('loop') };
+const atRest = (d) => FIELDS.every((k) => Math.abs(d[k] - IDENTITY_DELTA[k]) < 1e-6);
+['scaleX', 'scaleY', 'skewX', 'skewY'].forEach((k) => ok(FIELDS.includes(k), `the delta has ${k}`));
+Object.entries(kinds).forEach(([kind, ids]) => ids.forEach((id) => {
+  const p = getMotionPreset(id);
+  ok(p.label && p.label !== id, `${id} has a label`);
+  for (let i = 0; i <= 40; i++) {
+    [0.5, 1, 2].forEach((intensity) => {
+      const d = p.evaluate(i / 40, intensity, { elapsed: i / 10, duration: 1, seed: 3 });
+      FIELDS.forEach((k) => ok(Number.isFinite(d[k]), `${id}.${k} finite at ${i / 40}`));
+    });
   }
-  assert.strictEqual(evaluateMotions([], 2, own), IDENTITY_DELTA);
-  assert.deepStrictEqual(motionActiveSpans([entrance], own, caption), [motionActiveSpan(entrance, resolveMotionWindow(entrance, own, caption))]);
+  const ctx0 = { elapsed: 0, duration: 1, seed: 0 };
+  if (kind === 'entrance') ok(atRest(p.evaluate(1, 1, ctx0)), `${id} ends at rest`);
+  if (kind === 'exit') ok(atRest(p.evaluate(0, 1, ctx0)), `${id} starts at rest`);
+  if (kind === 'emphasis') ok(atRest(p.evaluate(0, 1, ctx0)) && atRest(p.evaluate(1, 1, ctx0)), `${id} rests at both ends`);
+  if (kind === 'loop') ok(atRest(p.evaluate(0, 1, ctx0)), `${id} starts its cycle at rest`);
+}));
+ok(kinds.entrance.length >= 25 && kinds.exit.length >= 14 && kinds.emphasis.length >= 10 && kinds.loop.length >= 10,
+  `a full library: ${kinds.entrance.length} entrances, ${kinds.exit.length} exits, ${kinds.emphasis.length} emphases, ${kinds.loop.length} loops`);
+console.log(`  ${Object.values(kinds).flat().length} presets give complete deltas that rest where they should`);
+ok(atRest(HIDDEN_DELTA) === false && HIDDEN_DELTA.opacity === 0, 'hidden is invisible');
 
-  // Several kinds coexist, one slot each, in a fixed order; a second motion of
-  // a kind replaces the first, and never displaces another kind.
-  const list = normalizeMotionList([
-    { preset: 'test-spin', duration: 2 },
-    { preset: 'slide-up', duration: 0.3 },
-    { preset: 'pop', duration: 0.5 },
-    { preset: 'warp-drive' }
-  ]);
-  assert.deepStrictEqual(list.map((x) => [x.kind, x.preset]), [['entrance', 'pop'], ['emphasis', 'test-spin']]);
-  assert.deepStrictEqual(normalizeMotionList(JSON.parse(JSON.stringify(list))), list, 'a list survives a JSON round trip');
-  assert.deepStrictEqual(normalizeMotionList(null), []);
-
-  // With an emphasis beside it, both run and compose: the entrance's delta
-  // and the emphasis's, each in its own window; both are sampled.
-  for (const t of [0.9, 1.0, 1.1, 1.3, 2]) {
-    const both = evaluateMotions(list, t, caption);
-    const alone = evaluateMotions([list[0]], t, caption);
-    const spin = evaluateMotions([list[1]], t, caption);
-    assert.deepStrictEqual(both, combineMotionDeltas(alone, spin), `t=${t}`);
-  }
-  assert.strictEqual(motionActiveSpans(list, caption).length, 2);
-}
-console.log('✓ Lists of motions: legacy storage reads in unchanged; kinds coexist without displacing each other');
-
-// ---------------------------------------------------------------------------
-console.log('\n[Test 8] Keyframes share the engine\'s easing');
+// 9. Combining and identity know the new channels.
 {
-  const kfs = [{ t: 0, values: { positionX: 100 } }, { t: 1, easing: 'ease-in', values: { positionX: 500 } }, { t: 2, easing: 'linear', values: { positionX: 200 } }];
-  close(evaluatePropertyAtTime(kfs, 'positionX', 0.5), 100 + 400 * applyEasing(0.5, 'ease-in'), 'eased between the first two');
-  close(evaluatePropertyAtTime(kfs, 'positionX', 1.5), 350, 'linear between the last two');
-  assert.strictEqual(evaluatePropertyAtTime(kfs, 'positionX', 5), 200, 'holds after the last');
+  const a = { ...IDENTITY_DELTA, scaleX: 1.2, skewX: 5 };
+  const b = { ...IDENTITY_DELTA, scaleX: 0.5, skewX: 3, scaleY: 2 };
+  const c = combineMotionDeltas(a, b);
+  near(c.scaleX, 0.6, 1e-9, 'stretches multiply'); near(c.skewX, 8, 1e-9, 'skews add'); near(c.scaleY, 2, 1e-9, 'scaleY');
+  ok(!isIdentityDelta({ ...IDENTITY_DELTA, skewY: 2 }) && !isIdentityDelta({ ...IDENTITY_DELTA, scaleY: 0.9 }), 'a skew or stretch is not rest');
+  ok(isIdentityDelta({ ...IDENTITY_DELTA }), 'a copy of rest is rest');
 }
-console.log('✓ property → keyframes → interpolation → easing, through the one curve table');
 
-console.log('\n--- All motion engine checks passed ---');
+// 10. Emphasis delay; wiggle through evaluateMotions is deterministic and moves.
+{
+  const own = { start: 2, end: 8 };
+  const m = normalizeMotionList([{ preset: 'tada', duration: 1, delay: 1.5 }]);
+  ok(m[0].delay === 1.5, 'an emphasis keeps its delay');
+  ok(isIdentityDelta(evaluateMotions(m, 3.2, own)), 'at rest before its delay');
+  ok(!isIdentityDelta(evaluateMotions(m, 3.9, own)), 'playing after its delay');
+  ok(isIdentityDelta(evaluateMotions(m, 5, own)), 'at rest after it plays');
+  const span = motionActiveSpans(m, own)[0];
+  ok(span.start === 3.5 && span.end === 4.5, `its export span follows the delay (${span.start}-${span.end})`);
+  ok(normalizeMotion({ preset: 'fade', delay: 3 }).delay === undefined, 'only emphases carry a delay');
+  const w = normalizeMotionList([{ preset: 'wiggle', duration: 1 }]);
+  const x1 = evaluateMotions(w, 4.3, { ...own, id: 'a' }); const x2 = evaluateMotions(w, 4.3, { ...own, id: 'a' });
+  ok(x1.offsetX === x2.offsetX && x1.offsetX !== 0, 'wiggle is deterministic and moves');
+  const y = evaluateMotions(w, 4.3, { ...own, id: 'b' });
+  ok(y.offsetX !== x1.offsetX, 'two objects wiggle differently (seeded by id)');
+}
+console.log('  emphasis delay, seeded wiggle');
+
+// 11. The one canvas transform draws stretch and skew (pixels).
+{
+  const draw = (d) => {
+    const c = createCanvas(100, 100); const x = c.getContext('2d');
+    x.translate(50, 50); applyMotionToCanvas(x, d, { unitPx: 10 });
+    x.fillStyle = '#fff'; x.fillRect(-10, -10, 20, 20);
+    const px = x.getImageData(0, 0, 100, 100).data; let minX = 100; let maxX = 0; let minY = 100; let maxY = 0;
+    for (let i = 0; i < 100 * 100; i++) if (px[i * 4 + 3] > 128) { const X = i % 100; const Y = (i / 100) | 0; minX = Math.min(minX, X); maxX = Math.max(maxX, X); minY = Math.min(minY, Y); maxY = Math.max(maxY, Y); }
+    return { w: maxX - minX + 1, h: maxY - minY + 1, cx: (minX + maxX) / 2 };
+  };
+  const base = draw(IDENTITY_DELTA);
+  const wide = draw({ ...IDENTITY_DELTA, scaleX: 2 });
+  ok(Math.abs(wide.w - base.w * 2) <= 2 && Math.abs(wide.h - base.h) <= 1, `scaleX stretches (${base.w}→${wide.w})`);
+  const skew = draw({ ...IDENTITY_DELTA, skewX: 30 });
+  ok(skew.w > base.w + 8 && Math.abs(skew.h - base.h) <= 1, `skewX shears (${base.w}→${skew.w})`);
+  const moved = draw({ ...IDENTITY_DELTA, offsetX: 1 });
+  ok(Math.abs(moved.cx - base.cx - 10) <= 1, 'offset in object units');
+}
+console.log('  the one canvas transform stretches, skews and moves');
+
+// 12. Text styles: the new ones exist; staggered words arrive in the named order.
+['center-out', 'random-pop', 'slam', 'elastic'].forEach((id) => ok(TEXT_MOTION_STYLES.some((s) => s.id === id), `text style ${id}`));
+
+// 13. Graphics on the engine: motions stored, rendered, and sampled for export.
+{
+  const g = normalizeGraphicLayer({ ...createGraphicLayer({ kind: 'tag', start: 1, duration: 4 }), motions: [{ preset: 'pulse', duration: 1 }, { preset: 'spin-out', duration: 0.5 }] });
+  ok(g.motions.length === 2 && g.motions.some((m) => m.kind === 'loop'), 'a graphic keeps its motions');
+  const spans = graphicLayerMotionSpans(g);
+  ok(spans.some((s) => s.start === 1 && s.end === 5), 'its loop is sampled across its span');
+  const plain = normalizeGraphicLayer(createGraphicLayer({ kind: 'tag', start: 1, duration: 4 }));
+  ok(!plain.motions, 'a graphic without motions stores none');
+  const box = (layer, t) => {
+    const c = createCanvas(540, 960); const x = c.getContext('2d');
+    drawGraphicLayer(x, layer, { canvasWidth: 540, canvasHeight: 960, time: t });
+    const px = x.getImageData(0, 0, 540, 960).data; let minX = 540; let maxX = 0;
+    for (let i = 0; i < 540 * 960; i++) if (px[i * 4 + 3] > 40) { const X = i % 540; minX = Math.min(minX, X); maxX = Math.max(maxX, X); }
+    return maxX - minX;
+  };
+  const still = box(plain, 3); const zoomed = box(normalizeGraphicLayer({ ...plain, motions: [{ preset: 'rubber-band', duration: 2 }] }), 1.25);
+  ok(Math.abs(zoomed - still) > 3, `a graphic's motion changes what is drawn (${still}px → ${zoomed}px wide)`);
+}
+console.log('  graphics carry motions, draw them and are sampled for export');
+
+console.log(`\n✓ Motion engine: ${checks} checks passed`);

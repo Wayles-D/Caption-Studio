@@ -21,6 +21,7 @@ import { probeVideo, makeExportSource, PROXY_LONG_SIDE } from './proxyVideo.js';
 import { normalizeImageLayerList } from '../../shared/imageLayer.js';
 import { normalizeShapeLayerList } from '../../shared/shapeLayer.js';
 import { normalizeGraphicLayerList } from '../../shared/graphicLayer.js';
+import { normalizeMotionLayerList } from '../../shared/motionLayer.js';
 import { loadImageSources } from './imageAssets.js';
 import { prepareVideoComposition, compositionNeedsRender } from './videoDecoration.js';
 
@@ -59,6 +60,8 @@ function hasVisualObjects(params) {
     || normalizeShapeLayerList(params.shapeLayers).some((s) => s.enabled !== false)
     // ...a graphic (V2.9.29).
     || normalizeGraphicLayerList(params.graphicLayers).some((g) => g.enabled !== false)
+    // ...a motion scene (V2.10).
+    || normalizeMotionLayerList(params.motionLayers).some((m) => m.enabled !== false)
     || normalizeListList(params.lists).some((l) => l.enabled !== false && l.t)
     || normalizeObjectEffectList(params.objectEffects).some((e) => e.enabled !== false)
     // An effect at the video's own cuts (shared/cutEffects.js) is drawn here too.

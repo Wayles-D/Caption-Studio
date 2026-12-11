@@ -23,6 +23,7 @@ import { ObjectMotionGallery } from './ObjectMotionGallery.jsx';
 import { LayerOrderControls } from './LayerControls.jsx';
 import { Transform3DCard } from './Transform3DCard.jsx';
 import { normalizeTransform3d } from '../../shared/transform3d.js';
+import { GlassCard } from './GlassCard.jsx';
 import { CARD, SECTION_TITLE, HINT, SELECT, SECONDARY_BTN, ROW_BASE, TOGGLE_BTN_BASE, TOGGLE_BTN_ON, TOGGLE_BTN_OFF, Slider as SharedSlider, Toggle, ColorRow, TimeField } from './LayerInspectorControls.jsx';
 import { usePlayheadTime } from '../lib/usePlayheadTime.js';
 import { layerAtTime, hasLayerKeyframes } from '../../shared/layerKeyframes.js';
@@ -131,7 +132,8 @@ function FillChoice({ shape, openField, setOpenField }) {
       </div>
       <input id="shape-fill-file" type="file" accept={IMAGE_ACCEPT} className="hidden"
         onChange={(e) => { choosePicture(e.target.files?.[0]); e.target.value = ''; }} />
-      <ColorRow id="shape-fill-color" label={kind === 'image' ? 'Colour (while the picture loads)' : 'Colour'} value={fill.color} openField={openField} setOpenField={setOpenField} apply={(hex, o) => setFill({ color: hex }, o)} />
+      <ColorRow id="shape-fill-color" label={kind === 'image' ? 'Colour (while the picture loads)' : 'Colour'} value={fill.color} openField={openField} setOpenField={setOpenField}
+        tone={fill} onShade={(v, o) => setFill({ shade: v }, o)} apply={(hex, o, opacity) => setFill({ color: hex, ...(opacity != null ? { opacity } : {}) }, o)} />
       {kind === 'image' && (
         <div className="flex items-center justify-between gap-2">
           <span className={HINT}>The picture is cut to the shape. Move, zoom and turn it inside the shape below.</span>
@@ -214,9 +216,23 @@ function ShapeEditor({ shape }) {
         <Toggle id="shape-fill" label="Fill" on={a.fill.enabled} onChange={(on) => setFill({ enabled: on })} />
         {a.fill.enabled && !isAnnotationKind(shape.kind) && <FillChoice shape={shape} openField={openField} setOpenField={setOpenField} />}
         {a.fill.enabled && isAnnotationKind(shape.kind) && (
-          <ColorRow id="shape-fill-color" label="Colour" value={a.fill.color} openField={openField} setOpenField={setOpenField} apply={(hex, o) => setFill({ color: hex }, o)} />
+          <ColorRow id="shape-fill-color" label="Colour" value={a.fill.color} openField={openField} setOpenField={setOpenField}
+            tone={a.fill} onShade={(v, o) => setFill({ shade: v }, o)} apply={(hex, o, opacity) => setFill({ color: hex, ...(opacity != null ? { opacity } : {}) }, o)} />
         )}
       </div>
+
+      {/* Glass (V2.9.30): the fill as frosted glass over the blurred video. */}
+      {!isAnnotationKind(shape.kind) && a.fill.enabled && (
+        <GlassCard idPrefix="shape" glass={shape.glass}
+          hint="The fill turns to frosted glass: the video behind the shape is blurred, and the fill colour tints it. Lower the fill's opacity for clearer glass."
+          onToggle={(on) => {
+            const fill = shapeLayers.getShapeLayer(id)?.appearance.fill;
+            // Glass on: a fully solid fill is made see-through, or the glass would not show.
+            const clear = on && (fill?.opacity ?? 100) >= 100 ? { appearance: { ...shape.appearance, fill: { ...fill, opacity: 35 } } } : {};
+            shapeLayers.updateShapeLayer(id, { glass: { ...(shape.glass || {}), enabled: on }, ...clear });
+          }}
+          onChange={(fields, o) => shapeLayers.patchShapeLayer(id, 'glass', fields, o)} />
+      )}
 
       {isAnnotationKind(shape.kind) && (
         <div className={CARD} id="shape-drawn">
@@ -267,7 +283,8 @@ function ShapeEditor({ shape }) {
         {a.border.enabled && (
           <>
             <Slider id="shape-border-width" layerId={id} label="Width" value={a.border.width} min={0} max={30} step={1} unit="px" onLive={(v, o) => setBorder({ width: v }, o)} />
-            <ColorRow id="shape-border-color" label="Colour" value={a.border.color} openField={openField} setOpenField={setOpenField} apply={(hex, o) => setBorder({ color: hex }, o)} />
+            <ColorRow id="shape-border-color" label="Colour" value={a.border.color} openField={openField} setOpenField={setOpenField}
+              tone={a.border} onShade={(v, o) => setBorder({ shade: v }, o)} apply={(hex, o, opacity) => setBorder({ color: hex, ...(opacity != null ? { opacity } : {}) }, o)} />
           </>
         )}
       </div>

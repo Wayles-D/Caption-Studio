@@ -1,0 +1,15 @@
+/**
+ * MOTION STUDIO (V2.10) — the scene engine behind high-end motion in BHYND:
+ * a tree of nodes (shapes, text, letters, pictures, the video), every
+ * property keyframable with any curve, shapes that morph, nodes that follow
+ * paths, roll, mask and matte each other. One pure renderer, the same in the
+ * preview and the export. See docs/motion-studio-plan.md.
+ */
+export { normalizeScene, evaluateScene, sceneMotionSpans, pointAlong, pathLength, NODE_KINDS } from './scene.js';
+export { drawMotionScene } from './render.js';
+export { evaluateProp, keys, isKeyframed, normalizeKeys, DEFAULT_KEY_EASING } from './props.js';
+export { pathData, morphPath, specSize, boundsOfD } from './paths.js';
+export { createGlyphSource } from './glyphs.js';
+export { fullStopToBall, shapeReveal } from './recipes.js';
+export { loadMotionCode, motionCodeReady, onMotionCodeReady, runExpression, checkExpression, runSceneScript, codeProblem, onCodeProblems } from './code.js';
+export { MOTION_CODE_API, SCRIPT_EXAMPLES, EXPRESSION_EXAMPLES } from './codeApi.js';

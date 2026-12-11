@@ -17,7 +17,9 @@ import { ANNOTATION_KINDS, ANNOTATION_LABELS, DEFAULT_DRAW_SECONDS, DRAW_DIRECTI
  *               — a line's length is its width and its thickness its height;
  *               an arrow's head is as tall as its height
  *   APPEARANCE  fill (colour, on/off; or, V2.8.6, a PICTURE cover-fitted into
- *               the outline, or an ICON on the colour), border (inside the edge), cornerRadius
+ *               the outline, or an ICON on the colour), border (inside the edge),
+ *               each colour with its tone (V2.9.30: opacity, darker / lighter —
+ *               shared/glass.js), glass (the fill as frosted glass), cornerRadius
  *               (% of the shorter side — a rounded rectangle's; a pill is
  *               always fully round), shadow (cast from the shape itself)
  *   STACKING    its place in the one layer stack (shared/visualLayers.js)
@@ -31,6 +33,8 @@ import { layerKeyframesField, layerAtTime, layerKeyframeSpans } from './layerKey
 import { fadeFactor, fadeSpans, normalizeFade } from './adjust.js';
 import { keywordIconPaths, isKeywordIcon } from './motion/keywordIcons.js';
 import { normalizeMotionList, evaluateMotions, motionActiveSpans } from './motion/motion.js';
+import { applyMotionToCanvas } from './motion/canvas.js';
+import { normalizeTone, toneColour, glassField, hasGlass, finishGlass } from './glass.js';
 
 // THE SHAPE LIBRARY (V2.8.6): outlines built from their corner points, so
 // every one takes rounded or sharp corners.
@@ -126,6 +130,7 @@ export function normalizeShapeLayer(raw) {
       fill: {
         enabled: fill.enabled !== false,
         color: color(fill.color, '#FFFFFF'),
+        ...normalizeTone(fill),
         // A picture (an image asset, as image layers use) or an icon
         // (shared/motion/keywordIcons.js) — absent on a plain colour fill.
         ...(fillKind === 'image' && typeof fill.assetId === 'string' && fill.assetId
@@ -143,7 +148,7 @@ export function normalizeShapeLayer(raw) {
             ? { kind: 'icon', icon: fill.icon, iconColor: color(fill.iconColor, '#111114') }
             : {})
       },
-      border: { enabled: !!border.enabled, width: clamp(finite(border.width, 4), 0, 60), color: color(border.color, '#000000') },
+      border: { enabled: !!border.enabled, width: clamp(finite(border.width, 4), 0, 60), color: color(border.color, '#000000'), ...normalizeTone(border) },
       // How long a hand-drawn annotation takes to draw itself on, and which
       // way round the hand goes (clockwise / anticlockwise, or which end a
       // line starts from).
@@ -173,7 +178,9 @@ export function normalizeShapeLayer(raw) {
     ...(Number.isFinite(raw.timeOrigin) ? { timeOrigin: raw.timeOrigin } : {}),
     // V2.4.0: its place in simulated 3D space (shared/transform3d.js) — absent
     // on a shape that never used it, so older projects keep their shape.
-    ...transform3dField(raw.transform3d)
+    ...transform3dField(raw.transform3d),
+    // V2.9.30: its fill as glass — never on a hand-drawn stroke.
+    ...(pen ? {} : glassField(raw.glass))
   };
 }
 
@@ -410,7 +417,11 @@ function drawIconFill(o, name, w, h, colour) {
   o.restore();
 }
 
-export function drawShapeLayer(ctx, keyframedShape, { canvasWidth, canvasHeight, time, createOffscreenCanvas, getPicture = null }) {
+/**
+ * Draws a shape at `time`. With `mask`, draws only its glass fill's outline
+ * in white — the blur's mask (shared/glass.js) — placed exactly as the shape is.
+ */
+export function drawShapeLayer(ctx, keyframedShape, { canvasWidth, canvasHeight, time, createOffscreenCanvas, getPicture = null, mask = false }) {
   // As it looks at this moment of its keyframes (V2.9.0) — preview and export alike.
   const shape = layerAtTime(keyframedShape, time);
   const g = resolveShapeGeometry(shape, canvasWidth, canvasHeight);
@@ -426,7 +437,12 @@ export function drawShapeLayer(ctx, keyframedShape, { canvasWidth, canvasHeight,
   // A HAND-DRAWN ANNOTATION is a stroke that draws itself on, not a filled
   // outline: no clip, no fill, and only as much of it as exists yet
   // (shared/annotationStrokes.js).
-  if (isAnnotationKind(kind)) {
+  if (mask) {
+    if (!hasGlass(shape) || !appearance.fill.enabled) return g;
+    o.fillStyle = '#FFFFFF';
+    shapePath(o, kind, g.width, g.height, appearance.cornerRadius);
+    o.fill();
+  } else if (isAnnotationKind(kind)) {
     const progress = drawProgress(shape, time, appearance.drawSeconds);
     if (progress > 0) {
       drawAnnotation(o, {
@@ -440,7 +456,7 @@ export function drawShapeLayer(ctx, keyframedShape, { canvasWidth, canvasHeight,
         // The stroke is the thing here, so it takes the border's colour and
         // width when the border is on, and the fill's colour when it is not —
         // whichever the user has been setting.
-        colour: appearance.border.enabled ? appearance.border.color : appearance.fill.color,
+        colour: appearance.border.enabled ? toneColour(appearance.border.color, appearance.border) : toneColour(appearance.fill.color, appearance.fill),
         lineWidth: Math.max(1, (appearance.border.enabled ? appearance.border.width : 6) * g.pxScale * shape.transform.scale)
       });
     }
@@ -454,16 +470,22 @@ export function drawShapeLayer(ctx, keyframedShape, { canvasWidth, canvasHeight,
     const picture = fill.kind === 'image' && getPicture ? getPicture(fill.assetId) : null;
     // Fit leaves the shape's colour around the picture; Fill covers it.
     if (!picture || fill.fit === 'fit') {
-      o.fillStyle = fill.color;
+      o.fillStyle = toneColour(fill.color, fill);
       o.fillRect(0, 0, g.width, g.height);
     }
     if (picture) drawPictureFill(o, picture, fill, g.width, g.height);
+    // Glass (V2.9.30): the colour above is its tint over the blurred video;
+    // its sheen and light edge go on top.
+    if (hasGlass(shape)) {
+      shapePath(o, kind, g.width, g.height, appearance.cornerRadius);
+      finishGlass(o, { y: 0, h: g.height }, g.pxScale * shape.transform.scale);
+    }
     if (fill.kind === 'icon') drawIconFill(o, fill.icon, g.width, g.height, fill.iconColor);
   }
   // Inside the edge: a stroke centred on the clipped outline, outer half clipped away.
   if (appearance.border.enabled && appearance.border.width > 0) {
     o.lineWidth = appearance.border.width * g.pxScale * shape.transform.scale * 2;
-    o.strokeStyle = appearance.border.color;
+    o.strokeStyle = toneColour(appearance.border.color, appearance.border);
     o.lineJoin = 'round';
     shapePath(o, kind, g.width, g.height, appearance.cornerRadius);
     o.stroke();
@@ -474,12 +496,12 @@ export function drawShapeLayer(ctx, keyframedShape, { canvasWidth, canvasHeight,
   const unit = Math.max(Math.min(g.width, g.height), canvasWidth / 40) * SHAPE_MOTION_UNIT;
   const rotation = g.rotationDeg + motion.rotation;
   const { shadow } = appearance;
-  const castsShadow = shadow.enabled && shadow.opacity > 0;
+  const castsShadow = !mask && shadow.enabled && shadow.opacity > 0;
   const place = (c) => {
     c.save();
-    c.translate(g.centerX + motion.offsetX * unit, g.centerY + motion.offsetY * unit);
-    if (rotation) c.rotate((rotation * Math.PI) / 180);
-    if (motion.scale !== 1) c.scale(motion.scale, motion.scale);
+    c.translate(g.centerX, g.centerY);
+    // The shared motion transform (shared/motion/canvas.js): offset, turn, skew, stretch.
+    applyMotionToCanvas(c, motion, { unitPx: unit, baseRotation: g.rotationDeg });
     c.globalAlpha *= Math.min(1, alpha);
     // A motion's blur (Blur In, V2.6.0), in the same object units as its offsets.
     if (motion.blur > 0) c.filter = `blur(${(motion.blur * unit).toFixed(2)}px)`;

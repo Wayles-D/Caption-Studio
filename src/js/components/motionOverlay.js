@@ -1,0 +1,245 @@
+/**
+ * MOTION PARTS ON THE VIDEO (Motion Studio, Stage 3) — editor-only handles
+ * for the picked part of the picked motion: drag it to move it, a corner to
+ * scale it, the top handle to turn it; its motion path is drawn while it
+ * follows one; and "Draw a path" lets you drag a path straight on the video.
+ *
+ * Like every edit in the app, a gesture is ONE Undo (captureDocument on
+ * press, live writes without history, commitAsOneUndo on release), and
+ * writes at the playhead: once a property has keyframes the move becomes a
+ * keyframe there (shared/motionStudio/edit.js's setValue).
+ *
+ * Never drawn into the export. Positioned like #caption-transform-overlay:
+ * `position: fixed` over getCanvasContentRect(), the frame the preview's
+ * canvases fill, so the scene maps onto it exactly as drawMotionScene fits it.
+ */
+import { appState, updateState, subscribe, captureDocument, commitAsOneUndo } from '../state.js';
+import { getCanvasContentRect } from '../utils/canvasGeometry.js';
+import { motionLayerScene, isMotionLayerActive } from '../../../shared/motionLayer.js';
+import { findNode, nodeFrame, screenDeltaToLocal, valueAt, setValue, pathFromPoints, followDrawnPath } from '../../../shared/motionStudio/edit.js';
+import { evaluateScene } from '../../../shared/motionStudio/scene.js';
+import { getMotionLayer, motionGlyphs, editMotionScene } from './motionLayers.js';
+import { getPlayheadTime } from './textElements.js';
+
+const SVG_NS = 'http://www.w3.org/2000/svg';
+let root = null;
+let svg = null;
+let hint = null;
+let gesture = null;
+let drawing = null; // { points: [[x, y]] } while a path is being drawn
+let lastTime = 0;
+
+function el(tag, attrs = {}, parent = svg) {
+  const node = document.createElementNS(SVG_NS, tag);
+  Object.entries(attrs).forEach(([k, v]) => node.setAttribute(k, String(v)));
+  if (parent) parent.appendChild(node);
+  return node;
+}
+
+function ensureRoot() {
+  if (root) return root;
+  root = document.createElement('div');
+  root.id = 'motion-part-overlay';
+  root.className = 'cs-motion-overlay';
+  svg = document.createElementNS(SVG_NS, 'svg');
+  svg.setAttribute('class', 'cs-motion-overlay-svg');
+  root.appendChild(svg);
+  hint = document.createElement('div');
+  hint.className = 'cs-motion-overlay-hint';
+  hint.setAttribute('role', 'status');
+  root.appendChild(hint);
+  document.body.appendChild(root);
+  // Esc stops drawing a path.
+  window.addEventListener('keydown', (e) => { if (e.key === 'Escape' && appState.motionPathDrawing) stopDrawingPath(); });
+  return root;
+}
+
+/** The selected motion layer and part, if both are picked and the layer is a hand-editable scene. */
+function picked() {
+  const layer = getMotionLayer(appState.selectedMotionLayerId);
+  const nodeId = appState.selectedMotionNodeId;
+  if (!layer?.scene || !nodeId || !findNode(layer.scene, nodeId)) return null;
+  return { layer, nodeId };
+}
+
+/** Scene pixels → overlay CSS pixels, for this frame's rect and the canvas's shape. */
+function mapping(scene) {
+  const rect = getCanvasContentRect();
+  const canvas = document.getElementById('text-elements-canvas');
+  if (!rect || !canvas || !canvas.width) return null;
+  const k = Math.min(canvas.width / scene.width, canvas.height / scene.height);
+  const css = rect.width / canvas.width;
+  const s = k * css;
+  const ox = ((canvas.width - scene.width * k) / 2) * css;
+  const oy = ((canvas.height - scene.height * k) / 2) * css;
+  return { rect, s, ox, oy, toCss: ([x, y]) => [ox + x * s, oy + y * s], toScene: (cx, cy) => [(cx - ox) / s, (cy - oy) / s] };
+}
+
+function hide() {
+  if (root) root.classList.remove('active');
+}
+
+/**
+ * Called by the preview after every frame it draws (preview.js), and when
+ * the picked part changes: draws the handles for the picked part at `time`.
+ */
+export function syncMotionOverlay(time = lastTime) {
+  lastTime = time;
+  const p = picked();
+  if (!p || !isMotionLayerActive(p.layer, time)) { if (!drawing) hide(); return; }
+  ensureRoot();
+  const canvas = document.getElementById('text-elements-canvas');
+  const scene = motionLayerScene(p.layer, { canvasWidth: canvas?.width, canvasHeight: canvas?.height, glyphs: motionGlyphs });
+  const map = scene && mapping(scene);
+  if (!map) { hide(); return; }
+  Object.assign(root.style, { left: `${map.rect.left}px`, top: `${map.rect.top}px`, width: `${map.rect.width}px`, height: `${map.rect.height}px` });
+  root.classList.add('active');
+  root.classList.toggle('is-drawing', !!appState.motionPathDrawing);
+  while (svg.firstChild) svg.removeChild(svg.firstChild);
+  const t = time - p.layer.start;
+  const sources = { glyph: motionGlyphs.glyph, duration: p.layer.end - p.layer.start };
+
+  if (appState.motionPathDrawing) {
+    hint.textContent = 'Drag on the video to draw the path. Press Esc to stop.';
+    hint.hidden = false;
+    const catcher = el('rect', { x: 0, y: 0, width: '100%', height: '100%', class: 'cs-motion-draw-area' });
+    catcher.addEventListener('pointerdown', (e) => startDraw(e, p, scene, map));
+    if (drawing?.points.length > 1) {
+      el('polyline', { points: drawing.points.map((pt) => map.toCss(pt).join(',')).join(' '), class: 'cs-motion-path is-live' });
+    }
+    return;
+  }
+  hint.hidden = true;
+
+  const node = findNode(scene, p.nodeId);
+  // Its path, while it follows one (the path's own world matrix applied to its outline).
+  if (node.follow?.target) {
+    const { resolved } = evaluateScene(scene, t, sources);
+    const target = resolved.get(node.follow.target);
+    if (target?.d) {
+      const [a, b, c, d, e, f] = target.world;
+      el('path', { d: target.d, class: 'cs-motion-path', transform: `translate(${map.ox} ${map.oy}) scale(${map.s}) matrix(${a} ${b} ${c} ${d} ${e} ${f})`, 'vector-effect': 'non-scaling-stroke' });
+    }
+  }
+  const frame = nodeFrame(scene, p.nodeId, t, sources);
+  if (!frame) return;
+  const corners = frame.corners.map(map.toCss);
+  const body = el('polygon', { points: corners.map((c) => c.join(',')).join(' '), class: 'cs-motion-box' });
+  body.addEventListener('pointerdown', (e) => startGesture(e, 'move', p, scene, map, frame));
+  corners.forEach(([x, y], i) => {
+    const h = el('rect', { x: x - 6, y: y - 6, width: 12, height: 12, rx: 2, class: 'cs-motion-handle', 'data-corner': i });
+    h.addEventListener('pointerdown', (e) => startGesture(e, 'scale', p, scene, map, frame));
+  });
+  // The turn handle: above the middle of the top edge, away from the box's centre.
+  const [tlx, tly] = corners[0]; const [trx, try_] = corners[1];
+  const mid = [(tlx + trx) / 2, (tly + try_) / 2];
+  const centre = corners.reduce((acc, c) => [acc[0] + c[0] / 4, acc[1] + c[1] / 4], [0, 0]);
+  const away = [mid[0] - centre[0], mid[1] - centre[1]];
+  const len = Math.hypot(away[0], away[1]) || 1;
+  const knob = [mid[0] + (away[0] / len) * 26, mid[1] + (away[1] / len) * 26];
+  el('line', { x1: mid[0], y1: mid[1], x2: knob[0], y2: knob[1], class: 'cs-motion-stem' });
+  const rot = el('circle', { cx: knob[0], cy: knob[1], r: 7, class: 'cs-motion-handle is-rotate' });
+  rot.addEventListener('pointerdown', (e) => startGesture(e, 'rotate', p, scene, map, frame));
+  const [ox, oy] = map.toCss(frame.origin);
+  el('circle', { cx: ox, cy: oy, r: 3.5, class: 'cs-motion-origin' });
+}
+
+function startGesture(e, mode, p, scene, map, frame) {
+  e.preventDefault();
+  e.stopPropagation();
+  const t = getPlayheadTime() - p.layer.start;
+  const node = findNode(scene, p.nodeId);
+  const local = (cx, cy) => map.toScene(cx - map.rect.left, cy - map.rect.top);
+  gesture = {
+    mode, layerId: p.layer.id, nodeId: p.nodeId, t, captured: captureDocument(),
+    start: local(e.clientX, e.clientY), local, origin: frame.origin, parentWorld: frame.parentWorld,
+    x: Number(valueAt(node, 'transform.x', t)) || 0,
+    y: Number(valueAt(node, 'transform.y', t)) || 0,
+    scale: Number(valueAt(node, 'transform.scale', t)) || 1,
+    rotation: Number(valueAt(node, 'transform.rotation', t)) || 0
+  };
+  // On the window: the handles are redrawn every frame, so the element pressed is soon gone.
+  window.addEventListener('pointermove', moveGesture);
+  window.addEventListener('pointerup', endGesture);
+  window.addEventListener('pointercancel', endGesture);
+}
+
+function moveGesture(e) {
+  const g = gesture;
+  if (!g) return;
+  const [px, py] = g.local(e.clientX, e.clientY);
+  editMotionScene(g.layerId, (scene) => {
+    if (g.mode === 'move') {
+      const [lx, ly] = screenDeltaToLocal(g.parentWorld, px - g.start[0], py - g.start[1]);
+      let next = setValue(scene, g.nodeId, 'transform.x', Math.round((g.x + lx) * 10) / 10, g.t);
+      next = setValue(next, g.nodeId, 'transform.y', Math.round((g.y + ly) * 10) / 10, g.t);
+      return next;
+    }
+    const [cx, cy] = g.origin;
+    if (g.mode === 'scale') {
+      const from = Math.hypot(g.start[0] - cx, g.start[1] - cy) || 1;
+      const to = Math.hypot(px - cx, py - cy);
+      return setValue(scene, g.nodeId, 'transform.scale', Math.max(0.02, Math.round(g.scale * (to / from) * 1000) / 1000), g.t);
+    }
+    const a0 = Math.atan2(g.start[1] - cy, g.start[0] - cx);
+    const a1 = Math.atan2(py - cy, px - cx);
+    let deg = g.rotation + ((a1 - a0) * 180) / Math.PI;
+    if (e.shiftKey) deg = Math.round(deg / 15) * 15;
+    return setValue(scene, g.nodeId, 'transform.rotation', Math.round(deg * 10) / 10, g.t);
+  }, { recordHistory: false });
+}
+
+function endGesture() {
+  window.removeEventListener('pointermove', moveGesture);
+  window.removeEventListener('pointerup', endGesture);
+  window.removeEventListener('pointercancel', endGesture);
+  if (gesture) commitAsOneUndo(gesture.captured);
+  gesture = null;
+}
+
+// --- Drawing a path ----------------------------------------------------------------------
+
+/** Starts "draw a path" for a part: the next drag on the video is its path. */
+export function startDrawingPath(layerId, nodeId) {
+  updateState({ motionPathDrawing: { layerId, nodeId } }, { recordHistory: false });
+  syncMotionOverlay();
+}
+
+export function stopDrawingPath() {
+  drawing = null;
+  updateState({ motionPathDrawing: null }, { recordHistory: false });
+  syncMotionOverlay();
+}
+
+function startDraw(e, p, scene, map) {
+  e.preventDefault();
+  e.stopPropagation();
+  const local = (cx, cy) => map.toScene(cx - map.rect.left, cy - map.rect.top);
+  drawing = { points: [local(e.clientX, e.clientY)] };
+  const move = (ev) => {
+    drawing.points.push(local(ev.clientX, ev.clientY));
+    syncMotionOverlay();
+  };
+  const up = () => {
+    window.removeEventListener('pointermove', move);
+    window.removeEventListener('pointerup', up);
+    window.removeEventListener('pointercancel', up);
+    const d = pathFromPoints(drawing.points, Math.max(2, 3 / map.s));
+    drawing = null;
+    if (d) {
+      const layer = getMotionLayer(p.layer.id);
+      const t = Math.max(0, getPlayheadTime() - layer.start);
+      // It rides the path for two seconds from the playhead (or what is left of the clip).
+      const duration = Math.max(0.3, Math.min(2, layer.end - layer.start - t));
+      editMotionScene(p.layer.id, (s) => followDrawnPath(s, p.nodeId, d, t, duration).scene);
+    }
+    stopDrawingPath();
+  };
+  window.addEventListener('pointermove', move);
+  window.addEventListener('pointerup', up);
+  window.addEventListener('pointercancel', up);
+}
+
+// The handles follow the picked part and the drawing mode, not only the preview's frames.
+['selectedMotionNodeId', 'selectedMotionLayerId', 'motionLayers', 'motionPathDrawing'].forEach((key) => subscribe(key, () => syncMotionOverlay()));
+window.addEventListener('resize', () => syncMotionOverlay());

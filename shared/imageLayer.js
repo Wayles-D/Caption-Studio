@@ -31,7 +31,9 @@ import { createClipId } from './audioTimeline.js';
 import { layerKeyframesField, layerAtTime, layerKeyframeSpans } from './layerKeyframes.js';
 import { normalizeAdjust, isNeutralAdjust, applyAdjustToPixels, fadeFactor, fadeSpans, normalizeFade } from './adjust.js';
 import { normalizeMotionList, evaluateMotions, motionActiveSpans } from './motion/motion.js';
+import { applyMotionToCanvas } from './motion/canvas.js';
 import { resolveTransform3d, drawWithTransform3d, pivotFor, rotatedBounds, transform3dField } from './transform3d.js';
+import { normalizeTone, toneColour, glassField, hasGlass, finishGlass } from './glass.js';
 
 export const IMAGE_LAYER_PLACEMENTS = ['under-captions', 'under-text', 'over-text'];
 export const DEFAULT_IMAGE_LAYER_PLACEMENT = 'under-captions';
@@ -132,7 +134,7 @@ export function normalizeImageLayer(raw) {
     crop: normalizeCrop(raw.crop),
     appearance: {
       cornerRadius: clamp(finite(a.cornerRadius, 0), 0, 50),
-      border: { enabled: !!border.enabled, width: clamp(finite(border.width, 4), 0, 60), color: color(border.color, DEFAULT_BORDER.color) },
+      border: { enabled: !!border.enabled, width: clamp(finite(border.width, 4), 0, 60), color: color(border.color, DEFAULT_BORDER.color), ...normalizeTone(border) },
       shadow: {
         enabled: !!shadow.enabled,
         blur: clamp(finite(shadow.blur, 12), 0, 100),
@@ -157,6 +159,8 @@ export function normalizeImageLayer(raw) {
     // V2.4.0: its place in simulated 3D space (shared/transform3d.js) —
     // absent on a layer that never used it, so older projects keep their shape.
     ...transform3dField(raw.transform3d),
+    // V2.9.30: a glass card behind the picture (shared/glass.js) — absent until set.
+    ...glassField(raw.glass, { card: true }),
     // A moving picture's frames, and how it plays — absent on a still.
     ...(animation ? { animation, playback: IMAGE_PLAYBACK_MODES.includes(raw.playback) ? raw.playback : DEFAULT_IMAGE_PLAYBACK } : {})
   };
@@ -374,13 +378,16 @@ function hexToRgba(hex, alpha) {
  * @param {object} source - The decoded picture (HTMLImageElement / ImageBitmap / napi Image) —
  *   for a playing moving picture, its sprite sheet (imageLayerSourceId).
  * @param {{canvasWidth:number, canvasHeight:number, time:number, createOffscreenCanvas:(w:number,h:number)=>object}} opts
+ * With `mask`, draws only its glass card in white — the blur's mask
+ * (shared/glass.js) — placed exactly as the picture is; no picture needed.
  * @returns {object} The layer's resting geometry (see resolveImageGeometry).
  */
-export function drawImageLayer(ctx, keyframedLayer, source, { canvasWidth, canvasHeight, time, createOffscreenCanvas }) {
+export function drawImageLayer(ctx, keyframedLayer, source, { canvasWidth, canvasHeight, time, createOffscreenCanvas, mask = false }) {
   // As it looks at this moment of its keyframes (V2.9.0) — preview and export alike.
   const layer = layerAtTime(keyframedLayer, time);
   const g = resolveImageGeometry(layer, canvasWidth, canvasHeight);
-  if (!source || !createOffscreenCanvas || g.width < 0.5 || g.height < 0.5) return g;
+  if (mask ? !hasGlass(layer) : !source) return g;
+  if (!createOffscreenCanvas || g.width < 0.5 || g.height < 0.5) return g;
 
   const motion = evaluateMotions(layer.motions, time, layer);
   // Its fade in and out (V2.9.27) on top of its opacity and motion.
@@ -388,54 +395,72 @@ export function drawImageLayer(ctx, keyframedLayer, source, { canvasWidth, canva
   if (alpha <= 0) return g;
 
   const { crop, appearance } = layer;
-  // The frame showing now (a moving picture), or the whole picture — then cropped.
-  const frame = sourceFrameRect(layer, source, time);
-  const sx = frame.x + frame.w * crop.left;
-  const sy = frame.y + frame.h * crop.top;
-  const sw = frame.w * (1 - crop.left - crop.right);
-  const sh = frame.h * (1 - crop.top - crop.bottom);
-
-  // 1. The picture on its own, at its drawn size.
-  const offW = Math.max(1, Math.ceil(g.width));
-  const offH = Math.max(1, Math.ceil(g.height));
-  const off = createOffscreenCanvas(offW, offH);
-  const o = off.getContext('2d');
   const radius = (Math.min(g.width, g.height) * appearance.cornerRadius) / 100;
-  o.save();
-  roundedRectPath(o, 0, 0, g.width, g.height, radius);
-  o.clip();
-  o.drawImage(source, sx, sy, sw, sh, 0, 0, g.width, g.height);
-  // Its colour (V2.9.27, shared/adjust.js): the shared matrix on the picture's
-  // own pixels — any canvas, no ctx.filter needed — before its border, which
-  // keeps its own colour.
-  if (layer.adjust && !isNeutralAdjust(layer.adjust)) {
-    const pixels = o.getImageData(0, 0, offW, offH);
-    applyAdjustToPixels(pixels.data, layer.adjust);
-    o.putImageData(pixels, 0, 0);
-  }
-  // The border sits INSIDE the edge (a stroke centred on the clipped path,
-  // whose outer half is clipped away), so it never changes the image's size.
-  if (appearance.border.enabled && appearance.border.width > 0) {
-    o.lineWidth = appearance.border.width * g.pxScale * layer.transform.scale * 2;
-    o.strokeStyle = appearance.border.color;
+  let off = null;
+  if (!mask) {
+    // The frame showing now (a moving picture), or the whole picture — then cropped.
+    const frame = sourceFrameRect(layer, source, time);
+    const sx = frame.x + frame.w * crop.left;
+    const sy = frame.y + frame.h * crop.top;
+    const sw = frame.w * (1 - crop.left - crop.right);
+    const sh = frame.h * (1 - crop.top - crop.bottom);
+
+    // 1. The picture on its own, at its drawn size.
+    const offW = Math.max(1, Math.ceil(g.width));
+    const offH = Math.max(1, Math.ceil(g.height));
+    off = createOffscreenCanvas(offW, offH);
+    const o = off.getContext('2d');
+    o.save();
     roundedRectPath(o, 0, 0, g.width, g.height, radius);
-    o.stroke();
+    o.clip();
+    o.drawImage(source, sx, sy, sw, sh, 0, 0, g.width, g.height);
+    // Its colour (V2.9.27, shared/adjust.js): the shared matrix on the picture's
+    // own pixels — any canvas, no ctx.filter needed — before its border, which
+    // keeps its own colour.
+    if (layer.adjust && !isNeutralAdjust(layer.adjust)) {
+      const pixels = o.getImageData(0, 0, offW, offH);
+      applyAdjustToPixels(pixels.data, layer.adjust);
+      o.putImageData(pixels, 0, 0);
+    }
+    // The border sits INSIDE the edge (a stroke centred on the clipped path,
+    // whose outer half is clipped away), so it never changes the image's size.
+    if (appearance.border.enabled && appearance.border.width > 0) {
+      o.lineWidth = appearance.border.width * g.pxScale * layer.transform.scale * 2;
+      o.strokeStyle = toneColour(appearance.border.color, appearance.border);
+      roundedRectPath(o, 0, 0, g.width, g.height, radius);
+      o.stroke();
+    }
+    o.restore();
   }
-  o.restore();
+
+  // Its glass card (V2.9.30): reaching `padding` past the picture all round,
+  // its corners rounded as the picture's are, plus that reach.
+  const glass = hasGlass(layer) ? layer.glass : null;
+  const reachPx = glass ? glass.padding * g.pxScale * layer.transform.scale : 0;
+  const card = (c) => {
+    roundedRectPath(c, -g.width / 2 - reachPx, -g.height / 2 - reachPx, g.width + reachPx * 2, g.height + reachPx * 2, radius + reachPx);
+    if (mask) { c.fillStyle = '#FFFFFF'; c.fill(); return; }
+    c.fillStyle = toneColour(glass.color, glass);
+    c.fill();
+    finishGlass(c, { y: -g.height / 2 - reachPx, h: g.height + reachPx * 2 }, g.pxScale * layer.transform.scale);
+  };
 
   // 2. Placed: resting transform, motion on top, shadow from the composed picture.
   const unit = Math.min(g.width, g.height) * IMAGE_MOTION_UNIT;
   const rotation = g.rotationDeg + motion.rotation;
   const { shadow } = appearance;
-  const castsShadow = shadow.enabled && shadow.opacity > 0;
+  const castsShadow = !mask && shadow.enabled && shadow.opacity > 0;
   const place = (c) => {
     c.save();
-    c.translate(g.centerX + motion.offsetX * unit, g.centerY + motion.offsetY * unit);
-    if (rotation) c.rotate((rotation * Math.PI) / 180);
-    if (motion.scale !== 1) c.scale(motion.scale, motion.scale);
+    c.translate(g.centerX, g.centerY);
+    // The shared motion transform (shared/motion/canvas.js): offset, turn, skew, stretch.
+    applyMotionToCanvas(c, motion, { unitPx: unit, baseRotation: g.rotationDeg });
     c.globalAlpha *= Math.min(1, alpha);
     // A motion's blur (Blur In, V2.6.0), in the same object units as its offsets.
     if (motion.blur > 0) c.filter = `blur(${(motion.blur * unit).toFixed(2)}px)`;
+    // The card first, beneath the picture and its shadow.
+    if (glass) card(c);
+    if (mask) { c.restore(); return; }
     if (castsShadow) {
       // Canvas shadows are applied in device space — not rotated or scaled by
       // the transform — which is the same in both canvases, so they agree.
@@ -457,7 +482,7 @@ export function drawImageLayer(ctx, keyframedLayer, source, { canvasWidth, canva
     return g;
   }
   const placed = { centerX: g.centerX + motion.offsetX * unit, centerY: g.centerY + motion.offsetY * unit, width: g.width * motion.scale, height: g.height * motion.scale, rotationDeg: rotation };
-  const reach = castsShadow ? (shadow.blur * 2 + Math.max(Math.abs(shadow.offsetX), Math.abs(shadow.offsetY))) * g.pxScale : 0;
+  const reach = reachPx + (castsShadow ? (shadow.blur * 2 + Math.max(Math.abs(shadow.offsetX), Math.abs(shadow.offsetY))) * g.pxScale : 0);
   const homography = drawWithTransform3d(ctx, t3d, {
     pivot: pivotFor(t3d, placed), bounds: rotatedBounds(placed, reach + 2), canvasWidth, canvasHeight, createOffscreenCanvas
   }, place);
