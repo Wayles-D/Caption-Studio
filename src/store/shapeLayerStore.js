@@ -23,9 +23,18 @@ export const SHAPE_LAYER_DEFAULTS = {
   lockedObjects: [],
   // GRAPHICS (V2.9.29, shared/graphicLayer.js): the ready-made graphic pieces.
   graphicLayers: [],
-  selectedGraphicLayerId: null
+  selectedGraphicLayerId: null,
+  // MOTION LAYERS (V2.10, shared/motionLayer.js): motion scenes on the timeline.
+  motionLayers: [],
+  selectedMotionLayerId: null,
+  // Stage 3: the part picked in the selected motion, and "draw a path" in progress — not saved.
+  selectedMotionNodeId: null,
+  motionPathDrawing: null,
+  // V2.9.30: the caption or word the Graphics gallery is picking a graphic
+  // for ({ captionEventId, text } or { wordIndex, text }) — not saved.
+  graphicPickFor: null
 };
 
-export const SHAPE_LAYER_DOCUMENT_KEYS = ['shapeLayers', 'layerOrder', 'lists', 'objectGroups', 'lockedObjects', 'graphicLayers'];
+export const SHAPE_LAYER_DOCUMENT_KEYS = ['shapeLayers', 'layerOrder', 'lists', 'objectGroups', 'lockedObjects', 'graphicLayers', 'motionLayers'];
 
 export const useShapeLayerStore = create(() => ({ ...SHAPE_LAYER_DEFAULTS }));

@@ -8,6 +8,7 @@ import fs from 'fs';
 import { fileURLToPath } from 'url';
 import multer from 'multer';
 import uploadRouter from './routes/uploadRoute.js';
+import aiRouter from './routes/aiRoute.js';
 import { cleanupJobAssets, runPeriodicCleanup } from './utils/cleanup.js';
 import { FONT_REGISTRY } from '../shared/fontRegistry.js';
 
@@ -104,6 +105,8 @@ app.use('/fonts', express.static(fontsDir));
 
 // Route Mounting
 app.use('/api/upload', uploadRouter);
+// Motion Studio's bring-your-own AI (Stage 5): a relay for services that refuse web pages.
+app.use('/api/ai', aiRouter);
 
 // Base route for connectivity check
 app.get('/api/health', (req, res) => {

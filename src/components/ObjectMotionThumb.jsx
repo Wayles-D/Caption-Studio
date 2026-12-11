@@ -10,12 +10,33 @@
 import { useEffect, useRef } from 'react';
 import { drawImageLayer } from '../../shared/imageLayer.js';
 import { drawShapeLayer } from '../../shared/shapeLayer.js';
+import { drawGraphicLayer, resolveGraphicGeometry } from '../../shared/graphicLayer.js';
 import { getImagePicture } from '../js/components/imageLayers.js';
 import { normalizeMotionList } from '../../shared/motion/motion.js';
 import { registerThumb, prepareThumbCanvas, makeOffscreenCanvas, SAMPLE_SPAN } from './thumbLoop.js';
 
 // How much of the card the object may fill (of its width, of its height).
 const FIT = { width: 0.5, height: 0.62 };
+
+/** A graphic fitted into the card: its own way in and out switched off, so the card shows the motion alone. */
+function graphicSampleOf(object, motion, w, h, ctx) {
+  const t = object.transform;
+  const atOne = resolveGraphicGeometry({ ...object, transform: { ...t, scale: 1 } }, w, h, ctx);
+  const scale = Math.min((FIT.width * w) / Math.max(1, atOne.width), (FIT.height * h) / Math.max(1, atOne.height));
+  return {
+    ...object,
+    start: SAMPLE_SPAN.start,
+    end: SAMPLE_SPAN.end,
+    timeOrigin: undefined,
+    keyframes: [],
+    animIn: 0,
+    animOut: 0,
+    fadeIn: 0,
+    fadeOut: 0,
+    transform: { ...t, x: 50, y: 50, scale, rotation: 0 },
+    motions: normalizeMotionList(motion ? [motion] : [])
+  };
+}
 
 /** The object, centred and fitted into a card of canvas size w × h, with `motion` as its only motion. */
 function sampleOf(object, type, motion, w, h) {
@@ -37,7 +58,7 @@ function sampleOf(object, type, motion, w, h) {
   };
 }
 
-/** `object`: the image or shape layer; `type`: 'image' | 'shape'; `motion`: the card's one motion, or null. */
+/** `object`: the image, shape or graphic layer; `type`: 'image' | 'shape' | 'graphic'; `motion`: the card's one motion, or null. */
 export function ObjectMotionThumb({ object, type, motion, cardKey }) {
   const ref = useRef(null);
   const latest = useRef({ object, motion });
@@ -52,8 +73,9 @@ export function ObjectMotionThumb({ object, type, motion, cardKey }) {
       const { ctx } = prepareThumbCanvas(canvas);
       const { object: current, motion: m } = latest.current;
       if (!current) return;
-      const sample = sampleOf(current, type, m, canvas.width, canvas.height);
       const opts = { canvasWidth: canvas.width, canvasHeight: canvas.height, time, createOffscreenCanvas: makeOffscreenCanvas };
+      if (type === 'graphic') { drawGraphicLayer(ctx, graphicSampleOf(current, m, canvas.width, canvas.height, ctx), opts); return; }
+      const sample = sampleOf(current, type, m, canvas.width, canvas.height);
       if (type === 'image') drawImageLayer(ctx, sample, getImagePicture(current.assetId), opts);
       else drawShapeLayer(ctx, sample, opts);
     });

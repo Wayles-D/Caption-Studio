@@ -41,6 +41,10 @@ import { paintSubjectRun, canOcclude } from './occlusion.js';
 import { getTimelineTime, getTimelineDuration, seekTimeline, sourceTimeAt, isBlankAt } from '../timelineClock.js';
 import { focusFlashSpans, focusFlashAt, focusFlashCss } from '../../../shared/motion/focusFlash.js';
 import { isListActive, drawListLayer } from '../../../shared/listCards.js';
+import { isMotionLayerActive, drawMotionLayer, prepareMotionLayer, MOTION_RECIPES, motionLayerUsesCode } from '../../../shared/motionLayer.js';
+import { motionCodeReady, loadMotionCode } from '../../../shared/motionStudio/code.js';
+import { motionGlyphs } from './motionLayers.js';
+import { syncMotionOverlay } from './motionOverlay.js';
 
 // KEYWORD FOCUS FLASH (V2.8.3, shared/motion/focusFlash.js): the video — and
 // its stand-in across cuts — filtered for a beat on each keyword. The spans
@@ -398,11 +402,49 @@ function paintGraphicLayer(ctx, graphic, currentTime, prepped) {
   };
 }
 
+/**
+ * One motion scene (V2.10, shared/motionLayer.js's drawMotionLayer — the
+ * exporter's call). Its 'video' is the playing <video> itself. Until the
+ * letters a recipe is built from are in, it draws nothing and asks for a
+ * redraw when they land. Returns its box (the whole frame: a scene has no
+ * one place).
+ */
+function paintMotionLayer(ctx, layer, currentTime, prepped) {
+  const font = MOTION_RECIPES[layer.recipe]?.font;
+  if (font) loadLocalFontFace(font, 'bold');
+  const drawn = drawMotionLayer(ctx, layer, {
+    canvasWidth: prepped.targetW,
+    canvasHeight: prepped.targetH,
+    time: currentTime,
+    glyphs: motionGlyphs,
+    media: (source) => {
+      if (source !== 'video') return null;
+      const video = document.getElementById('preview-video');
+      if (!video || video.readyState < 2 || !video.videoWidth) return null;
+      return { image: video, width: video.videoWidth, height: video.videoHeight };
+    }
+  });
+  if (!drawn) prepareMotionLayer(layer, motionGlyphs).then((ok) => { if (ok) syncVideoSubtitles(); });
+  // Code on its parts (Stage 4): drawn without it until the sandbox is in, then redrawn.
+  if (motionLayerUsesCode(layer) && !motionCodeReady()) loadMotionCode().then((ok) => { if (ok) syncVideoSubtitles(); });
+  return {
+    id: layer.id,
+    type: 'motion',
+    box: {
+      x: 0, y: 0, width: prepped.targetW, height: prepped.targetH,
+      centerX: prepped.targetW / 2, centerY: prepped.targetH / 2, rotationDeg: 0,
+      cssPxScale: prepped.targetW / prepped.cssPixelWidth,
+      homography: null
+    }
+  };
+}
+
 const isOnScreen = (entry, t) => (
   entry.type === 'text' ? getActiveTextElements([entry.item], t).length > 0
     : entry.type === 'image' ? isImageLayerActive(entry.item, t)
       : entry.type === 'shape' ? isShapeLayerActive(entry.item, t)
         : entry.type === 'graphic' ? isGraphicLayerActive(entry.item, t)
+        : entry.type === 'motion' ? isMotionLayerActive(entry.item, t)
         : entry.type === 'list' ? isListActive(entry.item, t)
           : false
 );
@@ -465,6 +507,7 @@ function syncTextElementsCanvas(currentTime, baseStyleParams) {
     imageLayers: appState.imageLayers || [],
     shapeLayers: appState.shapeLayers || [],
     graphicLayers: appState.graphicLayers || [],
+    motionLayers: appState.motionLayers || [],
     lists: appState.lists || []
   });
   // Effects at the video's own cuts (shared/cutEffects.js): short scenes
@@ -518,6 +561,8 @@ function syncTextElementsCanvas(currentTime, baseStyleParams) {
         graphicBoxes.push(paintShapeLayer(prepped.ctx, item, currentTime, prepped));
       } else if (type === 'graphic') {
         graphicBoxes.push(paintGraphicLayer(prepped.ctx, item, currentTime, prepped));
+      } else if (type === 'motion') {
+        paintMotionLayer(prepped.ctx, item, currentTime, prepped);
       } else if (type === 'list') {
         // A list of cards (V2.8.6) draws itself, as the exporter draws it.
         const cards = drawListLayer(prepped.ctx, item, {
@@ -551,6 +596,8 @@ function syncTextElementsCanvas(currentTime, baseStyleParams) {
   // hit-testing against boxes that are no longer on screen.
   setTextElementBoxes(textBoxes);
   setGraphicBoxes(graphicBoxes);
+  // The picked motion part's handles (Motion Studio, Stage 3) follow this frame.
+  syncMotionOverlay(currentTime);
 }
 
 /**

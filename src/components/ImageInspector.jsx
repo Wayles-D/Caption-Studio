@@ -19,7 +19,9 @@ import { ObjectMotionGallery } from './ObjectMotionGallery.jsx';
 import { LayerOrderControls } from './LayerControls.jsx';
 import { Transform3DCard } from './Transform3DCard.jsx';
 import { normalizeTransform3d } from '../../shared/transform3d.js';
-import { CARD, SECTION_TITLE, HINT, PRIMARY_BTN, SECONDARY_BTN, ROW_BASE, TOGGLE_BTN_BASE, TOGGLE_BTN_ON, TOGGLE_BTN_OFF, titleCase, round, Slider as SharedSlider, Toggle, ColorRow, TimeField } from './LayerInspectorControls.jsx';
+import { GlassCard } from './GlassCard.jsx';
+import { DEFAULT_GLASS_CARD } from '../../shared/glass.js';
+import { CARD, SECTION_TITLE, HINT, PRIMARY_BTN, SECONDARY_BTN, ROW_BASE, TOGGLE_BTN_BASE, TOGGLE_BTN_ON, TOGGLE_BTN_OFF, titleCase, round, Slider as SharedSlider, Toggle, ColorRow, TimeField, GestureSlider } from './LayerInspectorControls.jsx';
 import { usePlayheadTime } from '../lib/usePlayheadTime.js';
 import { layerAtTime, hasLayerKeyframes } from '../../shared/layerKeyframes.js';
 
@@ -75,6 +77,8 @@ function ImageEditor({ layer }) {
   const setAppearance = (fields, opts) => imageLayers.patchImageLayer(id, 'appearance', fields, opts);
   const setBorder = (fields, opts) => imageLayers.patchImageLayer(id, 'border', fields, opts);
   const setShadow = (fields, opts) => imageLayers.patchImageLayer(id, 'shadow', fields, opts);
+  const setGlass = (fields, opts) => imageLayers.patchImageLayer(id, 'glass', fields, opts);
+  const glass = layer.glass ? layer.glass : null;
 
   return (
     <>
@@ -126,13 +130,28 @@ function ImageEditor({ layer }) {
         <Slider id="img-radius" layerId={id} label="Roundness" value={appearance.cornerRadius} min={0} max={50} step={1} unit="%" onLive={(v, o) => setAppearance({ cornerRadius: v }, o)} />
       </div>
 
+      {/* Glass (V2.9.30): a frosted-glass card behind the picture, over the blurred video. */}
+      <GlassCard idPrefix="img" glass={glass}
+        hint="A frosted-glass card behind the picture: the video behind it is blurred, and its colour tints it."
+        onToggle={(on) => setGlass({ enabled: on })} onChange={setGlass}>
+        {glass && (
+          <>
+            <GestureSlider id="img-glass-padding" label="Reach past the picture" value={glass.padding ?? DEFAULT_GLASS_CARD.padding} min={0} max={40} step={1}
+              format={(v) => `${Math.round(v)} px`} write={(v, o) => setGlass({ padding: v }, o)} />
+            <ColorRow id="img-glass-color" label="Card colour" value={glass.color} openField={openField} setOpenField={setOpenField}
+              tone={glass} onShade={(v, o) => setGlass({ shade: v }, o)} apply={(hex, o, opacity) => setGlass({ color: hex, ...(opacity != null ? { opacity } : {}) }, o)} />
+          </>
+        )}
+      </GlassCard>
+
       <div className={CARD}>
         <span className={SECTION_TITLE}>Border</span>
         <Toggle id="img-border" label="Border" on={appearance.border.enabled} onChange={(on) => setBorder({ enabled: on })} />
         {appearance.border.enabled && (
           <>
             <Slider id="img-border-width" layerId={id} label="Width" value={appearance.border.width} min={0} max={30} step={1} unit="px" onLive={(v, o) => setBorder({ width: v }, o)} />
-            <ColorRow id="img-border-color" label="Colour" value={appearance.border.color} openField={openField} setOpenField={setOpenField} apply={(hex, o) => setBorder({ color: hex }, o)} />
+            <ColorRow id="img-border-color" label="Colour" value={appearance.border.color} openField={openField} setOpenField={setOpenField}
+              tone={appearance.border} onShade={(v, o) => setBorder({ shade: v }, o)} apply={(hex, o, opacity) => setBorder({ color: hex, ...(opacity != null ? { opacity } : {}) }, o)} />
           </>
         )}
       </div>

@@ -489,6 +489,8 @@ export function getStyleParams() {
     // order (shared/visualLayers.js) — the exporter composites in it.
     shapeLayers: appState.shapeLayers,
     graphicLayers: appState.graphicLayers,
+    // Motion scenes (V2.10, shared/motionLayer.js).
+    motionLayers: appState.motionLayers,
     // Lists of cards (V2.8.6) — their own layer, drawn by the exporter too.
     lists: appState.lists,
     layerOrder: appState.layerOrder,

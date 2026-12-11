@@ -1,0 +1,207 @@
+/**
+ * MOTION LAYERS (Motion Studio, V2.10 — docs/motion-studio-plan.md): a clip
+ * on the timeline that plays a motion scene (shared/motionStudio/) over the
+ * video — letters that become shapes, shapes that morph, the video inside a
+ * shape that opens to fill the screen.
+ *
+ * A layer holds either a RECIPE and its settings ({ recipe: 'ball', params:
+ * { text: … } }), built into a scene when drawn, or a SCENE of its own
+ * (hand-built or written in code, Stages 3–5). Recipes are rebuilt at the
+ * canvas's own shape, so the scene always fits the composition, and a change
+ * to the text or a colour is just a change to `params`.
+ *
+ * One draw for the preview and the export: drawMotionLayer(ctx, layer, …).
+ * The scene's clock is the layer's own: 0 at the layer's start.
+ */
+import { normalizeScene, sceneMotionSpans, drawMotionScene, fullStopToBall, shapeReveal } from './motionStudio/index.js';
+import { MAX_SCRIPT_LENGTH } from './motionStudio/code.js';
+
+export const DEFAULT_MOTION_DURATION = 5;
+const MIN_DURATION = 0.1;
+// Scenes are authored 1080 wide and as tall as the canvas's shape asks.
+const SCENE_WIDTH = 1080;
+
+const HEX = /^#[0-9a-f]{6}$/i;
+const colour = (v, fallback) => (typeof v === 'string' && HEX.test(v) ? v.toUpperCase() : fallback);
+const text = (v, fallback, max = 120) => (typeof v === 'string' && v.trim() ? v.slice(0, max) : fallback);
+
+/**
+ * The ready-made motions. `fields` is what the inspector offers, in order —
+ * each { key, label, type: 'text' | 'colour' | 'choice', options? }.
+ */
+export const MOTION_RECIPES = {
+  ball: {
+    label: 'Full stop to rolling ball',
+    description: 'A line of text; its full stop grows into a ball, drops and rolls away.',
+    duration: 5,
+    usesGlyphs: true,
+    font: 'Poppins',
+    weight: 800,
+    defaults: { text: 'That is the whole idea.', color: '#FFFFFF', ballColor: '#FF4D6D', stripeColor: '#7A1030' },
+    fields: [
+      { key: 'text', label: 'Text', type: 'text' },
+      { key: 'color', label: 'Text colour', type: 'colour' },
+      { key: 'ballColor', label: 'Ball colour', type: 'colour' },
+      { key: 'stripeColor', label: 'Stripe colour', type: 'colour' }
+    ],
+    normalize: (p, d) => ({
+      text: text(p.text, d.text),
+      color: colour(p.color, d.color),
+      ballColor: colour(p.ballColor, d.ballColor),
+      stripeColor: colour(p.stripeColor, d.stripeColor)
+    }),
+    build: (p, { width, height, glyphs }) => fullStopToBall({ ...p, width, height, glyphs, font: 'Poppins', weight: 800 })
+  },
+  reveal: {
+    label: 'Shape reveal',
+    description: 'A shape appears, the video fills it, and it opens out to fill the screen.',
+    duration: 4,
+    usesGlyphs: false,
+    defaults: { shape: 'ellipse', color: '#FFFFFF', backdrop: '#0A0A0F' },
+    fields: [
+      { key: 'shape', label: 'Starting shape', type: 'choice', options: [['ellipse', 'Circle'], ['rect', 'Square'], ['star', 'Star'], ['polygon', 'Hexagon']] },
+      { key: 'color', label: 'Shape colour', type: 'colour' },
+      { key: 'backdrop', label: 'Backdrop colour', type: 'colour' }
+    ],
+    normalize: (p, d) => ({
+      shape: ['ellipse', 'rect', 'star', 'polygon'].includes(p.shape) ? p.shape : d.shape,
+      color: colour(p.color, d.color),
+      backdrop: colour(p.backdrop, d.backdrop)
+    }),
+    build: (p, { width, height }) => shapeReveal({ ...p, width, height })
+  }
+};
+export const MOTION_RECIPE_IDS = Object.keys(MOTION_RECIPES);
+
+const finite = (v, fallback) => (Number.isFinite(Number(v)) ? Number(v) : fallback);
+
+export function normalizeMotionLayer(raw) {
+  if (!raw || typeof raw !== 'object') return null;
+  const scene = raw.scene && typeof raw.scene === 'object' ? normalizeScene(raw.scene) : null;
+  const recipe = MOTION_RECIPES[raw.recipe] ? raw.recipe : (scene ? null : 'ball');
+  const start = Math.max(0, finite(raw.start, 0));
+  const fallbackDuration = recipe ? MOTION_RECIPES[recipe].duration : DEFAULT_MOTION_DURATION;
+  const end = Math.max(start + MIN_DURATION, finite(raw.end, start + fallbackDuration));
+  const def = recipe ? MOTION_RECIPES[recipe] : null;
+  return {
+    id: typeof raw.id === 'string' && raw.id ? raw.id : `motion-${Math.random().toString(36).slice(2, 10)}`,
+    kind: 'motion',
+    name: text(raw.name, def ? def.label : 'Motion', 80),
+    start,
+    end,
+    enabled: raw.enabled !== false,
+    recipe,
+    params: def ? def.normalize(raw.params && typeof raw.params === 'object' ? raw.params : {}, def.defaults) : {},
+    scene: recipe ? null : scene,
+    // The code the scene was built from (Stage 4), kept so it can be changed
+    // and run again. Never run when drawing: the scene it made is what draws.
+    ...(!recipe && typeof raw.script === 'string' && raw.script.trim() ? { script: raw.script.slice(0, MAX_SCRIPT_LENGTH) } : {})
+  };
+}
+
+export function normalizeMotionLayerList(raw) {
+  const list = Array.isArray(raw) ? raw : [];
+  const seen = new Set();
+  return list.map(normalizeMotionLayer).filter((m) => m && !seen.has(m.id) && seen.add(m.id));
+}
+
+export function createMotionLayer({ recipe = 'ball', start = 0, duration, ...rest } = {}) {
+  const def = MOTION_RECIPES[recipe] || MOTION_RECIPES.ball;
+  return normalizeMotionLayer({ ...rest, recipe, start, end: start + (duration ?? def.duration) });
+}
+
+export const isMotionLayerActive = (m, time) => !!m && m.enabled !== false && time >= m.start && time < m.end;
+
+/** The scene's size for a canvas of this shape: 1080 wide, as tall as the canvas's shape asks. */
+export function motionSceneSize(canvasWidth, canvasHeight) {
+  const ratio = canvasWidth > 0 && canvasHeight > 0 ? canvasHeight / canvasWidth : 16 / 9;
+  return { width: SCENE_WIDTH, height: Math.round(SCENE_WIDTH * ratio) };
+}
+
+/** Whether the letters a layer's recipe needs are in (always true when it needs none). */
+export function motionLayerGlyphsReady(layer, glyphs) {
+  const def = MOTION_RECIPES[layer?.recipe];
+  if (!def?.usesGlyphs) return true;
+  return !!glyphs && glyphs.advance('.', def.font, 96, def.weight) != null;
+}
+
+/** Loads what a layer's recipe needs to draw (its font's letters); resolves true when it can. */
+export function prepareMotionLayer(layer, glyphs) {
+  const def = MOTION_RECIPES[layer?.recipe];
+  if (!def?.usesGlyphs || !glyphs) return Promise.resolve(true);
+  return Promise.resolve(glyphs.ready(def.font, def.weight)).then((f) => !!f);
+}
+
+// layer record → (size key → scene). Records are replaced on every change, so
+// a changed layer is simply a new key and the old entry goes with it.
+const scenes = new WeakMap();
+
+/**
+ * The layer's scene at a canvas of this shape (built from its recipe, cached),
+ * or null while the letters it needs are still loading.
+ */
+export function motionLayerScene(layer, { canvasWidth, canvasHeight, glyphs } = {}) {
+  if (!layer) return null;
+  if (layer.scene) return layer.scene;
+  const def = MOTION_RECIPES[layer.recipe];
+  if (!def || !motionLayerGlyphsReady(layer, glyphs)) return null;
+  const size = motionSceneSize(canvasWidth, canvasHeight);
+  const key = `${size.width}x${size.height}`;
+  let byKey = scenes.get(layer);
+  if (!byKey) { byKey = new Map(); scenes.set(layer, byKey); }
+  if (!byKey.has(key)) byKey.set(key, normalizeScene(def.build(layer.params, { ...size, glyphs })));
+  return byKey.get(key);
+}
+
+/**
+ * Draws the layer at timeline `time`. `sources` is the scene's link to the
+ * outside world: { glyph, media } (shared/motionStudio/render.js) — and
+ * `glyphs`, the letter source recipes are built with. Returns false when it
+ * could not draw yet (letters loading).
+ */
+export function drawMotionLayer(ctx, layer, { canvasWidth, canvasHeight, time, glyphs = null, media = null }) {
+  if (!isMotionLayerActive(layer, time)) return true;
+  const scene = motionLayerScene(layer, { canvasWidth, canvasHeight, glyphs });
+  if (!scene) return false;
+  const local = time - layer.start;
+  drawMotionScene(ctx, scene, {
+    width: canvasWidth,
+    height: canvasHeight,
+    time: local,
+    sources: {
+      duration: layer.end - layer.start,
+      glyph: glyphs ? glyphs.glyph : undefined,
+      media: media ? (source, t) => media(source, t + layer.start, t) : undefined
+    }
+  });
+  return true;
+}
+
+/**
+ * The timeline spans where the layer changes on screen — what the exporter
+ * samples densely. Everything is clipped to the layer's own span; a scene
+ * showing the video moves for as long as it shows it.
+ */
+export function motionLayerMotionSpans(layer, { canvasWidth = 1080, canvasHeight = 1920, glyphs = null } = {}) {
+  if (!layer || layer.enabled === false) return [];
+  const scene = motionLayerScene(layer, { canvasWidth, canvasHeight, glyphs });
+  // Letters not in (should not happen in the export, which loads them first):
+  // the whole span, so nothing is ever frozen.
+  if (!scene) return [{ start: layer.start, end: layer.end }];
+  return sceneMotionSpans(scene)
+    .map((s) => ({ start: Math.max(layer.start, layer.start + s.start), end: Math.min(layer.end, layer.start + s.end) }))
+    .filter((s) => s.end > s.start);
+}
+
+/** Whether any part of the layer's scene runs code on a property (the export loads the code engine first). */
+export function motionLayerUsesCode(layer) {
+  return !!layer && layer.enabled !== false && !!layer.scene?.nodes?.some((n) => n.code && Object.keys(n.code).length);
+}
+
+/** Whether the layer's scene shows the video itself (the export then pulls its frames). */
+export function motionLayerShowsVideo(layer) {
+  if (!layer || layer.enabled === false) return false;
+  if (layer.recipe === 'reveal') return true;
+  const scene = layer.scene;
+  return !!scene?.nodes?.some((n) => n.media?.source === 'video' || n.fill?.media === 'video');
+}

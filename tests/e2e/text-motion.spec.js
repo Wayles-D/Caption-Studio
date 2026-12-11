@@ -43,11 +43,11 @@ test('the Motion tool: a gallery of styles; hover previews, a pick applies (one 
   await setup(page);
   await showTool(page, 'Motion');
   await expect(page.locator('#motion-panel')).toBeVisible();
-  await expect(page.locator('[data-motion-style]')).toHaveCount(33); // ...including Strike-through (V2.8.3)
+  await expect(page.locator('[data-motion-style]')).toHaveCount(46); // ...including Strike-through (V2.8.3); 13 more in Motion engine V2 (V2.9.31)
   await expect(page.locator('[data-motion-group="mark"] [data-motion-style]')).toHaveCount(7);
-  await expect(page.locator('[data-motion-group="exit"] [data-motion-style]')).toHaveCount(6);
-  await expect(page.locator('[data-motion-group="loop"] [data-motion-style]')).toHaveCount(5);
-  await expect(page.locator('[data-motion-group="word"] [data-motion-style]')).toHaveCount(9);
+  await expect(page.locator('[data-motion-group="exit"] [data-motion-style]')).toHaveCount(9);
+  await expect(page.locator('[data-motion-group="loop"] [data-motion-style]')).toHaveCount(9);
+  await expect(page.locator('[data-motion-group="word"] [data-motion-style]')).toHaveCount(15);
   await expect(page.locator('[data-motion-group="letter"] [data-motion-style]')).toHaveCount(6);
   await expect(page.locator('input[name="text-motion"][value="none"]')).toBeChecked();
 
@@ -58,7 +58,7 @@ test('the Motion tool: a gallery of styles; hover previews, a pick applies (one 
   const seen = [];
   for (let k = 0; k < 8; k++) { seen.push(await snap()); await page.waitForTimeout(140); }
   const ids = Object.keys(seen[0]);
-  expect(ids).toHaveLength(30); // 33 cards; the four None cards share one sample
+  expect(ids).toHaveLength(43); // 46 cards; the four None cards share one sample
   for (const id of ids) {
     const distinct = new Set(seen.map((f) => f[id])).size;
     if (id !== 'none') expect(distinct, `${id}: its card is playing`).toBeGreaterThan(2);

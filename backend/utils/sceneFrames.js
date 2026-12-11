@@ -57,11 +57,14 @@ function contiguousRuns(wanted, fps) {
  * @param {number} o.fps - the export's frame rate.
  * @param {object|null} [o.videoTransform] - the video's own settings: a speaker scene wears its colour (V2.9.27).
  */
-export async function prepareSceneFrames({ elements, sourcePath, sourceAt = (t) => t, fps, canvasWidth, canvasHeight, outDir, videoTransform = null }) {
+export async function prepareSceneFrames({ elements, motionLayers = [], sourcePath, sourceAt = (t) => t, fps, canvasWidth, canvasHeight, outDir, videoTransform = null }) {
   const scenes = (elements || [])
     .filter((el) => el?.kind === 'interlude' && el.enabled !== false)
     .map((el) => ({ el, bg: normalizeSceneBackground(el.background) }))
     .filter(({ bg }) => bg.type === 'clip' || bg.type === 'speaker');
+  // A motion scene showing the video (V2.10, shared/motionLayer.js) needs the
+  // video's own frames over its span, exactly as a speaker scene does.
+  (motionLayers || []).forEach((m) => scenes.push({ el: m, bg: { type: 'speaker', blur: 0 } }));
   if (!scenes.length) return null;
   const rate = Number(fps) > 0 ? Number(fps) : 30;
   const dir = path.join(outDir, 'scene-frames');

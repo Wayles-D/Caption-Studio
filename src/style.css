@@ -517,6 +517,71 @@ body.light-theme .phone-frame.is-playing {
   display: none;
 }
 
+/* MOTION STUDIO (Stage 3): handles for the picked part of a motion — editor
+   only, never exported (src/js/components/motionOverlay.js). Fixed over the
+   frame like .caption-transform-overlay, for the same reason (handles may
+   reach past the frame's rounded, clipped edge). Only the handles take the
+   pointer, so the video stays clickable around them — except while a path
+   is being drawn, when the whole frame is the drawing surface. */
+.cs-motion-overlay {
+  position: fixed;
+  z-index: 21;
+  pointer-events: none;
+  display: none;
+}
+.cs-motion-overlay.active { display: block; }
+.cs-motion-overlay-svg {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  overflow: visible;
+}
+.cs-motion-box {
+  fill: transparent;
+  stroke: var(--accent-color);
+  stroke-width: 1.5;
+  stroke-dasharray: 5 4;
+  pointer-events: all;
+  cursor: move;
+}
+.cs-motion-handle {
+  fill: #FFFFFF;
+  stroke: var(--accent-color);
+  stroke-width: 2;
+  pointer-events: all;
+  cursor: nwse-resize;
+}
+.cs-motion-handle.is-rotate { cursor: grab; }
+.cs-motion-stem { stroke: var(--accent-color); stroke-width: 1.5; }
+.cs-motion-origin { fill: var(--accent-color); stroke: #FFFFFF; stroke-width: 1.5; }
+.cs-motion-path {
+  fill: none;
+  stroke: #FFFFFF;
+  stroke-width: 2;
+  stroke-dasharray: 2 5;
+  stroke-linecap: round;
+  filter: drop-shadow(0 0 1.5px rgba(0, 0, 0, 0.85));
+}
+.cs-motion-path.is-live { stroke: var(--accent-color); stroke-dasharray: none; stroke-width: 3; }
+.cs-motion-draw-area { fill: rgba(0, 0, 0, 0.12); pointer-events: all; cursor: crosshair; }
+/* Fixed light-on-dark on purpose, in every mode: it sits over the video. */
+.cs-motion-overlay-hint {
+  position: absolute;
+  left: 50%;
+  top: 10px;
+  transform: translateX(-50%);
+  padding: 6px 10px;
+  border-radius: 8px;
+  background: rgba(10, 10, 15, 0.82);
+  color: #FFFFFF;
+  font-size: 12px;
+  font-weight: 600;
+  white-space: nowrap;
+  pointer-events: none;
+}
+.cs-motion-overlay-hint[hidden] { display: none; }
+
 .caption-transform-overlay.active {
   display: block;
 }
@@ -4720,3 +4785,8 @@ body.is-media-dragging, body.is-media-dragging * { cursor: grabbing !important; 
   -webkit-mask: var(--lane-icon) center / contain no-repeat;
   mask: var(--lane-icon) center / contain no-repeat;
 }
+
+/* Secret fields (src/components/ui/PasswordInput.jsx): the browser's own reveal
+   button is turned off, so there is only ever the one eye. */
+.cs-secret-input::-ms-reveal,
+.cs-secret-input::-ms-clear { display: none; }

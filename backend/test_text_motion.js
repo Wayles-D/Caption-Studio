@@ -181,7 +181,7 @@ fs.rmSync(out, { recursive: true, force: true });
 // 6. Overlays keep their own motion.
 assert.strictEqual(resolveTextElementParams({ textMotion: 'pop' }, { style: {} }).textMotion, 'none', 'an overlay does not inherit the captions\' style');
 assert.strictEqual(resolveTextElementParams({ keywordMark: 'circle' }, { style: {} }).keywordMark, 'none', '…nor their keyword marks');
-assert.ok(TEXT_MOTION_STYLES.length === 15 && TEXT_MOTION_STYLES[0].id === 'none');
+assert.ok(TEXT_MOTION_STYLES.length === 21 && TEXT_MOTION_STYLES[0].id === 'none');
 console.log('✓ overlays keep their own motion');
 
 console.log('\nAll text motion checks passed.');

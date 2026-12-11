@@ -33,6 +33,7 @@ import {
 } from '../js/components/canvasTransform.js';
 import { breakWordOutOfCaption, canBreakWordOutOfCaption } from '../js/components/captionEvents.js';
 import { wordToOverlay } from '../js/components/textElements.js';
+import { pickGraphicFor } from '../js/components/graphicLayers.js';
 import { bigWordBehind, lastBehindPerson } from '../js/components/bigWordBehind.js';
 import { KEYWORD_ICON_SET, suggestKeywordIcon, searchIcons } from '../../shared/motion/keywordIcons.js';
 import { KeywordIconGlyph } from './KeywordIconGlyph.jsx';
@@ -453,6 +454,18 @@ export function WordInspector() {
             </p>
             <button type="button" id="word-to-overlay" className={ACTION_BTN} onClick={() => wordToOverlay(wordIndex)}>
               Make “{text}” free text
+            </button>
+          </div>
+
+          {/* A GRAPHIC (V2.9.30): the word on a ready-made piece, picked from
+              the Graphics gallery — it takes the word's moment and place. */}
+          <div className="flex flex-col gap-1.5">
+            <p className={HINT}>
+              Put <b>{text}</b> on a ready-made graphic: it shows at the same moment and place, and you
+              can move it anywhere.
+            </p>
+            <button type="button" id="word-to-graphic" className={ACTION_BTN} onClick={() => pickGraphicFor({ wordIndex, text })}>
+              Make “{text}” a graphic
             </button>
           </div>
 

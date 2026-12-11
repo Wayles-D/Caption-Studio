@@ -5,9 +5,14 @@
  * and drawing live in shared/graphicLayer.js; their place in the layer stack
  * is shared/visualLayers.js. Written as graphics are (shapeLayers.js): every
  * write undoable and saved with the project; keyframed edits key at the playhead.
+ * V2.9.30: a caption or a word becomes a graphic (convertCaptionToGraphic).
  */
+import { setMotionInList } from '../../../shared/motion/motion.js';
 import { appState, updateState, subscribe } from '../state.js';
-import { createGraphicLayer, normalizeGraphicLayer, isGraphicKind, DEFAULT_GRAPHIC_DURATION } from '../../../shared/graphicLayer.js';
+import { createGraphicLayer, normalizeGraphicLayer, isGraphicKind, graphicFromCaption, DEFAULT_GRAPHIC_DURATION } from '../../../shared/graphicLayer.js';
+import { resolveCaptionPhrases } from '../../../shared/captionEvent.js';
+import { captionOverrideKey, migrateCaptionTransformKeys } from '../../../shared/captionTransform.js';
+import { breakWordOutOfCaption } from './captionEvents.js';
 import { getPlayheadTime } from './textElements.js';
 import { getTimelineDuration } from '../timelineClock.js';
 import { routeLayerEdit, shiftForNewStart } from '../../../shared/layerKeyframes.js';
@@ -63,6 +68,13 @@ export function patchGraphicLayer(id, group, fields, options) {
   const graphic = getGraphicLayer(id);
   if (!graphic) return null;
   return updateGraphicLayer(id, { [group]: { ...graphic[group], ...fields } }, options);
+}
+
+/** Sets one slot (entrance, emphasis, exit, loop) of its motion list (shared/motion); preset 'none' clears it. */
+export function setGraphicLayerMotion(id, kind, fields, options) {
+  const g = getGraphicLayer(id);
+  if (!g) return null;
+  return updateGraphicLayer(id, { motions: setMotionInList(g.motions || [], kind, fields) }, options);
 }
 
 export function moveGraphicLayer(id, start, options) {
@@ -132,4 +144,101 @@ export function getSelectedGraphicLayer() {
 const OTHER_SELECTIONS = ['selectedShapeLayerId', 'selectedImageLayerId', 'selectedTextElementId', 'selectedCaptionEventId', 'selectedAudioClipId', 'selectedObjectEffectId', 'selectedVideoSoundId', 'selectedVideoSegmentId'];
 OTHER_SELECTIONS.forEach((key) => subscribe(key, () => {
   if (appState[key] && appState.selectedGraphicLayerId) updateState({ selectedGraphicLayerId: null }, { recordHistory: false });
+  // ...and of a pick in progress (V2.9.30): the user has moved on.
+  if (appState[key]) cancelGraphicPick();
 }));
+subscribe('selectedGraphicLayerId', () => { if (appState.selectedGraphicLayerId) cancelGraphicPick(); });
+
+// --- A caption or a word becomes a graphic (V2.9.30) --------------------------------
+
+/**
+ * Where a caption sits on the video, centred, in % — its own placement if it
+ * was moved, otherwise the captions' (Top / Centre / Bottom, or a manual
+ * spot). The graphic made from it goes there.
+ */
+function captionPlace(own) {
+  if (own?.customPosX != null || own?.customPosY != null) {
+    return { x: Number(own.customPosX ?? appState.customPosX ?? 50), y: Number(own.customPosY ?? appState.customPosY ?? 85) };
+  }
+  const position = appState.position || 'bottom';
+  if (position === 'manual') return { x: Number(appState.customPosX ?? 50), y: Number(appState.customPosY ?? 85) };
+  return { x: 50, y: position === 'top' ? 14 : position === 'center' ? 50 : 84 };
+}
+
+/**
+ * A caption BECOMES a graphic of `kind` — the caption capsule's and the
+ * gallery's action. Its words fill the graphic over the caption's own span,
+ * where the caption sat; the caption leaves the Captions lane in the same
+ * write (so the words are never shown twice and there is nothing to switch
+ * off), and ONE Undo puts the caption back. The graphic is then an ordinary
+ * one: dragged anywhere, restyled, keyframed.
+ */
+export function convertCaptionToGraphic(captionEventId, kind, { recordHistory = true } = {}) {
+  const events = appState.captionEvents || [];
+  const event = events.find((e) => e.id === captionEventId);
+  if (!event || !isGraphicKind(kind)) return null;
+  const words = appState.words || [];
+  const transforms = migrateCaptionTransformKeys(appState.captionTransforms || {}, events);
+  const key = captionOverrideKey(event.id);
+  const own = transforms[key] || null;
+  const graphic = graphicFromCaption({
+    kind,
+    words: event.wordIndices.map((i) => words[i]?.word ?? words[i]?.text ?? ''),
+    start: event.start,
+    end: event.end,
+    ...captionPlace(own)
+  });
+  if (!graphic) return null;
+  const nextEvents = events.filter((e) => e.id !== captionEventId);
+  const nextTransforms = { ...transforms };
+  if (own) delete nextTransforms[key];
+  updateState({
+    captionEvents: nextEvents,
+    phrases: resolveCaptionPhrases(words, nextEvents),
+    captionTransforms: nextTransforms,
+    graphicLayers: [...getGraphicLayers(), graphic],
+    selectedCaptionEventId: null
+  }, { recordHistory });
+  selectGraphicLayer(graphic.id);
+  return graphic;
+}
+
+/**
+ * ONE WORD as a graphic: broken out of its caption (if it is not alone
+ * already), then that one-word caption becomes the graphic — one Undo for
+ * both, as textElements.js's wordToOverlay does it.
+ */
+export function wordToGraphic(wordIndex, kind) {
+  const holding = () => (appState.captionEvents || []).find((e) => (e.wordIndices || []).includes(wordIndex));
+  const event = holding();
+  if (!event) return null;
+  let recorded = false;
+  if (event.wordIndices.length > 1) {
+    if (!breakWordOutOfCaption(wordIndex)) return null;
+    recorded = true;
+  }
+  const alone = holding();
+  return alone ? convertCaptionToGraphic(alone.id, kind, { recordHistory: !recorded }) : null;
+}
+
+/**
+ * Opens the Graphics gallery to pick a graphic FOR a caption
+ * ({ captionEventId, text }) or a word ({ wordIndex, text }): its cards then
+ * turn that caption or word into the piece instead of adding a new one.
+ */
+export function pickGraphicFor(target) {
+  updateState({ graphicPickFor: target, selectedGraphicLayerId: null }, { recordHistory: false });
+  window.dispatchEvent(new CustomEvent('bhynd:open-graphics'));
+}
+
+export function cancelGraphicPick() {
+  if (appState.graphicPickFor) updateState({ graphicPickFor: null }, { recordHistory: false });
+}
+
+/** A gallery card: the caption or word being picked for becomes it — or, picking for nothing, a new one at the playhead. */
+export function chooseGraphic(kind) {
+  const target = appState.graphicPickFor;
+  if (!target) return addGraphicLayer(kind);
+  cancelGraphicPick();
+  return target.wordIndex != null ? wordToGraphic(target.wordIndex, kind) : convertCaptionToGraphic(target.captionEventId, kind);
+}

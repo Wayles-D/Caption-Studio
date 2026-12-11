@@ -40,6 +40,7 @@ import { normalizeTextElementList, isTextElementRenderable } from '../../shared/
 import { normalizeImageLayerList } from '../../shared/imageLayer.js';
 import { normalizeShapeLayerList } from '../../shared/shapeLayer.js';
 import { normalizeGraphicLayerList } from '../../shared/graphicLayer.js';
+import { normalizeMotionLayerList } from '../../shared/motionLayer.js';
 import { normalizeObjectEffectList } from '../../shared/objects/effects.js';
 import { compositionNeedsRender } from '../utils/videoDecoration.js';
 import { isValidProgressId, runWithProgress, currentProgressJob, trackFfmpeg, finishProgress, cancelProgress, ExportCancelled } from '../utils/exportProgress.js';
@@ -465,6 +466,8 @@ async function regenerateCaptionsWithProgress(req, res, next, progressId) {
     || normalizeShapeLayerList(styles?.shapeLayers).some((s) => s.enabled !== false)
     // ...or a graphic (V2.9.29).
     || normalizeGraphicLayerList(styles?.graphicLayers).some((g) => g.enabled !== false)
+    // ...or a motion scene (V2.10).
+    || normalizeMotionLayerList(styles?.motionLayers).some((m) => m.enabled !== false)
     // ...or object-aware effects (shared/objects/effects.js).
     || normalizeObjectEffectList(styles?.objectEffects).some((e) => e.enabled !== false)
     // ...or a reshaped canvas / decorated video (shared/composition.js).

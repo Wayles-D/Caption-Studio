@@ -15,7 +15,7 @@
  * backend/utils/audioMixFilter.js). Fades still apply on top of either.
  */
 import { evaluatePropertyAtTime, upsertKeyframeEntry, getPropertyTrack, shiftKeyframeTimes, DEFAULT_KEYFRAME_EASING } from './keyframes.js';
-import { applyEasing } from './motion/easing.js';
+import { applyEasing, easingFfmpegExpression } from './motion/easing.js';
 
 export const hasVolumeKeyframes = (clip) => getPropertyTrack(clip?.keyframes, 'volume').length > 0;
 
@@ -80,17 +80,6 @@ export function volumeEnvelope(clip, duration, step = 0.03) {
 }
 
 const n = (v) => Number(v).toFixed(5);
-// Each curve exactly as shared/motion/easing.js defines it, in ffmpeg's expression language (p = 0..1).
-const SPRING_END = 1 - Math.exp(-6) * Math.cos(11);
-const CURVE_EXPR = {
-  linear: (p) => p,
-  'ease-in': (p) => `(${p})*(${p})`,
-  'ease-out': (p) => `(1-(1-(${p}))*(1-(${p})))`,
-  'ease-in-out': (p) => `if(lt(${p},0.5),2*(${p})*(${p}),1-pow(-2*(${p})+2,2)/2)`,
-  'back-out': (p) => `(1+2.70158*pow((${p})-1,3)+1.70158*pow((${p})-1,2))`,
-  spring: (p) => `if(gte(${p},1),1,(1-exp(-6*(${p}))*cos(11*(${p})))/${n(SPRING_END)})`
-};
-
 /**
  * The curve for ffmpeg's `volume` filter (eval=frame, `t` = seconds into the
  * clip): a SUM of one term per stretch — held before, each segment, held
@@ -106,7 +95,8 @@ export function volumeExpression(clip) {
     const span = s.b - s.a;
     if (span <= 0) return;
     const p = `(t-${n(s.a)})/${n(span)}`;
-    const curve = (CURVE_EXPR[s.easing] || CURVE_EXPR.linear)(p);
+    // Every curve the motion engine knows (shared/motion/easing.js): the originals exactly, the rest closely.
+    const curve = easingFfmpegExpression(p, s.easing);
     terms.push(`gte(t,${n(s.a)})*lt(t,${n(s.b)})*(${n(s.va)}+${n(s.vb - s.va)}*${curve})`);
   });
   const last = track[track.length - 1];

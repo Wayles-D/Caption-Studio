@@ -1,7 +1,7 @@
 {
   "name": "caption-studio",
   "private": true,
-  "version": "2.9.29",
+  "version": "2.9.32",
   "type": "module",
   "scripts": {
     "dev": "vite",
@@ -24,15 +24,20 @@
     "vite-plugin-pwa": "^0.21.2"
   },
   "dependencies": {
+    "@jitl/quickjs-singlefile-mjs-release-sync": "^0.32.0",
     "@radix-ui/react-popover": "^1.1.23",
     "@radix-ui/react-tabs": "^1.1.21",
     "clsx": "^2.1.1",
     "dotenv": "^17.4.2",
+    "flubber": "^0.4.2",
     "lucide": "^0.460.0",
     "onnxruntime-web": "^1.30.0",
+    "opentype.js": "^2.0.1",
+    "quickjs-emscripten-core": "^0.32.0",
     "react": "^19.2.8",
     "react-colorful": "^5.8.0",
     "react-dom": "^19.2.8",
+    "svg-path-properties": "^2.2.0",
     "tailwind-merge": "^3.6.0",
     "zustand": "^5.0.15"
   }

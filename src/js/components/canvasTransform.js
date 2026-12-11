@@ -2745,6 +2745,7 @@ function topmostHitAt(clientX, clientY) {
     imageLayers: appState.imageLayers || [],
     shapeLayers: appState.shapeLayers || [],
     graphicLayers: appState.graphicLayers || [],
+    motionLayers: appState.motionLayers || [],
     lists: appState.lists || []
   });
   for (let i = stack.length - 1; i >= 0; i--) {

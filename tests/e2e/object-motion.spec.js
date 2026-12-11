@@ -71,10 +71,19 @@ test('a shape: the gallery plays on the shape itself; an exit and a loop move it
   await openDemo(page);
   const s = await addShape(page, 'rectangle', 3);
   await expect(page.locator('#shape-motion')).toBeVisible();
-  const entrances = await page.evaluate(async () => (await import('/shared/captionAnimation.js')).ANIMATION_TYPES.length);
-  await expect(page.locator('[data-object-motion-group="entrance"] [data-motion-preset]')).toHaveCount(entrances);
-  await expect(page.locator('[data-object-motion-group="exit"] [data-motion-preset]')).toHaveCount(6);
-  await expect(page.locator('[data-object-motion-group="loop"] [data-motion-preset]')).toHaveCount(5);
+  // Motion engine V2 (V2.9.31): four groups, each showing its first six cards
+  // until "Show all" opens the whole library.
+  const counts = await page.evaluate(async () => {
+    const { listMotionPresets } = await import('/shared/motion/presets.js');
+    return Object.fromEntries(['entrance', 'emphasis', 'exit', 'loop'].map((k) => [k, listMotionPresets(k).length + 1]));
+  });
+  for (const kind of ['entrance', 'emphasis', 'exit', 'loop']) {
+    await expect(page.locator(`[data-object-motion-group="${kind}"] [data-motion-preset]`)).toHaveCount(6);
+  }
+  await page.locator('[data-motion-show-all="loop"]').click();
+  await expect(page.locator('[data-object-motion-group="loop"] [data-motion-preset]')).toHaveCount(counts.loop);
+  await page.locator('[data-motion-show-all="exit"]').click();
+  await expect(page.locator('[data-object-motion-group="exit"] [data-motion-preset]')).toHaveCount(counts.exit);
 
   // Every motion card is playing — on the shape (a None card holds still).
   const playing = await playingCards(page);

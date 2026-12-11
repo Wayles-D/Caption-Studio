@@ -6,7 +6,7 @@
  * An icon is decoration: the word beside it, or the button's accessible name,
  * carries the meaning.
  */
-import { Star, Music, CaseSensitive, Eye, EyeOff, Diamond, DiamondPlus, DiamondMinus, Play, Check, Share, Download, CircleAlert, Square, ArrowUp, ArrowDown, ChevronUp, ChevronDown, X, StepBack, StepForward, ChevronLeft, ChevronRight, Plus, CopyPlus, ClipboardCopy, ClipboardPaste, Images, Image, Film, Upload, ArrowLeftRight, PanelLeftClose, PanelLeftOpen, Pause, Trash2, LoaderCircle } from 'lucide';
+import { Star, Music, CaseSensitive, Eye, EyeOff, Diamond, DiamondPlus, DiamondMinus, Play, Check, Share, Download, CircleAlert, Square, ArrowUp, ArrowDown, ChevronUp, ChevronDown, X, StepBack, StepForward, ChevronLeft, ChevronRight, Plus, CopyPlus, ClipboardCopy, ClipboardPaste, Images, Image, Film, Upload, ArrowLeftRight, PanelLeftClose, PanelLeftOpen, Pause, Trash2, LoaderCircle, EllipsisVertical, Circle, Hexagon, Minus, Type, Video, Group, Route, PenLine, Layers, Shapes, Spline, Braces, CodeXml, BookOpen, RotateCcw } from 'lucide';
 
 export const ICONS = {
   keyword: Star,
@@ -45,7 +45,27 @@ export const ICONS = {
   'panel-open': PanelLeftOpen,
   pause: Pause,
   trash: Trash2,
-  loading: LoaderCircle
+  loading: LoaderCircle,
+  // Motion Studio (Stage 3): the parts of a scene and their tools.
+  more: EllipsisVertical,
+  circle: Circle,
+  square: Square,
+  star: Star,
+  hexagon: Hexagon,
+  line: Minus,
+  text: Type,
+  video: Video,
+  group: Group,
+  route: Route,
+  'draw-path': PenLine,
+  layers: Layers,
+  shapes: Shapes,
+  curve: Spline,
+  // Motion code (Motion Studio, Stage 4)
+  braces: Braces,
+  code: CodeXml,
+  book: BookOpen,
+  reset: RotateCcw
 };
 
 /** An icon's SVG node: ['svg', attrs, children]. */

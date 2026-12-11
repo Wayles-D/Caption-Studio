@@ -35,6 +35,7 @@ import { getMaskAt, segmentationPayloadFor, awaitSegmentations } from './objectS
 import { getImagePicture } from './imageLayers.js';
 import { getTimelineDuration, getPicturePlayer, pictureSourceAt, isPictureBlankAt } from '../timelineClock.js';
 import { drawVideoAdjusted } from './videoAdjustDraw.js';
+import { glassLayers, glassSigmas, drawGlassMasks, isGlassOnAt } from '../../../shared/glassLayers.js';
 
 /**
  * The segmentation mask an effect's object has at `time` — what subject
@@ -371,8 +372,12 @@ export function syncObjectEffectsCanvas(time) {
   if (!canvas) return;
   try {
     const { effects, tracks } = linkedEffects();
+    // GLASS (V2.9.30, shared/glass.js): the video blurred behind glass
+    // graphics, shapes and picture cards — here, on the video, beneath every
+    // layer, where the export's masked blur goes too.
+    const glass = isPictureBlankAt(time) ? [] : glassLayers(appState).filter((item) => isGlassOnAt(item, time));
     const rect = getCanvasContentRect();
-    if (!effects.length || !rect || rect.width <= 0) {
+    if ((!effects.length && !glass.length) || !rect || rect.width <= 0) {
       if (lastDrawn) {
         canvas.getContext('2d').clearRect(0, 0, canvas.width, canvas.height);
         lastDrawn = false;
@@ -389,11 +394,14 @@ export function syncObjectEffectsCanvas(time) {
     ctx.setTransform(1, 0, 0, 1, 0, 0);
     ctx.clearRect(0, 0, W, H);
     canvas.classList.add('active');
+    lastDrawn = glass.length > 0;
+    if (glass.length) drawGlassBlur(ctx, glass, time, W, H);
+    if (!effects.length) return;
     // Placed on the timeline, following an object tracked in the ORIGINAL
     // (V2.5.0): read at both times. Inside a deleted piece left as a gap the
     // object is not on screen, so nothing is drawn.
     const resolved = isPictureBlankAt(time) ? [] : resolveObjectEffects(effects, tracks, time, currentPlacement, W, H, undefined, maskForEffect, pictureSourceAt(time));
-    lastDrawn = resolved.length > 0;
+    lastDrawn = lastDrawn || resolved.length > 0;
     if (!resolved.length) return;
     const placement = currentPlacement(time);
     // Subject isolation FIRST: it replaces the video's own pixels, and every
@@ -422,6 +430,30 @@ export function syncObjectEffectsCanvas(time) {
     console.warn('[Objects] Effects could not be drawn:', err);
     try { canvas.getContext('2d').clearRect(0, 0, canvas.width, canvas.height); } catch { /* nothing more to do */ }
   }
+}
+
+let glassMaskScratch = null;
+
+/**
+ * The video blurred through each glass layer's surface: one mask per frost
+ * strength, drawn by the layers' own painting code (shared/glassLayers.js),
+ * then the preview's blur — the object blur's own — laid through it.
+ */
+function drawGlassBlur(ctx, items, time, W, H) {
+  const placement = currentPlacement(time);
+  const blur = makePreviewBlur(getPicturePlayer(), placement, W, H);
+  if (!glassMaskScratch) glassMaskScratch = document.createElement('canvas');
+  const m = glassMaskScratch;
+  if (m.width !== W) m.width = W;
+  if (m.height !== H) m.height = H;
+  const mc = m.getContext('2d');
+  const createOffscreenCanvas = (w, h) => { const c = document.createElement('canvas'); c.width = w; c.height = h; return c; };
+  glassSigmas(items, W).forEach((sigma) => {
+    mc.setTransform(1, 0, 0, 1, 0, 0);
+    mc.clearRect(0, 0, W, H);
+    drawGlassMasks(mc, items, { canvasWidth: W, canvasHeight: H, time, sigma, createOffscreenCanvas });
+    blur(ctx, null, sigma, 1, m);
+  });
 }
 
 /** Debug/test aid: what the preview draws at `time` — each effect's region in canvas px. */

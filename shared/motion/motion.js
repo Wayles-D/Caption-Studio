@@ -27,6 +27,7 @@
  * captionAnimation* params, a word override's animation* fields); the
  * adapters below read those into this shape, so there is one project format.
  */
+import { seedOf } from './noise.js';
 import { getMotionPreset, IDENTITY_DELTA, HIDDEN_DELTA } from './presets.js';
 import { applyEasing, isEasing, DEFAULT_EASING } from './easing.js';
 
@@ -73,6 +74,8 @@ export function normalizeMotion(raw) {
     easing: isEasing(raw.easing) ? raw.easing : DEFAULT_EASING,
     intensity: Number.isFinite(intensity) && intensity > 0 ? intensity : 1,
     anchor: raw.anchor === 'container' ? 'container' : 'self',
+    // An emphasis may wait (V2.9.31): seconds after its object appears.
+    ...(preset.kind === 'emphasis' && parseFloat(raw.delay) > 0 ? { delay: Math.min(600, parseFloat(raw.delay)) } : {}),
     // A loop's offset within its cycle (V2.6.2) — only loops carry one.
     ...(preset.kind === 'loop' ? { phase: Number.isFinite(parseFloat(raw.phase)) ? ((parseFloat(raw.phase) % 1) + 1) % 1 : 0 } : {})
   };
@@ -172,8 +175,11 @@ export function motionsFromWordOverride(override) {
  */
 export function evaluateMotions(motions, time, own, container = own) {
   if (!motions || !motions.length) return IDENTITY_DELTA;
-  if (motions.length === 1) return evaluateMotion(motions[0], time, resolveMotionWindow(motions[0], own, container));
-  return motions.reduce((d, motion) => combineMotionDeltas(d, evaluateMotion(motion, time, resolveMotionWindow(motion, own, container))), IDENTITY_DELTA);
+  // Noise-driven moves (Wiggle) are seeded by the object, so two objects
+  // wiggle differently — and the same object identically on every render.
+  const seed = own?.id ? seedOf(own.id) : 0;
+  if (motions.length === 1) return evaluateMotion(motions[0], time, resolveMotionWindow(motions[0], own, container), seed);
+  return motions.reduce((d, motion) => combineMotionDeltas(d, evaluateMotion(motion, time, resolveMotionWindow(motion, own, container), seed)), IDENTITY_DELTA);
 }
 
 /** Where any of an object's motions is moving — what the exporter samples densely. */
@@ -203,8 +209,10 @@ export function resolveMotionWindow(motion, own, container = own) {
   // half of a split, which continues its original's entrance rather than
   // replaying it) — otherwise at its start, as it always has.
   const originOf = (o) => (Number.isFinite(o?.timeOrigin) ? o.timeOrigin : o?.start);
-  const start = motion?.anchor === 'container' && container?.start != null ? originOf(container) : originOf(own);
-  const end = Math.max(start, container?.end ?? own.end ?? start);
+  const base = motion?.anchor === 'container' && container?.start != null ? originOf(container) : originOf(own);
+  const end = Math.max(base, container?.end ?? own.end ?? base);
+  // An emphasis with a delay starts that much later (never past the end).
+  const start = motion?.kind === 'emphasis' && motion.delay > 0 ? Math.min(end, base + motion.delay) : base;
   return { start, end };
 }
 
@@ -246,7 +254,7 @@ export function motionProgress(motion, time, window) {
  *  - an entrance that hasn't begun: HIDDEN_DELTA — a thing that has an
  *    entrance has not arrived before it.
  */
-export function evaluateMotion(motion, time, window) {
+export function evaluateMotion(motion, time, window, seed = 0) {
   if (!motion || !TIMED_KINDS.has(motion.kind)) return IDENTITY_DELTA;
   if (motion.kind === 'entrance' && time < window.start) return HIDDEN_DELTA;
   // An emphasis plays on something already there: at rest until it begins.
@@ -264,7 +272,10 @@ export function evaluateMotion(motion, time, window) {
   if (motion.kind === 'loop') {
     if (time < window.start) return IDENTITY_DELTA;
     const cycle = ((time - window.start) / motion.duration + (motion.phase || 0)) % 1;
-    return getMotionPreset(motion.preset).evaluate(cycle, motion.intensity);
+    // The context: time-driven loops (Wiggle) read the seconds, not the cycle;
+    // a phase shifts them too, so a wave of words wiggles out of step.
+    const ctx = { elapsed: time - window.start + (motion.phase || 0) * motion.duration, duration: motion.duration, seed: seed + Math.round((motion.phase || 0) * 9973) };
+    return getMotionPreset(motion.preset).evaluate(cycle, motion.intensity, ctx);
   }
   const progress = motionProgress(motion, time, window);
   if (progress >= 1) return IDENTITY_DELTA;
@@ -287,12 +298,17 @@ export function combineMotionDeltas(a, b) {
     rotation: a.rotation + b.rotation,
     rotateX: (a.rotateX || 0) + (b.rotateX || 0),
     rotateY: (a.rotateY || 0) + (b.rotateY || 0),
-    blur: (a.blur || 0) + (b.blur || 0)
+    blur: (a.blur || 0) + (b.blur || 0),
+    scaleX: (a.scaleX ?? 1) * (b.scaleX ?? 1),
+    scaleY: (a.scaleY ?? 1) * (b.scaleY ?? 1),
+    skewX: (a.skewX || 0) + (b.skewX || 0),
+    skewY: (a.skewY || 0) + (b.skewY || 0)
   };
 }
 
 export function isIdentityDelta(d) {
-  return d === IDENTITY_DELTA || (d.opacity === 1 && d.scale === 1 && !d.offsetX && !d.offsetY && !d.rotation && !d.rotateX && !d.rotateY && !d.blur);
+  return d === IDENTITY_DELTA || (d.opacity === 1 && d.scale === 1 && !d.offsetX && !d.offsetY && !d.rotation && !d.rotateX && !d.rotateY && !d.blur
+    && (d.scaleX ?? 1) === 1 && (d.scaleY ?? 1) === 1 && !d.skewX && !d.skewY);
 }
 
 /**
