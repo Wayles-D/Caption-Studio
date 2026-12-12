@@ -37,6 +37,8 @@ import { Popover, PopoverTrigger, PopoverContent } from './ui/popover.jsx';
 import { Icon } from './Icon.jsx';
 import { RowActions } from './RowActions.jsx';
 import { EasingPicker } from './EasingPicker.jsx';
+import { MotionPicturePicker } from './motionStudio/MotionPicturePicker.jsx';
+import { motionPictureId, motionPictureSource } from '../../shared/motionLayer.js';
 import { CARD, SECTION_TITLE, HINT, GROUP_LABEL, INPUT, SELECT, SECONDARY_BTN, SMALL_BTN, ColorRow, Choice, Toggle, GestureSlider } from './LayerInspectorControls.jsx';
 
 // --- Labels --------------------------------------------------------------------------------
@@ -430,6 +432,7 @@ export function PartCard({ layer, playhead }) {
               </button>
             ))}
           </div>
+          <MorphToLetter key={id} onMorph={(char) => edit((s) => morphNodeInto(s, id, 'glyph', t, { char, length: layer.end - layer.start }))} />
           <p className={HINT}>It changes form over 0.6 seconds from the playhead; drag its diamonds on the timeline to make it faster or slower.</p>
           {['ellipse', 'rect', 'star', 'polygon'].includes(shapeType) && (
             <>
@@ -447,7 +450,9 @@ export function PartCard({ layer, playhead }) {
               {num('shape.size', 'Letter size', { unit: 'px', min: 4, noKey: true })}
             </>
           )}
-          {(!spec || isClosedSpec(spec)) && node.visible !== false && colour('fill.color', 'Fill colour')}
+          {(!spec || isClosedSpec(spec)) && node.visible !== false && (
+            <ShapeFill node={node} t={t} set={set} colour={colour} />
+          )}
         </div>
       )}
 
@@ -493,7 +498,8 @@ export function PartCard({ layer, playhead }) {
 
       {node.kind === 'media' && (
         <div className={CARD} id="motion-part-video">
-          <span className={SECTION_TITLE}>Video</span>
+          <span className={SECTION_TITLE}>Shows</span>
+          <MediaSource node={node} t={t} edit={edit} />
           {num('media.w', 'Width', { unit: 'px', min: 1 })}
           {num('media.h', 'Height', { unit: 'px', min: 1 })}
           <Choice idPrefix="motion-video-fit" label="Fit" columns={3} value={valueAt(node, 'media.fit', t) || 'cover'}
@@ -554,29 +560,162 @@ export function PartCard({ layer, playhead }) {
  * shows behind; or a colour of your choosing behind every part, at any
  * opacity. Code and AI can animate both.
  */
+/** Morph into a letter or number: typed, checked as it is typed, then one press. */
+function MorphToLetter({ onMorph }) {
+  const [char, setChar] = useState('');
+  const [error, setError] = useState('');
+  const check = (v) => (v.trim() ? '' : 'Type the letter or number it should become.');
+  const go = () => {
+    const problem = check(char);
+    setError(problem);
+    if (!problem) onMorph(char.trim());
+  };
+  return (
+    <div className="flex flex-col gap-1">
+      <div className="flex items-center gap-2">
+        <label htmlFor="motion-morph-letter" className="text-[12px] text-[var(--text-primary)] shrink-0">Or a letter</label>
+        <input id="motion-morph-letter" type="text" maxLength={2} value={char} placeholder="A"
+          aria-invalid={!!error} aria-describedby={error ? 'motion-morph-letter-error' : undefined}
+          onChange={(e) => { setChar(e.target.value); if (error) setError(check(e.target.value)); }}
+          onBlur={() => { if (char) setError(check(char)); }}
+          onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); go(); } }}
+          className={`${INPUT} !w-20 text-center ${error ? '!border-[var(--error)]' : ''}`} />
+        <button type="button" id="motion-morph-letter-go" className={`${SMALL_BTN} px-3 inline-flex items-center gap-1.5`} onClick={go}>
+          <Icon name="text" size={13} /> Morph
+        </button>
+      </div>
+      {error && <p id="motion-morph-letter-error" role="alert" className="text-[12px] text-[var(--error)]">{error}</p>}
+    </div>
+  );
+}
+
+// ── WHAT A PART SHOWS (V2.9.34) ─────────────────────────────────────────
+// A media part shows the video or a picture from Media; a closed shape is
+// filled with a colour, the video, or a picture. Switching keeps everything
+// else (place, size, keys, effects).
+
+/** The video or a picture, for a media part. Picking a picture keeps the part's width and takes the picture's shape. */
+function MediaSource({ node, t, edit }) {
+  const source = valueAt(node, 'media.source', t) || 'video';
+  const pictureId = motionPictureId(source);
+  const [want, setWant] = useState(pictureId ? 'picture' : 'video');
+  const showing = pictureId ? 'picture' : want;
+  const pick = (item) => edit((s) => {
+    let next = setValue(s, node.id, 'media.source', motionPictureSource(item.assetId), t);
+    const w = Number(valueAt(node, 'media.w', t)) || item.width || 400;
+    if (item.width > 0 && item.height > 0) next = setValue(next, node.id, 'media.h', Math.round(w * (item.height / item.width)), t);
+    return next;
+  });
+  return (
+    <>
+      <Choice idPrefix="motion-media-source" label="Shows" columns={2} value={showing}
+        options={[{ value: 'video', label: 'The video' }, { value: 'picture', label: 'A picture' }]}
+        onChoose={(v) => {
+          setWant(v);
+          if (v === 'video' && pictureId) edit((s) => setValue(s, node.id, 'media.source', 'video', t));
+        }} />
+      {showing === 'picture' && <MotionPicturePicker id="motion-media-picture" value={pictureId} onPick={pick} />}
+    </>
+  );
+}
+
+/** A colour, the video, or a picture inside a closed shape. */
+function ShapeFill({ node, t, set, colour }) {
+  const media = valueAt(node, 'fill.media', t) || '';
+  const pictureId = motionPictureId(media);
+  const current = media === 'video' ? 'video' : pictureId ? 'picture' : 'colour';
+  const [want, setWant] = useState(current);
+  const showing = current !== 'colour' ? current : want;
+  return (
+    <>
+      <span className={`${GROUP_LABEL} mt-1`}>Fill with</span>
+      <Choice idPrefix="motion-fill-kind" label="Fill with" columns={3} value={showing}
+        options={[{ value: 'colour', label: 'Colour' }, { value: 'video', label: 'The video' }, { value: 'picture', label: 'A picture' }]}
+        onChoose={(v) => {
+          setWant(v);
+          if (v === 'colour' && current !== 'colour') set('fill.media', '');
+          if (v === 'video' && current !== 'video') set('fill.media', 'video');
+        }} />
+      {showing === 'colour' && colour('fill.color', 'Fill colour')}
+      {showing === 'picture' && (
+        <MotionPicturePicker id="motion-fill-picture" value={pictureId} onPick={(item) => set('fill.media', motionPictureSource(item.assetId))} />
+      )}
+      {showing !== 'colour' && (
+        <Choice idPrefix="motion-fill-fit" label="Fit" columns={3} value={valueAt(node, 'fill.fit', t) || 'cover'}
+          options={[{ value: 'cover', label: 'Fill' }, { value: 'contain', label: 'Fit' }, { value: 'stretch', label: 'Stretch' }]}
+          onChoose={(v) => set('fill.fit', v)} />
+      )}
+    </>
+  );
+}
+
+/** A lighter version of a colour (#RRGGBB), for a gradient's starting second colour. */
+function lighten(hex) {
+  const n = parseInt(String(hex).slice(1), 16);
+  if (!Number.isFinite(n)) return '#FFFFFF';
+  const up = (c) => Math.round(c + (255 - c) * 0.55);
+  return `#${[(n >> 16) & 255, (n >> 8) & 255, n & 255].map((c) => up(c).toString(16).padStart(2, '0')).join('')}`.toUpperCase();
+}
+
 export function BackgroundCard({ layer }) {
   const [openField, setOpenField] = useState(null);
+  const [picking, setPicking] = useState(false);
   const bg = layer.scene?.background || null;
   if (!layer.scene) return null;
   const write = (patch, o) => motionLayers.setMotionBackground(layer.id, patch, o);
   const colour = String(evaluateProp(bg?.color, 0) || BACKGROUND_DEFAULTS.color).toUpperCase();
   const opacity = Number(evaluateProp(bg?.opacity, 0) ?? 1);
-  const animated = !!bg && (typeof bg.color === 'object' || typeof bg.opacity === 'object');
+  const animated = !!bg && ['color', 'opacity', 'color2', 'angle'].some((k) => bg[k] && typeof bg[k] === 'object');
+  const pictureId = motionPictureId(evaluateProp(bg?.picture, 0));
+  const colour2 = bg?.color2 ? String(evaluateProp(bg.color2, 0)).toUpperCase() : null;
+  const kind = pictureId ? 'picture' : colour2 ? 'gradient' : 'colour';
+  const angle = Number(evaluateProp(bg?.angle, 0));
+  const choose = (v) => {
+    if (v === 'colour') write({ color2: null, picture: null });
+    // A second colour that suits the first: the first, lightened.
+    if (v === 'gradient') write({ picture: null, color2: colour2 || lighten(colour) });
+    if (v === 'picture') setPicking(true);
+  };
+  const showPicker = kind === 'picture' || picking;
   return (
     <div className={CARD} id="motion-background">
       <span className={SECTION_TITLE}>Background</span>
-      <Toggle id="motion-background-fill" label="A colour behind the motion" on={!!bg}
-        onChange={(on) => write(on ? { color: colour, opacity: 1 } : null)} />
+      <Toggle id="motion-background-fill" label="A fill behind the motion" on={!!bg}
+        onChange={(on) => { setPicking(false); write(on ? { color: colour, opacity: 1 } : null); }} />
       {bg && (
         <>
-          <ColorRow id="motion-background-color" label="Colour" value={colour} openField={openField} setOpenField={setOpenField}
-            apply={(hex, o) => write({ color: hex }, o)} />
+          <Choice idPrefix="motion-background-kind" label="Fill" columns={3} value={showPicker ? 'picture' : kind}
+            options={[{ value: 'colour', label: 'Colour' }, { value: 'gradient', label: 'Gradient' }, { value: 'picture', label: 'Picture' }]}
+            onChoose={(v) => { if (v !== 'picture') setPicking(false); choose(v); }} />
+          {!showPicker && (
+            <ColorRow id="motion-background-color" label={kind === 'gradient' ? 'From' : 'Colour'} value={colour} openField={openField} setOpenField={setOpenField}
+              apply={(hex, o) => write({ color: hex }, o)} />
+          )}
+          {!showPicker && kind === 'gradient' && (
+            <>
+              <ColorRow id="motion-background-color2" label="To" value={colour2} openField={openField} setOpenField={setOpenField}
+                apply={(hex, o) => write({ color2: hex }, o)} />
+              <GestureSlider id="motion-background-angle" label="Direction" value={Number.isFinite(angle) ? angle : 180} min={0} max={360} step={1}
+                format={(v) => `${Math.round(v)}°`} write={(v, o) => write({ angle: v }, o)} />
+            </>
+          )}
+          {showPicker && (
+            <>
+              <MotionPicturePicker id="motion-background-picture" value={pictureId}
+                onPick={(item) => { setPicking(false); write({ picture: motionPictureSource(item.assetId), color2: null }); }} />
+              {pictureId && (
+                <Choice idPrefix="motion-background-fit" label="Fit" columns={3} value={evaluateProp(bg.fit, 0) || 'cover'}
+                  options={[{ value: 'cover', label: 'Fill' }, { value: 'contain', label: 'Fit' }, { value: 'stretch', label: 'Stretch' }]}
+                  onChoose={(v) => write({ fit: v })} />
+              )}
+            </>
+          )}
           <GestureSlider id="motion-background-opacity" label="Opacity" value={Math.round(opacity * 100)} min={0} max={100} step={1}
             format={(v) => `${v}%`} write={(v, o) => write({ opacity: v / 100 }, o)} />
-          {animated && <p className={HINT}>Its colour changes over time (set by code or AI). A change here replaces that with one colour.</p>}
+          {animated && <p className={HINT}>It changes over time (set by code or AI). A change here replaces that with one value.</p>}
         </>
       )}
-      {!bg && <p className={HINT}>Off: the video shows behind the parts. Turn it on for a solid colour, then lower the opacity to tint the video.</p>}
+      {!bg && <p className={HINT}>Off: the video shows behind the parts. Turn it on for a colour, a gradient or a picture, then lower the opacity to tint the video.</p>}
     </div>
   );
 }

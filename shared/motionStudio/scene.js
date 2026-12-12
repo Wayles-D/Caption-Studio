@@ -7,7 +7,9 @@
  * along it like a wheel; a shape can MORPH into any other, letters included.
  *
  *   scene = { width, height, background?, nodes: [node] }     nodes in draw order, parents first
- *   background: { color, opacity }   a fill behind every part, both animatable (V2.9.33);
+ *   background: { color, opacity, color2?, angle?, picture?, fit? }   a fill behind every part,
+ *               all animatable (V2.9.33): one colour, a gradient color → color2 at
+ *               `angle` degrees (180 = top to bottom), or a picture 'image:<assetId>' (V2.9.34);
  *                                    absent = see-through, the video shows behind
  *   node  = {
  *     id, name, kind: 'group' | 'shape' | 'text' | 'media',

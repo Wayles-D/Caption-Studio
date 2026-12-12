@@ -23,17 +23,7 @@ export function drawMotionScene(ctx, scene, { width, height, time, sources = {} 
   const base = [k, 0, 0, k, (width - scene.width * k) / 2, (height - scene.height * k) / 2];
   ctx.save();
   // The backdrop first, over the whole scene, behind every part.
-  if (scene.background) {
-    const color = evaluateProp(scene.background.color, time);
-    const opacity = Math.max(0, Math.min(1, Number(evaluateProp(scene.background.opacity, time)) || 0));
-    if (opacity > 0 && typeof color === 'string') {
-      ctx.setTransform(1, 0, 0, 1, 0, 0);
-      ctx.globalAlpha = opacity;
-      ctx.fillStyle = color;
-      ctx.fillRect(base[4], base[5], scene.width * k, scene.height * k);
-      ctx.globalAlpha = 1;
-    }
-  }
+  if (scene.background) drawBackground(ctx, scene.background, base[4], base[5], scene.width * k, scene.height * k, time, sources);
   if (!scene.nodes.length) { ctx.restore(); return; }
   const { resolved, roots } = evaluateScene(scene, time, sources);
   roots.forEach((id) => drawNode(ctx, resolved, id, base, time, sources));
@@ -127,6 +117,45 @@ function clearLook(ctx) {
   ctx.shadowColor = 'rgba(0, 0, 0, 0)';
   ctx.shadowBlur = 0; ctx.shadowOffsetX = 0; ctx.shadowOffsetY = 0;
   ctx.globalCompositeOperation = 'source-over';
+}
+
+/**
+ * The scene's backdrop (V2.9.33, gradient and picture V2.9.34): a picture
+ * from Media when it has one (its colour shows until the picture loads), else
+ * a gradient from `color` to `color2` at `angle` degrees (CSS-style: 180 =
+ * top to bottom), else the one colour. Everything animatable.
+ */
+function drawBackground(ctx, bg, x, y, w, h, time, sources) {
+  const opacity = Math.max(0, Math.min(1, Number(evaluateProp(bg.opacity, time)) || 0));
+  if (opacity <= 0) return;
+  ctx.save();
+  ctx.setTransform(1, 0, 0, 1, 0, 0);
+  ctx.globalAlpha = opacity;
+  const picture = bg.picture ? sources.media?.(evaluateProp(bg.picture, time), time) : null;
+  const color = evaluateProp(bg.color, time);
+  const color2 = bg.color2 ? evaluateProp(bg.color2, time) : null;
+  if (picture) {
+    ctx.beginPath();
+    ctx.rect(x, y, w, h);
+    ctx.clip();
+    drawCover(ctx, picture, x, y, w, h, evaluateProp(bg.fit, time) || 'cover');
+  } else if (typeof color === 'string' && typeof color2 === 'string') {
+    const deg = Number(evaluateProp(bg.angle, time));
+    const a = ((Number.isFinite(deg) ? deg : 180) * Math.PI) / 180;
+    // The line through the middle along the angle, long enough to reach the corners.
+    const dx = Math.sin(a); const dy = -Math.cos(a);
+    const half = (Math.abs(w * dx) + Math.abs(h * dy)) / 2;
+    const cx = x + w / 2; const cy = y + h / 2;
+    const g = ctx.createLinearGradient(cx - dx * half, cy - dy * half, cx + dx * half, cy + dy * half);
+    g.addColorStop(0, color);
+    g.addColorStop(1, color2);
+    ctx.fillStyle = g;
+    ctx.fillRect(x, y, w, h);
+  } else if (typeof color === 'string') {
+    ctx.fillStyle = color;
+    ctx.fillRect(x, y, w, h);
+  }
+  ctx.restore();
 }
 
 function drawShape(ctx, r, time, sources) {

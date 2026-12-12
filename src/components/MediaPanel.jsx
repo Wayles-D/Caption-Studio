@@ -37,7 +37,7 @@ const filterOf = (item) => (item.kind === 'audio' ? roleOf(item) : item.kind);
 const KIND_NAME = { image: 'Picture', video: 'Video clip', audio: 'Sound' };
 const KIND_ICON = { image: 'picture', video: 'film', audio: 'sound' };
 
-const WATCHED = ['mediaLibrary', 'imageLayers', 'audioTracks', 'textElements'];
+const WATCHED = ['mediaLibrary', 'imageLayers', 'audioTracks', 'textElements', 'soundEvents', 'motionLayers'];
 const subscribeLibrary = (fn) => { const stops = WATCHED.map((k) => subscribe(k, fn)); return () => stops.forEach((s) => s()); };
 
 function length(seconds) {

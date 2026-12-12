@@ -45,7 +45,7 @@ test('Slide up from its live card: the scene rises over the video, then fills it
   page.on('pageerror', (e) => errs.push(e.message));
   await setup(page);
   // Every transition is a card playing it.
-  await expect(page.locator('[data-scene-thumb^="in:"]')).toHaveCount(15);
+  await expect(page.locator('[data-scene-thumb^="in:"]')).toHaveCount(16);
   await page.locator('[data-scene-transition="in:slide-up"]').click();
   const el = await scene(page);
   expect(el.transition.in.type).toBe('slide-up');
@@ -159,6 +159,28 @@ test('Shards: part of the scene mid-way, all of it once the pieces lock', async 
   expect(part).toBeLessThan(0.9);
   await seek(page, el.start + 0.9);
   expect(await whiteShare()).toBeGreaterThan(0.9);
+});
+
+test('Page peel: the scene lies down from the top-left, the video shows at the lifted corner', async ({ page }) => {
+  const errs = [];
+  page.on('pageerror', (e) => errs.push(e.message));
+  await setup(page);
+  await expect(page.locator('[data-scene-thumb="in:peel"]')).toBeVisible();
+  await page.locator('[data-scene-transition="in:peel"]').click();
+  await page.locator('[data-scene-transition="out:peel"]').click();
+  const el = await scene(page);
+  expect(el.transition.in.type).toBe('peel');
+  expect(el.transition.out.type).toBe('peel');
+  // Part-way in: the laid part (top-left) is the white scene, the lifted corner
+  // (bottom-right) still the video (clear on this layer). Earlier than this the
+  // folded flap (the paper's back) still reaches the top-left corner.
+  await seek(page, el.start + el.transition.in.duration * 0.6);
+  expect(await pixel(page, 0.02, 0.02)).toEqual([255, 255, 255, 255]);
+  expect((await pixel(page, 0.98, 0.98))[3]).toBe(0);
+  // Fully in: all of it.
+  await seek(page, el.start + el.transition.in.duration + 0.1);
+  expect(await pixel(page, 0.98, 0.98)).toEqual([255, 255, 255, 255]);
+  expect(errs).toEqual([]);
 });
 
 /** A small real video file, made with the backend's own ffmpeg: one colour per second. */

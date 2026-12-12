@@ -871,15 +871,19 @@ export function turnNodeInto(scene, id, target, t = 0) {
  * over `duration` seconds (never past `length`, the motion's end). Its
  * footprint is kept, so it changes form, not size.
  */
-export function morphNodeInto(scene, id, shapeType, t = 0, { duration = 0.6, length = Infinity } = {}) {
+export function morphNodeInto(scene, id, shapeType, t = 0, { duration = 0.6, length = Infinity, char = null } = {}) {
   const node = findNode(scene, id);
   if (!node || node.kind !== 'shape') return scene;
   const from = valueAt(node, 'shape', t);
-  if (!from || from.type === shapeType) return scene;
+  // A letter (V2.9.34) can become another letter; any other shape only a different one.
+  const letter = shapeType === 'glyph' ? String(char || '').trim().slice(0, 2) : '';
+  if (!from || (shapeType === 'glyph' ? !letter || (from.type === 'glyph' && from.char === letter) : from.type === shapeType)) return scene;
   const { w, h } = partSize(node, t);
   const size = Math.round(Math.max(w, h)) || 240;
   const to = shapeType === 'line' ? defaultSpec('line', size)
-    : { ...defaultSpec(shapeType, size), ...(w > 0 ? { w: Math.round(w), h: Math.round(h || w) } : {}) };
+    // A letter keeps the font of the letter it was, and fills the part's height.
+    : shapeType === 'glyph' ? { type: 'glyph', char: letter, font: from.type === 'glyph' && from.font ? from.font : 'Poppins', size: Math.round(h || w) || size }
+      : { ...defaultSpec(shapeType, size), ...(w > 0 ? { w: Math.round(w), h: Math.round(h || w) } : {}) };
   const end = Math.min(t + duration, length);
   if (end - t < 0.05) return setValue(scene, id, 'shape', to, t);
   return writeKeys(scene, id, 'shape', [{ t, v: from }, { t: end, v: to, e: 'cubic-in-out' }], t, end);

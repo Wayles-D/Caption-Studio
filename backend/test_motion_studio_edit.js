@@ -284,4 +284,57 @@ console.log('  effects (blur, shadow, glow), blend modes and one-click animation
 }
 console.log('  nothing locked: turn into, morph into, a background');
 
+// --- 9. Pictures, gradients and letters (V2.9.34) ---------------------------------------------
+{
+  const { morphNodeInto, updateNode } = await import('../shared/motionStudio/edit.js');
+  const { motionLayerPictureAssets, motionPictureId, motionPictureSource } = await import('../shared/motionLayer.js');
+  ok(motionPictureId('image:abc') === 'abc' && motionPictureId('video') === null && motionPictureSource('abc') === 'image:abc', 'a picture source names its asset');
+  // A green picture (a canvas stands in for a decoded file), resolved by the sources like the export does.
+  const pic = createCanvas(20, 10); const pcx = pic.getContext('2d'); pcx.fillStyle = '#00FF00'; pcx.fillRect(0, 0, 20, 10);
+  const media = (src) => (motionPictureId(src) === 'logo' ? { image: pic, width: 20, height: 10 } : null);
+  // A media part showing it.
+  const partScene = normalizeScene({ width: 100, height: 100, nodes: [{ id: 'p', name: 'Logo', kind: 'media', transform: { x: 50, y: 50 }, media: { source: 'image:logo', w: 40, h: 20, fit: 'stretch' } }] });
+  const c1 = createCanvas(100, 100).getContext('2d');
+  drawMotionScene(c1, partScene, { width: 100, height: 100, time: 0, sources: { media } });
+  const g = c1.getImageData(50, 50, 1, 1).data;
+  ok(g[1] > 240 && g[0] < 10 && g[3] === 255, 'a media part shows a picture from Media');
+  ok(c1.getImageData(5, 5, 1, 1).data[3] === 0, 'only where the part is');
+  // A circle filled with it.
+  let r = addNode({ width: 100, height: 100, nodes: [] }, { kind: 'shape', shapeType: 'ellipse', colour: '#FF0000' });
+  const filled = updateNode(r.scene, r.id, (nd) => ({ ...nd, fill: { ...nd.fill, media: 'image:logo' } }));
+  const c2 = createCanvas(100, 100).getContext('2d');
+  drawMotionScene(c2, filled, { width: 100, height: 100, time: 0, sources: { media } });
+  const f = c2.getImageData(50, 50, 1, 1).data;
+  ok(f[1] > 240 && f[0] < 10, 'a shape filled with a picture shows the picture, not its colour');
+  // Listed for the export, the restore and Media, once each, background included.
+  const assets = motionLayerPictureAssets([{ scene: { ...filled, background: { picture: 'image:bg' }, nodes: [...filled.nodes, ...partScene.nodes] } }, { enabled: false, scene: { nodes: [{ media: { source: 'image:off' } }] } }]);
+  ok(JSON.stringify(assets.map((a) => a.assetId).sort()) === JSON.stringify(['bg', 'logo']), `every picture listed once, switched-off layers left out (${assets.map((a) => a.assetId)})`);
+  // Backgrounds: a gradient top to bottom; a picture over its colour.
+  const grad = normalizeScene({ width: 100, height: 100, background: { color: '#FF0000', color2: '#0000FF', angle: 180, opacity: 1 }, nodes: [] });
+  const c3 = createCanvas(100, 100).getContext('2d');
+  drawMotionScene(c3, grad, { width: 100, height: 100, time: 0 });
+  const top = c3.getImageData(50, 2, 1, 1).data; const bottom = c3.getImageData(50, 97, 1, 1).data;
+  ok(top[0] > 230 && top[2] < 25 && bottom[2] > 230 && bottom[0] < 25, `a gradient background runs red to blue down the frame (${[...top].slice(0, 3)} → ${[...bottom].slice(0, 3)})`);
+  const sideways = normalizeScene({ width: 100, height: 100, background: { color: '#FF0000', color2: '#0000FF', angle: 90, opacity: 1 }, nodes: [] });
+  const c4 = createCanvas(100, 100).getContext('2d');
+  drawMotionScene(c4, sideways, { width: 100, height: 100, time: 0 });
+  ok(c4.getImageData(2, 50, 1, 1).data[0] > 230 && c4.getImageData(97, 50, 1, 1).data[2] > 230, 'at 90° it runs left to right');
+  const picBg = normalizeScene({ width: 100, height: 100, background: { color: '#FF0000', picture: 'image:logo', opacity: 1 }, nodes: [] });
+  const c5 = createCanvas(100, 100).getContext('2d');
+  drawMotionScene(c5, picBg, { width: 100, height: 100, time: 0, sources: { media } });
+  ok(c5.getImageData(50, 50, 1, 1).data[1] > 240 && c5.getImageData(2, 2, 1, 1).data[1] > 240, 'a picture background covers the frame');
+  const c6 = createCanvas(100, 100).getContext('2d');
+  drawMotionScene(c6, picBg, { width: 100, height: 100, time: 0, sources: { media: () => null } });
+  ok(c6.getImageData(50, 50, 1, 1).data[0] > 240, 'its colour shows until the picture has loaded');
+  // Morph into a letter, and a letter into another.
+  const toA = morphNodeInto(r.scene, r.id, 'glyph', 0.5, { char: 'A', length: 5 });
+  const kA = findNode(toA, r.id).shape.k;
+  ok(kA.length === 2 && kA[1].v.type === 'glyph' && kA[1].v.char === 'A' && near(kA[1].t, 1.1), 'a circle morphs into the letter A from the playhead');
+  const toB = morphNodeInto(toA, r.id, 'glyph', 2, { char: 'B', length: 5 });
+  ok(findNode(toB, r.id).shape.k.at(-1).v.char === 'B', 'and A into B');
+  ok(morphNodeInto(toA, r.id, 'glyph', 2, { char: '  ', length: 5 }) === toA, 'no letter typed: nothing changes');
+  ok(morphNodeInto(toB, r.id, 'glyph', 3, { char: 'B', length: 5 }) === toB, 'the letter it already is: nothing changes');
+}
+console.log('  pictures in parts, shapes and backgrounds; gradients; morph into a letter');
+
 console.log(`\n✓ Motion Studio editing: ${checks} checks passed`);

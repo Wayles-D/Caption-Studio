@@ -27,6 +27,7 @@ import { getSavedAudioFile, getSavedClipFile } from '../projectPersistence.js';
 import { extractThumbnails } from './filmstrip.js';
 import { getWaveformPeaks } from './audioWaveform.js';
 import { IMAGE_ACCEPT } from '../../../shared/imageFormats.js';
+import { motionLayerPictureAssets } from '../../../shared/motionLayer.js';
 
 const API_BASE_URL = import.meta.env.VITE_API_URL || 'http://localhost:5000';
 const toast = (message) => window.dispatchEvent(new CustomEvent('bhynd:toast', { detail: message }));
@@ -71,8 +72,8 @@ export function setMediaRole(item, role) {
 let derivedCache = { key: null, items: [] };
 /** What the project already uses, as Media items (an older project's, or one placed before it was listed). */
 function itemsInUse() {
-  const { imageLayers = [], audioTracks = [], textElements = [], soundEvents = [] } = appState;
-  if (derivedCache.key && derivedCache.key[0] === imageLayers && derivedCache.key[1] === audioTracks && derivedCache.key[2] === textElements && derivedCache.key[3] === soundEvents) return derivedCache.items;
+  const { imageLayers = [], audioTracks = [], textElements = [], soundEvents = [], motionLayers = [] } = appState;
+  if (derivedCache.key && derivedCache.key[0] === imageLayers && derivedCache.key[1] === audioTracks && derivedCache.key[2] === textElements && derivedCache.key[3] === soundEvents && derivedCache.key[4] === motionLayers) return derivedCache.items;
   const items = [];
   // Your own sounds used as sound effects (V2.9.28).
   soundEvents.forEach((e) => {
@@ -85,7 +86,9 @@ function itemsInUse() {
     const bg = el.background;
     if (bg?.type === 'clip' && bg.assetId) items.push({ id: `asset:${bg.assetId}`, kind: 'video', name: bg.name || 'Clip', assetId: bg.assetId, duration: bg.duration ?? null });
   });
-  derivedCache = { key: [imageLayers, audioTracks, textElements, soundEvents], items };
+  // Pictures shown by Motion Studio parts (V2.9.34).
+  motionLayerPictureAssets(motionLayers).forEach(({ assetId }) => items.push({ id: `asset:${assetId}`, kind: 'image', name: 'Picture', assetId }));
+  derivedCache = { key: [imageLayers, audioTracks, textElements, soundEvents, motionLayers], items };
   return items;
 }
 

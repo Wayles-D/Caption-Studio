@@ -55,7 +55,8 @@ export const SCENE_TRANSITIONS = [
   { id: 'zoom', label: 'Zoom', description: 'The scene grows into the frame as it fades in.' },
   { id: 'blur', label: 'Blur', description: 'The scene fades in out of a blur.' },
   { id: 'glitch', label: 'Glitch', description: 'The scene tears in with a torn, doubled flicker.' },
-  { id: 'shards', label: 'Shards', description: 'The scene flies in as torn pieces that lock into place.' }
+  { id: 'shards', label: 'Shards', description: 'The scene flies in as torn pieces that lock into place.' },
+  { id: 'peel', label: 'Page peel', description: 'The scene unrolls over the video like a page laid down, and peels off the same way.' }
 ];
 
 const TRANSITION_IDS = new Set(SCENE_TRANSITIONS.map((t) => t.id));
@@ -471,8 +472,84 @@ export function drawSceneTransition(ctx, source, state, canvasWidth, canvasHeigh
       break;
     }
     case 'shards': drawShards(ctx, source, state.raw, w, h); break;
+    case 'peel': drawPeel(ctx, source, state.shown, w, h); break;
     default: ctx.drawImage(source, 0, 0);
   }
+  ctx.restore();
+}
+
+/**
+ * A page peel: the scene is a sheet folded back from its bottom-right corner
+ * along a diagonal line. The part still lying down shows the scene; the
+ * folded flap (the mirror of the part lifted off) shows the paper's back,
+ * with the scene faintly through it, shaded toward the fold and casting a
+ * shadow on the page; behind the lifted part the video shows. `shown` 1 =
+ * flat, 0 = peeled right off the frame.
+ */
+function drawPeel(ctx, source, shown, w, h) {
+  if (shown >= 1) { ctx.drawImage(source, 0, 0); return; }
+  if (shown <= 0) return;
+  const diag = Math.hypot(w, h);
+  // The fold travels from the bottom-right corner (cx, cy) toward the top
+  // left along (dx, dy); `fold` = how far the page has been lifted.
+  const dx = -w / diag; const dy = -h / diag;
+  const cx = w; const cy = h;
+  const fold = (1 - shown) * diag;
+  // The fold line's middle and its direction along the line.
+  const mx = cx + dx * fold; const my = cy + dy * fold;
+  const nx = -dy; const ny = dx;
+  const R = diag * 3;
+  // Everything on the far side of the fold: where the page still lies.
+  const keep = () => {
+    ctx.beginPath();
+    ctx.moveTo(mx + nx * R, my + ny * R);
+    ctx.lineTo(mx - nx * R, my - ny * R);
+    ctx.lineTo(mx - nx * R + dx * R, my - ny * R + dy * R);
+    ctx.lineTo(mx + nx * R + dx * R, my + ny * R + dy * R);
+    ctx.closePath();
+  };
+  // The page still lying down.
+  ctx.save();
+  keep();
+  ctx.clip();
+  ctx.drawImage(source, 0, 0);
+  ctx.restore();
+  // The flap: the lifted part mirrored across the fold line, over the page.
+  const k = (cx * dx + cy * dy) + fold;
+  const mirror = () => ctx.transform(1 - 2 * dx * dx, -2 * dx * dy, -2 * dx * dy, 1 - 2 * dy * dy, 2 * k * dx, 2 * k * dy);
+  ctx.save();
+  keep();
+  ctx.clip();
+  // Its shadow on the page first, then the paper's back.
+  ctx.save();
+  ctx.shadowColor = 'rgba(0,0,0,0.5)';
+  ctx.shadowBlur = Math.max(6, diag * 0.025);
+  mirror();
+  ctx.fillStyle = '#ECEAE6';
+  ctx.fillRect(0, 0, w, h);
+  ctx.restore();
+  ctx.save();
+  mirror();
+  ctx.beginPath();
+  ctx.rect(0, 0, w, h);
+  ctx.clip();
+  ctx.globalAlpha = 0.18;
+  ctx.drawImage(source, 0, 0);
+  ctx.restore();
+  // Shading: darker at the fold, lighter toward the flap's edge, so it reads curled.
+  const reach = Math.min(fold, diag - fold) + 1;
+  const g = ctx.createLinearGradient(mx, my, mx + dx * reach, my + dy * reach);
+  g.addColorStop(0, 'rgba(0,0,0,0.28)');
+  g.addColorStop(0.35, 'rgba(255,255,255,0.10)');
+  g.addColorStop(1, 'rgba(0,0,0,0.06)');
+  ctx.save();
+  mirror();
+  ctx.beginPath();
+  ctx.rect(0, 0, w, h);
+  ctx.restore();
+  ctx.clip();
+  ctx.fillStyle = g;
+  ctx.fillRect(0, 0, w, h);
   ctx.restore();
 }
 

@@ -128,5 +128,40 @@ async function exportWith(layer, name) {
   ok(b1 != null && b2 != null && Math.abs(b2 - b1) > 20, 'reveal: and it keeps playing inside the scene');
 }
 
+// 4. A picture from Media (V2.9.34): in a media part, and as the background — decoded
+// through the export's own picture loader from a stored file.
+{
+  const { createCanvas } = await import('@napi-rs/canvas');
+  const { loadImageSources, IMAGE_UPLOADS_DIR } = await import('./utils/imageAssets.js');
+  const { motionLayerPictureAssets } = await import('../shared/motionLayer.js');
+  const assetId = `test-motion-picture-${process.pid}.png`;
+  const file = path.join(IMAGE_UPLOADS_DIR, assetId);
+  fs.mkdirSync(IMAGE_UPLOADS_DIR, { recursive: true });
+  const pic = createCanvas(40, 20); const pc = pic.getContext('2d'); pc.fillStyle = '#FFFF00'; pc.fillRect(0, 0, 40, 20);
+  fs.writeFileSync(file, pic.toBuffer('image/png'));
+  try {
+    const sw = 1080; const sh = 1920;
+    const layer = normalizeMotionLayer({ start: 1, end: 4, scene: { width: sw, height: sh,
+      background: { color: '#FF00FF', picture: `image:${assetId}`, opacity: 1 },
+      nodes: [{ id: 'logo', name: 'Logo', kind: 'media', transform: { x: sw / 2, y: sh / 2 }, media: { source: `image:${assetId}`, w: sw / 2, h: sh / 4, fit: 'stretch' } }] } });
+    const imageSources = await loadImageSources(motionLayerPictureAssets([layer]));
+    ok(imageSources.has(assetId), 'the export decodes the picture a motion part shows');
+    const frames = path.join(work, 'fr-picture');
+    fs.mkdirSync(frames, { recursive: true });
+    const out = path.join(work, 'o-picture.mp4');
+    const { captions, text } = await buildFullTimelineSegments([], { ...params, motionLayers: [layer] }, W, H, DURATION, frames, { frameRate: 25, sourcePath: src, imageSources });
+    await compositeGraphicsCaptionTrack(src, captions, out, { duration: DURATION, canvasWidth: W, canvasHeight: H, textElementSegments: text });
+    const yellow = near([255, 255, 0], 60); const magenta = near([255, 0, 255], 60);
+    const during = await frame(out, 2);
+    const y = measure(during, yellow).n; const m = measure(during, magenta).n;
+    console.log(`  picture motion at 2 s — yellow ${((y / (W * H)) * 100).toFixed(0)}%, magenta ${m}`);
+    ok(y > W * H * 0.4, 'the picture fills the frame in the exported file (background and part)');
+    ok(m < W * H * 0.05, 'and the colour under it does not show once it is in');
+    ok(measure(await frame(out, 0.5), yellow).n < W * H * 0.05, 'nothing before the motion starts');
+  } finally {
+    fs.rmSync(file, { force: true });
+  }
+}
+
 fs.rmSync(work, { recursive: true, force: true });
 console.log(`\n✓ Motion export: ${checks} checks passed`);

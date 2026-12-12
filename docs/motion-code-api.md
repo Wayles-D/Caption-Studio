@@ -43,6 +43,8 @@ SCENE CODE (builds the parts, run once when you press Run)
            To see it only inside a shape: video({ ..., matte: shapeId }) — the shape cuts it out, and the video stays still while the shape moves.
   Background: background("#101018") puts a colour behind every part; background("#000000", 0.5) at half opacity.
            Both can be keys: background(keys([[0, "#000000"], [2, "#1E3A8A"]])). Without it the video shows behind.
+           backgroundGradient("#0F172A", "#7C3AED", 135) a gradient from one colour to another; the angle in
+           degrees (180 = top to bottom, 90 = left to right); every value can be keys; a 4th value is the opacity.
            (A shape with mask: true cuts out its children instead, and they move with it.)
   Animate any setting with keys:   y: keys([[0, 1200], [0.6, 960, "back-out"]])   — [time, value, curve]
   Positions: x 0 is the left edge, y 0 the top; the middle is (width / 2, height / 2).

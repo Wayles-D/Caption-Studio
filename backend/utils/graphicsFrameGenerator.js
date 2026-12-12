@@ -53,7 +53,7 @@ import { registerBackendCanvasFonts } from './graphicsFontLoader.js';
 import { normalizeImageLayerList, getImageLayerBoundaryTimes, imageLayerMotionSpans, imageLayerFrameTimes, imageLayerSourceId, drawImageLayer } from '../../shared/imageLayer.js';
 import { normalizeShapeLayerList, getShapeLayerBoundaryTimes, shapeLayerMotionSpans, drawShapeLayer } from '../../shared/shapeLayer.js';
 import { normalizeGraphicLayerList, graphicLayerMotionSpans, drawGraphicLayer } from '../../shared/graphicLayer.js';
-import { normalizeMotionLayerList, motionLayerMotionSpans, drawMotionLayer, motionLayerShowsVideo, motionLayerUsesCode } from '../../shared/motionLayer.js';
+import { normalizeMotionLayerList, motionLayerMotionSpans, drawMotionLayer, motionLayerShowsVideo, motionLayerUsesCode, motionPictureId } from '../../shared/motionLayer.js';
 import { loadMotionCode } from '../../shared/motionStudio/code.js';
 import { exportGlyphs, loadMotionGlyphs } from './motionGlyphs.js';
 import { glassLayers, glassSigmas, glassMotionSpans, drawGlassMasks, isGlassOnAt, glassItemSigma } from '../../shared/glassLayers.js';
@@ -858,6 +858,12 @@ async function buildRunSegments(entries, params, canvasWidth, canvasHeight, vide
         drawMotionLayer(ctx, element, {
           canvasWidth, canvasHeight, time: start, glyphs: exportGlyphs,
           media: (source) => {
+            // A picture from Media (V2.9.34), decoded once for the whole export.
+            const pictureId = motionPictureId(source);
+            if (pictureId) {
+              const img = imageSources?.get(pictureId);
+              return img ? { image: img, width: img.width, height: img.height } : null;
+            }
             if (source !== 'video') return null;
             const frame = sceneFrames?.getVideoFrame(null, 0, element, start);
             return frame ? { image: frame, width: frame.width, height: frame.height } : null;

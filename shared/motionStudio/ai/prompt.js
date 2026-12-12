@@ -39,7 +39,7 @@ const SCENE_RULES = `HOW THE SCENE WORKS (exact rules)
 - blend: 'screen' (light adds, good for glows and light leaks), 'multiply' (darkens), 'overlay', 'soft-light', 'difference' and the other canvas blend modes; leave it out for normal.
 - code: { "transform.y": "..." } is PROPERTY CODE: a string of JavaScript run on every frame (time, value, wiggle, noise, prop(...) are there). Use it for endless or organic movement (wobble, spin, pulse, follow another part); use keys for designed moves with a start and an end.
 - The person's video plays under the whole motion. Anything not drawn is see-through.
-- background("#101018") puts a solid colour behind every part (background(colour, opacity): opacity 0.5 tints the video instead of hiding it). Both can be keys, e.g. background(keys([[0, "#000000"], [1.5, "#1E3A8A", "cubic-in-out"]])). Use it only when the person wants the video covered or tinted.`;
+- background("#101018") puts a solid colour behind every part (background(colour, opacity): opacity 0.5 tints the video instead of hiding it). Both can be keys, e.g. background(keys([[0, "#000000"], [1.5, "#1E3A8A", "cubic-in-out"]])). backgroundGradient(from, to, angle, opacity) does the same with a gradient (angle in degrees, 180 = top to bottom; any value can be keys). Use them only when the person wants the video covered or tinted.`;
 
 const CRAFT = `MOTION DESIGN CRAFT (do this; it is what makes motion look professional)
 - Timing: entrances 0.3–0.8 s, exits 0.25–0.5 s, a move across the screen 0.5–1.2 s. Let things rest so they can be read: text stays still for at least 1.5 s. Everything should finish inside the motion's length; if there is time, end with a clean exit unless the person wants it to stay.
