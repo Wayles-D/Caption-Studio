@@ -8,7 +8,8 @@
  * render, so a light-mode user never sees a flash of dark first.
  */
 import { create } from 'zustand';
-import { persist, createJSONStorage } from 'zustand/middleware';
+import { persist } from 'zustand/middleware';
+import { safeStorage } from './safeStorage.js';
 
 const STORAGE_KEY = 'bhynd-theme';
 
@@ -19,11 +20,6 @@ function applyThemeClass(theme) {
 
 // Storage can be blocked (private mode, site data off): the app then simply
 // opens dark each time instead of failing.
-const safeStorage = createJSONStorage(() => ({
-  getItem: (k) => { try { return window.localStorage.getItem(k); } catch { return null; } },
-  setItem: (k, v) => { try { window.localStorage.setItem(k, v); } catch { /* not remembered */ } },
-  removeItem: (k) => { try { window.localStorage.removeItem(k); } catch { /* nothing to forget */ } }
-}));
 
 export const useThemeStore = create(persist(
   (set) => ({

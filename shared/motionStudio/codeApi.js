@@ -23,6 +23,8 @@ Runs on every frame. Its last line is the answer that gets drawn.
   Settings: transform.x  transform.y  transform.scale  transform.scaleX  transform.scaleY  transform.rotation (degrees)
             transform.opacity (0–1)  transform.skewX  fill.color  stroke.color  stroke.width
             stroke.trimStart  stroke.trimEnd (0–1)  text.content  text.size  text.color  follow.progress (0–1)  shape
+            effects.blur  effects.glow  effects.shadowOpacity (0–1)  effects.shadowBlur  effects.shadowX  effects.shadowY
+            effects.shadowColor  effects.glowColor
   A number setting must get a number; a colour setting a colour like "#FF3366"; text gets text.
 
 SCENE CODE (builds the parts, run once when you press Run)
@@ -33,6 +35,8 @@ SCENE CODE (builds the parts, run once when you press Run)
     color (a shape's fill, or a text's colour)
     fill: { color }   stroke: { color, width, trimStart, trimEnd, trimOffset }
     mask: true (its shape cuts out its children)   matte: id (seen only inside that part)
+    effects: { blur, glow, glowColor, shadowOpacity, shadowBlur, shadowX, shadowY, shadowColor }   (all can be keys)
+    blend: "multiply" | "screen" | "overlay" | "soft-light" | "difference" | … (how it mixes with what is under it)
     follow: { target: id, progress, orient: true }   roll: true
     code: { "transform.y": "value + sin(time * 4) * 40" }   property code, as above
   Shapes:  circle(size)  ellipse(w, h)  rect(w, h, corner)  star(points, size, inner)
@@ -41,6 +45,8 @@ SCENE CODE (builds the parts, run once when you press Run)
   Video:   video({ x: width / 2, y: height / 2, w: width, h: height }) shows the video, playing.
            To see it only inside a shape: video({ ..., matte: shapeId }) — the shape cuts it out, and the video stays still while the shape moves.
            (A shape with mask: true cuts out its children instead, and they move with it.)
+  Background: background("#101018") puts a colour behind every part; background("#000000", 0.5) at half opacity.
+           Both can be keys: background(keys([[0, "#000000"], [2, "#1E3A8A"]])). Without it the video shows behind.
   Animate any setting with keys:   y: keys([[0, 1200], [0.6, 960, "back-out"]])   — [time, value, curve]
   Positions: x 0 is the left edge, y 0 the top; the middle is (width / 2, height / 2).
   print(…) writes a line under the code, to check values.

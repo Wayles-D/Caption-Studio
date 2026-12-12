@@ -7,6 +7,7 @@
 //
 // Hits :5173 explicitly. Requires `npm run dev:all`.
 import { test, expect } from '@playwright/test';
+import { clickTimelineButton } from './helpers/timeline.js';
 
 const APP_URL = 'http://localhost:5173/?splash=0';
 
@@ -44,7 +45,7 @@ test('a graphic gets the motion gallery; an emphasis waits for its delay, a loop
   const errors = [];
   page.on('pageerror', (e) => errors.push(e.message));
   await setup(page);
-  await page.locator('#timeline-add-graphic-btn').click();
+  await clickTimelineButton(page, '#timeline-add-graphic-btn');
   await page.locator('[data-graphic-kind="tag"]').click();
   const g = (await page.evaluate(() => window.__appState.graphicLayers))[0];
   await expect(page.locator('#gfx-motion')).toBeVisible();

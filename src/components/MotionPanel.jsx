@@ -139,7 +139,7 @@ function MarkColours({ value }) {
             key={hex} type="button" data-mark-colour={hex}
             aria-label={COLOUR_NAMES[hex] || hex} aria-pressed={on} title={COLOUR_NAMES[hex] || hex}
             onClick={() => updateState({ keywordMarkColor: hex })}
-            className={`w-7 h-7 rounded-full border-2 cursor-pointer p-0 transition-transform duration-150 hover:scale-[1.08]
+            className={`size-ctl-sm rounded-full border-2 cursor-pointer p-0 transition-transform duration-150 hover:scale-[1.08]
               ${on ? 'border-[var(--accent-color)] scale-[1.08]' : 'border-[var(--border-color)]'}`}
             style={{ background: hex }}
           />

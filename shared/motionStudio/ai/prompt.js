@@ -35,8 +35,11 @@ const SCENE_RULES = `HOW THE SCENE WORKS (exact rules)
 - matte: shapeId — the part is seen only inside that shape, and does NOT move with it (a window onto the video). mask: true on a shape — its children are seen only inside it, and DO move with it.
 - follow: { target: pathPartId, progress: keys([[0, 0], [2, 1]]), orient: true } — rides along another shape's outline (make the path with shape({ shape: path("M ... "), visible: false }) so it is not drawn). Its own x, y then become an offset from the path point. roll: true turns it like a wheel as it travels.
 - stroke: { color, width, trimStart, trimEnd } draws the outline; animate trimEnd from 0 to 1 and the outline draws itself on.
+- effects: { blur, glow, glowColor, shadowOpacity (0..1), shadowBlur, shadowX, shadowY, shadowColor } — any of them can be keys (blur: keys([[0, 40], [0.6, 0, 'cubic-out']]) is a soft focus-in). On a group they reach every part inside it. Use glow for neon looks and a soft shadow (shadowOpacity 0.35, shadowBlur 30, shadowY 16) to lift text off the video.
+- blend: 'screen' (light adds, good for glows and light leaks), 'multiply' (darkens), 'overlay', 'soft-light', 'difference' and the other canvas blend modes; leave it out for normal.
 - code: { "transform.y": "..." } is PROPERTY CODE: a string of JavaScript run on every frame (time, value, wiggle, noise, prop(...) are there). Use it for endless or organic movement (wobble, spin, pulse, follow another part); use keys for designed moves with a start and an end.
-- The person's video plays under the whole motion. Anything not drawn is see-through.`;
+- The person's video plays under the whole motion. Anything not drawn is see-through.
+- background("#101018") puts a solid colour behind every part (background(colour, opacity): opacity 0.5 tints the video instead of hiding it). Both can be keys, e.g. background(keys([[0, "#000000"], [1.5, "#1E3A8A", "cubic-in-out"]])). Use it only when the person wants the video covered or tinted.`;
 
 const CRAFT = `MOTION DESIGN CRAFT (do this; it is what makes motion look professional)
 - Timing: entrances 0.3–0.8 s, exits 0.25–0.5 s, a move across the screen 0.5–1.2 s. Let things rest so they can be read: text stays still for at least 1.5 s. Everything should finish inside the motion's length; if there is time, end with a clean exit unless the person wants it to stay.

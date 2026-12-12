@@ -10,17 +10,13 @@
  * of it is kept.
  */
 import { create } from 'zustand';
-import { persist, createJSONStorage } from 'zustand/middleware';
+import { persist } from 'zustand/middleware';
+import { safeStorage } from './safeStorage.js';
 
 const DRAFT_LIFETIME_MS = 30 * 24 * 60 * 60 * 1000;
 const MAX_DRAFTS = 200;
 
 // Storage can be blocked (private mode, site data off): drafts then last only as long as the tab.
-const safeStorage = createJSONStorage(() => ({
-  getItem: (k) => { try { return window.localStorage.getItem(k); } catch { return null; } },
-  setItem: (k, v) => { try { window.localStorage.setItem(k, v); } catch { /* not remembered */ } },
-  removeItem: (k) => { try { window.localStorage.removeItem(k); } catch { /* nothing to forget */ } }
-}));
 
 const fresh = (drafts, now = Date.now()) => Object.fromEntries(
   Object.entries(drafts || {})

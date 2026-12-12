@@ -12,16 +12,30 @@
  * The scene is authored in its own pixel size (scene.width × scene.height)
  * and fitted onto the canvas, so it looks the same at any resolution.
  */
-import { evaluateScene, pathLength } from './scene.js';
+import { evaluateScene, pathLength, EFFECT_DEFAULTS } from './scene.js';
+import { evaluateProp } from './props.js';
 import { boundsOfD } from './paths.js';
 
 /** Draws `scene` at scene time `time` onto `ctx` (a width × height canvas). */
 export function drawMotionScene(ctx, scene, { width, height, time, sources = {} }) {
-  if (!scene?.nodes?.length) return;
-  const { resolved, roots } = evaluateScene(scene, time, sources);
+  if (!scene?.nodes?.length && !scene?.background) return;
   const k = Math.min(width / scene.width, height / scene.height);
   const base = [k, 0, 0, k, (width - scene.width * k) / 2, (height - scene.height * k) / 2];
   ctx.save();
+  // The backdrop first, over the whole scene, behind every part.
+  if (scene.background) {
+    const color = evaluateProp(scene.background.color, time);
+    const opacity = Math.max(0, Math.min(1, Number(evaluateProp(scene.background.opacity, time)) || 0));
+    if (opacity > 0 && typeof color === 'string') {
+      ctx.setTransform(1, 0, 0, 1, 0, 0);
+      ctx.globalAlpha = opacity;
+      ctx.fillStyle = color;
+      ctx.fillRect(base[4], base[5], scene.width * k, scene.height * k);
+      ctx.globalAlpha = 1;
+    }
+  }
+  if (!scene.nodes.length) { ctx.restore(); return; }
+  const { resolved, roots } = evaluateScene(scene, time, sources);
   roots.forEach((id) => drawNode(ctx, resolved, id, base, time, sources));
   ctx.restore();
 }
@@ -47,14 +61,27 @@ function drawNode(ctx, resolved, id, base, time, sources) {
     setMatrix(ctx, base, m.world);
     ctx.clip(new Path2D(m.d));
   }
+  // Effects and blending: a group passes them to every part inside it.
+  const styled = applyLook(ctx, r, base);
   if (r.visible && r.opacity > 0) {
     setMatrix(ctx, base, r.world);
     ctx.globalAlpha = r.opacity;
-    if (r.node.kind === 'shape' && r.d) drawShape(ctx, r, time, sources);
-    else if (r.node.kind === 'text' && r.text) drawText(ctx, r.text);
-    else if (r.node.kind === 'media' && r.media) drawMedia(ctx, r.media, time, sources);
+    const paint = () => {
+      if (r.node.kind === 'shape' && r.d) drawShape(ctx, r, time, sources);
+      else if (r.node.kind === 'text' && r.text) drawText(ctx, r.text);
+      else if (r.node.kind === 'media' && r.media) drawMedia(ctx, r.media, time, sources);
+    };
+    // A glow is a soft copy behind it, in its colour, before the shadow pass.
+    if (styled?.glow) {
+      ctx.save();
+      ctx.shadowColor = styled.glow.color; ctx.shadowBlur = styled.glow.blur; ctx.shadowOffsetX = 0; ctx.shadowOffsetY = 0;
+      paint(); paint();
+      ctx.restore();
+    }
+    paint();
     ctx.globalAlpha = 1;
   }
+  if (styled && r.node.kind !== 'group') clearLook(ctx);
   // A mask: its children are seen only inside its shape.
   if (r.node.mask && r.d) {
     setMatrix(ctx, base, r.world);
@@ -62,6 +89,44 @@ function drawNode(ctx, resolved, id, base, time, sources) {
   }
   r.children.forEach((child) => drawNode(ctx, resolved, child, base, time, sources));
   ctx.restore();
+}
+
+/** How big one scene pixel is on the canvas, for this node (effects are sized on screen). */
+const screenScale = (base, m) => Math.hypot(base[0] * m[0] + base[2] * m[1], base[1] * m[0] + base[3] * m[1]);
+
+function rgba(hex, a) {
+  const h = /^#[0-9a-f]{6}$/i.test(hex || '') ? hex : '#000000';
+  return `rgba(${parseInt(h.slice(1, 3), 16)}, ${parseInt(h.slice(3, 5), 16)}, ${parseInt(h.slice(5, 7), 16)}, ${Math.max(0, Math.min(1, a))})`;
+}
+
+/** Sets blur, shadow and blend for a node; returns what else it needs (a glow pass), or null. */
+function applyLook(ctx, r, base) {
+  const blend = r.node.blend;
+  const fx = r.effects ? { ...EFFECT_DEFAULTS, ...r.effects } : null;
+  if (!blend && !fx) return null;
+  if (blend) ctx.globalCompositeOperation = blend;
+  if (!fx) return {};
+  const k = screenScale(base, r.world);
+  const blur = Math.max(0, Number(fx.blur) || 0) * k;
+  if (blur > 0.05) ctx.filter = `blur(${blur.toFixed(2)}px)`;
+  const opacity = Math.max(0, Math.min(1, Number(fx.shadowOpacity) || 0));
+  if (opacity > 0) {
+    const kb = Math.hypot(base[0], base[1]);
+    ctx.shadowColor = rgba(fx.shadowColor, opacity);
+    ctx.shadowBlur = Math.max(0, Number(fx.shadowBlur) || 0) * kb;
+    ctx.shadowOffsetX = (Number(fx.shadowX) || 0) * kb;
+    ctx.shadowOffsetY = (Number(fx.shadowY) || 0) * kb;
+  }
+  const glow = Math.max(0, Number(fx.glow) || 0);
+  return glow > 0 ? { glow: { blur: glow * Math.hypot(base[0], base[1]), color: rgba(fx.glowColor, 1) } } : {};
+}
+
+/** Parts inside a shape are not blurred or shadowed with it (only a group's parts are). */
+function clearLook(ctx) {
+  ctx.filter = 'none';
+  ctx.shadowColor = 'rgba(0, 0, 0, 0)';
+  ctx.shadowBlur = 0; ctx.shadowOffsetX = 0; ctx.shadowOffsetY = 0;
+  ctx.globalCompositeOperation = 'source-over';
 }
 
 function drawShape(ctx, r, time, sources) {

@@ -11,15 +11,12 @@ import * as textElements from '../js/components/textElements.js';
 import * as shapeLayers from '../js/components/shapeLayers.js';
 import { promptForImageFile } from '../js/components/imageLayers.js';
 import { getTimelineTime, seekTimeline } from '../js/timelineClock.js';
+import { SELECT, SMALL_BTN } from './LayerInspectorControls.jsx';
 
 const CARD = 'bg-[var(--bg-card)] border border-[var(--border-color)] rounded-[var(--radius-md)] p-4 flex flex-col gap-3';
 const SECTION_TITLE = 'text-[13px] font-semibold tracking-[-0.01em] text-[var(--text-primary)]';
 const HINT = 'text-[12px] text-[var(--text-muted)] m-0';
-const SELECT = `h-8 w-full bg-[var(--bg-input)] border border-[var(--border-color)] rounded-[var(--radius-sm)] text-[var(--text-primary)]
-  text-[12px] px-2 outline-none cursor-pointer hover:border-[var(--accent-color)] focus:border-[var(--accent-color)]`;
-const SMALL_BTN = `h-8 flex-1 bg-transparent border border-[var(--border-color)] text-[var(--text-secondary)] font-bold text-[12px]
-  rounded-[var(--radius-sm)] cursor-pointer transition-colors duration-150 hover:border-[var(--accent-color)] hover:text-[var(--accent-color)]
-  disabled:opacity-40 disabled:cursor-default`;
+const RHYTHM_BTN = `${SMALL_BTN} flex-1`;
 
 function Stat({ label, value, id }) {
   return (
@@ -87,16 +84,16 @@ export function RhythmCard() {
           </p>
           <span className="text-[12px] font-medium text-[var(--text-secondary)]">Add at next beat</span>
           <div className="flex gap-1.5">
-            <button type="button" id="rhythm-add-text" className={SMALL_BTN} onClick={() => addAt((at) => textElements.addTextElement({ kind: 'overlay', start: at, text: 'New text' }))}>Text</button>
-            <button type="button" id="rhythm-add-shape" className={SMALL_BTN} onClick={() => addAt((at) => shapeLayers.addShapeLayer('rounded', { start: at }))}>Shape</button>
-            <button type="button" id="rhythm-add-image" className={SMALL_BTN} onClick={() => addAt((at) => promptForImageFile({ start: at }))}>Image</button>
-            <button type="button" id="rhythm-add-cinematic" className={SMALL_BTN} onClick={() => addAt((at) => textElements.addInterlude({ start: at }))}>Scene</button>
+            <button type="button" id="rhythm-add-text" className={RHYTHM_BTN} onClick={() => addAt((at) => textElements.addTextElement({ kind: 'overlay', start: at, text: 'New text' }))}>Text</button>
+            <button type="button" id="rhythm-add-shape" className={RHYTHM_BTN} onClick={() => addAt((at) => shapeLayers.addShapeLayer('rounded', { start: at }))}>Shape</button>
+            <button type="button" id="rhythm-add-image" className={RHYTHM_BTN} onClick={() => addAt((at) => promptForImageFile({ start: at }))}>Image</button>
+            <button type="button" id="rhythm-add-cinematic" className={RHYTHM_BTN} onClick={() => addAt((at) => textElements.addInterlude({ start: at }))}>Scene</button>
           </div>
         </>
       )}
 
       {(info.state === 'failed' || info.state === 'pending') && (
-        <button type="button" id="rhythm-analyze" className={SMALL_BTN} onClick={() => rhythm.ensureRhythmAnalysis({ force: true })}>
+        <button type="button" id="rhythm-analyze" className={RHYTHM_BTN} onClick={() => rhythm.ensureRhythmAnalysis({ force: true })}>
           {info.state === 'failed' ? 'Try again' : 'Find the rhythm'}
         </button>
       )}

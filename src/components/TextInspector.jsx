@@ -43,6 +43,7 @@ import { getPropertyTrack } from '../../shared/keyframes.js';
 // One undo step per 3D slider drag, through the element itself.
 const TEXT_ELEMENT_API = { get: textElements.getTextElement, update: textElements.updateTextElement };
 import { getSelectedWordStyleTarget, onSelectionChange, clearTextWordSelection } from '../js/components/canvasTransform.js';
+import { INPUT, SELECT, VALUE_BADGE, PRIMARY_BTN, SECONDARY_BTN, TOGGLE_BTN_BASE, TOGGLE_BTN_ON, TOGGLE_BTN_OFF, TEXT_LINK } from './LayerInspectorControls.jsx';
 
 // What "clear this override" means for the element being edited. An overlay
 // or manual caption INHERITS the caption style; an interlude never did — it
@@ -55,27 +56,12 @@ const CARD = 'bg-[var(--bg-card)] border border-[var(--border-color)] rounded-[v
 const SECTION_TITLE = 'text-[13px] font-semibold tracking-[-0.01em] text-[var(--text-primary)]';
 const HINT = 'text-[12px] text-[var(--text-muted)] m-0';
 const GROUP_LABEL = 'text-[12px] font-medium text-[var(--text-secondary)]';
-const INPUT = `h-9 w-full bg-[var(--bg-input)] border border-[var(--border-color)] rounded-[var(--radius-sm)]
-  text-[var(--text-primary)] text-[13px] px-2.5 outline-none transition-colors duration-200
-  hover:border-[var(--accent-color)] focus:border-[var(--accent-color)]`;
-const TEXTAREA = `${INPUT} h-auto min-h-[76px] py-2 resize-y leading-snug`;
-const SELECT = `h-8 w-full bg-[var(--bg-input)] border border-[var(--border-color)] rounded-[var(--radius-sm)] text-[var(--text-primary)]
-  text-[12px] px-2 outline-none cursor-pointer transition-colors duration-200 hover:border-[var(--accent-color)] focus:border-[var(--accent-color)]`;
+const TEXTAREA = `${INPUT} !h-auto min-h-[76px] py-2 resize-y leading-snug`;
 const SLIDER = `appearance-none w-full h-1.5 rounded-[3px] bg-[var(--border-color-hover)] outline-none cursor-pointer
   [&::-webkit-slider-thumb]:appearance-none [&::-webkit-slider-thumb]:w-3.5 [&::-webkit-slider-thumb]:h-3.5 [&::-webkit-slider-thumb]:rounded-full
   [&::-webkit-slider-thumb]:bg-[var(--accent-color)] [&::-webkit-slider-thumb]:cursor-pointer`;
-const VALUE_BADGE = 'text-[11px] font-semibold text-[var(--text-secondary)] w-12 text-right shrink-0';
-const PRIMARY_BTN = `h-9 bg-[var(--accent-gradient)] border-0 text-[var(--text-on-accent)] font-bold text-xs
-  rounded-[var(--radius-sm)] cursor-pointer transition-colors duration-150 hover:bg-[var(--accent-hover)]`;
-const SECONDARY_BTN = `h-9 bg-transparent border border-[var(--border-color)] text-[var(--text-secondary)] font-bold text-xs
-  rounded-[var(--radius-sm)] cursor-pointer transition-colors duration-150 hover:border-[var(--accent-color)] hover:text-[var(--accent-color)]
-  disabled:opacity-40 disabled:cursor-default`;
 const ROW_BASE = `w-full text-left px-3 py-2 rounded-[var(--radius-sm)] border cursor-pointer transition-colors duration-150
   bg-[var(--bg-input)] flex items-center gap-2`;
-const TOGGLE_BTN_BASE = `flex-1 h-9 rounded-[var(--radius-sm)] border text-[13px] font-bold cursor-pointer
-  transition-colors duration-150 bg-[var(--bg-input)]`;
-const TOGGLE_BTN_ON = 'border-[var(--accent-color)] text-[var(--accent-color)]';
-const TOGGLE_BTN_OFF = 'border-[var(--border-color)] text-[var(--text-secondary)] hover:border-[var(--accent-color)]';
 
 // Ranges deliberately identical to the caption-level controls these mirror
 // (SidebarInspector's Outline Width / Shadow Intensity / Offset sliders), so
@@ -127,7 +113,7 @@ function InheritButton({ show, onClick }) {
   return (
     <button
       type="button"
-      className="text-[11px] font-semibold text-[var(--text-muted)] bg-transparent border-0 cursor-pointer p-0 hover:text-[var(--accent-color)]"
+      className={TEXT_LINK}
       title={meaning.title}
       onClick={onClick}
     >{meaning.short}</button>

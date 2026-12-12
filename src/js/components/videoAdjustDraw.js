@@ -14,6 +14,8 @@ import { resolveVideoTransformAtTime } from '../../../shared/videoTransform.js';
 import { isNeutralAdjust, adjustSvgValues, applyAdjustToPixels } from '../../../shared/adjust.js';
 import { drawnVideoTransform } from './compositionView.js';
 import { getTimelineTime } from '../timelineClock.js';
+// The grade (V2.9.33) comes first, as in the export: painters draw the graded frame.
+import { gradedFrame, gradeIsOn } from './gradeRenderer.js';
 
 export const VIDEO_ADJUST_FILTER = 'url(#bhynd-video-adjust)';
 
@@ -62,6 +64,7 @@ const canvasFilters = typeof CanvasRenderingContext2D !== 'undefined' && 'filter
  * colour, as the export orders them.
  */
 export function drawVideoAdjusted(ctx, video, args, extraFilter = '') {
+  video = gradedFrame(video);
   const colour = videoAdjustFilter();
   if (!colour && !extraFilter) { ctx.drawImage(video, ...args); return; }
   if (canvasFilters) {
@@ -85,7 +88,8 @@ let copyCanvas = null;
 export function videoAdjustedCopy(video) {
   if (!video || !(video.videoWidth > 0)) return video;
   const colour = videoAdjustFilter();
-  if (!colour) return video;
+  if (!colour && !gradeIsOn()) return video;
+  const source = gradedFrame(video);
   const scale = Math.min(1, 960 / Math.max(video.videoWidth, video.videoHeight));
   const w = Math.max(1, Math.round(video.videoWidth * scale));
   const h = Math.max(1, Math.round(video.videoHeight * scale));
@@ -95,13 +99,13 @@ export function videoAdjustedCopy(video) {
   const c = copyCanvas.getContext('2d', { willReadFrequently: !canvasFilters });
   c.clearRect(0, 0, w, h);
   if (canvasFilters) {
-    c.filter = colour;
-    c.drawImage(video, 0, 0, w, h);
+    c.filter = colour || 'none';
+    c.drawImage(source, 0, 0, w, h);
     c.filter = 'none';
   } else {
-    c.drawImage(video, 0, 0, w, h);
+    c.drawImage(source, 0, 0, w, h);
     const pixels = c.getImageData(0, 0, w, h);
-    applyAdjustToPixels(pixels.data, videoAdjustNow());
+    if (colour) applyAdjustToPixels(pixels.data, videoAdjustNow());
     c.putImageData(pixels, 0, 0);
   }
   // The copy reports the video's own size, so painters that measure their

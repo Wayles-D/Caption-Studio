@@ -224,7 +224,7 @@ function AccountVersion() {
             {latest ? <>Version <span className="font-mono">{latest}</span> is ready</> : 'A new version is ready'}
           </span>
           <button type="button" id="account-update-now" onClick={() => useUpdateStore.getState().update()}
-            className="shrink-0 h-7 px-3 rounded-md border-0 bg-[var(--accent-color)] text-[var(--text-on-accent)] text-[12px] font-semibold cursor-pointer hover:bg-[var(--accent-hover)]">
+            className="shrink-0 h-ctl-sm px-3.5 rounded-lg border-0 bg-[var(--accent-color)] text-[var(--text-on-accent)] text-[13px] font-semibold cursor-pointer hover:bg-[var(--accent-hover)]">
             Update
           </button>
         </div>
@@ -384,7 +384,7 @@ export function AppHome({ ready, onNewProject, onFileDropped, onOpen, onDemo }) 
       <section aria-label={searching ? 'Search results' : 'Recent projects'} {...enter(90)} className={enter(90).className}>
         <SectionHeader title={searching ? 'Search results' : 'Recent projects'}>
           {!searching && projects.length > RECENT_COUNT && (
-            <button type="button" onClick={() => setView('projects')} className="h-8 px-2.5 rounded-lg border-0 bg-transparent text-[12.5px] font-medium text-[var(--text-secondary)] cursor-pointer hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)]">View all</button>
+            <button type="button" onClick={() => setView('projects')} className="h-ctl px-3 rounded-lg border-0 bg-transparent text-[13px] font-medium text-[var(--text-secondary)] cursor-pointer hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)]">View all</button>
           )}
           {controls}
         </SectionHeader>
@@ -479,7 +479,7 @@ export function AppHome({ ready, onNewProject, onFileDropped, onOpen, onDemo }) 
           {!wide && <span className="ml-auto flex items-center gap-1">
             {canInstall && (
               <button type="button" id="btn-install-app-compact" onClick={install}
-                className="h-9 px-3 rounded-lg border-0 bg-[var(--bg-hover)] text-[var(--text-primary)] text-[12.5px] font-semibold cursor-pointer">Install</button>
+                className="h-ctl px-3.5 rounded-lg border-0 bg-[var(--bg-hover)] text-[var(--text-primary)] text-[13px] font-semibold cursor-pointer">Install</button>
             )}
             <ThemeItem compact />
             <AccountMenu compact />
@@ -498,7 +498,7 @@ export function AppHome({ ready, onNewProject, onFileDropped, onOpen, onDemo }) 
       {!wide && <nav aria-label="Home sections" className="fixed inset-x-0 bottom-0 z-20 flex border-t border-[var(--border-subtle)] bg-[var(--bg-toolbar)] backdrop-blur-xl pb-[env(safe-area-inset-bottom,0px)]">
         {[...NAV, ['demo', 'Try Demo Video', Icon.play]].map(([key, label, icon]) => (
           <button key={key} type="button" id={key === 'demo' ? 'btn-use-demo' : undefined} onClick={() => (key === 'demo' ? onDemo() : setView(key))} aria-current={view === key ? 'page' : undefined}
-            className={`flex-1 h-16 flex flex-col items-center justify-center gap-1 border-0 bg-transparent text-[11px] font-medium cursor-pointer
+            className={`flex-1 h-16 flex flex-col items-center justify-center gap-1 border-0 bg-transparent text-[12px] font-medium cursor-pointer
               ${view === key ? 'text-[var(--text-primary)]' : 'text-[var(--text-muted)]'}`}>
             {icon}<span className="whitespace-nowrap">{label}</span>
           </button>

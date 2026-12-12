@@ -25,3 +25,23 @@
 @layer theme, base, utilities;
 @import "tailwindcss/theme.css" layer(theme);
 @import "tailwindcss/utilities.css" layer(utilities);
+
+/*
+ * CONTROL SIZES — the one height scale every button, field, chip and tab in
+ * the app uses (h-ctl-lg, h-ctl, h-ctl-sm, h-ctl-xs; also w-/size-/min-h-).
+ * Change a size here and the whole app follows. Touch screens raise them all
+ * (style.css, "Control sizes on touch screens") to the 44px a finger needs.
+ *   ctl-lg 40px  main actions: Export, Import, dialog buttons, panel actions (14px label)
+ *   ctl    36px  standard: fields, dropdowns, toolbar and timeline buttons (13px label)
+ *   ctl-sm 32px  compact: chips, filter pills, small resets, row icon buttons (12px label)
+ *   ctl-xs 28px  inline icons only: a track's fold arrow, its "+" (no label)
+ * Nothing a person clicks is smaller than ctl-xs, and no label is under 12px.
+ * `static` keeps the variables in the page even where no class uses them:
+ * the hand-written CSS in style.css (timeline, dock, media) reads them too.
+ */
+@theme static {
+  --spacing-ctl-lg: 40px;
+  --spacing-ctl: 36px;
+  --spacing-ctl-sm: 32px;
+  --spacing-ctl-xs: 28px;
+}

@@ -1,6 +1,6 @@
 # Motion Studio on its own page — plan for approval
 
-**Status:** proposal only; nothing built. Asked for on 11/12/2026: "since it affects a lot of stuff, it should be on its own page."
+**Status:** approved 11/12/2026 ("own web address, and keep the open card") and BUILT in V2.9.33 (unreleased): src/components/motionStudio/, src/js/motionStudioRoute.js, src/store/motionStudioStore.js, tests/e2e/motion-studio-page.spec.js. Originally asked for on 11/12/2026: "since it affects a lot of stuff, it should be on its own page."
 
 ## Why
 

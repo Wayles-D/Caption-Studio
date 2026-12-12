@@ -190,7 +190,7 @@ export function RightInspector({ sectionFilter, active = true }) {
             <button
               type="button"
               onClick={() => toggleShortcutsDialog(true)}
-              className="self-start text-[12px] font-medium text-[var(--accent-wash-text)] bg-transparent border-0 p-0 cursor-pointer hover:underline underline-offset-2"
+              className="self-start inline-flex items-center h-ctl-xs text-[13px] font-semibold text-[var(--accent-wash-text)] bg-transparent border-0 p-0 cursor-pointer hover:underline underline-offset-2"
             >
               All keyboard shortcuts
             </button>

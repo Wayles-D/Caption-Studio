@@ -13,12 +13,11 @@ import { loadLocalFontFace } from '../js/components/preview.js';
 import { MOTION_RECIPES, MOTION_RECIPE_IDS, createMotionLayer, drawMotionLayer, prepareMotionLayer } from '../../shared/motionLayer.js';
 import { registerThumb, prepareThumbCanvas } from './thumbLoop.js';
 import { LayerOrderControls } from './LayerControls.jsx';
-import { PartsCard, PartCard, KeyframesCard } from './MotionParts.jsx';
-import { ScriptCard, PartCodeCard } from './MotionCode.jsx';
-import { AiCard } from './MotionAi.jsx';
+import { openMotionStudio } from '../js/motionStudioRoute.js';
+import { useMotionStudioView } from '../store/motionStudioStore.js';
 import { Icon } from './Icon.jsx';
-import { usePlayheadTime } from '../lib/usePlayheadTime.js';
-import { CARD, SECTION_TITLE, HINT, SECONDARY_BTN, GROUP_LABEL, INPUT, ColorRow, TimeField, Choice } from './LayerInspectorControls.jsx';
+import { BetaBadge } from './ui/BetaBadge.jsx';
+import { CARD, SECTION_TITLE, HINT, SECONDARY_BTN, PRIMARY_BTN, GROUP_LABEL, INPUT, ColorRow, TimeField, Choice } from './LayerInspectorControls.jsx';
 
 const MAX_TEXT = 120;
 
@@ -69,6 +68,12 @@ function MotionThumb({ recipe }) {
   );
 }
 
+/** A new motion that is built rather than picked opens straight on its page. */
+function openStudioOn(id, tab) {
+  useMotionStudioView.getState().setLeftTab(tab);
+  openMotionStudio(id);
+}
+
 function Gallery() {
   const [codeBusy, setCodeBusy] = useState(false);
   const [codeError, setCodeError] = useState(null);
@@ -77,11 +82,12 @@ function Gallery() {
     setCodeBusy(true); setCodeError(null);
     const made = await motionLayers.addCodeMotion();
     setCodeBusy(false);
-    if (made?.error) setCodeError(`The code could not start: ${made.error}`);
+    if (made?.error) { setCodeError(`The code could not start: ${made.error}`); return; }
+    if (made?.id) openStudioOn(made.id, 'code');
   };
   return (
     <div className={CARD} id="motion-gallery">
-      <span className={SECTION_TITLE}>Add a motion</span>
+      <span className="flex items-center gap-2"><span className={SECTION_TITLE}>Add a motion</span><BetaBadge /></span>
       <p className={HINT}>Each one plays here as it will on your video. It goes in at the playhead.</p>
       <div className="grid grid-cols-2 gap-2">
         {MOTION_RECIPE_IDS.map((recipe) => (
@@ -99,7 +105,7 @@ function Gallery() {
         <button
           type="button" data-motion-recipe="blank" title="An empty motion: add shapes, text and the video, then animate them."
           className="flex flex-col gap-1.5 p-1.5 rounded-[var(--radius-sm)] border border-dashed border-[var(--border-color-hover)] bg-transparent text-left cursor-pointer hover:border-[var(--accent-color)]"
-          onClick={() => motionLayers.addBlankMotion()}
+          onClick={() => openStudioOn(motionLayers.addBlankMotion().id, 'parts')}
         >
           <span className="flex items-center justify-center w-full h-[84px] rounded-[6px] text-[var(--text-secondary)]"><Icon name="shapes" size={28} strokeWidth={1.6} /></span>
           <span className="text-[12px] font-semibold text-[var(--text-primary)] px-0.5">Start from scratch</span>
@@ -109,12 +115,8 @@ function Gallery() {
           type="button" data-motion-recipe="ai" title="Describe a motion in your own words and your own AI builds it."
           className="flex flex-col gap-1.5 p-1.5 rounded-[var(--radius-sm)] border border-dashed border-[var(--border-color-hover)] bg-transparent text-left cursor-pointer hover:border-[var(--accent-color)]"
           onClick={() => {
-            motionLayers.addBlankMotion();
-            requestAnimationFrame(() => requestAnimationFrame(() => {
-              const box = document.getElementById('motion-ai-request');
-              box?.scrollIntoView({ block: 'center' });
-              box?.focus({ preventScroll: true });
-            }));
+            openStudioOn(motionLayers.addBlankMotion().id, 'ai');
+            requestAnimationFrame(() => requestAnimationFrame(() => document.getElementById('motion-ai-request')?.focus()));
           }}
         >
           <span className="flex items-center justify-center w-full h-[84px] rounded-[6px] text-[var(--text-secondary)]"><Icon name="braces" size={28} strokeWidth={1.6} /></span>
@@ -164,66 +166,84 @@ function TextField({ id, label, value, onCommit }) {
   );
 }
 
-function MotionEditor({ layer }) {
-  const [openField, setOpenField] = useState(null);
-  // The parts' values and diamonds are read at the playhead.
-  const playhead = usePlayheadTime(!!layer.scene);
+/** The motion's timing on the video, and Delete: on the page and in the sidebar. */
+export function MotionTimingCard({ layer, children }) {
   const id = layer.id;
+  return (
+    <div className={CARD} id="motion-editor">
+      <span className={SECTION_TITLE}>{layer.name}</span>
+      <div className="flex gap-2">
+        <TimeField id="motion-start" label="Start" value={layer.start} onCommit={(v) => motionLayers.moveMotionLayer(id, v)} />
+        <TimeField id="motion-end" label="End" value={layer.end} onCommit={(v) => motionLayers.trimMotionLayer(id, 'end', v)} />
+        <TimeField id="motion-duration" label="Duration" value={layer.end - layer.start} onCommit={(v) => motionLayers.trimMotionLayer(id, 'end', layer.start + v)} />
+      </div>
+      <p className={HINT}>The motion keeps its own timing: making the clip shorter cuts it off, it does not speed it up.</p>
+      <div className="flex flex-wrap gap-2">
+        {children}
+        <button type="button" id="motion-delete" className={`${SECONDARY_BTN} px-3`} onClick={() => motionLayers.removeMotionLayer(id)}>Delete</button>
+      </div>
+    </div>
+  );
+}
+
+/** A ready-made motion's own settings (its words, colours, the shape it starts as). */
+export function RecipeSettingsCard({ layer }) {
+  const [openField, setOpenField] = useState(null);
   const def = MOTION_RECIPES[layer.recipe];
+  if (!def || layer.scene) return null;
+  const id = layer.id;
   const setParams = (fields, o) => motionLayers.patchMotionLayerParams(id, fields, o);
   return (
+    <div className={CARD} id="motion-settings">
+      <span className={SECTION_TITLE}>Settings</span>
+      {def.fields.map((field) => {
+        const fieldId = `motion-${field.key}`;
+        if (field.type === 'text') {
+          return <TextField key={field.key} id={fieldId} label={field.label} value={layer.params[field.key]} onCommit={(v) => setParams({ [field.key]: v })} />;
+        }
+        if (field.type === 'choice') {
+          return (
+            <div key={field.key} className="flex flex-col gap-1.5">
+              <span className={GROUP_LABEL}>{field.label}</span>
+              <Choice idPrefix={fieldId} label={field.label} columns={2} value={layer.params[field.key]}
+                options={field.options.map(([value, label]) => ({ value, label }))}
+                onChoose={(v) => setParams({ [field.key]: v })} />
+            </div>
+          );
+        }
+        return (
+          <ColorRow key={field.key} id={fieldId} label={field.label} value={layer.params[field.key]}
+            openField={openField} setOpenField={setOpenField}
+            apply={(hex, o) => setParams({ [field.key]: hex }, o)} />
+        );
+      })}
+      <button type="button" id="motion-edit-parts" className={`${SECONDARY_BTN} inline-flex items-center justify-center gap-1.5`}
+        onClick={() => motionLayers.convertMotionToParts(id)}>
+        <Icon name="layers" size={14} /> Edit its parts
+      </button>
+      <p className={HINT}>Turns it into its parts, so you can change, move and animate each one. These quick settings go away; Undo brings them back.</p>
+    </div>
+  );
+}
+
+/**
+ * The sidebar, with a motion picked: its timing and the way into Motion
+ * Studio, where it is built and animated (V2.9.33). The gallery stays below,
+ * for adding another quickly.
+ */
+function MotionEditor({ layer }) {
+  return (
     <>
-      <div className={CARD} id="motion-editor">
-        <span className={SECTION_TITLE}>{layer.name}</span>
-        <div className="flex gap-2">
-          <TimeField id="motion-start" label="Start" value={layer.start} onCommit={(v) => motionLayers.moveMotionLayer(id, v)} />
-          <TimeField id="motion-end" label="End" value={layer.end} onCommit={(v) => motionLayers.trimMotionLayer(id, 'end', v)} />
-          <TimeField id="motion-duration" label="Duration" value={layer.end - layer.start} onCommit={(v) => motionLayers.trimMotionLayer(id, 'end', layer.start + v)} />
-        </div>
-        <p className={HINT}>The motion keeps its own timing: making the clip shorter cuts it off, it does not speed it up.</p>
-        <button type="button" id="motion-delete" className={`${SECONDARY_BTN} self-start px-3`} onClick={() => motionLayers.removeMotionLayer(id)}>Delete</button>
-      </div>
-
-      {layer.scene && <AiCard key={`ai-${id}`} layer={layer} />}
-      {layer.scene && <ScriptCard key={`script-${id}`} layer={layer} />}
-      {layer.scene && <PartsCard layer={layer} />}
-      {layer.scene && <PartCard layer={layer} playhead={playhead} />}
-      {layer.scene && <PartCodeCard key={`code-${id}-${appState.selectedMotionNodeId}`} layer={layer} playhead={playhead} />}
-      {layer.scene && <KeyframesCard layer={layer} playhead={playhead} />}
-
-      {def && (
-        <div className={CARD} id="motion-settings">
-          <span className={SECTION_TITLE}>Settings</span>
-          {def.fields.map((field) => {
-            const fieldId = `motion-${field.key}`;
-            if (field.type === 'text') {
-              return <TextField key={field.key} id={fieldId} label={field.label} value={layer.params[field.key]} onCommit={(v) => setParams({ [field.key]: v })} />;
-            }
-            if (field.type === 'choice') {
-              return (
-                <div key={field.key} className="flex flex-col gap-1.5">
-                  <span className={GROUP_LABEL}>{field.label}</span>
-                  <Choice idPrefix={fieldId} label={field.label} columns={2} value={layer.params[field.key]}
-                    options={field.options.map(([value, label]) => ({ value, label }))}
-                    onChoose={(v) => setParams({ [field.key]: v })} />
-                </div>
-              );
-            }
-            return (
-              <ColorRow key={field.key} id={fieldId} label={field.label} value={layer.params[field.key]}
-                openField={openField} setOpenField={setOpenField}
-                apply={(hex, o) => setParams({ [field.key]: hex }, o)} />
-            );
-          })}
-          <button type="button" id="motion-edit-parts" className={`${SECONDARY_BTN} inline-flex items-center justify-center gap-1.5`}
-            onClick={() => motionLayers.convertMotionToParts(id)}>
-            <Icon name="layers" size={14} /> Edit its parts
-          </button>
-          <p className={HINT}>Turns it into its parts, so you can change, move and animate each one. These quick settings go away; Undo brings them back.</p>
-        </div>
-      )}
-
-      <LayerOrderControls id={id} idPrefix="motion" />
+      <MotionTimingCard layer={layer}>
+        <button type="button" id="motion-open-studio" className={`${PRIMARY_BTN} px-3.5 inline-flex items-center gap-1.5`}
+          onClick={() => openMotionStudio(layer.id)}>
+          <Icon name="studio" size={14} /> Open in Motion Studio
+        </button>
+      </MotionTimingCard>
+      <p className={`${HINT} -mt-1 px-1`}>Build its parts, animate them on a full timeline, write code or ask AI, all on its own page. Double-click the motion on the timeline to open it too.</p>
+      {/* A ready-made motion's quick settings stay here, for a fast change without opening the Studio (which opens it as its parts). */}
+      <RecipeSettingsCard layer={layer} />
+      <LayerOrderControls id={layer.id} idPrefix="motion" />
     </>
   );
 }

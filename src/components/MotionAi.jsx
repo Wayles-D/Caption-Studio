@@ -21,7 +21,7 @@ import { useMotionCodeStore, useDraft, scriptDraftKey } from '../store/motionCod
 import { PasswordInput } from './ui/PasswordInput.jsx';
 import { ConfirmDialog } from './ui/ConfirmDialog.jsx';
 import { Icon } from './Icon.jsx';
-import { CARD, SECTION_TITLE, HINT, GROUP_LABEL, INPUT, SELECT, PRIMARY_BTN, SECONDARY_BTN } from './LayerInspectorControls.jsx';
+import { CARD, SECTION_TITLE, HINT, GROUP_LABEL, INPUT, SELECT, PRIMARY_BTN, SECONDARY_BTN, SMALL_BTN } from './LayerInspectorControls.jsx';
 
 const AREA = `w-full bg-[var(--bg-input)] border border-[var(--border-color)] rounded-[var(--radius-sm)] text-[var(--text-primary)]
   text-[13px] leading-[1.45] p-2.5 resize-y outline-none focus:border-[var(--accent-color)] aria-[invalid=true]:border-[var(--error)]`;
@@ -68,7 +68,7 @@ export function AiServiceSettings({ idPrefix = 'motion-ai', showErrors = false }
     return (
       <div className="flex items-center justify-between gap-2 text-[12px] text-[var(--text-secondary)]" id={id('summary')}>
         <span className="truncate">Using {config.label}, {config.model}</span>
-        <button type="button" id={id('settings-toggle')} className={`${SECONDARY_BTN} h-8 px-3 shrink-0`} onClick={() => setOpen(true)}>Change</button>
+        <button type="button" id={id('settings-toggle')} className={`${SMALL_BTN} px-3 shrink-0`} onClick={() => setOpen(true)}>Change</button>
       </div>
     );
   }
@@ -118,7 +118,7 @@ export function AiServiceSettings({ idPrefix = 'motion-ai', showErrors = false }
         <p className={HINT}>Stronger models write better motion. Smaller, faster ones work too: BHYND tries the code and has the AI fix its own mistakes.</p>
       </div>
       {ready && !showErrors && (
-        <button type="button" className={`${SECONDARY_BTN} self-start h-8 px-3`} id={id('settings-done')} onClick={() => setOpen(false)}>Done</button>
+        <button type="button" className={`${SMALL_BTN} self-start px-3`} id={id('settings-done')} onClick={() => setOpen(false)}>Done</button>
       )}
     </div>
   );
@@ -297,7 +297,7 @@ export function ExpressionAi({ idPrefix, draftKey, context, check, onCode }) {
 
   if (!open) {
     return (
-      <button type="button" id={`${idPrefix}-toggle`} className={`${SECONDARY_BTN} self-start h-8 px-3 inline-flex items-center gap-1.5`} onClick={() => setOpen(true)}>
+      <button type="button" id={`${idPrefix}-toggle`} className={`${SECONDARY_BTN} self-start px-3.5 inline-flex items-center gap-1.5`} onClick={() => setOpen(true)}>
         <Icon name="braces" size={13} /> Ask AI to write it
       </button>
     );
@@ -317,9 +317,9 @@ export function ExpressionAi({ idPrefix, draftKey, context, check, onCode }) {
       </div>
       <div className="flex gap-2">
         {job
-          ? <button type="button" id={`${idPrefix}-stop`} className={`${SECONDARY_BTN} flex-1 h-8`} onClick={stop}>Stop</button>
-          : <button type="button" id={`${idPrefix}-write`} className={`${PRIMARY_BTN} flex-1 h-8`} onClick={write}>Write it</button>}
-        {!job && <button type="button" id={`${idPrefix}-close`} className={`${SECONDARY_BTN} h-8 px-3`} onClick={() => { setOpen(false); setStatus(null); clearDraft(draftKey); }}>Close</button>}
+          ? <button type="button" id={`${idPrefix}-stop`} className={`${SECONDARY_BTN} flex-1`} onClick={stop}>Stop</button>
+          : <button type="button" id={`${idPrefix}-write`} className={`${PRIMARY_BTN} flex-1`} onClick={write}>Write it</button>}
+        {!job && <button type="button" id={`${idPrefix}-close`} className={`${SECONDARY_BTN} px-3.5`} onClick={() => { setOpen(false); setStatus(null); clearDraft(draftKey); }}>Close</button>}
       </div>
     </div>
   );

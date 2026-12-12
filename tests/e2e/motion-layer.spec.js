@@ -81,7 +81,8 @@ test('the full stop becomes a rolling ball: added from the gallery, drawn, edite
   expect(a.n, 'the ball is drawn').toBeGreaterThan(200);
   expect(b.cx - a.cx, 'and rolls to the right').toBeGreaterThan(0.04);
 
-  // Settings: an empty text is refused with a friendly message and nothing is written.
+  // Quick settings, in the sidebar (V2.9.33: the Studio opens a ready-made motion as its parts):
+  // an empty text is refused with a friendly message and nothing is written.
   const text = page.locator('#motion-text');
   await text.fill('');
   await expect(page.locator('#motion-text-error')).toHaveText('Type at least one word.');
@@ -130,6 +131,7 @@ test('the shape reveal opens a dark screen onto the playing video, then fills th
   await setup(page);
   await page.locator('#timeline-add-motion-btn').click();
   await page.locator('[data-motion-recipe="reveal"]').click();
+  // Its quick settings sit in the sidebar, under the open card.
   await expect(page.locator('#motion-settings')).toBeVisible();
 
   const dark = [0x0A, 0x0A, 0x0F];

@@ -13,6 +13,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { useWorkspaceStore } from '../store/workspaceStore.js';
 import { appState } from '../js/state.js';
+import { DIALOG_PRIMARY, DIALOG_SECONDARY } from './ui/dialogButtons.js';
 import { normalizeVideoEdits, timelineDuration } from '../../shared/timelineMap.js';
 
 // HOW BIG THE FILE WILL BE. Measured on real exports from this app: a 4K
@@ -162,7 +163,7 @@ export function ExportDialog({ open, source, onCancel, onExport }) {
             type="button"
             id="export-dialog-cancel"
             onClick={onCancel}
-            className="h-9 px-3.5 rounded-lg border-0 bg-transparent text-[var(--text-secondary)] text-[13px] font-medium cursor-pointer hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)]"
+            className={DIALOG_SECONDARY}
           >
             Cancel
           </button>
@@ -171,7 +172,7 @@ export function ExportDialog({ open, source, onCancel, onExport }) {
             type="button"
             id="export-dialog-go"
             onClick={go}
-            className="h-9 px-4 rounded-lg border-0 bg-[var(--accent-gradient)] text-[var(--text-on-accent)] text-[13px] font-semibold cursor-pointer shadow-[var(--shadow-glow)] hover:bg-[var(--accent-hover)]"
+            className={DIALOG_PRIMARY}
           >
             Export
           </button>

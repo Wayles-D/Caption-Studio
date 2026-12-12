@@ -12,30 +12,48 @@ export const CARD = 'bg-[var(--bg-card)] border border-[var(--border-color)] rou
 export const SECTION_TITLE = 'text-[13px] font-semibold tracking-[-0.01em] text-[var(--text-primary)]';
 export const HINT = 'text-[12px] text-[var(--text-muted)] m-0';
 export const GROUP_LABEL = 'text-[12px] font-medium text-[var(--text-secondary)]';
-export const INPUT = `h-9 w-full bg-[var(--bg-input)] border border-[var(--border-color)] rounded-[var(--radius-sm)]
+export const INPUT = `h-ctl w-full bg-[var(--bg-input)] border border-[var(--border-color)] rounded-[var(--radius-sm)]
   text-[var(--text-primary)] text-[13px] px-2.5 outline-none transition-colors duration-200
   hover:border-[var(--accent-color)] focus:border-[var(--accent-color)]`;
-export const SELECT = `h-8 w-full bg-[var(--bg-input)] border border-[var(--border-color)] rounded-[var(--radius-sm)] text-[var(--text-primary)]
-  text-[12px] px-2 outline-none cursor-pointer transition-colors duration-200 hover:border-[var(--accent-color)] focus:border-[var(--accent-color)]`;
+/** A dropdown that takes its width from the caller (w-24, flex-1…); SELECT fills the row. */
+export const SELECT_INLINE = `h-ctl bg-[var(--bg-input)] border border-[var(--border-color)] rounded-[var(--radius-sm)] text-[var(--text-primary)]
+  text-[13px] px-2.5 outline-none cursor-pointer transition-colors duration-200 hover:border-[var(--accent-color)] focus:border-[var(--accent-color)]`;
+export const SELECT = `${SELECT_INLINE} w-full`;
 export const SLIDER = `appearance-none w-full h-1.5 rounded-[3px] bg-[var(--border-color-hover)] outline-none cursor-pointer
   [&::-webkit-slider-thumb]:appearance-none [&::-webkit-slider-thumb]:w-3.5 [&::-webkit-slider-thumb]:h-3.5 [&::-webkit-slider-thumb]:rounded-full
   [&::-webkit-slider-thumb]:bg-[var(--accent-color)] [&::-webkit-slider-thumb]:cursor-pointer`;
-export const VALUE_BADGE = 'text-[11px] font-semibold text-[var(--text-secondary)] w-12 text-right shrink-0';
-export const PRIMARY_BTN = `h-9 bg-[var(--accent-gradient)] border-0 text-[var(--text-on-accent)] font-bold text-xs
+export const VALUE_BADGE = 'text-[12px] font-semibold text-[var(--text-secondary)] w-12 text-right shrink-0';
+export const PRIMARY_BTN = `h-ctl-lg bg-[var(--accent-gradient)] border-0 text-[var(--text-on-accent)] font-semibold text-[13px]
   rounded-[var(--radius-sm)] cursor-pointer transition-colors duration-150 hover:bg-[var(--accent-hover)]
   disabled:opacity-40 disabled:cursor-default`;
-export const SECONDARY_BTN = `h-9 bg-transparent border border-[var(--border-color)] text-[var(--text-secondary)] font-bold text-xs
+export const SECONDARY_BTN = `h-ctl-lg bg-transparent border border-[var(--border-color)] text-[var(--text-secondary)] font-semibold text-[13px]
   rounded-[var(--radius-sm)] cursor-pointer transition-colors duration-150 hover:border-[var(--accent-color)] hover:text-[var(--accent-color)]
   disabled:opacity-40 disabled:cursor-default`;
+/** A square bordered icon button (preview, remove, move up/down) at the compact size. */
+export const ICON_BTN = `size-ctl-sm shrink-0 inline-flex items-center justify-center bg-transparent border border-[var(--border-color)] text-[var(--text-secondary)]
+  rounded-[var(--radius-sm)] cursor-pointer transition-colors duration-150 hover:border-[var(--accent-color)] hover:text-[var(--accent-color)]
+  disabled:opacity-30 disabled:cursor-default`;
+/** A small text action beside a label ("Reset"): readable text and a real hit area, not a bare word. */
+export const TEXT_LINK = `inline-flex items-center h-ctl-xs px-2 -mr-2 rounded-[var(--radius-sm)] border-0 bg-transparent text-[12px] font-semibold
+  text-[var(--text-secondary)] cursor-pointer transition-colors duration-150 hover:text-[var(--accent-color)] hover:bg-[var(--bg-hover)]`;
 export const ROW_BASE = `w-full text-left px-3 py-2 rounded-[var(--radius-sm)] border cursor-pointer transition-colors duration-150
   bg-[var(--bg-input)] flex items-center gap-2`;
-export const TOGGLE_BTN_BASE = `flex-1 h-9 rounded-[var(--radius-sm)] border text-[13px] font-bold cursor-pointer
+export const TOGGLE_BTN_BASE = `flex-1 h-ctl rounded-[var(--radius-sm)] border text-[13px] font-bold cursor-pointer
   transition-colors duration-150 bg-[var(--bg-input)]`;
 export const TOGGLE_BTN_ON = 'border-[var(--accent-color)] text-[var(--accent-color)]';
 export const TOGGLE_BTN_OFF = 'border-[var(--border-color)] text-[var(--text-secondary)] hover:border-[var(--accent-color)]';
 
 export const titleCase = (s) => s.replace(/-/g, ' ').replace(/\b\w/g, (c) => c.toUpperCase());
 export const round = (v, step) => Math.round(v / step) * step;
+
+/**
+ * A small inline action (Reset, Stop, Change) on the panels' secondary style,
+ * at the compact size. Like the other buttons here it sets no padding: the
+ * caller adds px-3 (or px-0 for an icon), so two paddings never fight.
+ */
+export const SMALL_BTN = `h-ctl-sm bg-transparent border border-[var(--border-color)] text-[var(--text-secondary)] font-semibold text-[12px]
+  rounded-[var(--radius-sm)] cursor-pointer transition-colors duration-150 hover:border-[var(--accent-color)] hover:text-[var(--accent-color)]
+  disabled:opacity-40 disabled:cursor-default`;
 
 /**
  * A slider over one numeric field. Dragging previews with history off and

@@ -18,6 +18,7 @@
  * view.
  */
 import { forwardRef, useRef } from 'react';
+import { BetaBadge } from './ui/BetaBadge.jsx';
 
 const SECTION_ICONS = {
   Captions: <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round"><rect x="3" y="5" width="18" height="14" rx="3" /><path d="M10.5 10.2a2.2 2.2 0 1 0 0 3.6M17 10.2a2.2 2.2 0 1 0 0 3.6" /></svg>,
@@ -100,6 +101,7 @@ export const ToolDock = forwardRef(function ToolDock({ sections, activeSection, 
               >
                 {tool.icon}
                 <span>{tool.label}</span>
+                {tool.badge === 'beta' && <BetaBadge className="absolute top-0.5 right-0.5 !h-4 !px-1 !text-[10px]" />}
               </button>
             );
           })}

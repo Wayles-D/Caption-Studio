@@ -133,7 +133,7 @@ test('on a phone the lane names fold to icons by default; the corner button open
   const toggle = page.locator('#timeline-labels-toggle');
   await expect(toggle).toBeVisible();
   await expect(toggle).toHaveAttribute('aria-label', 'Show lane names');
-  expect(await gutter()).toBe('58px');
+  expect(await gutter()).toBe('68px');
   await toggle.tap();
   await expect(toggle).toHaveAttribute('aria-pressed', 'true');
   expect(await gutter()).toBe('100px');
@@ -142,7 +142,7 @@ test('on a phone the lane names fold to icons by default; the corner button open
   await page.locator('#projects-home, #preview-video').first().waitFor();
   if (await page.locator('#projects-home').isVisible()) await page.getByText('Try Demo Video').click();
   await page.locator('#timeline-labels-toggle').tap();
-  expect(await gutter()).toBe('58px');
+  expect(await gutter()).toBe('68px');
 });
 
 test('a finger on the ruler moves the playhead without scrolling the timeline; on empty lanes a swipe scrolls and a tap moves the playhead; no bounce', async ({ page }) => {

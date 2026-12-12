@@ -6,7 +6,9 @@
  * inside); a node can FOLLOW another node's path, turning with it or ROLLING
  * along it like a wheel; a shape can MORPH into any other, letters included.
  *
- *   scene = { width, height, nodes: [node] }     nodes in draw order, parents first
+ *   scene = { width, height, background?, nodes: [node] }     nodes in draw order, parents first
+ *   background: { color, opacity }   a fill behind every part, both animatable (V2.9.33);
+ *                                    absent = see-through, the video shows behind
  *   node  = {
  *     id, name, kind: 'group' | 'shape' | 'text' | 'media',
  *     parent: id | null,
@@ -44,7 +46,8 @@ export const CODE_PROPERTIES = [
   'transform.skewX', 'transform.opacity', 'transform.anchorX', 'transform.anchorY',
   'fill.color', 'stroke.color', 'stroke.width', 'stroke.trimStart', 'stroke.trimEnd', 'stroke.trimOffset',
   'text.content', 'text.size', 'text.weight', 'text.color', 'text.font', 'text.align',
-  'media.w', 'media.h', 'follow.progress', 'follow.orient', 'shape'
+  'media.w', 'media.h', 'follow.progress', 'follow.orient', 'shape',
+  'effects.blur', 'effects.shadowOpacity', 'effects.shadowBlur', 'effects.shadowX', 'effects.shadowY', 'effects.glow', 'effects.shadowColor', 'effects.glowColor'
 ];
 const CODE_SET = new Set(CODE_PROPERTIES);
 export const CODE_PATH = { test: (path) => CODE_SET.has(path) };
@@ -60,6 +63,18 @@ function cleanCode(raw) {
 }
 
 export const NODE_KINDS = ['group', 'shape', 'text', 'media'];
+
+/**
+ * EFFECTS on a part (V2.9.33), every one animatable: a blur, a drop shadow
+ * (colour, how strong, how soft, which way) and a glow. On a group they
+ * reach every part inside it. Scene pixels, like everything else.
+ */
+export const EFFECT_DEFAULTS = { blur: 0, shadowColor: '#000000', shadowOpacity: 0, shadowBlur: 24, shadowX: 0, shadowY: 12, glow: 0, glowColor: '#FFFFFF' };
+/** How a part mixes with what is under it (the canvas' own blend modes, the same in the export). */
+export const BLEND_MODES = ['normal', 'multiply', 'screen', 'overlay', 'darken', 'lighten', 'color-dodge', 'color-burn', 'hard-light', 'soft-light', 'difference', 'exclusion', 'hue', 'saturation', 'color', 'luminosity'];
+
+/** A scene's backdrop when it has one: opaque black until changed. */
+export const BACKGROUND_DEFAULTS = { color: '#000000', opacity: 1 };
 
 const TRANSFORM_DEFAULTS = { x: 0, y: 0, scale: 1, scaleX: 1, scaleY: 1, rotation: 0, skewX: 0, opacity: 1, anchorX: 0, anchorY: 0 };
 
@@ -96,6 +111,8 @@ export function normalizeScene(raw) {
       ...(nd.shape ? { shape: cleanProp(nd.shape) } : {}),
       ...(nd.fill ? { fill: cleanGroup(nd.fill) } : {}),
       ...(nd.stroke ? { stroke: cleanGroup(nd.stroke, { color: '#FFFFFF', width: 4, trimStart: 0, trimEnd: 1, trimOffset: 0 }) } : {}),
+      ...(nd.effects && typeof nd.effects === 'object' ? { effects: cleanGroup(nd.effects, EFFECT_DEFAULTS) } : {}),
+      ...(BLEND_MODES.includes(nd.blend) && nd.blend !== 'normal' ? { blend: nd.blend } : {}),
       ...(nd.mask ? { mask: true } : {}),
       ...(typeof nd.matte === 'string' && nd.matte ? { matte: nd.matte } : {}),
       ...(nd.text ? { text: cleanGroup(nd.text, { content: '', font: 'Poppins', size: 64, weight: 700, color: '#FFFFFF', align: 'center' }) } : {}),
@@ -113,7 +130,9 @@ export function normalizeScene(raw) {
     while (ok && p != null && hops++ < nodes.length) { if (p === nd.id) ok = false; p = nodes[index.get(p)]?.parent ?? null; }
     if (!ok) nd.parent = null;
   });
-  return { width, height, nodes };
+  // The backdrop behind every part: a colour (keyframe it to change colour) at an opacity.
+  const background = raw?.background && typeof raw.background === 'object' ? cleanGroup(raw.background, BACKGROUND_DEFAULTS) : null;
+  return { width, height, ...(background ? { background } : {}), nodes };
 }
 
 // --- 2D matrices ([a, b, c, d, e, f], the canvas' own convention) ----------------------
@@ -265,6 +284,7 @@ export function evaluateScene(scene, t, sources = {}) {
       stroke: groupAt(nd, 'stroke'),
       text: groupAt(nd, 'text'),
       media: groupAt(nd, 'media'),
+      effects: groupAt(nd, 'effects'),
       children: []
     };
     resolved.set(nd.id, r);
@@ -294,7 +314,7 @@ export function sceneMotionSpans(scene) {
     else if (v && typeof v === 'object' && !Array.isArray(v)) Object.values(v).forEach(visit);
   };
   scene.nodes.forEach((nd) => {
-    visit(nd.transform); visit(nd.shape); visit(nd.fill); visit(nd.stroke); visit(nd.text); visit(nd.follow);
+    visit(nd.transform); visit(nd.shape); visit(nd.fill); visit(nd.stroke); visit(nd.text); visit(nd.follow); visit(nd.effects);
     if (nd.media?.source === 'video') spans.push({ start: nd.in ?? 0, end: nd.out ?? Infinity, video: true });
     if (nd.code) spans.push({ start: nd.in ?? 0, end: nd.out ?? Infinity });
   });

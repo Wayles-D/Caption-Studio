@@ -38,7 +38,7 @@ import { hasVolumeKeyframes, volumeAt } from '../../shared/audioKeyframes.js';
 import { Icon } from './Icon.jsx';
 import * as videoSound from '../js/components/videoSound.js';
 import { VIDEO_SOUND_MAX_FADE } from '../../shared/videoSound.js';
-import { GestureSlider } from './LayerInspectorControls.jsx';
+import { GestureSlider, PRIMARY_BTN, SECONDARY_BTN, ICON_BTN, SELECT_INLINE } from './LayerInspectorControls.jsx';
 
 const clock = (t) => `${Math.floor(t / 60)}:${String(Math.floor(t % 60)).padStart(2, '0')}`;
 
@@ -99,20 +99,12 @@ const API_BASE_URL = import.meta.env.VITE_API_URL || 'http://localhost:5000';
 const CARD = 'bg-[var(--bg-card)] border border-[var(--border-color)] rounded-[var(--radius-md)] p-4 flex flex-col gap-3';
 const SECTION_TITLE = 'text-[13px] font-semibold tracking-[-0.01em] text-[var(--text-primary)]';
 const HINT = 'text-[12px] text-[var(--text-muted)] m-0';
-const SELECT = `h-8 bg-[var(--bg-input)] border border-[var(--border-color)] rounded-[var(--radius-sm)] text-[var(--text-primary)]
-  text-[12px] px-2 outline-none cursor-pointer transition-colors duration-200 hover:border-[var(--accent-color)] focus:border-[var(--accent-color)]`;
 // --bg-input is the same colour as the card these sit on, which renders the
 // track invisible — only the thumb would show. --border-color-hover keeps it
 // subtle while still reading as a track.
 const SLIDER = `appearance-none w-full h-1.5 rounded-[3px] bg-[var(--border-color-hover)] outline-none cursor-pointer
   [&::-webkit-slider-thumb]:appearance-none [&::-webkit-slider-thumb]:w-3.5 [&::-webkit-slider-thumb]:h-3.5 [&::-webkit-slider-thumb]:rounded-full
   [&::-webkit-slider-thumb]:bg-[var(--accent-color)] [&::-webkit-slider-thumb]:cursor-pointer`;
-const ICON_BTN = `flex items-center justify-center w-6 h-6 shrink-0 rounded-md border border-[var(--border-color)]
-  bg-transparent text-[var(--text-secondary)] cursor-pointer hover:text-[var(--accent-color)] hover:border-[var(--accent-color)]`;
-const PRIMARY_BTN = `h-9 bg-[var(--accent-gradient)] border-0 text-[var(--text-on-accent)] font-bold text-xs
-  rounded-[var(--radius-sm)] cursor-pointer transition-colors duration-150 hover:bg-[var(--accent-hover)] disabled:opacity-40 disabled:cursor-default`;
-const SECONDARY_BTN = `h-9 bg-transparent border border-[var(--border-color)] text-[var(--text-secondary)] font-bold text-xs
-  rounded-[var(--radius-sm)] cursor-pointer transition-colors duration-150 hover:border-[var(--accent-color)] hover:text-[var(--accent-color)]`;
 
 function formatSeconds(t) {
   if (!Number.isFinite(t)) return '—';
@@ -257,7 +249,7 @@ function SoundEventRow({ event, isSelected, isPicked, onTogglePicked, onApplyVol
             line of its own (V2.9.28): beside the time, switch and bin it was
             squeezed to ~38px, too narrow to read any name. */}
         <select
-          className={`${SELECT} flex-1 min-w-0`}
+          className={`${SELECT_INLINE} flex-1 min-w-0`}
           aria-label="Sound"
           value={event.soundId}
           onClick={(e) => e.stopPropagation()}
@@ -273,7 +265,7 @@ function SoundEventRow({ event, isSelected, isPicked, onTogglePicked, onApplyVol
         <span className="text-[11px] font-semibold text-[var(--text-muted)] shrink-0">Starts at</span>
         <input
           type="number" step="0.01" min="0"
-          className={`${SELECT} w-[72px] text-right`}
+          className={`${SELECT_INLINE} w-[72px] text-right`}
           value={event.startTime.toFixed(2)}
           onClick={(e) => e.stopPropagation()}
           onChange={(e) => {
@@ -382,7 +374,7 @@ function AudioTrackRow({ track, isSelected }) {
           <label key={field.label} className="flex flex-col gap-1" title={field.title}>
             <span className="text-[11px] font-bold uppercase tracking-[0.04em] text-[var(--text-muted)]">{field.label}</span>
             <input
-              type="number" step="0.01" min="0" className={`${SELECT} w-full`}
+              type="number" step="0.01" min="0" className={`${SELECT_INLINE} w-full`}
               value={Number(field.value ?? 0).toFixed(2)}
               onClick={(e) => e.stopPropagation()}
               onChange={(e) => {
@@ -531,7 +523,7 @@ export function AudioInspector({ onNotify }) {
 
         <label className="flex flex-col gap-1.5">
           <span className="text-[12px] font-medium text-[var(--text-secondary)]">Sound profile</span>
-          <select className={SELECT} value={soundProfileId} onChange={(e) => audio.setSoundProfile(e.target.value)}>
+          <select className={`${SELECT_INLINE} w-full`} value={soundProfileId} onChange={(e) => audio.setSoundProfile(e.target.value)}>
             {listSoundProfiles().map((p) => <option key={p.id} value={p.id}>{p.label}</option>)}
           </select>
         </label>
@@ -604,7 +596,7 @@ export function AudioInspector({ onNotify }) {
                   {SEMANTIC_EVENT_LABELS[type]}
                 </span>
                 <select
-                  className={`${SELECT} w-[120px]`}
+                  className={`${SELECT_INLINE} w-[120px]`}
                   data-event-type={type}
                   value={pinned ? (mapping[type] ?? '') : '__auto'}
                   onChange={(e) => {

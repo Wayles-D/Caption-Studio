@@ -70,6 +70,7 @@ const WEIGHT_CHOICES = [
   { value: '900', label: 'Black (900)' }
 ];
 import { ColorPickerField } from './ColorPickerField.jsx';
+import { SELECT } from './LayerInspectorControls.jsx';
 
 // Which color fields have a genuine, pre-existing global opacity concept to
 // bridge the picker's alpha slider to (see ColorPickerField.jsx's own doc
@@ -131,9 +132,10 @@ function SidebarColorField({ fieldKey, label, openField, setOpenField }) {
 // Each tile PREVIEWS a caption look (white, yellow, chrome text...), so it
 // sits on a fixed video-dark backdrop in both colour modes, on purpose — on a
 // light tile the white presets vanished.
-const PRESET_BTN_BASE = `preset-btn bg-[#0E0E11] border rounded-[var(--radius-sm)] p-2 cursor-pointer transition-[border-color,box-shadow] duration-200
-  hover:border-[#5A5A64]`;
-const PRESET_BTN_INACTIVE = 'border-[var(--border-color)]';
+// The tile's name underneath is in the theme's own colours (V2.9.33).
+const PRESET_BTN_BASE = `preset-btn group flex flex-col gap-1.5 p-0 bg-transparent border-0 cursor-pointer text-left outline-none`;
+const PRESET_SWATCH = `flex items-center justify-center h-11 px-2 rounded-[var(--radius-sm)] bg-[#0E0E11] border transition-[border-color,box-shadow] duration-200`;
+const PRESET_BTN_INACTIVE = 'border-[var(--border-color)] group-hover:border-[#5A5A64] group-focus-visible:border-[var(--accent-color)]';
 const PRESET_BTN_ACTIVE = 'border-[#0E0E11] shadow-[0_0_0_2px_var(--bg-sidebar),0_0_0_3.5px_var(--accent-color)]';
 
 // One entry per Preset Profile button — driving these from `currentPreset`
@@ -143,14 +145,15 @@ const PRESET_BTN_ACTIVE = 'border-[#0E0E11] shadow-[0_0_0_2px_var(--bg-sidebar),
 // with every place this value can change (a plain click, OR the Rolling
 // Stack auto-switch below — see handleCaptionModeChange).
 const PRESET_BUTTONS = [
-  { key: 'bold-yellow', label: 'YELLOW', labelClassName: "text-[#FEF08A] [text-shadow:0_0_4px_#000]" },
-  { key: 'caps-white', label: 'WHITE', labelClassName: 'text-white [text-shadow:0_0_4px_#000]' },
-  { key: 'bg-black', label: 'BOXED', labelClassName: 'text-white bg-black p-0.5 rounded-sm' },
-  { key: 'signature-v1', label: 'WAYLES', labelClassName: "text-[#FFD60A] [font-family:Poppins,sans-serif] [text-shadow:1px_1px_3px_rgba(0,0,0,0.6)]" },
-  { key: 'wayles-poppins', label: 'POPPINS', labelClassName: "text-white [font-family:Poppins,sans-serif] font-bold [text-shadow:1px_1px_3px_rgba(0,0,0,0.6)]" },
-  { key: 'wayles-pen', label: 'PEN', labelClassName: "text-white [font-family:'PP_Editorial_New',serif] italic [text-shadow:1px_1px_3px_rgba(0,0,0,0.6)]" },
-  { key: 'poppins-editorial', label: 'EDIT', labelClassName: "text-white [font-family:Poppins,sans-serif] font-bold [text-shadow:1px_1px_3px_rgba(0,0,0,0.6)]" },
-  { key: 'blend-chrome', label: 'CHROME', labelClassName: "text-white [font-family:'PP_Editorial_New',serif] italic [text-shadow:1px_1px_3px_rgba(0,0,0,0.6)]" }
+  // label: the name under the tile; sample: the words previewed on it, in the look.
+  { key: 'bold-yellow', label: 'Yellow', sample: 'SAY IT LOUD', labelClassName: "text-[#FEF08A] font-extrabold [text-shadow:0_0_4px_#000]" },
+  { key: 'caps-white', label: 'White', sample: 'SAY IT LOUD', labelClassName: 'text-white font-extrabold [text-shadow:0_0_4px_#000]' },
+  { key: 'bg-black', label: 'Boxed', sample: 'Say it loud', labelClassName: 'text-white font-bold bg-black px-1.5 py-0.5 rounded-sm' },
+  { key: 'signature-v1', label: 'Wayles', sample: 'Say it loud', labelClassName: "text-[#FFD60A] [font-family:Poppins,sans-serif] [text-shadow:1px_1px_3px_rgba(0,0,0,0.6)]" },
+  { key: 'wayles-poppins', label: 'Poppins', sample: 'Say it loud', labelClassName: "text-white [font-family:Poppins,sans-serif] font-bold [text-shadow:1px_1px_3px_rgba(0,0,0,0.6)]" },
+  { key: 'wayles-pen', label: 'Pen', sample: 'Say it loud', labelClassName: "text-white [font-family:'PP_Editorial_New',serif] italic [text-shadow:1px_1px_3px_rgba(0,0,0,0.6)]" },
+  { key: 'poppins-editorial', label: 'Editorial', sample: 'Say it loud', labelClassName: "text-white [font-family:Poppins,sans-serif] font-bold [text-shadow:1px_1px_3px_rgba(0,0,0,0.6)]" },
+  { key: 'blend-chrome', label: 'Chrome', sample: 'Say it loud', labelClassName: "text-white [font-family:'PP_Editorial_New',serif] italic [text-shadow:1px_1px_3px_rgba(0,0,0,0.6)]" }
 ];
 
 /**
@@ -196,8 +199,6 @@ const SLIDER = `appearance-none w-full h-1.5 rounded-[3px] bg-[var(--bg-input)] 
   [&::-webkit-slider-thumb]:bg-[var(--accent-color)] [&::-webkit-slider-thumb]:shadow-[0_0_0_3px_var(--accent-glow)]
   [&::-webkit-slider-thumb]:cursor-pointer [&::-webkit-slider-thumb]:transition-transform [&::-webkit-slider-thumb]:duration-150
   hover:[&::-webkit-slider-thumb]:scale-[1.2]`;
-const SELECT = `w-full h-9 bg-[var(--bg-input)] border border-[var(--border-color)] rounded-[var(--radius-sm)] text-[var(--text-primary)]
-  text-[13px] px-2.5 outline-none cursor-pointer transition-colors duration-200 hover:border-[var(--accent-color)] focus:border-[var(--accent-color)]`;
 export const RADIO_GRID = 'grid grid-cols-2 gap-1.5 bg-[var(--bg-input)] p-1 rounded-[var(--radius-sm)] border border-[var(--border-color)]';
 export const RADIO_TAB = 'relative text-center cursor-pointer';
 export const RADIO_TAB_INPUT = 'peer absolute opacity-0';
@@ -498,16 +499,22 @@ export function SidebarInspector({ sectionFilter } = {}) {
         >
           <div className={SETTINGS_GROUP}>
             <label className={GROUP_LABEL}>Preset Profile</label>
-            <div className="grid grid-cols-2 gap-2">
-              {PRESET_BUTTONS.map(({ key, label, labelClassName }) => (
+            <div className="grid grid-cols-2 gap-x-2 gap-y-3" role="radiogroup" aria-label="Preset Profile">
+              {PRESET_BUTTONS.map(({ key, label, sample, labelClassName }) => (
                 <button
                   key={key}
                   type="button"
-                  className={`${PRESET_BTN_BASE} ${currentPreset === key ? PRESET_BTN_ACTIVE : PRESET_BTN_INACTIVE}`}
+                  role="radio"
+                  aria-checked={currentPreset === key}
+                  aria-label={label}
+                  className={PRESET_BTN_BASE}
                   data-preset={key}
                   onClick={() => applyPresetSelection(key)}
                 >
-                  <span className={`text-[12px] font-extrabold block text-center ${labelClassName}`}>{label}</span>
+                  <span className={`${PRESET_SWATCH} ${currentPreset === key ? PRESET_BTN_ACTIVE : PRESET_BTN_INACTIVE}`} aria-hidden="true">
+                    <span className={`text-[13px] leading-none whitespace-nowrap ${labelClassName}`}>{sample}</span>
+                  </span>
+                  <span className={`text-[12px] leading-tight ${currentPreset === key ? 'font-semibold text-[var(--text-primary)]' : 'text-[var(--text-secondary)]'}`}>{label}</span>
                 </button>
               ))}
             </div>

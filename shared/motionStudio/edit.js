@@ -19,7 +19,7 @@
  * stacking order.
  */
 import { evaluateProp, isKeyframed, DEFAULT_KEY_EASING } from './props.js';
-import { evaluateScene, invert, apply } from './scene.js';
+import { evaluateScene, invert, apply, EFFECT_DEFAULTS } from './scene.js';
 import { boundsOfD } from './paths.js';
 
 /** Two key times closer than this are the same key (a frame at 120 fps). */
@@ -32,7 +32,8 @@ const GROUP_DEFAULTS = {
   stroke: { color: '#FFFFFF', width: 4, trimStart: 0, trimEnd: 1, trimOffset: 0 },
   text: { content: '', font: 'Poppins', size: 64, weight: 700, color: '#FFFFFF', align: 'center' },
   media: { source: 'video', fit: 'cover' },
-  follow: { progress: 0, orient: false }
+  follow: { progress: 0, orient: false },
+  effects: EFFECT_DEFAULTS
 };
 
 // --- Paths ---------------------------------------------------------------------------------
@@ -83,7 +84,7 @@ export function hasKeyAt(node, path, t) {
 export function animatedProps(node) {
   if (!node) return [];
   const out = [];
-  ['transform', 'fill', 'stroke', 'text', 'media', 'follow'].forEach((group) => {
+  ['transform', 'fill', 'stroke', 'text', 'media', 'follow', 'effects'].forEach((group) => {
     Object.entries(node[group] || {}).forEach(([field, prop]) => {
       if (isKeyframed(prop)) out.push({ root: `${group}.${field}`, keys: prop.k.map((key) => ({ t: key.t, e: key.e || DEFAULT_KEY_EASING })) });
     });
@@ -542,4 +543,344 @@ export function stopFollowing(scene, id, t = 0, sources = {}) {
   const helper = findNode(next, node.follow.target);
   if (helper?.drawnFor === id) next = removeNode(next, helper.id);
   return next;
+}
+
+// --- Many keys at once (the Motion Studio page's timeline) --------------------------------
+
+/**
+ * A key picked on the wide timeline: { id, root, t } — which part, which
+ * property, which time. Picks address keys exactly as the parts hold them.
+ */
+const pickKey = (p) => `${p.id}|${p.root}`;
+function groupPicks(picks) {
+  const groups = new Map();
+  (picks || []).forEach((p) => {
+    if (!p || !p.id || !p.root || !Number.isFinite(p.t)) return;
+    const k = pickKey(p);
+    if (!groups.has(k)) groups.set(k, { id: p.id, root: p.root, times: [] });
+    groups.get(k).times.push(p.t);
+  });
+  return [...groups.values()];
+}
+
+/** How far the picked keys may move together and stay inside 0…length. */
+export function clampShift(picks, delta, length = Infinity) {
+  const times = (picks || []).map((p) => p.t);
+  if (!times.length) return 0;
+  const lo = Math.min(...times); const hi = Math.max(...times);
+  return Math.max(-lo, Math.min(Number.isFinite(length) ? length - hi : delta, delta));
+}
+
+/**
+ * Moves every picked key by delta seconds, together (After Effects: drag a
+ * selection of keyframes). Keys that were not picked and land under a moved
+ * key are replaced by it. Always applied to the scene as it was when the drag
+ * began, so a long drag never accumulates rounding.
+ */
+export function shiftKeys(scene, picks, delta, length = Infinity) {
+  const d = clampShift(picks, delta, length);
+  if (!d) return scene;
+  let next = scene;
+  groupPicks(picks).forEach(({ id, root, times }) => {
+    const { rootSegs } = propRoot(root);
+    next = updateNode(next, id, (nd) => {
+      const raw = getIn(nd, rootSegs);
+      if (!isKeyframed(raw)) return nd;
+      const moving = raw.k.filter((k) => times.some((t) => sameTime(k.t, t)));
+      if (!moving.length) return nd;
+      const moved = moving.map((k) => ({ ...k, t: Math.round(Math.max(0, k.t + d) * 1000) / 1000 }));
+      const staying = raw.k.filter((k) => !moving.includes(k) && !moved.some((m) => sameTime(m.t, k.t)));
+      return setIn(nd, rootSegs, { k: [...staying, ...moved].sort((a, b) => a.t - b.t) });
+    });
+  });
+  return next;
+}
+
+/** The picks after shiftKeys moved them (to keep them picked). */
+export function shiftedPicks(picks, delta, length = Infinity) {
+  const d = clampShift(picks, delta, length);
+  return (picks || []).map((p) => ({ ...p, t: Math.round(Math.max(0, p.t + d) * 1000) / 1000 }));
+}
+
+/** Removes every picked key (a property left with none keeps the value it had there). */
+export function deleteKeys(scene, picks) {
+  let next = scene;
+  (picks || []).forEach((p) => { next = deleteKey(next, p.id, p.root, p.t); });
+  return next;
+}
+
+/** The same curve into every picked key (After Effects' Easy Ease on a selection). */
+export function setKeysEasing(scene, picks, easing) {
+  let next = scene;
+  (picks || []).forEach((p) => { next = setKeyEasing(next, p.id, p.root, p.t, easing); });
+  return next;
+}
+
+/**
+ * Copies the picked keys: their values and curves, timed from the earliest
+ * one, so they can be pasted at any moment (on the same part or another).
+ */
+export function copyKeys(scene, picks) {
+  const list = [];
+  (picks || []).forEach((p) => {
+    const node = findNode(scene, p.id);
+    const raw = node && getIn(node, propRoot(p.root).rootSegs);
+    const key = isKeyframed(raw) && raw.k.find((k) => sameTime(k.t, p.t));
+    if (key) list.push({ id: p.id, root: p.root, t: key.t, v: key.v, e: key.e });
+  });
+  if (!list.length) return null;
+  const start = Math.min(...list.map((k) => k.t));
+  return { keys: list.map((k) => ({ ...k, t: Math.round((k.t - start) * 1000) / 1000 })) };
+}
+
+/**
+ * Pastes copied keys at time `at`. Keys copied from ONE part can go onto
+ * another (`onto`); keys from several parts go back onto their own parts.
+ * Returns { scene, picks } so the pasted keys can be picked.
+ */
+export function pasteKeys(scene, clip, at, { onto = null, length = Infinity } = {}) {
+  if (!clip?.keys?.length) return { scene, picks: [] };
+  const fromOne = new Set(clip.keys.map((k) => k.id)).size === 1;
+  let next = scene;
+  const picks = [];
+  clip.keys.forEach((k) => {
+    const id = fromOne && onto ? onto : k.id;
+    if (!findNode(next, id)) return;
+    const t = Math.round(Math.min(length, Math.max(0, at + k.t)) * 1000) / 1000;
+    const { rootSegs } = propRoot(k.root);
+    next = updateNode(next, id, (nd) => {
+      const raw = getIn(nd, rootSegs);
+      const keys = isKeyframed(raw) ? raw.k.filter((x) => !sameTime(x.t, t)) : [];
+      const key = { t, v: k.v };
+      if (k.e) key.e = k.e;
+      return setIn(nd, rootSegs, { k: [...keys, key].sort((a, b) => a.t - b.t) });
+    });
+    picks.push({ id, root: k.root, t });
+  });
+  return { scene: next, picks };
+}
+
+// --- One-click animations (V2.9.33) ---------------------------------------------------------
+
+/**
+ * Ready animations for one part — what a person would otherwise build key by
+ * key. Each writes ordinary keyframes (so it can be retimed, eased or
+ * changed on the timeline afterwards), starting at the playhead:
+ *   in    from somewhere else INTO the part as it is now;
+ *   out   from the part as it is now to somewhere else;
+ *   loop  over and over, from the playhead to the end of the motion.
+ */
+export const ANIMATION_PRESETS = [
+  { id: 'fade-in', label: 'Fade in', group: 'in' },
+  { id: 'rise-in', label: 'Rise in', group: 'in' },
+  { id: 'slide-in', label: 'Slide in', group: 'in' },
+  { id: 'pop-in', label: 'Pop in', group: 'in' },
+  { id: 'drop-in', label: 'Drop and bounce', group: 'in' },
+  { id: 'spin-in', label: 'Spin in', group: 'in' },
+  { id: 'blur-in', label: 'Blur in', group: 'in' },
+  { id: 'draw-on', label: 'Draw on', group: 'in', needs: 'stroke' },
+  { id: 'fade-out', label: 'Fade out', group: 'out' },
+  { id: 'sink-out', label: 'Sink out', group: 'out' },
+  { id: 'slide-out', label: 'Slide out', group: 'out' },
+  { id: 'pop-out', label: 'Pop out', group: 'out' },
+  { id: 'blur-out', label: 'Blur out', group: 'out' },
+  { id: 'pulse', label: 'Pulse', group: 'loop' },
+  { id: 'float', label: 'Float', group: 'loop' },
+  { id: 'spin', label: 'Spin', group: 'loop' },
+  { id: 'swing', label: 'Swing', group: 'loop' },
+  { id: 'blink', label: 'Blink', group: 'loop' }
+];
+export const PRESET_GROUPS = [
+  { id: 'in', label: 'Coming in' },
+  { id: 'out', label: 'Going out' },
+  { id: 'loop', label: 'All the time' }
+];
+
+const r3 = (x) => Math.round(x * 1000) / 1000;
+
+/** Replaces a property's keys between `from` and `to` with `keys` (others are kept). */
+function writeKeys(scene, id, root, keys, from, to) {
+  const { rootSegs } = propRoot(root);
+  return updateNode(scene, id, (nd) => {
+    const raw = getIn(nd, rootSegs);
+    const kept = isKeyframed(raw) ? raw.k.filter((k) => k.t < from - KEY_TOLERANCE || k.t > to + KEY_TOLERANCE) : [];
+    const added = keys.map((k) => ({ t: r3(k.t), v: k.v, ...(k.e ? { e: k.e } : {}) }));
+    return setIn(nd, rootSegs, { k: [...kept, ...added].sort((a, b) => a.t - b.t) });
+  });
+}
+
+/**
+ * Puts a ready animation on a part at scene time t. `length` is the motion's
+ * length (nothing goes past it); `duration` how long an in or out takes.
+ */
+export function applyAnimationPreset(scene, id, presetId, { t = 0, length = 5, duration = 0.6 } = {}) {
+  const node = findNode(scene, id);
+  const preset = ANIMATION_PRESETS.find((p) => p.id === presetId);
+  if (!node || !preset) return scene;
+  const start = Math.max(0, Math.min(t, length - 0.05));
+  const end = Math.min(length, start + duration);
+  const now = (path) => Number(valueAt(node, path, start));
+  const slide = Math.round(Math.min(scene.width, scene.height) * 0.18);
+  let next = scene;
+  const two = (root, a, b, e = 'cubic-out') => { next = writeKeys(next, id, root, [{ t: start, v: a }, { t: end, v: b, e }], start, end); };
+
+  if (preset.group === 'in' || preset.group === 'out') {
+    const into = preset.group === 'in';
+    const pair = (root, away, e) => (into ? two(root, away, now(root), e || 'cubic-out') : two(root, now(root), away, e || 'cubic-in'));
+    switch (presetId) {
+      case 'fade-in': case 'fade-out': pair('transform.opacity', 0); break;
+      case 'rise-in': case 'sink-out': pair('transform.y', now('transform.y') + slide * 0.5); pair('transform.opacity', 0); break;
+      case 'slide-in': pair('transform.x', now('transform.x') - slide, 'expo-out'); pair('transform.opacity', 0); break;
+      case 'slide-out': pair('transform.x', now('transform.x') + slide, 'expo-in'); pair('transform.opacity', 0); break;
+      case 'pop-in': pair('transform.scale', 0, 'back-out'); pair('transform.opacity', 0); break;
+      case 'pop-out': pair('transform.scale', 0, 'back-in'); pair('transform.opacity', 0); break;
+      case 'drop-in': pair('transform.y', now('transform.y') - slide * 1.5, 'bounce-out'); break;
+      case 'spin-in': pair('transform.rotation', now('transform.rotation') - 180, 'back-out'); pair('transform.scale', 0, 'back-out'); break;
+      case 'blur-in': case 'blur-out': pair('effects.blur', 40); pair('transform.opacity', 0); break;
+      case 'draw-on': two('stroke.trimEnd', 0, 1, 'cubic-in-out'); break;
+      default: break;
+    }
+    return next;
+  }
+
+  // Loops: from the playhead to the end of the motion.
+  const span = Math.max(0.1, length - start);
+  const beats = (every, values, e) => {
+    const keys = [];
+    for (let i = 0, at = start; at <= length + 1e-6; i++, at = start + i * every) keys.push({ t: at, v: values[i % values.length], ...(i ? { e } : {}) });
+    return keys;
+  };
+  switch (presetId) {
+    case 'pulse': { const s = now('transform.scale'); next = writeKeys(next, id, 'transform.scale', beats(0.4, [s, s * 1.08], 'sine-in-out'), start, length); break; }
+    case 'float': { const y = now('transform.y'); next = writeKeys(next, id, 'transform.y', beats(1, [y, y - slide * 0.12], 'sine-in-out'), start, length); break; }
+    case 'swing': { const r = now('transform.rotation'); next = writeKeys(next, id, 'transform.rotation', beats(0.6, [r - 8, r + 8], 'sine-in-out'), start, length); break; }
+    case 'blink': { const o = now('transform.opacity'); next = writeKeys(next, id, 'transform.opacity', beats(0.5, [o, 0], 'steps(1)'), start, length); break; }
+    case 'spin': {
+      const r = now('transform.rotation');
+      next = writeKeys(next, id, 'transform.rotation', [{ t: start, v: r }, { t: length, v: r + 360 * Math.max(1, Math.round(span / 2)), e: 'linear' }], start, length);
+      break;
+    }
+    default: break;
+  }
+  return next;
+}
+
+// --- Turning a part into something else (V2.9.33) ---------------------------------------------
+//
+// "Change anything to anything": a circle becomes a star, words become a
+// shape, a shape becomes the video, and it keeps everything that is not about
+// what it IS: where it is and how it moves (its transform and every key), its
+// effects, blend, timing, path following, rolling, its children, and its
+// colour where the new kind has one.
+
+/** What a part can be turned into, in menu order. */
+export const TURN_INTO_OPTIONS = [
+  { value: 'shape:ellipse', label: 'Circle' },
+  { value: 'shape:rect', label: 'Square' },
+  { value: 'shape:star', label: 'Star' },
+  { value: 'shape:polygon', label: 'Hexagon' },
+  { value: 'shape:line', label: 'Line' },
+  { value: 'text', label: 'Text' },
+  { value: 'media', label: 'The video' }
+];
+
+/** The part's own size at scene time t (before its transform), as { w, h }. */
+export function partSize(node, t = 0) {
+  if (!node) return { w: 0, h: 0 };
+  if (node.kind === 'shape') {
+    const spec = valueAt(node, 'shape', t);
+    if (spec?.type === 'line') return { w: Math.hypot(spec.x2 - spec.x1, spec.y2 - spec.y1), h: 0 };
+    if (spec?.type === 'glyph') return { w: Number(spec.size) || 0, h: Number(spec.size) || 0 };
+    if (Number(spec?.w) > 0) return { w: Number(spec.w), h: Number(spec.h) || Number(spec.w) };
+    return { w: 240, h: 240 };
+  }
+  if (node.kind === 'text') {
+    const size = Number(valueAt(node, 'text.size', t)) || 64;
+    const words = String(valueAt(node, 'text.content', t) || '');
+    return { w: Math.max(size, words.length * size * 0.55), h: size };
+  }
+  if (node.kind === 'media') return { w: Number(valueAt(node, 'media.w', t)) || 0, h: Number(valueAt(node, 'media.h', t)) || 0 };
+  return { w: 0, h: 0 };
+}
+
+/** The part's main colour at t (a shape's fill or outline, the words' colour), or null. */
+function partColour(node, t) {
+  const c = node.kind === 'shape' ? (valueAt(node, 'fill.color', t) || valueAt(node, 'stroke.color', t))
+    : node.kind === 'text' ? valueAt(node, 'text.color', t) : null;
+  return typeof c === 'string' && /^#[0-9a-f]{6}$/i.test(c) ? c.toUpperCase() : null;
+}
+
+// Which code paths belong to which kind (the rest is kept for every kind).
+const KIND_ROOTS = { shape: ['shape', 'fill', 'stroke'], text: ['text'], media: ['media'] };
+
+/**
+ * Turns part `id` into `target` ('shape:<type>', 'text' or 'media'). Groups
+ * stay groups. Returns the scene unchanged when it already is that.
+ */
+export function turnNodeInto(scene, id, target, t = 0) {
+  const node = findNode(scene, id);
+  if (!node || node.kind === 'group' || !TURN_INTO_OPTIONS.some((o) => o.value === target)) return scene;
+  const [kind, shapeType] = target.startsWith('shape:') ? ['shape', target.slice(6)] : [target, null];
+  if (kind === node.kind && (kind !== 'shape' || valueAt(node, 'shape', t)?.type === shapeType)) return scene;
+  const colour = partColour(node, t) || (kind === 'media' ? null : '#FFFFFF');
+  const { w, h } = partSize(node, t);
+  const big = Math.round(Math.max(w, h)) || 240;
+  let next = updateNode(scene, id, (old) => {
+    const out = { ...old, kind };
+    ['shape', 'fill', 'stroke', 'text', 'media'].forEach((k) => delete out[k]);
+    if (kind === 'shape') {
+      if (shapeType === 'line') {
+        out.shape = defaultSpec('line', big);
+        out.stroke = { ...GROUP_DEFAULTS.stroke, color: colour, width: Math.max(4, Math.round(big * 0.05)) };
+      } else {
+        const sized = defaultSpec(shapeType, big);
+        // A round or pointed shape keeps the part's footprint; a long text becomes a band, not a needle.
+        out.shape = { ...sized, w: Math.round(Math.max(w, 24)), h: Math.round(Math.max(h || w, 24)) };
+        if (shapeType === 'star' || shapeType === 'polygon' || shapeType === 'ellipse') {
+          const side = Math.round(Math.max(24, old.kind === 'text' ? Math.max(h * 1.6, Math.min(w, h * 3)) : Math.max(w, h)));
+          if (old.kind === 'text') { out.shape.w = side; out.shape.h = side; }
+        }
+        out.fill = { color: colour };
+        if (old.stroke && old.kind === 'shape') out.stroke = old.stroke;
+      }
+      if (old.mask) out.mask = true;
+    } else {
+      delete out.mask;
+      if (kind === 'text') {
+        const words = old.kind === 'text' ? old.text?.content : (old.name || 'Your words');
+        out.text = { ...GROUP_DEFAULTS.text, content: words || 'Your words', size: Math.round(Math.max(28, Math.min(h || 120, 220) * 0.5)), color: colour };
+      } else {
+        out.media = { source: 'video', w: Math.round(Math.max(w, 120)), h: Math.round(Math.max(h || w * 0.56, 120)), fit: 'cover' };
+      }
+    }
+    // Code on a property the new kind no longer has goes; the rest stays.
+    if (out.code) {
+      const gone = Object.entries(KIND_ROOTS).filter(([k]) => k !== kind).flatMap(([, roots]) => roots);
+      const code = Object.fromEntries(Object.entries(out.code).filter(([path]) => !gone.includes(path.split('.')[0])));
+      if (Object.keys(code).length) out.code = code; else delete out.code;
+    }
+    return out;
+  });
+  // Only a shape can be a matte: parts seen through this one let go when it stops being one.
+  if (kind !== 'shape') next = { ...next, nodes: next.nodes.map((nd) => (nd.matte === id ? (({ matte, ...rest }) => rest)(nd) : nd)) };
+  return next;
+}
+
+/**
+ * A morph in one click: from the shape it has at scene time t into `shapeType`,
+ * over `duration` seconds (never past `length`, the motion's end). Its
+ * footprint is kept, so it changes form, not size.
+ */
+export function morphNodeInto(scene, id, shapeType, t = 0, { duration = 0.6, length = Infinity } = {}) {
+  const node = findNode(scene, id);
+  if (!node || node.kind !== 'shape') return scene;
+  const from = valueAt(node, 'shape', t);
+  if (!from || from.type === shapeType) return scene;
+  const { w, h } = partSize(node, t);
+  const size = Math.round(Math.max(w, h)) || 240;
+  const to = shapeType === 'line' ? defaultSpec('line', size)
+    : { ...defaultSpec(shapeType, size), ...(w > 0 ? { w: Math.round(w), h: Math.round(h || w) } : {}) };
+  const end = Math.min(t + duration, length);
+  if (end - t < 0.05) return setValue(scene, id, 'shape', to, t);
+  return writeKeys(scene, id, 'shape', [{ t, v: from }, { t: end, v: to, e: 'cubic-in-out' }], t, end);
 }

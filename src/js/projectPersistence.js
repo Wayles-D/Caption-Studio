@@ -578,3 +578,26 @@ export async function ensureServerHasProjectFiles(apiBase) {
     await fetch(`${apiBase}/api/upload/restore-clip`, { method: 'POST', body: form }).catch(() => null);
   }
 }
+
+// ── THE PERSON'S OWN LIBRARY (V2.9.33) ───────────────────────────────────
+// Things kept on this device across every project — imported LUTs and saved
+// colour looks — in the files store under `library|<kind>|<id>`, a prefix no
+// project id starts with, so deleting a project never touches them. Too big
+// for localStorage (a 33-point LUT is ~200 KB). Never uploaded.
+const libraryKey = (kind, id) => `library|${kind}|${id}`;
+const libraryRange = (kind) => IDBKeyRange.bound(`library|${kind}|`, `library|${kind}|￿`);
+
+/** Every item of one kind (e.g. 'lut', 'look'), oldest first; [] when storage is unavailable. */
+export async function listLibraryItems(kind) {
+  const items = await run(FILE_STORE, 'readonly', (store) => store.getAll(libraryRange(kind)));
+  return Array.isArray(items) ? items.sort((a, b) => (a?.created || 0) - (b?.created || 0)) : [];
+}
+/** Saves (or replaces) one item; resolves true when it was written. */
+export async function putLibraryItem(kind, item) {
+  if (!item?.id) return false;
+  const done = await run(FILE_STORE, 'readwrite', (store) => store.put(item, libraryKey(kind, item.id)));
+  return done !== null;
+}
+export function deleteLibraryItem(kind, id) {
+  return run(FILE_STORE, 'readwrite', (store) => store.delete(libraryKey(kind, id)));
+}

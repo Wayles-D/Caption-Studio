@@ -18,18 +18,31 @@ export function projectIdFromUrl() {
 function urlWith(id) {
   const url = new URL(window.location.href);
   if (id) url.searchParams.set('project', id);
-  else url.searchParams.delete('project');
+  else {
+    url.searchParams.delete('project');
+    // A page inside a project (Motion Studio) goes with it.
+    url.searchParams.delete('studio');
+  }
   return url;
 }
 
+// The project the page is showing: Back and Forward that stay on it (into and
+// out of Motion Studio) are handled in place, not by a reload.
+let shownProject = null;
+let samePageStep = null;
+/** Called on Back / Forward between two addresses of the SAME project. */
+export function onSameProjectStep(fn) { samePageStep = fn; }
+
 /** The project just opened or created: in the address, as a step Back can undo. */
 export function showProjectInUrl(id) {
+  shownProject = id;
   if (projectIdFromUrl() === id) return;
   window.history.pushState({ project: id }, '', urlWith(id));
 }
 
 /** Forgets the open project in the address without a step (its opening failed). */
 export function clearProjectFromUrl() {
+  shownProject = null;
   window.history.replaceState(null, '', urlWith(null));
 }
 
@@ -46,11 +59,17 @@ export async function goToProjectsHome() {
 }
 
 let backForwardWired = false;
-/** Back and Forward between the home and a project load that page afresh. */
+/**
+ * Back and Forward between the home and a project load that page afresh;
+ * between two pages of the same project (the editor and Motion Studio) they
+ * just switch, with nothing reloaded.
+ */
 export function reloadOnBackForward() {
   if (backForwardWired) return;
   backForwardWired = true;
+  shownProject = projectIdFromUrl();
   window.addEventListener('popstate', async () => {
+    if (shownProject && projectIdFromUrl() === shownProject) { samePageStep?.(); return; }
     await flushProjectSave({ thumbnail: true });
     skipIntroOnce();
     window.location.reload();

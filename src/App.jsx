@@ -59,9 +59,15 @@ import { ImageInspector } from './components/ImageInspector.jsx';
 import { ShapeInspector } from './components/ShapeInspector.jsx';
 import { GraphicInspector } from './components/GraphicInspector.jsx';
 import { MotionInspector } from './components/MotionInspector.jsx';
+import { Icon } from './components/Icon.jsx';
+import { MotionStudioHeader, StudioLeftColumn, StudioSettings, StudioTimelineDock, StudioPhonePanel, useStudioLayer } from './components/motionStudio/MotionStudioPage.jsx';
+import { initMotionStudioRoute, closeMotionStudio, dropMotionStudio } from './js/motionStudioRoute.js';
+import { useMotionStudioStore } from './store/motionStudioStore.js';
+import { removeNode } from '../shared/motionStudio/edit.js';
 import * as graphicLayersApi from './js/components/graphicLayers.js';
 import * as motionLayersApi from './js/components/motionLayers.js';
 import { CanvasInspector } from './components/CanvasInspector.jsx';
+import { ColorGradePanel } from './components/colorGrade/ColorGradePanel.jsx';
 import { ObjectsInspector } from './components/ObjectsInspector.jsx';
 import { LayersPanel } from './components/LayerControls.jsx';
 import * as shapeLayersApi from './js/components/shapeLayers.js';
@@ -190,7 +196,7 @@ const MOBILE_TOOLS = [
   {
     // Motion scenes (V2.10, Motion Studio — shared/motionLayer.js): a full stop
     // that becomes a rolling ball, a shape that opens onto the video.
-    key: 'motion-layer', label: 'Studio', group: 'motionstudio', section: 'Add', title: 'Motion Studio',
+    key: 'motion-layer', label: 'Studio', group: 'motionstudio', section: 'Add', title: 'Motion Studio (beta)', badge: 'beta',
     icon: <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" className="w-5 h-5"><circle cx="17" cy="15" r="4" /><path d="M3 7c3 0 4 8 9 8" /><circle cx="4" cy="7" r="1" /></svg>
   },
   {
@@ -209,6 +215,12 @@ const MOBILE_TOOLS = [
     // background, and the video placed and styled inside it.
     key: 'canvas', label: 'Canvas', group: 'canvas', section: 'Scene', title: 'Canvas',
     icon: <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" className="w-5 h-5"><rect x="3" y="3" width="18" height="18" rx="2" /><rect x="7" y="7" width="10" height="10" rx="1.5" /></svg>
+  },
+  {
+    // V2.9.33 — colour grading (colorGrade/ColorGradePanel.jsx): looks,
+    // Auto fix, LUTs, and the full set (wheels, curves, eight colours).
+    key: 'color-grade', label: 'Colour', group: 'colorgrade', section: 'Scene', title: 'Colour grade',
+    icon: <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" className="w-5 h-5"><circle cx="13.5" cy="6.5" r=".5" fill="currentColor" /><circle cx="17.5" cy="10.5" r=".5" fill="currentColor" /><circle cx="8.5" cy="7.5" r=".5" fill="currentColor" /><circle cx="6.5" cy="12.5" r=".5" fill="currentColor" /><path d="M12 2C6.5 2 2 6.5 2 12s4.5 10 10 10c.926 0 1.648-.746 1.648-1.688 0-.437-.18-.835-.437-1.125-.29-.289-.438-.652-.438-1.125a1.64 1.64 0 0 1 1.668-1.668h1.996c3.051 0 5.555-2.503 5.555-5.554C21.965 6.012 17.461 2 12 2z" /></svg>
   },
   {
     // Sound effects + audio tracks. One tool, because they are one panel
@@ -276,7 +288,7 @@ const PANEL_TITLES = { advanced: 'Keyframes', ...Object.fromEntries(MOBILE_TOOLS
 // panel JSX) — every other tool's body mounts while it is open.
 const PERMANENT_PANEL_KEYS = new Set(['video-info', 'transcript', 'advanced']);
 
-const PANEL_CLOSE_BTN = `h-8 w-8 grid place-items-center rounded-lg border-0 bg-transparent text-[var(--text-secondary)]
+const PANEL_CLOSE_BTN = `size-ctl grid place-items-center rounded-lg border-0 bg-transparent text-[var(--text-secondary)]
   cursor-pointer transition-colors duration-[var(--dur-fast)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)]`;
 
 // The desktop side panel's default/home content — always visible (an
@@ -290,6 +302,8 @@ const DESKTOP_SIDE_PANEL_DEFAULT = 'video-info';
 // bar on phones), so it lives in ONE place — the --dock-h custom property in
 // style.css — and everything that sits above the dock reads it from there.
 const DOCK_HEIGHT = 'var(--dock-h)';
+// The Motion Studio page's left column (V2.9.33).
+const STUDIO_LEFT_WIDTH = 320;
 const MEDIA_PANEL_QUERY = '(min-width: 840px) and (min-height: 600px)';
 const DESKTOP_BREAKPOINT_QUERY = '(min-width: 1024px)'; // Tailwind's `lg`
 
@@ -811,6 +825,11 @@ export function App() {
   // open — decided from the address on the first render, so a reload of an
   // open project never flashes the home screen.
   const [homeOpen, setHomeOpen] = useState(() => !projectIdFromUrl());
+  // MOTION STUDIO'S OWN PAGE (V2.9.33): open while the address names a motion
+  // (?studio=, src/js/motionStudioRoute.js) and that motion is in the project.
+  const studioId = useMotionStudioStore((s) => s.layerId);
+  const studioLayer = useStudioLayer(studioId);
+  const studioOpen = !homeOpen && viewState === 'video' && !!studioLayer;
 
   // OPEN A SAVED PROJECT. Everything is saved as it changes (see
   // src/js/projectPersistence.js) — the document, the original video and any
@@ -839,6 +858,7 @@ export function App() {
   useEffect(() => {
     startProjectAutosave();
     reloadOnBackForward();
+    initMotionStudioRoute();
     // The export renders in the background as the edits settle (V2.3.2).
     startBackgroundRender(API_BASE_URL);
   }, []);
@@ -957,6 +977,46 @@ export function App() {
     window.addEventListener('bhynd:open-motion', open);
     return () => window.removeEventListener('bhynd:open-motion', open);
   }, []);
+
+  // MOTION STUDIO (V2.9.33). A motion that is no longer in the project (Undo
+  // took it away, a link to one deleted) closes its page, with a word why.
+  useEffect(() => {
+    if (!studioId || homeOpen || viewState !== 'video' || studioLayer) return;
+    dropMotionStudio();
+    showToast('That motion is no longer in this project, so Motion Studio closed.');
+  }, [studioId, studioLayer, homeOpen, viewState, showToast]);
+
+  // Opening it puts away what belongs to the editor (the sound library, a phone sheet).
+  useEffect(() => {
+    if (!studioOpen) return;
+    setSoundLibraryOpen(false);
+    setMobileActivePanel(null);
+    setMobileOptionsOpen(false);
+  }, [studioOpen]);
+
+  // On the page, Esc goes back to the editor (once nothing else is open), and
+  // Delete removes the picked PART, never the whole motion behind it.
+  useEffect(() => {
+    if (!studioOpen) return undefined;
+    const typing = (el) => el && (el.tagName === 'INPUT' || el.tagName === 'TEXTAREA' || el.tagName === 'SELECT' || el.isContentEditable);
+    let layerOpen = false;
+    const before = (e) => {
+      layerOpen = !!document.querySelector('[role="dialog"], [role="menu"], [data-radix-popper-content-wrapper], #shortcuts-dialog:not([hidden])');
+      if ((e.key === 'Delete' || e.key === 'Backspace') && !typing(document.activeElement) && !layerOpen) {
+        e.preventDefault();
+        if (e.target.closest?.('#motion-timeline')) return;
+        const nodeId = appState.selectedMotionNodeId;
+        if (nodeId && studioId) motionLayersApi.editMotionScene(studioId, (sc) => removeNode(sc, nodeId));
+      }
+    };
+    const after = (e) => {
+      if (e.key !== 'Escape' || e.defaultPrevented || layerOpen || typing(document.activeElement) || appState.motionPathDrawing) return;
+      closeMotionStudio();
+    };
+    window.addEventListener('keydown', before, true);
+    window.addEventListener('keydown', after);
+    return () => { window.removeEventListener('keydown', before, true); window.removeEventListener('keydown', after); };
+  }, [studioOpen, studioId]);
 
   // ...and selecting a MOTION brings up the Motion panel.
   useEffect(() => {
@@ -1369,6 +1429,7 @@ export function App() {
       case 'motionstudio': return <div className="p-4"><MotionInspector /></div>;
       case 'layers': return <div className="p-4"><LayersPanel /></div>;
       case 'canvas': return <div className="p-4"><CanvasInspector /></div>;
+      case 'colorgrade': return <div className="p-4"><ColorGradePanel onNotify={showToast} /></div>;
       case 'objects': return <div className="p-4"><ObjectsInspector /></div>;
       case 'word': return <div className="p-4"><WordToolPanel /></div>;
       // Removing pauses makes the cuts, so what happens at them is chosen here too.
@@ -1419,7 +1480,7 @@ export function App() {
       />
 
       <header ref={headerRef} className="editor-header h-14 w-full bg-[var(--bg-toolbar)] backdrop-blur-xl border-b border-[var(--border-color)] flex items-center justify-between gap-3 px-3 sm:px-4 z-[100] relative">
-        <Toolbar onExportVideo={requestExport} />
+        {studioOpen ? <MotionStudioHeader layer={studioLayer} /> : <Toolbar onExportVideo={requestExport} />}
       </header>
 
       {/* Preview above, TIMELINE below — the timeline is a first-class
@@ -1431,7 +1492,7 @@ export function App() {
           bottom instead (see the sheet/dock below). The bottom padding
           reserves room for the fixed dock (--dock-h) so it never overlaps
           the timeline. */}
-      <div className="editor-body flex flex-col h-[calc(100dvh-56px)] w-screen overflow-hidden pb-[var(--dock-h)]">
+      <div className={`editor-body flex flex-col h-[calc(100dvh-56px)] w-screen overflow-hidden ${studioOpen ? '' : 'pb-[var(--dock-h)]'}`}>
         {/* min-h-0 overrides the flex item's default min-height:auto, which
             otherwise refuses to shrink below the phone-frame's natural
             586px content size and silently overflows past the timeline
@@ -1446,10 +1507,12 @@ export function App() {
         <main
           ref={stageRef}
           className="bhynd-stage flex-1 flex flex-col items-center justify-center relative p-5 min-h-0 overflow-hidden lg:pr-[380px]"
-          style={showMedia ? { [mediaSide === 'left' ? 'paddingLeft' : 'paddingRight']: (mediaSide === 'right' && isDesktop ? 380 : 20) + mediaWidth + PANEL_GAP } : undefined}
+          style={studioOpen
+            ? (isDesktop ? { paddingLeft: STUDIO_LEFT_WIDTH + PANEL_GAP * 2, paddingRight: 360 + PANEL_GAP } : undefined)
+            : showMedia ? { [mediaSide === 'left' ? 'paddingLeft' : 'paddingRight']: (mediaSide === 'right' && isDesktop ? 380 : 20) + mediaWidth + PANEL_GAP } : undefined}
         >
           {/* The Media panel fills the stage's height on its side; the padding above gives the video the rest. */}
-          {showMedia && (
+          {showMedia && !studioOpen && (
             <MediaPanel style={{ [mediaSide]: PANEL_GAP + (mediaSide === 'right' && isDesktop ? 360 : 0) }} />
           )}
           <PreviewStage
@@ -1482,9 +1545,13 @@ export function App() {
             simply renders nothing. */}
         <div
           ref={mobilePlaybackRowRef}
-          className="editor-playback-row hidden max-lg:flex items-center px-3 py-1.5 bg-[var(--bg-toolbar)] border-t border-[var(--border-color)] empty:hidden"
+          className={`editor-playback-row hidden ${studioOpen ? '' : 'max-lg:flex'} items-center px-3 py-1.5 bg-[var(--bg-toolbar)] border-t border-[var(--border-color)] empty:hidden`}
         />
 
+        {/* Always this wrapper (so the timeline is never remounted): on the
+            Motion Studio page it is put away and the motion's own timeline,
+            or on a phone the page's tabs, take its place. */}
+        <div className={studioOpen ? 'hidden' : 'contents'}>
         <TimelinePanel
           containerRef={timelinePanelRef}
           isDesktopGetter={isDesktopGetter}
@@ -1498,7 +1565,28 @@ export function App() {
           height={timelineHeight}
           onHeightChange={setTimelineHeight}
         />
+        </div>
+        {studioOpen && (isDesktop ? <StudioTimelineDock layer={studioLayer} /> : <StudioPhonePanel layer={studioLayer} />)}
       </div>
+
+      {/* MOTION STUDIO's columns (desktop), beside the stage like the editor's panel. */}
+      {studioOpen && isDesktop && (
+        <>
+          <aside id="motion-studio-left" aria-label="Parts, Ask AI and Code"
+            className="sidebar-card flex flex-col fixed z-40 bg-[var(--bg-sidebar)]"
+            style={{ top: `calc(var(--stage-top, 56px) + ${PANEL_GAP}px)`, left: PANEL_GAP, width: STUDIO_LEFT_WIDTH, bottom: `calc(var(--stage-bottom, 260px) + ${PANEL_GAP}px)` }}>
+            <StudioLeftColumn layer={studioLayer} />
+          </aside>
+          <aside id="motion-studio-right" aria-label="Settings"
+            className="sidebar-card flex flex-col fixed z-40 bg-[var(--bg-sidebar)]"
+            style={{ top: `calc(var(--stage-top, 56px) + ${PANEL_GAP}px)`, right: PANEL_GAP, width: 360 - PANEL_GAP, bottom: `calc(var(--stage-bottom, 260px) + ${PANEL_GAP}px)` }}>
+            <div className="flex items-center gap-2 h-12 px-4 border-b border-[var(--border-color)] shrink-0 text-[13px] font-semibold tracking-[-0.01em] text-[var(--text-primary)]">
+              <span className="text-[var(--accent-color)]" aria-hidden="true"><Icon name="sliders" size={16} /></span>Settings
+            </div>
+            <div className="flex-1 min-h-0 overflow-y-auto p-3"><StudioSettings layer={studioLayer} /></div>
+          </aside>
+        </>
+      )}
 
       {/* The sound library, on the LEFT — the one side of the workspace that
           was otherwise empty, so it opens without displacing the preview or
@@ -1551,7 +1639,7 @@ export function App() {
           id="desktop-side-panel"
           aria-label={PANEL_TITLES[desktopSidePanel] || 'Project'}
           className="sidebar-card flex flex-col fixed z-40 bg-[var(--bg-sidebar)]"
-          style={{ top: `calc(var(--stage-top, 56px) + ${PANEL_GAP}px)`, right: PANEL_GAP, width: 360 - PANEL_GAP, bottom: `calc(var(--stage-bottom, calc(${DOCK_HEIGHT} + ${timelineHeight}px)) + ${PANEL_GAP}px)` }}
+          style={{ top: `calc(var(--stage-top, 56px) + ${PANEL_GAP}px)`, right: PANEL_GAP, width: 360 - PANEL_GAP, bottom: `calc(var(--stage-bottom, calc(${DOCK_HEIGHT} + ${timelineHeight}px)) + ${PANEL_GAP}px)`, ...(studioOpen ? { display: 'none' } : {}) }}
         >
           <div className="flex items-center justify-between gap-2 h-12 pl-4 pr-2 border-b border-[var(--border-color)] shrink-0">
             <span className="flex items-center gap-2 min-w-0 text-[13px] font-semibold tracking-[-0.01em] text-[var(--text-primary)]">
@@ -1607,7 +1695,7 @@ export function App() {
           and width-capped on wide screens. Tapping the active tool again (or
           the X) closes it. Height is user-resizable (see sheetHeight/the
           grip), so a long panel leaves the preview visible by default. */}
-      {mobileActivePanel && (() => {
+      {mobileActivePanel && !studioOpen && (() => {
         const tool = MOBILE_TOOLS.find((t) => t.key === mobileActivePanel);
         if (!tool) return null;
         return (
@@ -1670,6 +1758,7 @@ export function App() {
       {/* The dock: five sections, and the chosen section's tools — see
           ToolDock.jsx. On desktop every tool opens the right-hand panel;
           below it, the bottom sheet. */}
+      <div className={studioOpen ? 'hidden' : 'contents'}>
       <ToolDock
         ref={mobileToolbarRef}
         sections={DOCK_SECTIONS}
@@ -1680,6 +1769,7 @@ export function App() {
           ? toggleDesktopSidePanel(tool.key)
           : toggleMobilePanel(tool.key))}
       />
+      </div>
 
       <ExportProgress onRetry={() => handleDownloadVideo(lastExportSizeRef.current)} />
       <ExportDialog

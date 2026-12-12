@@ -26,7 +26,7 @@ import { BasicCard } from './BasicCard.jsx';
 import { FadesCard } from './FadesCard.jsx';
 import { LayerOrderControls } from './LayerControls.jsx';
 import { KeywordIconGlyph } from './KeywordIconGlyph.jsx';
-import { CARD, SECTION_TITLE, HINT, SECONDARY_BTN, GROUP_LABEL, ColorRow, TimeField, GestureSlider, Slider as SharedSlider } from './LayerInspectorControls.jsx';
+import { CARD, SECTION_TITLE, HINT, SECONDARY_BTN, SMALL_BTN, GROUP_LABEL, ColorRow, TimeField, GestureSlider, Slider as SharedSlider } from './LayerInspectorControls.jsx';
 import { ObjectMotionGallery } from './ObjectMotionGallery.jsx';
 
 const GRAPHIC_API = { get: graphicLayers.getGraphicLayer, update: graphicLayers.updateGraphicLayer };
@@ -75,7 +75,7 @@ function Gallery({ pickFor }) {
               ? 'The word goes on the graphic at the same moment and place, and leaves its caption. Undo puts it back.'
               : 'Its words fill the graphic at the same moment and place, and the caption gives way to it. Undo brings the caption back.'}
           </p>
-          <button type="button" id="graphic-pick-cancel" className={`${SECONDARY_BTN} self-start px-3 h-8`} onClick={graphicLayers.cancelGraphicPick}>Cancel</button>
+          <button type="button" id="graphic-pick-cancel" className={`${SMALL_BTN} self-start px-3`} onClick={graphicLayers.cancelGraphicPick}>Cancel</button>
         </>
       ) : (
         <>
@@ -142,7 +142,7 @@ function GraphicEditor({ graphic }) {
           <label key={key} className="flex flex-col gap-1.5">
             <span className={GROUP_LABEL}>{label}</span>
             {graphic.kind === 'typed'
-              ? <textarea id={`graphic-${key}`} rows={3} maxLength={120} className={`${INPUT} h-auto py-2`} value={graphic.content[key]} onChange={(e) => setContent({ [key]: e.target.value })} />
+              ? <textarea id={`graphic-${key}`} rows={3} maxLength={120} className={`${INPUT} !h-auto py-2`} value={graphic.content[key]} onChange={(e) => setContent({ [key]: e.target.value })} />
               : <input id={`graphic-${key}`} type="text" maxLength={60} className={INPUT} value={graphic.content[key]} onChange={(e) => setContent({ [key]: e.target.value })} />}
           </label>
         ))}
@@ -152,7 +152,7 @@ function GraphicEditor({ graphic }) {
             <div className="grid grid-cols-6 gap-1.5" role="group" aria-label="Icon" id="graphic-icon-grid">
               {graphic.kind === 'tag' && (
                 <button type="button" title="No icon" aria-pressed={!graphic.content.icon} onClick={() => setContent({ icon: '' })}
-                  className={`h-9 rounded-[var(--radius-sm)] border text-[11px] font-semibold cursor-pointer ${!graphic.content.icon ? 'border-[var(--accent-color)] text-[var(--text-primary)] bg-[var(--bg-card-hover)]' : 'border-[var(--border-color)] text-[var(--text-secondary)] hover:text-[var(--text-primary)]'}`}>None</button>
+                  className={`h-ctl rounded-[var(--radius-sm)] border text-[12px] font-semibold cursor-pointer ${!graphic.content.icon ? 'border-[var(--accent-color)] text-[var(--text-primary)] bg-[var(--bg-card-hover)]' : 'border-[var(--border-color)] text-[var(--text-secondary)] hover:text-[var(--text-primary)]'}`}>None</button>
               )}
               {KEYWORD_ICON_SET.map(([name, label]) => (
                 <button key={name} type="button" title={label} data-graphic-icon={name} aria-pressed={graphic.content.icon === name}

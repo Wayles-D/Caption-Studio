@@ -54,7 +54,7 @@ export function MotionSounds() {
                   <div key={id} className="flex items-center gap-2" data-gentle-sound={id}>
                     <button
                       type="button" aria-label={`Play ${def.label}`} title={`Play ${def.label}`}
-                      className="shrink-0 w-6 h-6 flex items-center justify-center rounded-full border border-[var(--border-color)] text-[var(--text-secondary)] bg-transparent cursor-pointer hover:border-[var(--accent-color)] hover:text-[var(--accent-color)]"
+                      className="shrink-0 size-ctl-sm flex items-center justify-center rounded-full border border-[var(--border-color)] text-[var(--text-secondary)] bg-transparent cursor-pointer hover:border-[var(--accent-color)] hover:text-[var(--accent-color)]"
                       onClick={() => previewSound(id, def.defaultVolume)}
                     >
                       <svg width="9" height="9" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><polygon points="5,3 19,12 5,21" /></svg>

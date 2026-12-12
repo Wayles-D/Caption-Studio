@@ -43,13 +43,13 @@ export function Transform3DCard({ idPrefix, value, onChange, api, layerId, keyfr
               {TRANSFORM_3D_PRESETS.map((p) => (
                 <button
                   key={p.id} type="button" id={id(`preset-${p.id}`)} aria-pressed={preset === p.id}
-                  className={`${TOGGLE_BTN_BASE} !h-8 !text-[12px] ${preset === p.id ? TOGGLE_BTN_ON : TOGGLE_BTN_OFF}`}
+                  className={`${TOGGLE_BTN_BASE} !h-ctl-sm !text-[12px] ${preset === p.id ? TOGGLE_BTN_ON : TOGGLE_BTN_OFF}`}
                   onClick={() => onChange({ ...p.values })}
                 >{p.label}</button>
               ))}
               <span
                 id={id('preset-custom')}
-                className={`${TOGGLE_BTN_BASE} !h-8 !text-[12px] grid place-items-center cursor-default ${preset === 'custom' ? TOGGLE_BTN_ON : 'border-[var(--border-color)] text-[var(--text-muted)]'}`}
+                className={`${TOGGLE_BTN_BASE} !h-ctl-sm !text-[12px] grid place-items-center cursor-default ${preset === 'custom' ? TOGGLE_BTN_ON : 'border-[var(--border-color)] text-[var(--text-muted)]'}`}
               >Custom</span>
             </div>
           </div>
@@ -69,7 +69,7 @@ export function Transform3DCard({ idPrefix, value, onChange, api, layerId, keyfr
                 return (
                   <button
                     key={label} type="button" id={id(`hinge-${x}-${y}`)} title={label} aria-label={`Hinge: ${label}`} aria-pressed={on}
-                    className={`w-6 h-6 rounded-[4px] border cursor-pointer grid place-items-center transition-colors duration-150
+                    className={`size-ctl-xs rounded-[4px] border cursor-pointer grid place-items-center transition-colors duration-150
                       ${on ? 'border-[var(--accent-color)] bg-[var(--accent-wash-bg)]' : 'border-[var(--border-color)] bg-[var(--bg-input)] hover:border-[var(--accent-color)]'}`}
                     onClick={() => onChange({ originX: x, originY: y })}
                   >

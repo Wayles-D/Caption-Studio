@@ -11,7 +11,8 @@ import { createCanvas, Path2D } from '@napi-rs/canvas';
 import {
   valueAt, setValue, toggleKey, hasKeyAt, isAnimated, moveKey, setKeyEasing, deleteKey, animatedProps, neighbourKey,
   addNode, removeNode, duplicateNode, moveNodeOrder, setParent, setNodeFields, nodeFrame, outline,
-  pathFromPoints, followDrawnPath, stopFollowing, defaultSpec, findNode, screenDeltaToLocal
+  pathFromPoints, followDrawnPath, stopFollowing, defaultSpec, findNode, screenDeltaToLocal,
+  shiftKeys, shiftedPicks, clampShift, deleteKeys, setKeysEasing, copyKeys, pasteKeys, applyAnimationPreset, ANIMATION_PRESETS
 } from '../shared/motionStudio/edit.js';
 import { normalizeScene, evaluateScene, drawMotionScene } from '../shared/motionStudio/index.js';
 import { normalizeMotionLayer } from '../shared/motionLayer.js';
@@ -158,5 +159,129 @@ console.log('  a path drawn on the video, ridden, redrawn, let go');
   ok(draw(parts.scene) === draw(built), 'and draws exactly as before');
 }
 console.log('  a ready-made motion turned into parts draws the same');
+
+// 6. Many keys at once (the Motion Studio page's timeline, V2.9.33).
+{
+  let { scene, id: a } = addNode(empty, { kind: 'shape', shapeType: 'ellipse' });
+  let r = addNode(scene, { kind: 'shape', shapeType: 'rect' }); scene = r.scene; const b = r.id;
+  scene = setValue(toggleKey(scene, a, 'transform.x', 0), a, 'transform.x', 0, 0);
+  scene = setValue(toggleKey(scene, a, 'transform.x', 1), a, 'transform.x', 100, 1);
+  scene = toggleKey(scene, a, 'transform.x', 2);
+  scene = setValue(toggleKey(scene, b, 'transform.opacity', 0.5), b, 'transform.opacity', 0.2, 0.5);
+  scene = toggleKey(scene, b, 'transform.opacity', 1.5);
+  deepFreeze(scene);
+  const picks = [{ id: a, root: 'transform.x', t: 1 }, { id: b, root: 'transform.opacity', t: 0.5 }];
+  const moved = shiftKeys(scene, picks, 0.25, 3);
+  ok(hasKeyAt(findNode(moved, a), 'transform.x', 1.25) && !hasKeyAt(findNode(moved, a), 'transform.x', 1), 'picked keys move together (part one)');
+  ok(hasKeyAt(findNode(moved, b), 'transform.opacity', 0.75) && near(valueAt(findNode(moved, b), 'transform.opacity', 0.75), 0.2), 'and part two, keeping its value');
+  ok(hasKeyAt(findNode(moved, a), 'transform.x', 0) && hasKeyAt(findNode(moved, a), 'transform.x', 2), 'keys not picked stay put');
+  ok(near(clampShift(picks, -5, 3), -0.5), 'they cannot move before the start');
+  ok(near(clampShift(picks, 5, 3), 2), 'or past the end');
+  const over = shiftKeys(scene, [{ id: a, root: 'transform.x', t: 1 }], 1, 3);
+  ok(animatedProps(findNode(over, a))[0].keys.length === 2 && near(valueAt(findNode(over, a), 'transform.x', 2), 100), 'a key landing on another replaces it');
+  ok(shiftedPicks(picks, 0.25, 3).every((p, i) => near(p.t, picks[i].t + 0.25)), 'the picks follow them');
+  const eased = setKeysEasing(scene, picks, 'linear');
+  ok(animatedProps(findNode(eased, a))[0].keys.find((k) => near(k.t, 1)).e === 'linear', 'one curve onto every picked key');
+  const held = setKeysEasing(scene, [{ id: a, root: 'transform.x', t: 1 }], 'steps(1)');
+  ok(near(valueAt(findNode(held, a), 'transform.x', 0.9), 0) && near(valueAt(findNode(held, a), 'transform.x', 1), 100), 'Hold keeps the value, then jumps');
+  const gone = deleteKeys(scene, picks);
+  ok(!hasKeyAt(findNode(gone, a), 'transform.x', 1) && !hasKeyAt(findNode(gone, b), 'transform.opacity', 0.5), 'picked keys deleted');
+  const clip = copyKeys(scene, [{ id: a, root: 'transform.x', t: 1 }, { id: a, root: 'transform.x', t: 2 }]);
+  ok(clip && near(clip.keys[0].t, 0) && near(clip.keys[1].t, 1), 'copied keys are timed from the first');
+  const pasted = pasteKeys(scene, clip, 0.5, { onto: b, length: 3 });
+  ok(hasKeyAt(findNode(pasted.scene, b), 'transform.x', 0.5) && near(valueAt(findNode(pasted.scene, b), 'transform.x', 0.5), 100), 'keys from one part paste onto another at the playhead');
+  ok(pasted.picks.length === 2 && pasted.picks.every((p) => p.id === b), 'and come back picked');
+  const both = copyKeys(scene, picks);
+  const back = pasteKeys(scene, both, 2, { onto: b, length: 3 });
+  ok(hasKeyAt(findNode(back.scene, a), 'transform.x', 2.5) && hasKeyAt(findNode(back.scene, b), 'transform.opacity', 2), 'keys from several parts go back onto their own parts');
+  ok(pasteKeys(scene, null, 1).scene === scene && shiftKeys(scene, [], 1) === scene, 'nothing to do changes nothing');
+}
+console.log('  many keyframes moved, eased, held, deleted, copied and pasted together');
+
+// 7. Effects, blending and one-click animations (V2.9.33), drawn by the export's own renderer.
+{
+  const base = normalizeScene({ width: 200, height: 200, nodes: [] });
+  let { scene, id } = addNode(base, { kind: 'shape', shapeType: 'rect', colour: '#FFFFFF' });
+  scene = setValue(scene, id, 'transform.x', 100, 0); scene = setValue(scene, id, 'transform.y', 100, 0);
+  scene = setValue(scene, id, 'shape', { type: 'rect', w: 80, h: 80, r: 0 }, 0);
+  const px = (sc, x, y, bg = '#000000') => {
+    const c = createCanvas(200, 200); const ctx = c.getContext('2d');
+    ctx.fillStyle = bg; ctx.fillRect(0, 0, 200, 200);
+    drawMotionScene(ctx, normalizeScene(sc), { width: 200, height: 200, time: 0.5 });
+    return Array.from(ctx.getImageData(x, y, 1, 1).data);
+  };
+  ok(px(scene, 100, 100)[0] === 255 && px(scene, 55, 100)[0] === 0, 'a plain square: hard edge');
+  const blurred = setValue(scene, id, 'effects.blur', 12, 0);
+  ok(px(blurred, 55, 100)[0] > 10 && px(blurred, 62, 100)[0] < 250, 'blurred: soft on both sides of the edge');
+  const shadowed = setValue(setValue(setValue(scene, id, 'effects.shadowOpacity', 1, 0), id, 'effects.shadowColor', '#FF0000', 0), id, 'effects.shadowY', 30, 0);
+  const below = px(shadowed, 100, 155);
+  ok(below[0] > 100 && below[1] < 60, 'a red shadow falls below it');
+  const glowing = setValue(setValue(scene, id, 'effects.glow', 20, 0), id, 'effects.glowColor', '#00FF00', 0);
+  ok(px(glowing, 100, 145)[1] > 30, 'a green glow around it');
+  const mult = setNodeFields(scene, id, { blend: 'multiply' });
+  const onRed = px(mult, 100, 100, '#FF0000');
+  ok(onRed[0] === 255 && onRed[1] === 0, 'multiply: white on red stays red');
+  ok(normalizeScene({ width: 10, height: 10, nodes: [{ kind: 'shape', blend: 'nonsense', effects: { blur: 3 } }] }).nodes[0].blend === undefined, 'an unknown blend mode is dropped');
+  // Animated blur, and the animations.
+  const blurKeys = applyAnimationPreset(scene, id, 'blur-in', { t: 0, length: 2 });
+  ok(near(valueAt(findNode(blurKeys, id), 'effects.blur', 0), 40) && near(valueAt(findNode(blurKeys, id), 'effects.blur', 0.6), 0), 'Blur in: from 40 px to sharp');
+  const pop = applyAnimationPreset(scene, id, 'pop-in', { t: 0.5, length: 2 });
+  ok(near(valueAt(findNode(pop, id), 'transform.scale', 0.5), 0) && near(valueAt(findNode(pop, id), 'transform.scale', 1.1), 1), 'Pop in: from nothing to its size');
+  ok(near(valueAt(findNode(pop, id), 'transform.opacity', 1.1), 1), 'and fully seen');
+  const out = applyAnimationPreset(scene, id, 'slide-out', { t: 1, length: 2 });
+  ok(near(valueAt(findNode(out, id), 'transform.x', 1), 100) && valueAt(findNode(out, id), 'transform.x', 1.6) > 120, 'Slide out: from where it is, away');
+  const spin = applyAnimationPreset(scene, id, 'spin', { t: 0, length: 4 });
+  ok(near(valueAt(findNode(spin, id), 'transform.rotation', 4), 720), 'Spin: whole turns to the end');
+  const blink = applyAnimationPreset(scene, id, 'blink', { t: 0, length: 2 });
+  ok(near(valueAt(findNode(blink, id), 'transform.opacity', 0.6), 0) && near(valueAt(findNode(blink, id), 'transform.opacity', 1.1), 1), 'Blink: on and off, no fading');
+  const late = applyAnimationPreset(scene, id, 'fade-in', { t: 1.9, length: 2 });
+  ok(animatedProps(findNode(late, id))[0].keys.every((k) => k.t <= 2), 'nothing goes past the end of the motion');
+  ANIMATION_PRESETS.forEach((pr) => { const r2 = applyAnimationPreset(scene, id, pr.id, { t: 0.2, length: 3 }); ok(r2 !== scene || pr.needs, `${pr.label} does something`); });
+}
+console.log('  effects (blur, shadow, glow), blend modes and one-click animations, drawn');
+
+
+// --- 8. Nothing locked: turn into, morph into, a background (V2.9.33) -------------------------
+{
+  const { turnNodeInto, morphNodeInto, partSize, TURN_INTO_OPTIONS, updateNode } = await import('../shared/motionStudio/edit.js');
+  let r = addNode({ width: 1080, height: 1920, nodes: [] }, { kind: 'shape', shapeType: 'ellipse', colour: '#FF0000' });
+  let scene = r.scene; const id = r.id;
+  scene = updateNode(scene, id, (nd) => ({ ...nd, transform: { ...nd.transform, x: { k: [{ t: 0, v: 100 }, { t: 1, v: 400 }] } }, effects: { glow: 12 }, code: { 'transform.y': 'value + 1', 'fill.color': '"#00FF00"' } }));
+  const before = findNode(scene, id);
+  const asText = turnNodeInto(scene, id, 'text', 0);
+  const tn = findNode(asText, id);
+  ok(tn.kind === 'text' && tn.text.color === '#FF0000' && !tn.shape && !tn.fill, 'a circle becomes text in its colour, with no shape left over');
+  ok(JSON.stringify(tn.transform) === JSON.stringify(before.transform), 'and keeps where it is and how it moves (its keys)');
+  ok(tn.effects?.glow === 12, 'and its effects');
+  ok(tn.code['transform.y'] && !tn.code['fill.color'], 'code on a setting it no longer has goes; the rest stays');
+  const asStar = turnNodeInto(asText, id, 'shape:star', 0);
+  ok(findNode(asStar, id).shape.type === 'star' && findNode(asStar, id).fill.color === '#FF0000', 'text becomes a star in its colour');
+  const asVideo = turnNodeInto(asStar, id, 'media', 0);
+  ok(findNode(asVideo, id).media?.source === 'video' && !findNode(asVideo, id).fill, 'a shape becomes the video');
+  ok(turnNodeInto(asStar, id, 'shape:star', 0) === asStar, 'turning into what it already is changes nothing');
+  // A part seen through this shape lets go when it stops being a shape.
+  const withMatte = { ...asStar, nodes: [...asStar.nodes, { id: 'seen', name: 'Seen', kind: 'media', parent: null, matte: id, transform: {}, media: { source: 'video' } }] };
+  ok(!findNode(turnNodeInto(withMatte, id, 'text', 0), 'seen').matte, 'a matte that stops being a shape is let go');
+  ok(TURN_INTO_OPTIONS.length === 7, 'seven things to turn into');
+  // Morph into, in one click.
+  const morphed = morphNodeInto(asStar, id, 'polygon', 1, { duration: 0.6, length: 5 });
+  const keys = findNode(morphed, id).shape.k;
+  ok(keys.length === 2 && keys[0].t === 1 && near(keys[1].t, 1.6) && keys[1].v.type === 'polygon', 'morph: from the star at the playhead to a hexagon 0.6 s later');
+  ok(partSize(findNode(morphed, id), 1.6).w === partSize(findNode(asStar, id), 0).w, 'it keeps its footprint');
+  ok(findNode(morphNodeInto(asStar, id, 'rect', 4.8, { duration: 0.6, length: 5 }), id).shape.k.at(-1).t <= 5, 'never past the end of the motion');
+  // The background: kept by normalizeScene, drawn behind every part, animatable.
+  const bgScene = normalizeScene({ width: 100, height: 100, background: { color: { k: [{ t: 0, v: '#000000' }, { t: 2, v: '#0000FF' }] }, opacity: 1 }, nodes: [] });
+  ok(bgScene.background && bgScene.background.opacity === 1, 'a background survives cleaning');
+  const c = createCanvas(100, 100); const cx = c.getContext('2d');
+  drawMotionScene(cx, bgScene, { width: 100, height: 100, time: 2 });
+  const px = cx.getImageData(50, 50, 1, 1).data;
+  ok(px[2] > 240 && px[0] < 10 && px[3] === 255, 'drawn: blue at 2 s');
+  const cx2 = createCanvas(100, 100).getContext('2d');
+  drawMotionScene(cx2, bgScene, { width: 100, height: 100, time: 1 });
+  const mid = cx2.getImageData(50, 50, 1, 1).data;
+  ok(mid[2] > 100 && mid[2] < 160, 'and half way there at 1 s');
+  ok(!normalizeScene({ width: 100, height: 100, nodes: [] }).background, 'no background: see-through');
+}
+console.log('  nothing locked: turn into, morph into, a background');
 
 console.log(`\n✓ Motion Studio editing: ${checks} checks passed`);

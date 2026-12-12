@@ -38,7 +38,7 @@ export const sortProjects = (projects, sort) => [...projects].sort(SORTERS[sort]
 
 const MENU_ITEM = `w-full h-9 px-2.5 rounded-lg border-0 bg-transparent text-left text-[13px] font-medium text-[var(--text-primary)]
   flex items-center gap-2.5 cursor-pointer hover:bg-[var(--bg-hover)]`;
-const ICON_BTN = `h-8 w-8 shrink-0 rounded-lg border-0 bg-transparent text-[var(--text-secondary)] grid place-items-center cursor-pointer
+const ICON_BTN = `size-ctl shrink-0 rounded-lg border-0 bg-transparent text-[var(--text-secondary)] grid place-items-center cursor-pointer
   hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)] data-[state=open]:bg-[var(--bg-hover)]`;
 
 /** A Blob as an image URL for as long as the card shows it. */
@@ -65,10 +65,10 @@ function RenameField({ initial, onSave, onCancel }) {
         onBlur={save}
         onKeyDown={(e) => { if (e.key === 'Escape') { e.stopPropagation(); onCancel(); } }}
         onFocus={(e) => e.target.select()}
-        className={`w-full h-8 px-2 -mx-2 rounded-lg bg-[var(--bg-input)] text-[var(--text-primary)] text-[13px] font-medium outline-none border
+        className={`w-full h-ctl px-2 -mx-2 rounded-lg bg-[var(--bg-input)] text-[var(--text-primary)] text-[13px] font-medium outline-none border
           ${touched && error ? 'border-[var(--error)]' : 'border-[var(--border-color-hover)] focus:border-[var(--accent-color)]'}`}
       />
-      {touched && error && <span id="rename-error" role="alert" className="text-[11.5px] text-[var(--error)]">{error}</span>}
+      {touched && error && <span id="rename-error" role="alert" className="text-[12px] text-[var(--error)]">{error}</span>}
     </form>
   );
 }
@@ -186,7 +186,7 @@ export function SortMenu({ sort, onSort }) {
     <Popover open={open} onOpenChange={setOpen}>
       <PopoverTrigger asChild>
         <button type="button" id="projects-sort" aria-label={`Sort projects: ${label}`}
-          className="h-8 px-2.5 rounded-lg border-0 bg-transparent text-[12.5px] font-medium text-[var(--text-secondary)] flex items-center gap-1.5 cursor-pointer hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)] data-[state=open]:bg-[var(--bg-hover)]">
+          className="h-ctl px-3 rounded-lg border-0 bg-transparent text-[13px] font-medium text-[var(--text-secondary)] flex items-center gap-1.5 cursor-pointer hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)] data-[state=open]:bg-[var(--bg-hover)]">
           {label}
           <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round"><path d="m6 9 6 6 6-6" /></svg>
         </button>
@@ -209,7 +209,7 @@ export function SortMenu({ sort, onSort }) {
 export function LayoutSwitch({ layout, onLayout }) {
   const btn = (value, label, icon) => (
     <button type="button" aria-pressed={layout === value} aria-label={label} title={label} data-layout={value} onClick={() => onLayout(value)}
-      className={`h-7 w-7 rounded-md border-0 grid place-items-center cursor-pointer transition-colors
+      className={`size-ctl-sm rounded-md border-0 grid place-items-center cursor-pointer transition-colors
         ${layout === value ? 'bg-[var(--bg-raised)] text-[var(--text-primary)] shadow-[var(--shadow-sm)]' : 'bg-transparent text-[var(--text-muted)] hover:text-[var(--text-primary)]'}`}>
       {icon}
     </button>
@@ -271,7 +271,7 @@ export function useProjectActions(onOpen) {
       >
         <span className="truncate">{undo ? `Deleted “${undo.card.name}”.` : ''}</span>
         <button type="button" id="home-undo" onClick={undoDelete} tabIndex={undo ? 0 : -1}
-          className="h-8 px-3 rounded-lg border-0 bg-transparent text-[var(--text-primary)] underline underline-offset-2 text-[13px] font-semibold cursor-pointer hover:bg-[var(--bg-hover)]">Undo</button>
+          className="h-ctl px-3 rounded-lg border-0 bg-transparent text-[var(--text-primary)] underline underline-offset-2 text-[13px] font-semibold cursor-pointer hover:bg-[var(--bg-hover)]">Undo</button>
       </div>
     </>
   );

@@ -15,18 +15,14 @@
  * the session, one fetch per project.
  */
 import { create } from 'zustand';
-import { persist, createJSONStorage } from 'zustand/middleware';
+import { persist } from 'zustand/middleware';
+import { safeStorage } from './safeStorage.js';
 import { SILENCE_DEFAULTS, SILENCE_RANGES } from '../../shared/silence.js';
 
 const STORAGE_KEY = 'bhynd-silence';
 const REVIEW_TTL_MS = 30 * 24 * 60 * 60 * 1000;
 const API_BASE_URL = import.meta.env.VITE_API_URL || 'http://localhost:5000';
 
-const safeStorage = createJSONStorage(() => ({
-  getItem: (k) => { try { return window.localStorage.getItem(k); } catch { return null; } },
-  setItem: (k, v) => { try { window.localStorage.setItem(k, v); } catch { /* not remembered */ } },
-  removeItem: (k) => { try { window.localStorage.removeItem(k); } catch { /* nothing to forget */ } }
-}));
 
 const clamp = (v, [lo, hi]) => Math.max(lo, Math.min(hi, v));
 
