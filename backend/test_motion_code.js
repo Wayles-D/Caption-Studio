@@ -181,6 +181,8 @@ const run = (code, extra = {}) => runExpression(code, { value: 100, time: 1, nod
   const orbit = await runSceneScript(SCRIPT_EXAMPLES[0].code, { width: 1080, height: 1920 });
   const again = await runSceneScript(SCRIPT_EXAMPLES[0].code, { width: 1080, height: 1920 });
   ok(JSON.stringify(orbit.scene) === JSON.stringify(again.scene), 'a script makes the same scene every time');
+  const grad = await runSceneScript('backgroundGradient("#FF0000", "#0000FF", 90); shape({})', { width: 100, height: 100 });
+  ok(grad.ok && grad.scene.background?.color2 === '#0000FF' && grad.scene.background.angle === 90 && grad.scene.background.opacity === 1, 'backgroundGradient() gives the scene a gradient backdrop (V2.9.34)');
   const logged = await runSceneScript('print("parts:", 1 + 1); shape({})');
   ok(logged.logs[0] === 'parts: 2', 'print() lines come back to show under the code');
   const r1 = await runSceneScript('shape({})\n\nnope()');

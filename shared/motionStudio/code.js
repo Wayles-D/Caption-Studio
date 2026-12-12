@@ -229,6 +229,7 @@ function path(d) { return { type: 'svg', d: String(d) }; }
 function letter(char, size, font) { return { type: 'glyph', char: String(char).charAt(0), size: size || 200, font: font || 'Poppins' }; }
 var __bg = null;
 function background(color, opacity) { __bg = { color: color === undefined ? '#000000' : color, opacity: opacity === undefined ? 1 : opacity }; }
+function backgroundGradient(from, to, angle, opacity) { __bg = { color: from === undefined ? '#000000' : from, color2: to === undefined ? '#FFFFFF' : to, angle: angle === undefined ? 180 : angle, opacity: opacity === undefined ? 1 : opacity }; }
 function __result() { return JSON.stringify(Object.assign({ width: width, height: height, nodes: __nodes }, __bg ? { background: __bg } : {})); }
 `;
 

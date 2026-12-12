@@ -208,7 +208,10 @@ export function setMotionBackground(id, background, options) {
       const { background: _gone, ...rest } = scene;
       return rest;
     }
-    return { ...scene, background: { ...BACKGROUND_DEFAULTS, ...(scene.background || {}), ...background } };
+    // A field set to null is taken away (the second colour, the picture).
+    const next = { ...BACKGROUND_DEFAULTS, ...(scene.background || {}), ...background };
+    Object.keys(next).forEach((k) => { if (next[k] === null) delete next[k]; });
+    return { ...scene, background: next };
   }, options);
 }
 

@@ -42,7 +42,7 @@ import { paintSubjectRun, canOcclude } from './occlusion.js';
 import { getTimelineTime, getTimelineDuration, seekTimeline, sourceTimeAt, isBlankAt } from '../timelineClock.js';
 import { focusFlashSpans, focusFlashAt, focusFlashCss } from '../../../shared/motion/focusFlash.js';
 import { isListActive, drawListLayer } from '../../../shared/listCards.js';
-import { isMotionLayerActive, drawMotionLayer, prepareMotionLayer, MOTION_RECIPES, motionLayerUsesCode } from '../../../shared/motionLayer.js';
+import { isMotionLayerActive, drawMotionLayer, prepareMotionLayer, MOTION_RECIPES, motionLayerUsesCode, motionPictureId } from '../../../shared/motionLayer.js';
 import { motionCodeReady, loadMotionCode } from '../../../shared/motionStudio/code.js';
 import { motionGlyphs } from './motionLayers.js';
 import { syncMotionOverlay } from './motionOverlay.js';
@@ -419,6 +419,12 @@ function paintMotionLayer(ctx, layer, currentTime, prepped) {
     time: currentTime,
     glyphs: motionGlyphs,
     media: (source) => {
+      // A picture from Media (V2.9.34): drawn once it has loaded (the picture listener redraws).
+      const pictureId = motionPictureId(source);
+      if (pictureId) {
+        const img = getImagePicture(pictureId);
+        return img ? { image: img, width: img.naturalWidth, height: img.naturalHeight } : null;
+      }
       if (source !== 'video') return null;
       const video = document.getElementById('preview-video');
       if (!video || video.readyState < 2 || !video.videoWidth) return null;

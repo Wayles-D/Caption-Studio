@@ -392,6 +392,28 @@ console.log('\n[Test 11] Scenes part 2: a push moves the video itself away; shar
 }
 console.log('✓ A push moves the video with the scene in the exported file; shards lock into place');
 
+console.log('\n[Test 11b] A page peel: the scene lies down from the top-left; the video shows where it is still lifted');
+{
+  const peel = createInterlude({ start: 0.4, end: 1.8, text: '', background: { type: 'color', color: '#FF0000' }, transition: { in: { type: 'peel', duration: 0.8 }, out: { type: 'peel', duration: 0.4 } } });
+  const params = baseParams({ textElements: [peel] });
+  const layers = await buildFullTimelineSegments(phrases, params, WIDTH, HEIGHT, DURATION, path.join(work, 'frames-peel'), { frameRate: FPS });
+  const out = path.join(work, 'peel.mp4');
+  await compositeGraphicsCaptionTrack(src, layers.captions, out, {
+    duration: DURATION, canvasWidth: WIDTH, canvasHeight: HEIGHT, frameRate: String(FPS),
+    textBlendMode: getASSStyleFromConfig(params).textBlendMode,
+    manualCaptionSegments: layers.manualCaptions,
+    textElementSegments: layers.text
+  });
+  const mid = await readFrame(out, 0.7);
+  assert.ok(isRed(mid.px(3, 3)), `mid-peel the laid part (top-left) is the scene (${mid.px(3, 3)})`);
+  assert.ok(!isRed(mid.px(WIDTH - 4, HEIGHT - 4)), `and the lifted corner (bottom-right) still shows the video (${mid.px(WIDTH - 4, HEIGHT - 4)})`);
+  // The flap: the paper's light back, somewhere along the fold.
+  const light = mid.count((c) => c[0] > 190 && c[1] > 190 && c[2] > 180, [0, 0, WIDTH, HEIGHT]);
+  assert.ok(light > WIDTH * HEIGHT * 0.02, `the folded flap shows the page's light back (${light} px)`);
+  assert.ok(cornersAre(await readFrame(out, 1.3), isRed), 'once laid down the scene fills the frame');
+}
+console.log('✓ A page peel lays the scene down in the exported file');
+
 console.log('\n[Test 12] Scenes part 2: a b-roll clip plays (and loops) behind a scene; the speaker, blurred');
 {
   // A clip that is red for 1 s, then green for 1 s — uploaded the way the app

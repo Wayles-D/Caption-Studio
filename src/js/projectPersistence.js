@@ -36,6 +36,7 @@ import { getSessionUser } from './auth.js';
 import { appState, subscribe, getProjectSnapshot, restoreProjectSnapshot } from './state.js';
 import { userSoundAssetId } from '../../shared/soundRegistry.js';
 import { scenePictureAssets, sceneClipAssets } from '../../shared/scene.js';
+import { motionLayerPictureAssets } from '../../shared/motionLayer.js';
 
 const DB_NAME = 'bhynd';
 const DB_VERSION = 2;
@@ -527,7 +528,9 @@ export async function ensureServerHasProjectFiles(apiBase) {
   // A moving picture's frames (its sprite sheet) are an asset of their own.
   // ...and a scene's picture (V2.9.20).
   const scenePictureIds = scenePictureAssets(appState.textElements).map((p) => p.assetId);
-  const imageAssetIds = [...new Set([...(appState.imageLayers || []).flatMap((img) => [img?.assetId, img?.animation?.assetId]), ...backgroundAssetIds, ...shapeFillAssetIds, ...scenePictureIds].filter(Boolean))];
+  // ...and pictures shown by Motion Studio parts (V2.9.34).
+  const motionPictureIds = motionLayerPictureAssets(appState.motionLayers).map((p) => p.assetId);
+  const imageAssetIds = [...new Set([...(appState.imageLayers || []).flatMap((img) => [img?.assetId, img?.animation?.assetId]), ...backgroundAssetIds, ...shapeFillAssetIds, ...scenePictureIds, ...motionPictureIds].filter(Boolean))];
   // A scene's video clip (b-roll) is the user's own file too.
   const clipAssetIds = sceneClipAssets(appState.textElements);
   if (!baseName && !imageAssetIds.length && !clipAssetIds.length) return;

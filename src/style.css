@@ -135,6 +135,8 @@
 /* Light Theme Variables — the same system inverted: near-black ink on cool
    paper. */
 body.light-theme {
+  /* A darker red, so error words read on white (the dark theme's red is faint there). */
+  --error: #C62828;
   --bg-app: #EDEDF0;
   --bg-stage: #E6E6EA;
   --bg-toolbar: rgba(250, 250, 251, 0.86);

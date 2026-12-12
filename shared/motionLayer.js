@@ -205,3 +205,39 @@ export function motionLayerShowsVideo(layer) {
   const scene = layer.scene;
   return !!scene?.nodes?.some((n) => n.media?.source === 'video' || n.fill?.media === 'video');
 }
+
+// ── PICTURES IN A SCENE (V2.9.34) ────────────────────────────────────────
+// A media part, or a shape's fill, can show a picture from Media:
+// 'image:<assetId>' (shared/motionStudio/scene.js). The preview and the
+// export resolve it from their own picture caches; these list the ids so
+// both load them, the reopened project re-sends them and Media marks them used.
+const PICTURE_PREFIX = 'image:';
+
+/** The picture asset id in a media source ('image:<id>'), or null (the video, a colour, nothing). */
+export function motionPictureId(source) {
+  return typeof source === 'string' && source.startsWith(PICTURE_PREFIX) ? source.slice(PICTURE_PREFIX.length) || null : null;
+}
+
+/** The media source naming a picture asset. */
+export function motionPictureSource(assetId) {
+  return `${PICTURE_PREFIX}${assetId}`;
+}
+
+// Every string a property can hold: a plain value or its keyframes' values.
+const sourcesOf = (prop) => (prop && typeof prop === 'object' && Array.isArray(prop.k) ? prop.k.map((key) => key?.v) : [prop]);
+
+/** Every picture the given motion layers show: [{ assetId }], once each (the exporter's loadImageSources shape). */
+export function motionLayerPictureAssets(layers) {
+  const ids = new Set();
+  (layers || []).forEach((layer) => {
+    if (!layer || layer.enabled === false) return;
+    [...sourcesOf(layer.scene?.background?.picture)].forEach((src) => { const id = motionPictureId(src); if (id) ids.add(id); });
+    (layer.scene?.nodes || []).forEach((nd) => {
+      [...sourcesOf(nd.media?.source), ...sourcesOf(nd.fill?.media)].forEach((src) => {
+        const id = motionPictureId(src);
+        if (id) ids.add(id);
+      });
+    });
+  });
+  return [...ids].map((assetId) => ({ assetId }));
+}
