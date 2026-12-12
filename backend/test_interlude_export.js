@@ -546,6 +546,59 @@ console.log('\n[Test 13] Scenes part 2: effects at the video\'s own cuts (flash,
   assert.ok(zoomBack > 0.9, `and settles back to its own size (${(zoomBack * 100).toFixed(0)}% match)`);
 }
 console.log('✓ Flash, blur and zoom punch at a cut are in the exported file');
+
+console.log('\n[Test 13b] V2.9.35: transitions BETWEEN the two shots at a cut (page peel, crossfade, push) in a real export');
+{
+  // A source in colours: red 0–1 s, magenta 1–1.6 s, green 1.6–2.5 s, blue 2.5–4 s.
+  // Cut at 1.5 s on the timeline: the outgoing shot ends in magenta at source
+  // 1.5 and — playing on past its cut point — is GREEN at source 1.8; holding
+  // its last frame it would stay magenta. The incoming shot is BLUE (source 2.5+).
+  const colours = path.join(work, 'colours.mp4');
+  await run(['-y',
+    '-f', 'lavfi', '-i', `color=c=red:s=${WIDTH}x${HEIGHT}:d=1:r=${FPS}`,
+    '-f', 'lavfi', '-i', `color=c=magenta:s=${WIDTH}x${HEIGHT}:d=0.6:r=${FPS}`,
+    '-f', 'lavfi', '-i', `color=c=lime:s=${WIDTH}x${HEIGHT}:d=0.9:r=${FPS}`,
+    '-f', 'lavfi', '-i', `color=c=blue:s=${WIDTH}x${HEIGHT}:d=1.5:r=${FPS}`,
+    '-f', 'lavfi', '-i', `sine=frequency=440:sample_rate=48000:duration=${DURATION}`,
+    '-filter_complex', '[0:v][1:v][2:v][3:v]concat=n=4:v=1[v]', '-map', '[v]', '-map', '4:a',
+    '-c:v', 'libx264', '-pix_fmt', 'yuv420p', '-c:a', 'aac', '-shortest', colours]);
+  const videoEdits = { segments: [{ id: 'a', sourceIn: 0, sourceOut: 1.5 }, { id: 'b', sourceIn: 2.5, sourceOut: 4 }] };
+  const exportWith = async (name, cutEffects) => {
+    const out = path.join(work, `tr-${name}.mp4`);
+    const done = await tryRenderCaptionsWithGraphics(colours, [], baseParams({ videoEdits, cutEffects }), out, path.join(work, `frames-tr-${name}`));
+    assert.strictEqual(done, true, `the ${name} export renders through the graphics pipeline`);
+    return out;
+  };
+  const isGreen = (c) => c[1] > 180 && c[0] < 90 && c[2] < 90;
+  const isBlue = (c) => c[2] > 180 && c[0] < 90 && c[1] < 90;
+  const isMagenta = (c) => c[0] > 180 && c[2] > 180 && c[1] < 90;
+  const share = (f, pred, box) => f.count(pred, box) / ((box[2] - box[0]) * (box[3] - box[1]));
+
+  // PAGE PEEL, every cut, 0.8 s: 0.3 s in, the outgoing shot (still playing:
+  // green) mostly lies on the frame; its lifted bottom-right corner shows the
+  // incoming shot (blue) under it.
+  const peel = await exportWith('peel', { all: { type: 'tr-peel', duration: 0.8 } });
+  const p = await readFrame(peel, 1.8);
+  assert.ok(isGreen(p.px(10, 10)), `mid-peel the laid part is the OUTGOING shot, playing on past its cut (${p.px(10, 10)}; magenta would mean a held frame)`);
+  assert.ok(isBlue(p.px(WIDTH - 6, HEIGHT - 6)), `the lifted corner shows the INCOMING shot (${p.px(WIDTH - 6, HEIGHT - 6)})`);
+  assert.ok(share(p, isMagenta, [0, 0, WIDTH, HEIGHT]) < 0.02, 'no held frame anywhere');
+  const pBefore = await readFrame(peel, 1.3);
+  assert.ok(share(pBefore, isMagenta, [0, 0, WIDTH, HEIGHT]) > 0.95, 'before the cut the outgoing shot is untouched');
+  const pAfter = await readFrame(peel, 2.5);
+  assert.ok(share(pAfter, isBlue, [0, 0, WIDTH, HEIGHT]) > 0.95, `after it only the incoming shot (${(share(pAfter, isBlue, [0, 0, WIDTH, HEIGHT]) * 100).toFixed(0)}% blue)`);
+
+  // CROSSFADE: half way, a mix of the two (green + blue).
+  const fade = await exportWith('fade', { all: { type: 'tr-fade', duration: 0.8 } });
+  const mid = (await readFrame(fade, 1.86)).px(WIDTH / 2, HEIGHT / 2);
+  assert.ok(mid[1] > 50 && mid[2] > 50 && mid[0] < 80, `mid-crossfade both shots show (${mid})`);
+
+  // PUSH LEFT: the incoming shot comes in from the right and pushes the outgoing out to the left.
+  const push = await exportWith('push', { all: { type: 'tr-push-left', duration: 0.8 } });
+  const pf = await readFrame(push, 1.7);
+  assert.ok(isGreen(pf.px(6, HEIGHT / 2)), `mid-push the outgoing shot is on the left (${pf.px(6, HEIGHT / 2)})`);
+  assert.ok(isBlue(pf.px(WIDTH - 6, HEIGHT / 2)), `and the incoming one comes in on the right (${pf.px(WIDTH - 6, HEIGHT / 2)})`);
+}
+console.log('✓ Transitions between two shots at a cut are in the exported file');
 console.log('\n[Test 14] V2.9.24: the picture cut on its own — a gap shows black while the voice plays on; a moved piece shows its footage over the same voice');
 {
   // The sound's list: uncut. The picture's: 0-1.5, a GAP over 1.5-2.5, then

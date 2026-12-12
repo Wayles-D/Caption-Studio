@@ -41,6 +41,15 @@ export const stepBlurStrength = (s) => Math.round(s / BLUR_STRENGTH_STEP) * BLUR
 
 export const hasEffectKeyframes = (effect) => Array.isArray(effect?.keyframes) && effect.keyframes.length > 0;
 
+/**
+ * A FLICKER's keyframes are hard steps (V2.9.37): a value holds, then
+ * switches outright at the next keyframe — a light snapping on and off.
+ */
+export const FLICKER_KEYFRAME_EASING = 'steps(1)';
+
+/** The easing a new keyframe on this effect gets: a flicker's steps, otherwise the usual. */
+export const keyframeEasingFor = (effect) => (effect?.type === 'flicker' ? FLICKER_KEYFRAME_EASING : undefined);
+
 /** The properties this effect actually has (a blur has no colour, a flicker no strength). */
 export function effectKeyframeProperties(effect) {
   return Object.keys(EFFECT_PROPERTY_FIELDS).filter((p) => effect?.appearance?.[EFFECT_PROPERTY_FIELDS[p]] !== undefined);
@@ -83,7 +92,7 @@ export function keyframeEffectNow(effect, time) {
   const shown = effectAtTime(effect, time);
   const values = {};
   effectKeyframeProperties(shown).forEach((p) => { values[p] = readEffectValue(shown, p); });
-  return upsertKeyframeEntry(effect.keyframes, time - effect.start, values);
+  return upsertKeyframeEntry(effect.keyframes, time - effect.start, values, keyframeEasingFor(effect));
 }
 
 /** An edit to a keyframed effect's look becomes a keyframe at the playhead; its resting look stays. */
@@ -98,7 +107,7 @@ export function routeEffectEdit(before, next, time) {
   if (!Object.keys(changed).length) return next;
   let out = next;
   Object.keys(changed).forEach((p) => { out = writeEffectValue(out, p, readEffectValue(before, p)); });
-  return { ...out, keyframes: upsertKeyframeEntry(before.keyframes, time - before.start, changed) };
+  return { ...out, keyframes: upsertKeyframeEntry(before.keyframes, time - before.start, changed, keyframeEasingFor(before)) };
 }
 
 /** Every blur strength a keyframed blur reaches (stepped) — one export pass each. */

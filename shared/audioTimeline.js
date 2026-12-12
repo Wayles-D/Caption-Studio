@@ -151,7 +151,9 @@ export function normalizeSoundEvent(raw) {
     // re-run or cleared, unless the creator has edited it. 'list' (V2.8.6):
     // a list's card pops and reveals (shared/listCards.js), replaced whenever
     // the list changes.
-    source: raw.source === 'ai' || raw.source === 'motion' || raw.source === 'list' ? raw.source : 'manual',
+    // 'cut-flash' (V2.9.37): a Subject flash's sound at its cut (shared/cutEffects.js
+    // cutFlashSounds), kept at the cut when cuts move, removed with the flash.
+    source: ['ai', 'motion', 'list', 'cut-flash'].includes(raw.source) ? raw.source : 'manual',
     eventType: typeof raw.eventType === 'string' ? raw.eventType : null,
     eventKey: typeof raw.eventKey === 'string' && raw.eventKey ? raw.eventKey : null,
     userModified: raw.userModified === true,

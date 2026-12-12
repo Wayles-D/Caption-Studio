@@ -148,13 +148,41 @@ export function trackSignature(track) {
   return h.toString(36);
 }
 
-/** Which cache a segmentation belongs in: the track (and its content), the model, this format, the settings. */
+/** The shortest part worth segmenting, in seconds (a keyframe at each end). */
+export const MIN_SEGMENT_SPAN = 0.2;
+
+/**
+ * A part of a track to segment (V2.9.37): {start, end} in seconds, kept
+ * inside the track and rounded to a hundredth — or null for the whole
+ * track (none given, or too short to be a part).
+ */
+export function normalizeSegmentSpan(span, track) {
+  if (!span || !track) return null;
+  const start = Math.max(track.startTime, Number(span.start));
+  const end = Math.min(track.endTime, Number(span.end));
+  if (!Number.isFinite(start) || !Number.isFinite(end) || end - start < MIN_SEGMENT_SPAN - 1e-6) return null;
+  // The whole track anyway: no part.
+  if (start <= track.startTime + 1e-6 && end >= track.endTime - 1e-6) return null;
+  return { start: +start.toFixed(2), end: +end.toFixed(2) };
+}
+
+/** The track seen only over `span`: its ends moved in, its gaps cut to fit. */
+export function trackWithin(track, span) {
+  if (!span) return track;
+  const gaps = (track.gaps || [])
+    .map((g) => ({ ...g, start: Math.max(g.start, span.start), end: Math.min(g.end, span.end) }))
+    .filter((g) => g.end - g.start > 1e-6);
+  return { ...track, startTime: span.start, endTime: span.end, gaps };
+}
+
+/** Which cache a segmentation belongs in: the track (and its content), the model, this format, the settings — and the part of it, if only a part. */
 export function segmentationCacheKey(trackKey, track, config = DEFAULT_SEGMENTATION_CONFIG) {
   if (!trackKey || !track) return null;
   const c = { ...DEFAULT_SEGMENTATION_CONFIG, ...config };
   return `${trackKey}|seg:${SEGMENTER.id}@${SEGMENTER.version}|v${SEGMENTATION_ANALYSIS_VERSION}`
     + `|s${c.step}g${c.gridLongSide}m${c.margin}p${c.cropPad}${c.usePreviousMask ? 'M' : ''}`
-    + `${c.refineMotion ? `r${c.refineBelowIoU}-${c.refineMaxPerStep}` : ''}|t${trackSignature(track)}`;
+    + `${c.refineMotion ? `r${c.refineBelowIoU}-${c.refineMaxPerStep}` : ''}|t${trackSignature(track)}`
+    + (c.span ? `|w${c.span.start}-${c.span.end}` : '');
 }
 
 /** Whether a stored segmentation is authoritative for this track and settings. */
@@ -585,7 +613,11 @@ export function warpLowRes(prev, prevCrop, prevBox, crop, box, frameWidth, frame
  */
 export async function segmentTrack(opts) {
   const config = { ...DEFAULT_SEGMENTATION_CONFIG, ...(opts.config || {}) };
-  const { track, frameSize } = opts;
+  const { frameSize } = opts;
+  // Only a part of the track, when one is asked for (config.span): its
+  // keyframes, and nothing either side. The record's key is still the whole
+  // track's plus the part, so re-tracking makes it stale all the same.
+  const track = trackWithin(opts.track, config.span || null);
   const W = frameSize.width;
   const H = frameSize.height;
   const gaps = track.gaps || [];
@@ -726,7 +758,7 @@ export async function segmentTrack(opts) {
     });
   }
 
-  const record = buildSegmentation({ track, trackKey: opts.trackKey, config, grid, keyframes, cancelled });
+  const record = buildSegmentation({ track: opts.track, trackKey: opts.trackKey, config, grid, keyframes, cancelled });
   record.modelRuns = runs;
   return { record, masks };
 }

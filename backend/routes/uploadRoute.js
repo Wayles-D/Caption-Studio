@@ -2,7 +2,7 @@ import { Router } from 'express';
 import path from 'path';
 import { uploadVideo, uploadAudio, uploadImage, uploadClip } from '../utils/multerConfig.js';
 import { analyzeLists } from '../services/listAnalysisService.js';
-import { uploadAndExtractAudio, workspaceCleanup, regenerateCaptions, uploadAudioAsset, analyzeContent, sessionStatus, restoreVideo, restoreAudio, uploadImageAsset, serveImageAsset, restoreImage, uploadClipAsset, serveClipAsset, restoreClip, proxyStatus, videoInfo, prerender, audioEnergy } from '../controllers/uploadController.js';
+import { uploadAndExtractAudio, transcribeVideo, workspaceCleanup, regenerateCaptions, uploadAudioAsset, analyzeContent, sessionStatus, restoreVideo, restoreAudio, uploadImageAsset, serveImageAsset, restoreImage, uploadClipAsset, serveClipAsset, restoreClip, proxyStatus, videoInfo, prerender, audioEnergy } from '../controllers/uploadController.js';
 import { streamProgress, cancelExport } from '../utils/exportProgress.js';
 
 const router = Router();
@@ -40,6 +40,13 @@ router.post(
  * @access  Public
  */
 router.post('/cleanup', workspaceCleanup);
+
+/**
+ * @route   POST /api/upload/transcribe
+ * @desc    Make captions for a video already imported: { baseName, styles } -> words, phrases, content events (V2.9.36)
+ * @access  Public
+ */
+router.post('/transcribe', transcribeVideo);
 
 /**
  * @route   POST /api/upload/lists

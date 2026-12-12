@@ -24,6 +24,8 @@
  *   transition  { in: { type, duration }, out: { type, duration }, color }
  */
 import { applyEasing } from './motion/easing.js';
+import { traceVideoQuad, videoTransformFor } from './objects/subject.js';
+import { videoToComposition } from './objects/coordinates.js';
 
 export const SCENE_BACKGROUND_TYPES = [
   { id: 'color', label: 'Colour' },
@@ -106,14 +108,27 @@ export function normalizeSceneBackground(raw) {
     };
   }
   if (bg.type === 'speaker') {
+    const src = bg.source && typeof bg.source === 'object' && Number.isFinite(Number(bg.source.from)) ? bg.source : null;
     return {
       type: 'speaker',
       // How soft, 0–100 (0 = sharp).
       blur: clamp(finite(bg.blur, 60), 0, 100),
-      dim: clamp(finite(bg.dim, 30), 0, 80)
+      dim: clamp(finite(bg.dim, 30), 0, 80),
+      // The outgoing shot of a transition at a cut (V2.9.35, shared/cutEffects.js):
+      // the video at its OWN time — from `from` in the file at `speed` (0 = held),
+      // never past `end` — drawn where the video sits, not over the whole frame.
+      ...(src ? { source: { from: Math.max(0, Number(src.from)), speed: Math.max(0, finite(src.speed, 1)), end: Number.isFinite(Number(src.end)) ? Number(src.end) : Infinity } } : {})
     };
   }
   return { type: 'color', color: hex(bg.color, DEFAULT_COLOR) };
+}
+
+/** Where in the file a speaker background with its own source is, `sceneTime` seconds in (null: it follows the edit). */
+export function speakerSourceTime(background, sceneTime) {
+  const src = background?.source;
+  if (!src || !Number.isFinite(Number(src.from))) return null;
+  const at = Number(src.from) + Math.max(0, sceneTime) * (Number(src.speed) || 0);
+  return Math.max(0, Math.min(at, Number.isFinite(Number(src.end)) ? Number(src.end) : at));
 }
 
 /** Whether a background moves on its own for the scene's whole span (a clip, the speaker, a moving picture). */
@@ -272,8 +287,12 @@ function pictureMove(move, p) {
  * the decoded picture or null (not loaded yet: the scene's own colour shows);
  * `progress` is how far through the scene this frame is, 0 → 1.
  */
-export function paintSceneBackground(ctx, background, canvasWidth, canvasHeight, { getPicture = null, getVideoFrame = null, progress = 0, sceneTime = 0, createOffscreenCanvas = null } = {}) {
+export function paintSceneBackground(ctx, background, canvasWidth, canvasHeight, { getPicture = null, getVideoFrame = null, progress = 0, sceneTime = 0, createOffscreenCanvas = null, videoPlacement = null, videoCornerRadius = 0 } = {}) {
   const bg = normalizeSceneBackground(background);
+  if (bg.type === 'speaker' && bg.source) {
+    paintOutgoingShot(ctx, bg, canvasWidth, canvasHeight, { getVideoFrame, sceneTime, videoPlacement, videoCornerRadius });
+    return;
+  }
   ctx.save();
   ctx.globalAlpha = 1;
   if (bg.type === 'gradient') {
@@ -316,6 +335,34 @@ export function paintSceneBackground(ctx, background, canvasWidth, canvasHeight,
   } else {
     ctx.fillStyle = bg.color;
     ctx.fillRect(0, 0, canvasWidth, canvasHeight);
+  }
+  ctx.restore();
+}
+
+/**
+ * The outgoing shot of a transition at a cut: the video's frame at its own
+ * source time, drawn exactly where the video sits on the canvas (its box,
+ * scale, turn, place and rounded corners: `videoPlacement`, the shape
+ * shared/objects/coordinates.js describes) so it lines up with the incoming
+ * shot under it — and nothing around it, so the canvas background shows as it
+ * does. Without a placement (a card's thumbnail) it covers the frame.
+ */
+function paintOutgoingShot(ctx, bg, canvasWidth, canvasHeight, { getVideoFrame, sceneTime, videoPlacement, videoCornerRadius }) {
+  const frame = getVideoFrame ? getVideoFrame(bg, speakerSourceTime(bg, sceneTime)) : null;
+  const pw = frame?.videoWidth || frame?.naturalWidth || frame?.width;
+  const ph = frame?.videoHeight || frame?.naturalHeight || frame?.height;
+  if (!pw || !ph) return;
+  ctx.save();
+  if (videoPlacement) {
+    const opacity = Number(videoPlacement.transform?.opacity);
+    if (Number.isFinite(opacity)) ctx.globalAlpha = Math.max(0, Math.min(1, opacity / 100));
+    traceVideoQuad(ctx, videoPlacement, canvasWidth, canvasHeight, videoCornerRadius);
+    ctx.clip();
+    ctx.setTransform(...videoTransformFor(videoPlacement, canvasWidth, canvasHeight));
+    ctx.drawImage(frame, 0, 0, 1, 1);
+  } else {
+    const cover = Math.max(canvasWidth / pw, canvasHeight / ph);
+    ctx.drawImage(frame, (canvasWidth - pw * cover) / 2, (canvasHeight - ph * cover) / 2, pw * cover, ph * cover);
   }
   ctx.restore();
 }
@@ -611,13 +658,15 @@ function drawShards(ctx, source, raw, w, h) {
  * over the frame part-way in or out. The one sequence the preview and the
  * exporter both call. Returns what drawContent returns (the text's box).
  */
-export function paintScene(ctx, element, time, { canvasWidth, canvasHeight, getPicture = null, getVideoFrame = null, createOffscreenCanvas }, drawContent) {
+export function paintScene(ctx, element, time, { canvasWidth, canvasHeight, getPicture = null, getVideoFrame = null, createOffscreenCanvas, videoPlacementAt = null, videoCornerRadius = 0 }, drawContent) {
   const span = Number(element.end) - Number(element.start);
   const progress = span > 0 ? clamp((time - Number(element.start)) / span, 0, 1) : 0;
   const state = sceneTransitionAt(element, time);
   // getVideoFrame learns which scene it draws for (the exporter keeps frames per scene).
   const frameFor = getVideoFrame ? (bg, clipTime) => getVideoFrame(bg, clipTime, element, time) : null;
-  const bgOptions = { getPicture, getVideoFrame: frameFor, progress, sceneTime: time - Number(element.start), createOffscreenCanvas };
+  // Where the video sits now: an outgoing shot (a transition at a cut) is drawn there.
+  const videoPlacement = videoPlacementAt ? videoPlacementAt(time) : null;
+  const bgOptions = { getPicture, getVideoFrame: frameFor, progress, sceneTime: time - Number(element.start), createOffscreenCanvas, videoPlacement, videoCornerRadius };
   if (!state || !createOffscreenCanvas) {
     paintSceneBackground(ctx, element.background, canvasWidth, canvasHeight, bgOptions);
     return drawContent(ctx);
@@ -626,8 +675,36 @@ export function paintScene(ctx, element, time, { canvasWidth, canvasHeight, getP
   const octx = off.getContext('2d');
   paintSceneBackground(octx, element.background, canvasWidth, canvasHeight, bgOptions);
   const result = drawContent(octx);
+  // An outgoing shot at a cut leaves inside the video's own box (a smaller,
+  // turned or rounded video peels, slides or shatters within its frame, not
+  // over the whole picture) — except a push, which moves it a whole frame,
+  // as it moves the incoming video.
+  const box = videoPlacement && normalizeSceneBackground(element.background).source && !PUSH_DIRECTIONS[state.type]
+    ? placedBox(videoPlacement, canvasWidth, canvasHeight)
+    : null;
+  if (box) {
+    const crop = createOffscreenCanvas(box.w, box.h);
+    crop.getContext('2d').drawImage(off, box.x, box.y, box.w, box.h, 0, 0, box.w, box.h);
+    ctx.save();
+    traceVideoQuad(ctx, videoPlacement, canvasWidth, canvasHeight, videoCornerRadius);
+    ctx.clip();
+    ctx.translate(box.x, box.y);
+    drawSceneTransition(ctx, crop, state, box.w, box.h);
+    ctx.restore();
+    return result;
+  }
   drawSceneTransition(ctx, off, state, canvasWidth, canvasHeight);
   return result;
+}
+
+/** The video's placed box on the canvas (its upright bounds, kept on the canvas), whole pixels. */
+function placedBox(placement, canvasWidth, canvasHeight) {
+  const pts = [[0, 0], [1, 0], [1, 1], [0, 1]].map(([x, y]) => videoToComposition({ x, y }, placement));
+  const x0 = Math.max(0, Math.floor(Math.min(...pts.map((p) => p.x)) * canvasWidth));
+  const y0 = Math.max(0, Math.floor(Math.min(...pts.map((p) => p.y)) * canvasHeight));
+  const x1 = Math.min(canvasWidth, Math.ceil(Math.max(...pts.map((p) => p.x)) * canvasWidth));
+  const y1 = Math.min(canvasHeight, Math.ceil(Math.max(...pts.map((p) => p.y)) * canvasHeight));
+  return x1 - x0 >= 2 && y1 - y0 >= 2 ? { x: x0, y: y0, w: x1 - x0, h: y1 - y0 } : null;
 }
 
 /** Whether a background is light overall (dark words read on it) — a picture counts as dark. */

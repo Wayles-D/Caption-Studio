@@ -58,8 +58,11 @@ export async function generateSubtitleFromTranscript(transcriptPath, subtitlePat
   // 1. The captions: the user's own (caption events), else grouped from the words
   const rawPhrases = Array.isArray(options.phrases) ? options.phrases : captionPhrasesFor(whisperData, options.styles);
 
+  // No captions is a real state (V2.9.36): a video with no speech, or one
+  // exported before captions were added. The file is still written — a valid
+  // track with no lines — so the burn draws the video and nothing over it.
   if (rawPhrases.length === 0) {
-    throw new Error('Incomplete transcription: The transcript contains no words or segments to subtitle.');
+    console.log(`[SubtitleService] No captions to write; ${subtitlePath} has no lines.`);
   }
 
   // Sanitize phrases for fault-tolerant timeline safety

@@ -19,7 +19,7 @@
  */
 import { appState, updateState, registerStyleParamsExtra } from '../state.js';
 import {
-  createObjectEffect, normalizeObjectEffect, OBJECT_EFFECT_TYPES, OBJECT_EFFECT_LABELS, MIN_EFFECT_DURATION,
+  createObjectEffect, normalizeObjectEffect, flickerBurstKeyframes, OBJECT_EFFECT_TYPES, OBJECT_EFFECT_LABELS, MIN_EFFECT_DURATION,
   resolveObjectEffects, drawObjectEffects, trackedRegionAt, effectUnit, MASK_EFFECT_TYPES, effectMaskTrackKeys
 } from '../../../shared/objects/effects.js';
 import { isTrackValidFor } from '../../../shared/objects/tracking.js';
@@ -34,6 +34,8 @@ import * as subject from '../../../shared/objects/subject.js';
 import { getMaskAt, segmentationPayloadFor, awaitSegmentations } from './objectSegmentation.js';
 import { getImagePicture } from './imageLayers.js';
 import { getTimelineDuration, getPicturePlayer, pictureSourceAt, isPictureBlankAt } from '../timelineClock.js';
+import { getCutsWithEffects } from './cutEffects.js';
+import { cutFlashObjectEffects } from '../../../shared/cutEffects.js';
 import { drawVideoAdjusted } from './videoAdjustDraw.js';
 import { glassLayers, glassSigmas, drawGlassMasks, isGlassOnAt } from '../../../shared/glassLayers.js';
 
@@ -60,6 +62,27 @@ function clampToTimeline(time) {
 
 export function getObjectEffects() {
   return appState.objectEffects || [];
+}
+
+/**
+ * The objects tracked in this video, as a Subject flash picks them:
+ * [{ trackKey, label }] — only tracks that still belong to this video.
+ */
+export function getTrackedObjects() {
+  return Object.entries(appState.objectTracks || {})
+    .filter(([trackKey]) => getEffectTrack({ trackKey }))
+    .map(([trackKey, track]) => ({ trackKey, label: track.label || 'Object', startTime: track.startTime, endTime: track.endTime }));
+}
+
+let flashMemo = { cuts: null, tracks: null, effects: [] };
+/** The Subject flashes at the cuts now, as object effects (shared/cutEffects.js cutFlashObjectEffects). */
+export function getCutFlashEffects() {
+  const cuts = getCutsWithEffects();
+  if (!cuts.some((c) => c.type === 'subject-flash')) return [];
+  if (flashMemo.cuts !== cuts || flashMemo.tracks !== appState.objectTracks) {
+    flashMemo = { cuts, tracks: appState.objectTracks, effects: cutFlashObjectEffects(cuts, getTrackedObjects()).map(normalizeObjectEffect).filter(Boolean) };
+  }
+  return flashMemo.effects;
 }
 
 export function getObjectEffect(id) {
@@ -101,10 +124,35 @@ export function addObjectEffect(type, { start = getPlayheadTime() } = {}) {
   if (!track || !trackKey) return null;
   const inside = start >= track.startTime && start < track.endTime - MIN_EFFECT_DURATION;
   const from = inside ? start : track.startTime;
-  const effect = createObjectEffect({ type, trackKey, label: track.label || 'Object', start: from, end: Math.max(from + 0.5, track.endTime) });
+  let effect = createObjectEffect({ type, trackKey, label: track.label || 'Object', start: from, end: Math.max(from + 0.5, track.endTime) });
+  // A flicker comes with its keyframes (V2.9.37): one burst of on/off at its
+  // start, to move, delete, add to or repeat ("Add a flicker here"). No fade:
+  // the keyframes do the timing, and a fade would dim its first flash.
+  if (type === 'flicker') {
+    effect = normalizeObjectEffect({
+      ...effect, fade: 0, fadeIn: 0, fadeOut: 0,
+      keyframes: flickerBurstKeyframes([], 0, effect.appearance.opacity, effect.end - effect.start)
+    }) || effect;
+  }
   updateState({ objectEffects: [...getObjectEffects(), effect] }, { recordHistory: true });
   selectObjectEffect(effect.id);
   return effect;
+}
+
+/**
+ * One more flicker burst on a Flicker effect, starting at `time` (the
+ * playhead by default): its on/off keyframes go in, ON as bright as its
+ * brightest keyframe so far (the Opacity the creator settled on), or its
+ * Opacity. One Undo. Null when `time` is outside the effect.
+ */
+export function addFlickerBurst(id, time = getPlayheadTime()) {
+  const effect = getObjectEffect(id);
+  if (!effect || effect.type !== 'flicker' || time < effect.start - 1e-6 || time > effect.end + 1e-6) return null;
+  const length = effect.end - effect.start;
+  const ons = (effect.keyframes || []).map((k) => k.values?.opacity).filter((v) => Number.isFinite(v) && v > 0);
+  const on = ons.length ? Math.max(...ons) : effect.appearance.opacity;
+  const keyframes = flickerBurstKeyframes(effect.keyframes, Math.max(0, time - effect.start), on, length);
+  return updateObjectEffect(id, { keyframes });
 }
 
 /** Replaces top-level fields (start, end, enabled, fade, type...). */
@@ -195,7 +243,9 @@ export function describeObjectEffect(effect) {
  * effects, so its payload is what it was before effects existed.
  */
 export function objectEffectsPayload() {
-  const effects = getObjectEffects().filter((e) => e.enabled !== false && isEffectLinked(e));
+  // Subject flashes at cuts (V2.9.37) go out as ordinary effects: the export
+  // draws them as it draws every other one.
+  const effects = [...getObjectEffects(), ...getCutFlashEffects()].filter((e) => e.enabled !== false && isEffectLinked(e));
   if (!effects.length) return {};
   const objectEffectTracks = {};
   effects.forEach((e) => { objectEffectTracks[e.trackKey] = appState.objectTracks[e.trackKey]; });
@@ -216,7 +266,7 @@ export function objectEffectsPayload() {
  * before it reads the payload (objectSegmentation.js's awaitSegmentations).
  */
 export function maskTrackKeys() {
-  return effectMaskTrackKeys(getObjectEffects().filter((e) => e.enabled !== false && isEffectLinked(e)));
+  return effectMaskTrackKeys([...getObjectEffects(), ...getCutFlashEffects()].filter((e) => e.enabled !== false && isEffectLinked(e)));
 }
 
 /** Loads whatever the next export will need, so it never goes out without its masks. */
@@ -231,7 +281,7 @@ registerStyleParamsExtra(objectEffectsPayload);
 function linkedEffects() {
   const tracks = new Map();
   const effects = [];
-  getObjectEffects().forEach((e) => {
+  [...getObjectEffects(), ...getCutFlashEffects()].forEach((e) => {
     if (e.enabled === false) return;
     const track = getEffectTrack(e);
     if (!track) return;

@@ -19,7 +19,7 @@ import { loadImage, createCanvas } from '@napi-rs/canvas';
 import { resolveVideoTransformAtTime, videoHasAdjust } from '../../shared/videoTransform.js';
 import { applyAdjustToPixels, isNeutralAdjust } from '../../shared/adjust.js';
 import { applyGradeToPixels, isNeutralGrade } from '../../shared/grade.js';
-import { normalizeSceneBackground, clipTimeAt } from '../../shared/scene.js';
+import { normalizeSceneBackground, clipTimeAt, speakerSourceTime } from '../../shared/scene.js';
 import { resolveClipAssetPath } from './clipAssets.js';
 
 const KEEP_DECODED = 6;
@@ -58,7 +58,7 @@ function contiguousRuns(wanted, fps) {
  * @param {number} o.fps - the export's frame rate.
  * @param {object|null} [o.videoTransform] - the video's own settings: a speaker scene wears its colour (V2.9.27).
  */
-export async function prepareSceneFrames({ elements, motionLayers = [], sourcePath, sourceAt = (t) => t, fps, canvasWidth, canvasHeight, outDir, videoTransform = null }) {
+export async function prepareSceneFrames({ elements, motionLayers = [], sourcePath, sourceAt = (t) => t, ownSourceTimes = true, fps, canvasWidth, canvasHeight, outDir, videoTransform = null }) {
   const scenes = (elements || [])
     .filter((el) => el?.kind === 'interlude' && el.enabled !== false)
     .map((el) => ({ el, bg: normalizeSceneBackground(el.background) }))
@@ -82,7 +82,12 @@ export async function prepareSceneFrames({ elements, motionLayers = [], sourcePa
     const wanted = [];
     for (let k = Math.ceil(el.start * rate - 1e-6); k / rate < el.end - 1e-9; k++) {
       const t = k / rate;
-      wanted.push({ k, source: bg.type === 'clip' ? clipTimeAt(bg, t - el.start) : sourceAt(t) });
+      // The outgoing shot of a transition at a cut plays at its own time in the
+      // file (V2.9.35) — or, from an already-cut file, holds the frame before the cut.
+      const own = bg.type === 'speaker' && bg.source
+        ? (ownSourceTimes ? speakerSourceTime(bg, t - el.start) : Math.max(0, el.start - 1 / rate))
+        : null;
+      wanted.push({ k, source: bg.type === 'clip' ? clipTimeAt(bg, t - el.start) : own ?? sourceAt(t) });
     }
     // A blurred speaker is drawn small first anyway: pulled smaller, as fast.
     const shrink = bg.type === 'speaker' ? Math.max(1, Math.min(4, 1 + Math.round((bg.blur / 100) * 31))) : 1;

@@ -5,21 +5,29 @@
  * actions the panel calls. The exporter works them out from the same
  * project fields, with the same functions.
  */
-import { appState, updateState } from '../state.js';
-import { getPictureSegments, isUncut, isPictureLinked } from '../timelineClock.js';
-import { cutsWithEffects, cutEffectScenes, normalizeCutEffects, normalizeCutEffect, cutEffectFor } from '../../../shared/cutEffects.js';
+import { appState, updateState, subscribe } from '../state.js';
+import { createSoundEvent } from '../../../shared/audioTimeline.js';
+import { getPictureSegments, isUncut, isPictureLinked, getSourceDuration } from '../timelineClock.js';
+import { cutsWithEffects, cutEffectScenes, normalizeCutEffects, normalizeCutEffect, cutEffectFor, cutFlashSounds } from '../../../shared/cutEffects.js';
 import { normalizeTextElementList } from '../../../shared/textElement.js';
 
-let memo = { segments: undefined, fx: undefined, cuts: [], scenes: [] };
+let memo = { segments: undefined, fx: undefined, duration: undefined, cuts: [], scenes: [] };
 
 function current() {
   // The PICTURE's cuts (V2.9.24): the effects are on what is seen.
   const segments = isUncut() && isPictureLinked() ? null : getPictureSegments();
-  if (memo.segments !== segments || memo.fx !== appState.cutEffects) {
-    const cuts = segments ? cutsWithEffects(segments, appState.cutEffects) : [];
-    memo = { segments, fx: appState.cutEffects, cuts, scenes: normalizeTextElementList(cutEffectScenes(cuts)) };
+  // The file's length: a transition's outgoing shot holds its last frame there.
+  const duration = getSourceDuration() || Infinity;
+  if (memo.segments !== segments || memo.fx !== appState.cutEffects || memo.duration !== duration) {
+    const cuts = segments ? cutsWithEffects(segments, appState.cutEffects, duration) : [];
+    memo = { segments, fx: appState.cutEffects, duration, cuts, scenes: normalizeTextElementList(cutEffectScenes(cuts)) };
   }
   return memo;
+}
+
+/** The transitions between two shots now: [{ at, duration, outgoing }] (cutOutgoing.js primes its player for them). */
+export function getCutTransitions() {
+  return current().cuts.filter((c) => c.outgoing);
 }
 
 /** Every cut on the timeline with an effect: [{ segmentId, at, type, duration }]. */
@@ -64,10 +72,52 @@ export function hasOwnCutEffect(segmentId) {
 export function setCutEffect(segmentId, fields, { recordHistory = true } = {}) {
   const fx = normalizeCutEffects(appState.cutEffects) || { all: null, bySegment: {} };
   const next = { all: fx.all, bySegment: { ...fx.bySegment } };
-  if (segmentId) next.bySegment[segmentId] = normalizeCutEffect({ ...cutEffectFor(fx, segmentId), ...fields });
-  else next.all = normalizeCutEffect({ ...(fx.all || {}), ...fields });
-  updateState({ cutEffects: normalizeCutEffects(next) }, { recordHistory });
+  // A Subject flash's settings (`fields.flash`) merge into what it has.
+  const merged = (was) => ({ ...was, ...fields, ...(fields.flash ? { flash: { ...(was?.flash || {}), ...fields.flash } } : {}) });
+  if (segmentId) next.bySegment[segmentId] = normalizeCutEffect(merged(cutEffectFor(fx, segmentId)));
+  else next.all = normalizeCutEffect(merged(fx.all || {}));
+  writeCutEffects(normalizeCutEffects(next), { recordHistory });
 }
+
+/**
+ * Writes the cut effects — and, in the same step (one Undo), the sounds their
+ * Subject flashes ask for (V2.9.37).
+ */
+function writeCutEffects(cutEffects, { recordHistory = true } = {}) {
+  const sounds = flashSoundsFor(cutEffects);
+  updateState({ cutEffects, ...(sounds ? { soundEvents: sounds } : {}) }, { recordHistory });
+}
+
+/**
+ * The project's sound effects with each Subject flash's sound at its cut:
+ * one per cut, moved when the cut moves, gone when the flash or its sound
+ * is. A sound the creator changed (volume, trim) keeps the change. Null when
+ * nothing would change.
+ */
+function flashSoundsFor(cutEffects) {
+  const segments = isUncut() && isPictureLinked() ? null : getPictureSegments();
+  const wanted = segments ? cutFlashSounds(cutsWithEffects(segments, cutEffects, getSourceDuration() || Infinity)) : [];
+  const all = appState.soundEvents || [];
+  const had = new Map(all.filter((e) => e.source === 'cut-flash').map((e) => [e.eventKey, e]));
+  if (!wanted.length && !had.size) return null;
+  const placed = wanted.map((w) => {
+    const old = had.get(w.eventKey);
+    if (old && old.soundId === w.soundId) {
+      return old.startTime === w.startTime && (old.userModified || old.duration === w.duration) ? old : { ...old, startTime: w.startTime, ...(old.userModified ? {} : { duration: w.duration }) };
+    }
+    return createSoundEvent(w.soundId, w.startTime, { source: 'cut-flash', eventKey: w.eventKey, duration: w.duration });
+  });
+  const next = [...all.filter((e) => e.source !== 'cut-flash'), ...placed].sort((a, b) => a.startTime - b.startTime);
+  const same = next.length === all.length && next.every((e, i) => e === all[i]);
+  return same ? null : next;
+}
+
+// Cuts move (trim, split, delete) or the choice changes any other way (Undo,
+// Redo, a project opening): each flash's sound follows.
+['videoEdits', 'pictureEdits', 'cutEffects'].forEach((key) => subscribe(key, () => {
+  const sounds = flashSoundsFor(appState.cutEffects);
+  if (sounds) updateState({ soundEvents: sounds }, { recordHistory: false });
+}));
 
 /** This piece's cut follows every cut's choice again. */
 export function clearOwnCutEffect(segmentId) {
@@ -75,5 +125,31 @@ export function clearOwnCutEffect(segmentId) {
   if (!fx?.bySegment?.[segmentId]) return;
   const bySegment = { ...fx.bySegment };
   delete bySegment[segmentId];
-  updateState({ cutEffects: normalizeCutEffects({ all: fx.all, bySegment }) });
+  writeCutEffects(normalizeCutEffects({ all: fx.all, bySegment }), {});
+}
+
+/**
+ * "Apply to every cut" (V2.9.36), as CapCut does it: this cut's choice
+ * becomes every cut's, and every cut's own choice is dropped, so the whole
+ * video matches. One Undo puts the old choices back.
+ */
+export function applyCutEffectToEveryCut(segmentId) {
+  const fx = normalizeCutEffects(appState.cutEffects);
+  const chosen = cutEffectFor(fx, segmentId);
+  writeCutEffects(normalizeCutEffects({ all: normalizeCutEffect(chosen), bySegment: {} }), {});
+}
+
+/**
+ * The cuts, in timeline order: [{ segmentId, at, index }] — one per join
+ * between two kept pieces (a gap is not a cut). `index` counts from 1.
+ */
+export function listCuts() {
+  if (isUncut() && isPictureLinked()) return [];
+  const segments = getPictureSegments();
+  const out = [];
+  for (let i = 1; i < segments.length; i++) {
+    if (segments[i].blank || segments[i - 1].blank) continue;
+    out.push({ segmentId: segments[i].id, at: segments[i].timelineStart, index: out.length + 1 });
+  }
+  return out;
 }

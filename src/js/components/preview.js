@@ -15,6 +15,10 @@ import { drawGraphicLayer, isGraphicLayerActive } from '../../../shared/graphicL
 import { resolveLayerStack, layerRuns } from '../../../shared/visualLayers.js';
 import { getImagePicture, setImagePictureListener } from './imageLayers.js';
 import { getSceneVideoFrame, setSceneClipListener, pauseIdleSceneClips } from './sceneClips.js';
+import { setCutOutgoingListener, tickCutOutgoing } from './cutOutgoing.js';
+import { withoutCutPushes } from '../../../shared/cutEffects.js';
+import { resolveVideoTransformAtTime } from '../../../shared/videoTransform.js';
+import { normalizeVideoStyle } from '../../../shared/composition.js';
 import { getCutEffectScenes } from './cutEffects.js';
 import { isCutEffectScene } from '../../../shared/cutEffects.js';
 import { resolvePhraseParams } from '../../../shared/captionTransform.js';
@@ -22,13 +26,13 @@ import { getActiveTextElements, textElementToPhrase, resolveTextElementParams, o
 import { paintScene } from '../../../shared/scene.js';
 import { drawWithTransform3d } from '../../../shared/transform3d.js';
 import { initVideoCanvasControls } from './videoCanvasControls.js';
-import { initCompositionView } from './compositionView.js';
+import { initCompositionView, drawnVideoTransform } from './compositionView.js';
 // The video's colour (V2.9.27): the one SVG filter every drawing of the video shares.
 import { videoAdjustFilter } from './videoAdjustDraw.js';
 import { initGradeRenderer } from './gradeRenderer.js';
 import { initRhythm } from './rhythm.js';
 import { initObjectDetection } from './objectDetection.js';
-import { initObjectOverlay } from './objectOverlay.js';
+import { initObjectOverlay, currentPlacement } from './objectOverlay.js';
 import { syncObjectEffectsCanvas } from './objectEffects.js';
 import { initAudioEngine } from './audioEngine.js';
 import { initCutPlayback } from '../cutPlayback.js';
@@ -298,6 +302,11 @@ function paintImageLayer(ctx, layer, currentTime, prepped) {
   };
 }
 
+/** Where the video sits at `time`, as an outgoing shot sees it (without the transitions' own pushes). */
+function outgoingPlacementAt(time) {
+  return { ...currentPlacement(time), transform: resolveVideoTransformAtTime(withoutCutPushes(drawnVideoTransform()), time) };
+}
+
 /** One text element onto a run's canvas — the shared renderer, as the exporter calls it. Returns its measured box. */
 function paintTextElement(ctx, element, currentTime, baseStyleParams, prepped) {
   // A cinematic interlude (a scene) replaces the PICTURE: its background
@@ -310,7 +319,10 @@ function paintTextElement(ctx, element, currentTime, baseStyleParams, prepped) {
       canvasWidth: prepped.targetW, canvasHeight: prepped.targetH, getPicture: getImagePicture,
       // A scene's b-roll clip, or the talking head blurred (sceneClips.js).
       getVideoFrame: getSceneVideoFrame,
-      createOffscreenCanvas: makeOffscreenCanvas
+      createOffscreenCanvas: makeOffscreenCanvas,
+      // The outgoing shot of a transition at a cut is drawn where the video sits.
+      videoPlacementAt: outgoingPlacementAt,
+      videoCornerRadius: normalizeVideoStyle(appState.videoStyle).cornerRadius
     }, (c) => paintTextElementText(c, element, currentTime, baseStyleParams, prepped));
   }
   return paintTextElementText(ctx, element, currentTime, baseStyleParams, prepped);
@@ -748,6 +760,8 @@ export function initPreviewWorkspace() {
   setImagePictureListener(() => syncVideoSubtitles());
   // ...and a scene clip's frame landing after a seek, likewise.
   setSceneClipListener(() => syncVideoSubtitles());
+  // ...and the outgoing shot of a transition at a cut, likewise (V2.9.35).
+  setCutOutgoingListener(() => syncVideoSubtitles());
   if (initialized) return;
   initialized = true;
   // The colour grade, drawn over the video on the graphics card (V2.9.33).
@@ -805,6 +819,8 @@ export function initPreviewWorkspace() {
     phase('preview', updatePreviewFrame);
     // A scene clip no scene showed this frame stops playing.
     pauseIdleSceneClips();
+    // ...and the outgoing shot of a transition at a cut: paused when unused, ready before the next.
+    tickCutOutgoing(getTimelineTime());
     if (import.meta.env.DEV) window.__debugPreviewFrameCount++;
     previewLoopRafId = requestAnimationFrame(stepPreviewLoop);
   }
@@ -817,6 +833,7 @@ export function initPreviewWorkspace() {
     cancelAnimationFrame(previewLoopRafId);
     previewLoopRafId = null;
     pauseIdleSceneClips({ all: true });
+    tickCutOutgoing(null, { stop: true });
   }
 
   if (previewVideo) {
@@ -1061,13 +1078,13 @@ export function syncVideoSubtitles() {
     activePhrase = appState.phrases.find(p => currentTime >= p.start && currentTime <= p.end);
   }
 
-  // Demo Subtitles Fallback — only while there is no transcript at all. Once
-  // a project has words, a moment with no caption (a gap, or a caption the
-  // creator deleted or hid) must show nothing, as the export does — not the
-  // placeholder lines.
+  // Demo Subtitles Fallback — only before any video is loaded. A video
+  // imported without captions (V2.9.36) shows none until they are made, and
+  // once a project has words, a moment with no caption (a gap, or a caption
+  // the creator deleted or hid) shows nothing, as the export does.
   if (!activePhrase) {
     const hasTranscript = Array.isArray(appState.words) && appState.words.length > 0;
-    const demoItem = hasTranscript ? null : MOCK_SUBTITLES.find(s => currentTime >= s.start && currentTime <= s.end);
+    const demoItem = hasTranscript || appState.baseName ? null : MOCK_SUBTITLES.find(s => currentTime >= s.start && currentTime <= s.end);
     if (demoItem) {
       const text = applyCaseTransform(demoItem.text, appState.textCase);
       const wordElement = document.createElement('span');

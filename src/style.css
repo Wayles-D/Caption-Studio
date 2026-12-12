@@ -4051,6 +4051,56 @@ body.light-theme .timeline-audio-clip-label {
   outline-offset: 1px;
 }
 
+/* THE JOIN BUTTON at a cut (V2.9.36, timelinePanel.js's syncCutJoins): opens
+   Transitions on that cut, as CapCut's does. On the video frames, so fixed
+   colours on purpose (dark chip, white icon; white chip once the cut has a
+   transition) — the same in every colour mode. Its hit area is 32px. */
+.timeline-cut-join {
+  position: absolute;
+  top: 50%;
+  width: 22px;
+  height: 22px;
+  margin: -11px 0 0 -11px;
+  padding: 0;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 6px;
+  border: 1px solid rgba(255, 255, 255, 0.7);
+  background: rgba(10, 10, 12, 0.78);
+  color: #FFFFFF;
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.5);
+  cursor: pointer;
+  pointer-events: auto;
+  z-index: 2;
+  transition: transform 120ms, background-color 120ms;
+}
+.timeline-cut-join::before {
+  content: '';
+  position: absolute;
+  inset: -5px;
+}
+.timeline-cut-join:hover {
+  transform: scale(1.12);
+}
+.timeline-cut-join.has-effect {
+  background: #FFFFFF;
+  color: #0A0A0C;
+  border-color: rgba(0, 0, 0, 0.55);
+}
+.timeline-cut-join.selected {
+  outline: 2px solid #FFFFFF;
+  outline-offset: 2px;
+  box-shadow: 0 0 0 4px rgba(0, 0, 0, 0.55);
+}
+.timeline-cut-join:focus-visible {
+  outline: 2px solid var(--accent-color);
+  outline-offset: 2px;
+}
+@media (forced-colors: active) {
+  .timeline-cut-join { border: 1px solid ButtonText; forced-color-adjust: auto; }
+}
+
 .timeline-video-piece-handle {
   position: absolute;
   top: 0;
