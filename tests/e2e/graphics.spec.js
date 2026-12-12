@@ -6,6 +6,7 @@
 //
 // Hits :5173 explicitly (see interlude.spec.js). Requires `npm run dev:all`.
 import { test, expect } from '@playwright/test';
+import { clickTimelineButton } from './helpers/timeline.js';
 
 const APP_URL = 'http://localhost:5173/?splash=0';
 
@@ -21,7 +22,7 @@ const seek = async (page, t) => { await page.evaluate((x) => window.__timelineCl
 
 test('the Graphic button opens a gallery that plays all five; picking one adds it at the playhead, on its own lane, selected', async ({ page }) => {
   await setup(page);
-  await page.locator('#timeline-add-graphic-btn').click();
+  await clickTimelineButton(page, '#timeline-add-graphic-btn');
   await expect(page.locator('#graphic-gallery')).toBeVisible();
   await expect(page.locator('[data-graphic-thumb]')).toHaveCount(5);
   // The cards really play: across one loop a card shows different pictures.

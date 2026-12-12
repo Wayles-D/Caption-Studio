@@ -16,7 +16,7 @@ import { Transform3DCard } from './Transform3DCard.jsx';
 import { getPropertyTrack } from '../../shared/keyframes.js';
 import { ASPECT_RATIOS, ASPECT_RATIO_LABELS, ASPECT_RATIO_HINTS } from '../../shared/composition.js';
 import {
-  CARD, SECTION_TITLE, HINT, GROUP_LABEL, SECONDARY_BTN, TOGGLE_BTN_BASE, TOGGLE_BTN_ON, TOGGLE_BTN_OFF,
+  CARD, SECTION_TITLE, HINT, GROUP_LABEL, SMALL_BTN, TOGGLE_BTN_BASE, TOGGLE_BTN_ON, TOGGLE_BTN_OFF,
   Slider, Toggle, ColorRow
 } from './LayerInspectorControls.jsx';
 
@@ -37,7 +37,7 @@ function Choice({ id, on, onClick, title, compact = false, children }) {
   return (
     <button
       type="button" id={id} title={title}
-      className={`${TOGGLE_BTN_BASE} ${on ? TOGGLE_BTN_ON : TOGGLE_BTN_OFF}${compact ? ' !text-[12px] !h-8 px-0' : ''}`}
+      className={`${TOGGLE_BTN_BASE} ${on ? TOGGLE_BTN_ON : TOGGLE_BTN_OFF}${compact ? ' !text-[12px] !h-ctl-sm px-0' : ''}`}
       onClick={onClick}
     >{children}</button>
   );
@@ -97,11 +97,11 @@ export function CanvasInspector() {
       <BasicCard target={videoBasicTarget()} idPrefix="video" title="Video">
         <div className="flex items-center justify-between gap-2">
           <span className={GROUP_LABEL}>Position</span>
-          <button type="button" id="video-reset" className={`${SECONDARY_BTN} px-3 h-7`} onClick={() => composition.resetVideo()}>Reset</button>
+          <button type="button" id="video-reset" className={`${SMALL_BTN} px-3`} onClick={() => composition.resetVideo()}>Reset</button>
         </div>
         <div className="flex gap-1.5">
           {POSITIONS.map((p) => (
-            <button key={p} type="button" id={`video-pos-${p}`} className={`${SECONDARY_BTN} flex-1 px-0 h-8 capitalize`} onClick={() => composition.alignVideo(p)}>{p}</button>
+            <button key={p} type="button" id={`video-pos-${p}`} className={`${SMALL_BTN} flex-1 px-0 capitalize`} onClick={() => composition.alignVideo(p)}>{p}</button>
           ))}
         </div>
       </BasicCard>
@@ -110,7 +110,7 @@ export function CanvasInspector() {
           keyframed the same way — and its fade in and out. */}
       <BasicCard target={videoAdjustTarget()} idPrefix="video-adjust" title="Adjust"
         hint="Brightness, contrast, saturation and warmth. Keyframe the video to change them over time.">
-        <button type="button" id="video-adjust-reset" className={`${SECONDARY_BTN} px-3 h-7 self-start`} onClick={() => resetVideoAdjust()}>Reset colour</button>
+        <button type="button" id="video-adjust-reset" className={`${SMALL_BTN} px-3 self-start`} onClick={() => resetVideoAdjust()}>Reset colour</button>
       </BasicCard>
       <FadesCard target={videoFadesTarget()} idPrefix="video" hint="The video fades in from the canvas colour at its start and out to it at its end." />
 

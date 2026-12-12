@@ -5,14 +5,10 @@
  * for as long as the tab is open, and must be pasted again after a refresh.
  */
 import { create } from 'zustand';
-import { persist, createJSONStorage } from 'zustand/middleware';
+import { persist } from 'zustand/middleware';
+import { safeStorage } from './safeStorage.js';
 import { PROVIDERS, providerById, checkBaseUrl } from '../../shared/motionStudio/ai/providers.js';
 
-const safeStorage = createJSONStorage(() => ({
-  getItem: (k) => { try { return window.localStorage.getItem(k); } catch { return null; } },
-  setItem: (k, v) => { try { window.localStorage.setItem(k, v); } catch { /* not remembered */ } },
-  removeItem: (k) => { try { window.localStorage.removeItem(k); } catch { /* nothing to forget */ } }
-}));
 
 export const useAiSettingsStore = create(persist(
   (set) => ({

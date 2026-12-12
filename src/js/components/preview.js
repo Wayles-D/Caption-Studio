@@ -25,6 +25,7 @@ import { initVideoCanvasControls } from './videoCanvasControls.js';
 import { initCompositionView } from './compositionView.js';
 // The video's colour (V2.9.27): the one SVG filter every drawing of the video shares.
 import { videoAdjustFilter } from './videoAdjustDraw.js';
+import { initGradeRenderer } from './gradeRenderer.js';
 import { initRhythm } from './rhythm.js';
 import { initObjectDetection } from './objectDetection.js';
 import { initObjectOverlay } from './objectOverlay.js';
@@ -743,6 +744,8 @@ export function initPreviewWorkspace() {
   setSceneClipListener(() => syncVideoSubtitles());
   if (initialized) return;
   initialized = true;
+  // The colour grade, drawn over the video on the graphics card (V2.9.33).
+  initGradeRenderer();
 
   const previewVideo = document.getElementById('preview-video');
   const subtitlesOverlay = document.getElementById('subtitles-overlay');

@@ -46,6 +46,7 @@ import { HoverSelect } from './HoverSelect.jsx';
 import { previewWordStyle } from '../js/hoverPreview.js';
 import { Icon } from './Icon.jsx';
 import { clampStretch, TEXT_STRETCH_MIN, TEXT_STRETCH_MAX } from '../../shared/captionGraphics.js';
+import { SECONDARY_BTN, SMALL_BTN, SELECT, TEXT_LINK } from './LayerInspectorControls.jsx';
 
 const CARD = 'bg-[var(--bg-card)] border border-[var(--border-color)] rounded-[var(--radius-md)] p-4 flex flex-col gap-3';
 const SECTION_TITLE = 'text-[13px] font-semibold tracking-[-0.01em] text-[var(--text-primary)]';
@@ -156,7 +157,7 @@ function BigBehindButton({ wordIndex, text }) {
   );
 }
 
-const ACTION_BTN = 'h-8 px-3 rounded-[var(--radius-sm)] border border-[var(--border-color)] bg-transparent text-[12px] font-bold text-[var(--text-secondary)] cursor-pointer hover:bg-[var(--bg-card-hover)]';
+const ACTION_BTN = `${SMALL_BTN} px-3`;
 
 /**
  * Switches a transcript word off the video (or back on). The same flag the
@@ -182,14 +183,10 @@ function WordHiddenToggle({ wordIndex, text }) {
   );
 }
 const GROUP_LABEL = 'text-[12px] font-medium text-[var(--text-secondary)]';
-const SELECT = `h-8 w-full bg-[var(--bg-input)] border border-[var(--border-color)] rounded-[var(--radius-sm)] text-[var(--text-primary)]
-  text-[12px] px-2 outline-none cursor-pointer transition-colors duration-200 hover:border-[var(--accent-color)] focus:border-[var(--accent-color)]`;
 const SLIDER = `appearance-none w-full h-1.5 rounded-[3px] bg-[var(--border-color-hover)] outline-none cursor-pointer
   [&::-webkit-slider-thumb]:appearance-none [&::-webkit-slider-thumb]:w-3.5 [&::-webkit-slider-thumb]:h-3.5 [&::-webkit-slider-thumb]:rounded-full
   [&::-webkit-slider-thumb]:bg-[var(--accent-color)] [&::-webkit-slider-thumb]:cursor-pointer`;
-const VALUE_BADGE = 'text-[11px] font-semibold text-[var(--text-secondary)] w-10 text-right shrink-0';
-const SECONDARY_BTN = `h-9 bg-transparent border border-[var(--border-color)] text-[var(--text-secondary)] font-bold text-xs
-  rounded-[var(--radius-sm)] cursor-pointer transition-colors duration-150 hover:border-[var(--accent-color)] hover:text-[var(--accent-color)]`;
+const VALUE_BADGE = 'text-[12px] font-semibold text-[var(--text-secondary)] w-10 text-right shrink-0';
 
 // Same ranges as the caption-level controls these mirror (see
 // SidebarInspector's Outline Width / Shadow Intensity / Offset sliders), so a
@@ -237,7 +234,7 @@ const SIZE_MAX = 120;
 const BG_PADDING_MAX = 30;
 const BG_RADIUS_MAX = 40;
 const PILL_RADIUS = 99;
-const SEGMENT_BTN = 'h-8 px-2.5 text-[12px] font-semibold border-0 cursor-pointer transition-colors duration-150';
+const SEGMENT_BTN = 'h-ctl-sm px-3 text-[12px] font-semibold border-0 cursor-pointer transition-colors duration-150';
 const SEGMENT_ON = 'bg-[var(--accent-wash-bg)] text-[var(--text-primary)]';
 const SEGMENT_OFF = 'bg-transparent text-[var(--text-secondary)] hover:bg-[var(--bg-hover)]';
 
@@ -326,7 +323,7 @@ function OverrideSlider({ id, label, value, fallbackLabel, min, max, step = 1, u
         {isSet && (
           <button
             type="button"
-            className="text-[11px] font-semibold text-[var(--text-muted)] bg-transparent border-0 cursor-pointer p-0 hover:text-[var(--accent-color)]"
+            className={TEXT_LINK}
             onClick={onClear}
             title="Go back to inheriting this from the caption"
           >
@@ -556,7 +553,7 @@ export function WordInspector() {
             {style.color && (
               <button
                 type="button"
-                className="text-[11px] font-semibold text-[var(--text-muted)] bg-transparent border-0 cursor-pointer p-0 hover:text-[var(--accent-color)]"
+                className={TEXT_LINK}
                 onClick={() => set({ color: null })}
                 title="Go back to inheriting this from the caption"
               >inherit</button>
@@ -574,7 +571,7 @@ export function WordInspector() {
             {style.sayingColor && (
               <button
                 type="button"
-                className="text-[11px] font-semibold text-[var(--text-muted)] bg-transparent border-0 cursor-pointer p-0 hover:text-[var(--accent-color)]"
+                className={TEXT_LINK}
                 onClick={() => set({ sayingColor: null })}
                 title="Go back to the caption's highlight"
               >inherit</button>
@@ -606,7 +603,7 @@ export function WordInspector() {
             {style.outlineColor && (
               <button
                 type="button"
-                className="text-[11px] font-semibold text-[var(--text-muted)] bg-transparent border-0 cursor-pointer p-0 hover:text-[var(--accent-color)]"
+                className={TEXT_LINK}
                 onClick={() => set({ outlineColor: null })}
               >inherit</button>
             )}

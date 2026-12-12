@@ -106,7 +106,9 @@ test('describe a motion: settings checked, key never saved, broken code fixed by
   // On the video, in the middle; its code is in the Code card.
   const l = await layer(page);
   expect(l.script).toContain("color: '#22C55E'");
+  await page.locator('#motion-studio-tab-code').click();
   await expect(page.locator('#motion-script-code')).toHaveValue(/one green square, in the middle/);
+  await page.locator('#motion-studio-tab-ai').click();
   await seek(page, l.start + 1);
   const sq = await colourAt(page, GREEN);
   expect(sq.n).toBeGreaterThan(1000);
@@ -133,8 +135,8 @@ test('describe a motion: settings checked, key never saved, broken code fixed by
   expect(stored).not.toContain('sk-test-123');
   await page.reload();
   await page.waitForFunction(() => (window.__appState?.motionLayers || []).length === 1, null, { timeout: 20000 });
-  await page.locator('#timeline-add-motion-btn').click();
-  await page.evaluate((id) => window.__motionLayers.selectMotionLayer(id), l.id);
+  // The reload stays on the Motion Studio page (its own address, V2.9.33).
+  await expect(page.locator('#motion-studio-back')).toBeVisible();
   await page.locator('#motion-ai-write').click();
   await expect(page.locator('#motion-ai-key')).toHaveValue('');
   await expect(page.locator('#motion-ai-model')).toHaveValue('fake-pro');
@@ -168,6 +170,7 @@ test('a service that refuses web pages goes through the relay; code on one setti
   expect(relayed[0]).toMatchObject({ kind: 'chat', protocol: 'openai', baseUrl: 'https://api.mistral.ai/v1', key: 'mk-1', model: 'mistral-large' });
 
   // The dot's up-and-down, written by the AI, tried, waiting to be saved.
+  await page.locator('#motion-studio-tab-parts').click();
   await page.locator('[data-part-id]').first().click();
   await page.locator('#motion-code-add').selectOption('transform.y');
   await page.locator('#motion-code-transform-y-ai-toggle').click();

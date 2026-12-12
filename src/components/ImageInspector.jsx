@@ -21,7 +21,7 @@ import { Transform3DCard } from './Transform3DCard.jsx';
 import { normalizeTransform3d } from '../../shared/transform3d.js';
 import { GlassCard } from './GlassCard.jsx';
 import { DEFAULT_GLASS_CARD } from '../../shared/glass.js';
-import { CARD, SECTION_TITLE, HINT, PRIMARY_BTN, SECONDARY_BTN, ROW_BASE, TOGGLE_BTN_BASE, TOGGLE_BTN_ON, TOGGLE_BTN_OFF, titleCase, round, Slider as SharedSlider, Toggle, ColorRow, TimeField, GestureSlider } from './LayerInspectorControls.jsx';
+import { CARD, SECTION_TITLE, HINT, PRIMARY_BTN, SECONDARY_BTN, SMALL_BTN, ROW_BASE, TOGGLE_BTN_BASE, TOGGLE_BTN_ON, TOGGLE_BTN_OFF, titleCase, round, Slider as SharedSlider, Toggle, ColorRow, TimeField, GestureSlider } from './LayerInspectorControls.jsx';
 import { usePlayheadTime } from '../lib/usePlayheadTime.js';
 import { layerAtTime, hasLayerKeyframes } from '../../shared/layerKeyframes.js';
 
@@ -109,7 +109,7 @@ function ImageEditor({ layer }) {
       {/* Its colour (V2.9.27) and its fade in and out. */}
       <BasicCard target={imageAdjustTarget(id)} idPrefix="img-adjust" title="Adjust"
         hint="Brightness, contrast, saturation and warmth. Keyframe the picture to change them over time.">
-        <button type="button" id="img-adjust-reset" className={`${SECONDARY_BTN} px-3 h-7 self-start`} onClick={() => resetImageAdjust(id)}>Reset colour</button>
+        <button type="button" id="img-adjust-reset" className={`${SMALL_BTN} px-3 self-start`} onClick={() => resetImageAdjust(id)}>Reset colour</button>
       </BasicCard>
       <FadesCard target={layerFadesTarget('image', id)} idPrefix="img" />
 

@@ -25,7 +25,7 @@ import { listSoundsByCategory, getSoundDefinition } from '../../shared/soundRegi
 import { previewSound } from '../js/components/audioEngine.js';
 import * as listApi from '../js/components/listCards.js';
 import { getTimelineTime, sourceTimeAt } from '../js/timelineClock.js';
-import { CARD, SECTION_TITLE, HINT, GROUP_LABEL, PRIMARY_BTN, SECONDARY_BTN, ColorRow } from './LayerInspectorControls.jsx';
+import { CARD, SECTION_TITLE, HINT, GROUP_LABEL, PRIMARY_BTN, SECONDARY_BTN, SMALL_BTN, ColorRow } from './LayerInspectorControls.jsx';
 import { RADIO_GRID, RADIO_TAB, RADIO_TAB_INPUT, RADIO_TAB_SPAN } from './SidebarInspector.jsx';
 import { ToggleSwitch } from './ToggleSwitch.jsx';
 import { ConfirmDialog } from './ui/ConfirmDialog.jsx';
@@ -43,8 +43,8 @@ const subscribeWords = (cb) => subscribe('words', cb);
 const getWords = () => appState.words;
 const SOUND_GROUPS = listSoundsByCategory();
 const BTN = `${SECONDARY_BTN} px-3`;
-const CHIP = `h-7 px-2 bg-transparent border border-[var(--border-color)] text-[var(--text-secondary)] font-semibold text-[11px] rounded-[var(--radius-sm)] cursor-pointer hover:border-[var(--accent-color)] hover:text-[var(--accent-color)] disabled:opacity-40 disabled:cursor-default`;
-const STEP_BTN = `${SECONDARY_BTN} w-9 text-[15px]`;
+const CHIP = `${SMALL_BTN} px-3`;
+const STEP_BTN = `${SECONDARY_BTN} w-ctl-lg !text-[15px]`;
 
 const mmss = (t) => {
   if (t == null) return 'not said';

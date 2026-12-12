@@ -24,7 +24,7 @@ import { LayerOrderControls } from './LayerControls.jsx';
 import { Transform3DCard } from './Transform3DCard.jsx';
 import { normalizeTransform3d } from '../../shared/transform3d.js';
 import { GlassCard } from './GlassCard.jsx';
-import { CARD, SECTION_TITLE, HINT, SELECT, SECONDARY_BTN, ROW_BASE, TOGGLE_BTN_BASE, TOGGLE_BTN_ON, TOGGLE_BTN_OFF, Slider as SharedSlider, Toggle, ColorRow, TimeField } from './LayerInspectorControls.jsx';
+import { CARD, SECTION_TITLE, HINT, SELECT, SELECT_INLINE, SECONDARY_BTN, ROW_BASE, TOGGLE_BTN_BASE, TOGGLE_BTN_ON, TOGGLE_BTN_OFF, Slider as SharedSlider, Toggle, ColorRow, TimeField } from './LayerInspectorControls.jsx';
 import { usePlayheadTime } from '../lib/usePlayheadTime.js';
 import { layerAtTime, hasLayerKeyframes } from '../../shared/layerKeyframes.js';
 import { PICTURE_ZOOM_MIN, PICTURE_ZOOM_MAX, PICTURE_PAN_MAX } from '../../shared/shapeLayer.js';
@@ -121,7 +121,7 @@ function FillChoice({ shape, openField, setOpenField }) {
         {FILL_TABS.map(([value, label]) => (
           <button
             key={value} type="button" role="radio" aria-checked={kind === value} data-fill-kind={value}
-            className={`h-7 rounded-[3px] border text-[12px] font-bold cursor-pointer ${kind === value ? 'border-[var(--accent-color)] text-[var(--accent-color)]' : 'border-[var(--border-color)] text-[var(--text-muted)]'}`}
+            className={`h-ctl-sm rounded-[var(--radius-sm)] border text-[12px] font-semibold cursor-pointer ${kind === value ? 'border-[var(--accent-color)] text-[var(--accent-color)]' : 'border-[var(--border-color)] text-[var(--text-muted)]'}`}
             onClick={() => {
               if (value === 'colour') setFill({ kind: 'colour' });
               if (value === 'icon') setFill({ kind: 'icon', icon: fill.icon || 'Star', iconColor: fill.iconColor || '#111114' });
@@ -185,7 +185,7 @@ function ShapeEditor({ shape }) {
       <div className={CARD} id="shape-editor">
         <div className="flex items-center justify-between gap-2">
           <span className={SECTION_TITLE}>Shape</span>
-          <select id="shape-kind" className={`${SELECT} w-auto`} value={shape.kind} onChange={(e) => shapeLayers.updateShapeLayer(id, { kind: e.target.value })}>
+          <select id="shape-kind" className={SELECT_INLINE} value={shape.kind} onChange={(e) => shapeLayers.updateShapeLayer(id, { kind: e.target.value })}>
             {SHAPE_KINDS.map((k) => <option key={k} value={k}>{SHAPE_LABELS[k]}</option>)}
           </select>
         </div>
@@ -242,7 +242,7 @@ function ShapeEditor({ shape }) {
             {LINE_STYLES.map((style) => (
               <button
                 type="button" key={style} id={`shape-line-style-${style}`} data-line-style={style} aria-pressed={a.lineStyle === style}
-                className={`h-7 flex-1 rounded-[3px] border text-[12px] font-bold cursor-pointer ${a.lineStyle === style ? 'border-[var(--accent-color)] text-[var(--accent-color)]' : 'border-[var(--border-color)] text-[var(--text-muted)]'}`}
+                className={`h-ctl-sm flex-1 rounded-[var(--radius-sm)] border text-[12px] font-semibold cursor-pointer ${a.lineStyle === style ? 'border-[var(--accent-color)] text-[var(--accent-color)]' : 'border-[var(--border-color)] text-[var(--text-muted)]'}`}
                 onClick={() => setAppearance({ lineStyle: style })}
               >{LINE_STYLE_LABELS[style]}</button>
             ))}
@@ -256,7 +256,7 @@ function ShapeEditor({ shape }) {
             {DRAW_DIRECTIONS.map((d) => (
               <button
                 type="button" key={d} id={`shape-draw-direction-${d}`} data-direction={d}
-                className={`h-7 flex-1 rounded-[3px] border text-[12px] font-bold cursor-pointer ${a.drawDirection === d ? 'border-[var(--accent-color)] text-[var(--accent-color)]' : 'border-[var(--border-color)] text-[var(--text-muted)]'}`}
+                className={`h-ctl-sm flex-1 rounded-[var(--radius-sm)] border text-[12px] font-semibold cursor-pointer ${a.drawDirection === d ? 'border-[var(--accent-color)] text-[var(--accent-color)]' : 'border-[var(--border-color)] text-[var(--text-muted)]'}`}
                 onClick={() => setAppearance({ drawDirection: d })}
               >{DRAW_DIRECTION_LABELS[shape.kind]?.[d] || d}</button>
             ))}

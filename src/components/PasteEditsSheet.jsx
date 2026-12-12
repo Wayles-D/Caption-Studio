@@ -6,10 +6,9 @@
  * BHYND in both colour modes; Escape or a press outside closes it.
  */
 import { useEffect, useRef, useState } from 'react';
+import { DIALOG_PRIMARY, DIALOG_SECONDARY } from './ui/dialogButtons.js';
 import { useEditClipboard, pastableGroups, pasteEdits, closePasteEdits } from '../js/components/objectClipboard.js';
 
-const BTN = `h-9 px-4 rounded-lg text-[13px] font-semibold cursor-pointer transition-[background-color,transform] duration-[var(--dur-fast)]
-  active:scale-[0.98] disabled:opacity-50 disabled:cursor-default`;
 
 function Sheet() {
   // Read once when it opens: the selection does not change behind a modal.
@@ -57,11 +56,11 @@ function Sheet() {
         <div className="flex justify-end gap-2">
           <button
             type="button" id="paste-edits-cancel" onClick={closePasteEdits}
-            className={`${BTN} border border-[var(--border-color)] bg-transparent text-[var(--text-primary)] hover:bg-[var(--bg-hover)]`}
+            className={DIALOG_SECONDARY}
           >Cancel</button>
           <button
             type="button" id="paste-edits-confirm" ref={pasteRef} onClick={paste} disabled={!ticked.size}
-            className={`${BTN} border-0 bg-[var(--accent-gradient)] text-[var(--text-on-accent)] hover:bg-[var(--accent-hover)]`}
+            className={DIALOG_PRIMARY}
           >Paste</button>
         </div>
       </div>

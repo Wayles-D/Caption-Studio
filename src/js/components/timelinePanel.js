@@ -39,6 +39,7 @@ import * as imageLayers from './imageLayers.js';
 import * as shapeLayers from './shapeLayers.js';
 import * as graphicLayers from './graphicLayers.js';
 import * as motionLayers from './motionLayers.js';
+import { openMotionStudio } from '../motionStudioRoute.js';
 import { GRAPHIC_TEMPLATES } from '../../../shared/graphicLayer.js';
 import * as objectEffects from './objectEffects.js';
 import { SHAPE_KINDS, SHAPE_LABELS } from '../../../shared/shapeLayer.js';
@@ -1677,6 +1678,8 @@ function buildMarker(entry, span, role) {
 
 document.addEventListener('keydown', (e) => {
   if (e.key !== 'Delete' && e.key !== 'Backspace') return;
+  // Already handled (the Motion Studio page deletes its own parts and keys).
+  if (e.defaultPrevented) return;
   // Never steal a keystroke aimed at a text field. This used to check only
   // INPUT, which missed the TEXTAREA the Overlay panel's Content field
   // actually is — so pressing Backspace to fix a typo while typing an
@@ -2633,7 +2636,8 @@ function buildSoundClip(event, duration, isSelected, isCovered = false) {
       full.className = 'timeline-sfx-clip-full';
       full.dataset.sfxFull = event.id;
       full.title = 'Back to its full length';
-      full.textContent = '⤢';
+      full.innerHTML = iconSvg('full-length', { size: 11, strokeWidth: 2.2 });
+      full.setAttribute('aria-label', 'Back to its full length');
       full.addEventListener('pointerdown', (e) => e.stopPropagation());
       full.addEventListener('click', (e) => { e.stopPropagation(); audioTimeline.resetSoundEventTrim(event.id); });
       el.appendChild(full);
@@ -2877,6 +2881,7 @@ function buildGraphicClip(graphic, duration, isSelected) {
 }
 
 /** One clip for one motion scene (V2.10) — the same clip element and gestures, kind 'motion'. */
+let lastMotionPress = { id: null, at: 0, x: 0, y: 0 };
 function buildMotionClip(layer, duration, isSelected) {
   const el = document.createElement('div');
   el.className = 'timeline-text-clip is-motion';
@@ -2887,7 +2892,7 @@ function buildMotionClip(layer, duration, isSelected) {
   el.style.setProperty('--shape-swatch', layer.params?.ballColor || layer.params?.color || '#A78BFA');
   el.dataset.clipId = layer.id;
   el.tabIndex = 0;
-  el.title = `${layer.name} · ${layer.start.toFixed(2)}s → ${layer.end.toFixed(2)}s — drag to move, drag an edge to retime, Delete to remove`;
+  el.title = `${layer.name} · ${layer.start.toFixed(2)}s → ${layer.end.toFixed(2)}s — double-click to open it in Motion Studio, drag to move, drag an edge to retime, Delete to remove`;
   const swatch = document.createElement('span');
   swatch.className = 'timeline-shape-clip-swatch kind-rounded';
   el.appendChild(swatch);
@@ -2896,6 +2901,15 @@ function buildMotionClip(layer, duration, isSelected) {
   label.textContent = layer.params?.text || layer.name;
   el.appendChild(label);
   attachClipPointerHandlers(el, layer, 'motion', 'move');
+  // Double-click (or Enter on it) opens it on its own page (V2.9.33). Told by
+  // the motion, not the element: the first click's selection rebuilds the lane.
+  el.addEventListener('pointerdown', (e) => {
+    const now = performance.now();
+    const again = lastMotionPress.id === layer.id && now - lastMotionPress.at < 450 && Math.hypot(e.clientX - lastMotionPress.x, e.clientY - lastMotionPress.y) < 6;
+    lastMotionPress = again ? { id: null, at: 0, x: 0, y: 0 } : { id: layer.id, at: now, x: e.clientX, y: e.clientY };
+    if (again) requestAnimationFrame(() => openMotionStudio(layer.id));
+  }, true);
+  el.addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); openMotionStudio(layer.id); } });
   ['start', 'end'].forEach((edge) => {
     const handle = document.createElement('div');
     handle.className = `timeline-text-clip-handle ${edge}`;

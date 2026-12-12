@@ -6,15 +6,11 @@
  * folding ITSELF when the canvas needs the room; it is never remembered.
  */
 import { create } from 'zustand';
-import { persist, createJSONStorage } from 'zustand/middleware';
+import { persist } from 'zustand/middleware';
+import { safeStorage } from './safeStorage.js';
 
 // Storage can be blocked (private mode, site data off): the panel then simply
 // opens on the left, unfolded, each time.
-const safeStorage = createJSONStorage(() => ({
-  getItem: (k) => { try { return window.localStorage.getItem(k); } catch { return null; } },
-  setItem: (k, v) => { try { window.localStorage.setItem(k, v); } catch { /* not remembered */ } },
-  removeItem: (k) => { try { window.localStorage.removeItem(k); } catch { /* nothing to forget */ } }
-}));
 
 export const MEDIA_PANEL_WIDTH = 316;
 export const MEDIA_RAIL_WIDTH = 52;

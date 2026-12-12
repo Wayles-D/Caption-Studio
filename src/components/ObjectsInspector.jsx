@@ -58,7 +58,7 @@ function FineEdgeControl({ effect }) {
   );
 }
 import * as imageLayers from '../js/components/imageLayers.js';
-import { SELECT, Slider as SharedSlider, Toggle, ColorRow, TimeField } from './LayerInspectorControls.jsx';
+import { SELECT, SELECT_INLINE, SECONDARY_BTN, SMALL_BTN, Slider as SharedSlider, Toggle, ColorRow, TimeField } from './LayerInspectorControls.jsx';
 import { getSourceTime, seekSource } from '../js/timelineClock.js';
 import { usePlayheadTime } from '../lib/usePlayheadTime.js';
 import { effectAtTime, hasEffectKeyframes } from '../../shared/objects/effectKeyframes.js';
@@ -106,7 +106,7 @@ function BackgroundEditor({ effect, colour, openField, setOpenField }) {
         {BACKGROUND_MODES.map((m) => (
           <button
             type="button" key={m} id={`object-background-mode-${m}`} data-mode={m}
-            className={`h-7 flex-1 rounded-[3px] border text-[12px] font-bold cursor-pointer ${a.mode === m ? 'border-[var(--accent-color)] text-[var(--accent-color)]' : 'border-[var(--border-color)] text-[var(--text-muted)]'}`}
+            className={`h-ctl-sm flex-1 rounded-[var(--radius-sm)] border text-[12px] font-semibold cursor-pointer ${a.mode === m ? 'border-[var(--accent-color)] text-[var(--accent-color)]' : 'border-[var(--border-color)] text-[var(--text-muted)]'}`}
             onClick={() => look({ mode: m })}
           >{BACKGROUND_MODE_LABELS[m]}</button>
         ))}
@@ -135,7 +135,7 @@ function BackgroundEditor({ effect, colour, openField, setOpenField }) {
           {SUBJECT_LOOKS.map((m) => (
             <button
               type="button" key={m} id={`object-subject-${m}`} aria-pressed={a.subject === m}
-              className={`h-7 flex-1 rounded-[3px] border text-[12px] font-bold cursor-pointer ${a.subject === m ? 'border-[var(--accent-color)] text-[var(--accent-color)]' : 'border-[var(--border-color)] text-[var(--text-muted)]'}`}
+              className={`h-ctl-sm flex-1 rounded-[var(--radius-sm)] border text-[12px] font-semibold cursor-pointer ${a.subject === m ? 'border-[var(--accent-color)] text-[var(--accent-color)]' : 'border-[var(--border-color)] text-[var(--text-muted)]'}`}
               onClick={() => look({ subject: m })}
             >{SUBJECT_LOOK_LABELS[m]}</button>
           ))}
@@ -168,7 +168,7 @@ function ShapeChoice({ effect }) {
         {[['object', 'Object’s shape'], ['box', 'Box']].map(([value, label]) => (
           <button
             type="button" key={value} id={`object-effect-shape-${value}`} data-shape={value}
-            className={`h-7 flex-1 rounded-[3px] border text-[12px] font-bold cursor-pointer ${shape === value ? 'border-[var(--accent-color)] text-[var(--accent-color)]' : 'border-[var(--border-color)] text-[var(--text-muted)]'}`}
+            className={`h-ctl-sm flex-1 rounded-[var(--radius-sm)] border text-[12px] font-semibold cursor-pointer ${shape === value ? 'border-[var(--accent-color)] text-[var(--accent-color)]' : 'border-[var(--border-color)] text-[var(--text-muted)]'}`}
             onClick={() => effects.patchObjectEffectAppearance(effect.id, { shape: value })}
           >{label}</button>
         ))}
@@ -208,7 +208,7 @@ function EffectEditor({ effect }) {
     <div className="flex flex-col gap-3 border-t border-[var(--border-color)] pt-3" id="object-effect-editor" data-type={effect.type} data-linked={linked ? 'yes' : 'no'}>
       <div className="flex items-center justify-between gap-2">
         <span className="text-[12px] font-bold text-[var(--accent-color)]">{effect.label || 'Object'}</span>
-        <select id="object-effect-type" className={`${SELECT} w-auto`} value={effect.type} onChange={(e) => effects.updateObjectEffect(id, { type: e.target.value })}>
+        <select id="object-effect-type" className={SELECT_INLINE} value={effect.type} onChange={(e) => effects.updateObjectEffect(id, { type: e.target.value })}>
           {OBJECT_EFFECT_TYPES.map((t) => <option key={t} value={t}>{OBJECT_EFFECT_LABELS[t]}</option>)}
         </select>
       </div>
@@ -330,9 +330,7 @@ function EffectsSection() {
 const CARD = 'bg-[var(--bg-card)] border border-[var(--border-color)] rounded-[var(--radius-md)] p-4 flex flex-col gap-3';
 const SECTION_TITLE = 'text-[13px] font-semibold tracking-[-0.01em] text-[var(--text-primary)]';
 const HINT = 'text-[12px] text-[var(--text-muted)] m-0';
-const BTN = `h-9 flex-1 bg-transparent border border-[var(--border-color)] text-[var(--text-secondary)] font-bold text-xs
-  rounded-[var(--radius-sm)] cursor-pointer transition-colors duration-150 hover:border-[var(--accent-color)] hover:text-[var(--accent-color)]
-  disabled:opacity-40 disabled:cursor-default`;
+const BTN = `${SECONDARY_BTN} flex-1`;
 const ROW = `w-full text-left px-3 py-2 rounded-[var(--radius-sm)] border cursor-pointer transition-colors duration-150
   bg-[var(--bg-input)] flex items-center justify-between gap-2 text-[12px]`;
 
@@ -350,7 +348,7 @@ function TrackSection() {
           <span className="text-[12px] font-semibold text-[var(--text-primary)]" id="objects-track-status">
             Tracking…{status.total ? ` ${status.done} of about ${status.total} frames` : ''}
           </span>
-          <button type="button" id="objects-track-stop" className={`${BTN} flex-none px-3 h-7`} onClick={() => tracking.cancelTracking()}>Stop</button>
+          <button type="button" id="objects-track-stop" className={`${SMALL_BTN} px-3`} onClick={() => tracking.cancelTracking()}>Stop</button>
         </div>
       )}
       {!running && info && (
@@ -399,7 +397,7 @@ function SegmentSection() {
           <span className="text-[12px] font-semibold text-[var(--text-primary)]" id="objects-segment-status">
             Segmenting…{status.total ? ` ${status.done} of about ${status.total} keyframes` : ''}{status.backend ? ` · ${status.backend === 'gpu' ? 'GPU' : 'CPU (slow)'}` : ''}{status.secondsLeft > 0 ? ` · about ${duration(status.secondsLeft)} left` : ''}
           </span>
-          <button type="button" id="objects-segment-stop" className={`${BTN} flex-none px-3 h-7`} onClick={() => segmentation.cancelSegmentation()}>Stop</button>
+          <button type="button" id="objects-segment-stop" className={`${SMALL_BTN} px-3`} onClick={() => segmentation.cancelSegmentation()}>Stop</button>
         </div>
       )}
       {!running && info && (
@@ -427,7 +425,7 @@ function SegmentSection() {
           {MASK_VIEWS.map(([v, label]) => (
             <button
               type="button" key={v} id={`objects-mask-view-${v}`} data-mask-view={v}
-              className={`h-7 flex-1 rounded-[3px] border text-[12px] font-bold cursor-pointer ${view === v ? 'border-[var(--accent-color)] text-[var(--accent-color)]' : 'border-[var(--border-color)] text-[var(--text-muted)]'}`}
+              className={`h-ctl-sm flex-1 rounded-[var(--radius-sm)] border text-[12px] font-semibold cursor-pointer ${view === v ? 'border-[var(--accent-color)] text-[var(--accent-color)]' : 'border-[var(--border-color)] text-[var(--text-muted)]'}`}
               onClick={() => segmentation.setMaskView(v)}
             >{label}</button>
           ))}
@@ -526,7 +524,7 @@ export function ObjectsInspector() {
             {set.frames.map((f) => (
               <button
                 type="button" key={f.time} data-frame-time={f.time}
-                className={`h-6 px-1.5 rounded-[3px] border text-[11px] cursor-pointer ${here?.time === f.time ? 'border-[var(--accent-color)] text-[var(--accent-color)]' : 'border-[var(--border-color)] text-[var(--text-muted)]'}`}
+                className={`h-ctl-sm px-2.5 rounded-[var(--radius-sm)] border text-[12px] cursor-pointer ${here?.time === f.time ? 'border-[var(--accent-color)] text-[var(--accent-color)]' : 'border-[var(--border-color)] text-[var(--text-muted)]'}`}
                 title={`${f.detections.filter((d) => d.confidence >= appState.objectMinConfidence).length} objects`}
                 onClick={() => jumpTo(f.time)}
               >

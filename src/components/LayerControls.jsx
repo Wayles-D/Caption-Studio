@@ -11,7 +11,7 @@ import { appState, subscribe } from '../js/state.js';
 import * as layerStack from '../js/components/layerStack.js';
 import * as occlusion from '../js/components/occlusion.js';
 import * as tamSeg from '../js/components/tamSegmentation.js';
-import { SELECT, TimeField, PRIMARY_BTN, Slider } from './LayerInspectorControls.jsx';
+import { SELECT, TimeField, PRIMARY_BTN, Slider, SECONDARY_BTN, ICON_BTN } from './LayerInspectorControls.jsx';
 import { MAX_OCCLUSION_GROW, MAX_OCCLUSION_FEATHER } from '../../shared/objects/occlusion.js';
 
 // The Slider's undo contract (one step per drag) over a relationship's edge.
@@ -28,11 +28,6 @@ import { Icon } from './Icon.jsx';
 const CARD = 'bg-[var(--bg-card)] border border-[var(--border-color)] rounded-[var(--radius-md)] p-4 flex flex-col gap-3';
 const SECTION_TITLE = 'text-[13px] font-semibold tracking-[-0.01em] text-[var(--text-primary)]';
 const HINT = 'text-[12px] text-[var(--text-muted)] m-0';
-const SECONDARY_BTN = `h-9 bg-transparent border border-[var(--border-color)] text-[var(--text-secondary)] font-bold text-xs
-  rounded-[var(--radius-sm)] cursor-pointer transition-colors duration-150 hover:border-[var(--accent-color)] hover:text-[var(--accent-color)]
-  disabled:opacity-40 disabled:cursor-default`;
-const ICON_BTN = `h-7 w-7 inline-flex items-center justify-center bg-transparent border border-[var(--border-color)] text-[var(--text-secondary)] text-xs rounded-[var(--radius-sm)]
-  cursor-pointer hover:border-[var(--accent-color)] hover:text-[var(--accent-color)] disabled:opacity-30 disabled:cursor-default`;
 
 function useStackRerender() {
   const [, force] = useState(0);
@@ -239,12 +234,12 @@ export function LayersPanel() {
               >
                 <button
                   type="button"
-                  className="flex-1 flex items-center gap-2 bg-transparent border-0 p-0 text-left cursor-pointer min-w-0"
+                  className="flex-1 self-stretch min-h-ctl-sm flex items-center gap-2 bg-transparent border-0 p-0 text-left cursor-pointer min-w-0"
                   onClick={() => layerStack.selectLayerEntry(entry)}
                   title={entry.type === 'captions' ? 'The transcript’s captions — edited from the Captions lane' : 'Select'}
                 >
-                  <span className="text-[11px] font-bold text-[var(--text-muted)] w-8 shrink-0">{badge}</span>
-                  <span className="text-[12px] text-[var(--text-primary)] truncate">{label}</span>
+                  <span className="text-[12px] font-bold text-[var(--text-secondary)] w-9 shrink-0">{badge}</span>
+                  <span className="text-[13px] text-[var(--text-primary)] truncate">{label}</span>
                 </button>
                 <button type="button" className={ICON_BTN} data-layer-up={entry.id} disabled={index === top} title="Bring forward" aria-label="Bring forward" onClick={() => layerStack.moveLayer(entry.id, 'forward')}><Icon name="arrow-up" size={14} /></button>
                 <button type="button" className={ICON_BTN} data-layer-down={entry.id} disabled={index === 0} title="Send backward" aria-label="Send backward" onClick={() => layerStack.moveLayer(entry.id, 'backward')}><Icon name="arrow-down" size={14} /></button>
@@ -252,9 +247,9 @@ export function LayersPanel() {
               </li>
             );
           })}
-          <li className="flex items-center gap-2 px-2 py-1.5 rounded-[var(--radius-sm)] border border-dashed border-[var(--border-color)]" data-layer-type="video">
-            <span className="text-[11px] font-bold text-[var(--text-muted)] w-8 shrink-0">VID</span>
-            <span className="text-[12px] text-[var(--text-secondary)]">Video (base)</span>
+          <li className="flex items-center gap-2 px-2 py-1.5 min-h-[calc(var(--spacing-ctl-sm)+14px)] rounded-[var(--radius-sm)] border border-dashed border-[var(--border-color)]" data-layer-type="video">
+            <span className="text-[12px] font-bold text-[var(--text-secondary)] w-9 shrink-0">VID</span>
+            <span className="text-[13px] text-[var(--text-secondary)]">Video (base)</span>
           </li>
         </ol>
         {appState.layerOrder && <p className={HINT}>Order saved with the project.</p>}

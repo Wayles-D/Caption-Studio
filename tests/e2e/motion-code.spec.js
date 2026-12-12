@@ -137,6 +137,7 @@ test('code on a setting: checked before saving, moves the part every frame, mark
   await page.keyboard.press('Control+Enter');
   await expect(page.locator('#motion-script-status')).toContainText('Built 1 part.');
   const l = await layer(page);
+  await page.locator('#motion-studio-tab-parts').click();
   await page.locator('[data-part-id]').first().click();
   await expect(page.locator('#motion-part-code')).toBeVisible();
 
@@ -173,7 +174,8 @@ test('code on a setting: checked before saving, moves the part every frame, mark
   const saved = await layer(page);
   expect(saved.script).toContain("name: 'Square'");
   expect(saved.scene.nodes[0].code['transform.x']).toBe('value + time * 100');
-  await page.locator('#timeline-add-motion-btn').click();
+  // The reload stays on the Motion Studio page (its own address, V2.9.33).
+  await expect(page.locator('#motion-studio-back')).toBeVisible();
   await page.evaluate((ids) => { window.__motionLayers.selectMotionLayer(ids.layer); window.__motionLayers.selectMotionNode(ids.node); }, { layer: saved.id, node: saved.scene.nodes[0].id });
   await expect(page.locator('#motion-code-transform-rotation')).toHaveValue('time * 45');
   await expect(page.locator('[data-code-block="transform.rotation"]')).toContainText('Not saved yet');

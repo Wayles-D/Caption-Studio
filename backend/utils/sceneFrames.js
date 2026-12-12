@@ -18,6 +18,7 @@ import ffmpegPath from 'ffmpeg-static';
 import { loadImage, createCanvas } from '@napi-rs/canvas';
 import { resolveVideoTransformAtTime, videoHasAdjust } from '../../shared/videoTransform.js';
 import { applyAdjustToPixels, isNeutralAdjust } from '../../shared/adjust.js';
+import { applyGradeToPixels, isNeutralGrade } from '../../shared/grade.js';
 import { normalizeSceneBackground, clipTimeAt } from '../../shared/scene.js';
 import { resolveClipAssetPath } from './clipAssets.js';
 
@@ -118,16 +119,19 @@ export async function prepareSceneFrames({ elements, motionLayers = [], sourcePa
   // A SPEAKER scene is the video itself: it wears the video's colour at that
   // moment (V2.9.27, shared/adjust.js), as the preview's does — a b-roll clip
   // keeps its own.
-  const colourful = videoHasAdjust(videoTransform);
+  // The grade first (V2.9.33, shared/grade.js), then Adjust — the export's order.
+  const graded = !isNeutralGrade(videoTransform?.grade);
+  const colourful = graded || videoHasAdjust(videoTransform);
   const speakerInColour = (el, image, time) => {
     if (!colourful || normalizeSceneBackground(el.background).type !== 'speaker') return image;
     const adjust = resolveVideoTransformAtTime(videoTransform, time);
-    if (isNeutralAdjust(adjust)) return image;
+    if (!graded && isNeutralAdjust(adjust)) return image;
     const canvas = createCanvas(image.width, image.height);
     const ctx = canvas.getContext('2d');
     ctx.drawImage(image, 0, 0);
     const pixels = ctx.getImageData(0, 0, image.width, image.height);
-    applyAdjustToPixels(pixels.data, adjust);
+    if (graded) applyGradeToPixels(pixels.data, videoTransform.grade);
+    if (!isNeutralAdjust(adjust)) applyAdjustToPixels(pixels.data, adjust);
     ctx.putImageData(pixels, 0, 0);
     return canvas;
   };

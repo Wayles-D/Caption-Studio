@@ -13,6 +13,7 @@
 import { appState, updateState, subscribe } from '../state.js';
 import { createMotionLayer, normalizeMotionLayer, MOTION_RECIPES, prepareMotionLayer, motionLayerScene, motionSceneSize } from '../../../shared/motionLayer.js';
 import { findNode } from '../../../shared/motionStudio/edit.js';
+import { BACKGROUND_DEFAULTS } from '../../../shared/motionStudio/scene.js';
 import { createGlyphSource } from '../../../shared/motionStudio/index.js';
 import { runSceneScript } from '../../../shared/motionStudio/code.js';
 import { SCRIPT_EXAMPLES } from '../../../shared/motionStudio/codeApi.js';
@@ -182,6 +183,33 @@ export function convertMotionToParts(id) {
   const scene = motionLayerScene(layer, { ...canvasSize(), glyphs: motionGlyphs });
   if (!scene) return null; // its letters are still loading
   return updateMotionLayer(id, { recipe: null, params: {}, scene: JSON.parse(JSON.stringify(scene)) });
+}
+
+/**
+ * Makes sure a motion is made of parts (Motion Studio opens every motion this
+ * way, V2.9.33): a ready-made one is turned into its parts as soon as its
+ * letters are in, so nothing in it is locked. One Undo brings the ready-made
+ * version (and its quick settings) back. Resolves with the layer.
+ */
+export function unlockMotionParts(id) {
+  const layer = getMotionLayer(id);
+  if (!layer || layer.scene) return Promise.resolve(layer || null);
+  return prepareMotionLayer(layer, motionGlyphs).then(() => convertMotionToParts(id) || getMotionLayer(id));
+}
+
+/**
+ * A motion's background: a colour behind every part, at an opacity (both can
+ * be keyframed by code or AI). `null` takes it away, so the video shows behind.
+ */
+export function setMotionBackground(id, background, options) {
+  return editMotionScene(id, (scene) => {
+    if (!background) {
+      if (!scene.background) return scene;
+      const { background: _gone, ...rest } = scene;
+      return rest;
+    }
+    return { ...scene, background: { ...BACKGROUND_DEFAULTS, ...(scene.background || {}), ...background } };
+  }, options);
 }
 
 /** A blank motion at the playhead: an empty scene to build in. */

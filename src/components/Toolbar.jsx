@@ -24,16 +24,21 @@ import { goToProjectsHome } from '../js/projectRoute.js';
 import { useProjectsStore } from '../store/projectsStore.js';
 import { useThemeStore } from '../store/themeStore.js';
 import { BrandMark } from './BrandMark.jsx';
+import { Icon } from './Icon.jsx';
+import { openMotionStudio } from '../js/motionStudioRoute.js';
+import * as motionLayers from '../js/components/motionLayers.js';
+import { BetaBadge } from './ui/BetaBadge.jsx';
+import { getTimelineTime } from '../js/timelineClock.js';
 
 // Quiet chrome: no border, no fill until hovered. Labels collapse to icons
 // on narrow screens (the aria-label still names them).
-const GHOST = `h-8 px-2.5 rounded-lg border-0 bg-transparent text-[var(--text-secondary)] text-[12.5px] font-medium
+const GHOST = `h-ctl px-3 rounded-lg border-0 bg-transparent text-[var(--text-secondary)] text-[13px] font-medium
   flex items-center gap-1.5 cursor-pointer transition-colors duration-[var(--dur-fast)]
   hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)] active:bg-[var(--bg-pressed)] disabled:opacity-50`;
-const ICON_BTN = `h-8 w-8 rounded-lg border-0 bg-transparent text-[var(--text-secondary)] grid place-items-center
+const ICON_BTN = `size-ctl rounded-lg border-0 bg-transparent text-[var(--text-secondary)] grid place-items-center
   cursor-pointer transition-colors duration-[var(--dur-fast)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)]`;
-const PRIMARY = `h-8 px-3.5 rounded-lg border-0 bg-[var(--accent-gradient)] text-[var(--text-on-accent)] text-[12.5px] font-semibold
-  flex items-center gap-1.5 cursor-pointer shadow-[var(--shadow-glow)] transition-[background-color,transform] duration-[var(--dur-fast)]
+const PRIMARY = `h-ctl-lg px-5 rounded-lg border-0 bg-[var(--accent-gradient)] text-[var(--text-on-accent)] text-[14px] font-semibold
+  flex items-center gap-2 cursor-pointer shadow-[var(--shadow-glow)] transition-[background-color,transform] duration-[var(--dur-fast)]
   hover:bg-[var(--accent-hover)] active:scale-[0.98] disabled:opacity-60`;
 
 /**
@@ -65,7 +70,7 @@ function ProjectNameField() {
       <input
         type="text" id="project-title-input" aria-label="Project name" maxLength={NAME_MAX}
         aria-invalid={!!error} aria-describedby={error ? 'project-title-error' : undefined}
-        className={`w-full h-8 bg-transparent border rounded-lg text-[var(--text-primary)]
+        className={`w-full h-ctl bg-transparent border rounded-lg text-[var(--text-primary)]
           font-[family-name:var(--font-main)] text-[13px] font-medium px-2 transition-colors duration-[var(--dur-fast)]
           outline-none hover:bg-[var(--bg-hover)] focus:bg-[var(--bg-input)]
           ${error ? 'border-[var(--error)]' : 'border-transparent focus:border-[var(--border-color-hover)]'}`}
@@ -143,6 +148,31 @@ export function ThemeButton({ id = 'theme-toggle' }) {
   );
 }
 
+/**
+ * MOTION STUDIO (V2.9.33): opens the picked motion on its own page, else the
+ * one under the playhead, else the first; with none yet, a new empty one.
+ */
+function MotionStudioButton() {
+  const loaded = useProjectLoaded();
+  const open = () => {
+    const all = motionLayers.getMotionLayers();
+    const now = getTimelineTime();
+    const pick = motionLayers.getSelectedMotionLayer()
+      || all.find((m) => now >= m.start && now <= m.end)
+      || all[0]
+      || motionLayers.addBlankMotion();
+    openMotionStudio(pick.id);
+  };
+  return (
+    <button type="button" id="btn-toolbar-motion-studio" className={GHOST} disabled={!loaded} onClick={open}
+      aria-label="Motion Studio" title="Motion Studio (beta): build and animate motion graphics on their own page">
+      <Icon name="studio" size={15} strokeWidth={1.8} />
+      <span className="max-md:hidden">Motion Studio</span>
+      <BetaBadge className="max-md:hidden" />
+    </button>
+  );
+}
+
 export function Toolbar({ onExportVideo }) {
   return (
     <>
@@ -162,6 +192,8 @@ export function Toolbar({ onExportVideo }) {
       </div>
 
       <div className="flex items-center gap-1 shrink-0">
+        <MotionStudioButton />
+
         <button type="button" id="btn-toolbar-reset" onClick={() => resetStyles()} className={GHOST} aria-label="Reset caption style" title="Reset the caption style to its defaults">
           <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round"><path d="M3 12a9 9 0 109-9 9.75 9.75 0 00-6.74 2.74L3 8" /><path d="M3 3v5h5" /></svg>
           <span className="max-md:hidden">Reset style</span>
@@ -174,8 +206,8 @@ export function Toolbar({ onExportVideo }) {
         <span className="h-5 w-px bg-[var(--border-color)] mx-1.5" aria-hidden="true" />
 
         {/* Phones: the download arrow alone (V2.8.8) — it says what it does; the word comes back from 768px. */}
-        <button type="button" id="btn-toolbar-export" onClick={() => onExportVideo?.()} className={`${PRIMARY} max-md:px-2.5`} aria-label="Export video">
-          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M21 15v4a2 2 0 01-2 2H5a2 2 0 01-2-2v-4" /><polyline points="7 10 12 15 17 10" /><line x1="12" y1="15" x2="12" y2="3" /></svg>
+        <button type="button" id="btn-toolbar-export" onClick={() => onExportVideo?.()} className={`${PRIMARY} max-md:px-3`} aria-label="Export video">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M21 15v4a2 2 0 01-2 2H5a2 2 0 01-2-2v-4" /><polyline points="7 10 12 15 17 10" /><line x1="12" y1="15" x2="12" y2="3" /></svg>
           <span className="max-md:hidden">Export</span>
         </button>
       </div>

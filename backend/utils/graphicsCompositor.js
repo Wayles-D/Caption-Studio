@@ -13,6 +13,7 @@ import os from 'os';
 import ffmpegPath from 'ffmpeg-static';
 import { buildVideoTransformFilterChain } from './videoTransformFilter.js';
 import { buildVideoAdjustStage } from './videoAdjustFilter.js';
+import { buildVideoGradeStage } from './videoGradeFilter.js';
 import { buildAudioMixGraph } from './audioMixFilter.js';
 import { sourcePiecesForRange, resolveSegments } from '../../shared/timelineMap.js';
 import { focusFlashFfmpeg } from '../../shared/motion/focusFlash.js';
@@ -655,6 +656,9 @@ export function compositeGraphicsCaptionTrack(inputVideoPath, segments, outputPa
     const flashOffset = renderWindow ? renderWindow.start : 0;
     // ...and before that, its COLOUR (V2.9.27, videoAdjustFilter.js): the
     // preview's filter list puts Adjust first too.
+    // The GRADE goes first of all (V2.9.33, videoGradeFilter.js), then Adjust on top — the preview's order.
+    const gradeStage = buildVideoGradeStage(videoTransform, { inputLabel: sourceLabel });
+    if (gradeStage) { flashStages.push(gradeStage.text); sourceLabel = gradeStage.label; }
     const adjustStage = buildVideoAdjustStage(videoTransform, { inputLabel: sourceLabel, offset: flashOffset, seconds: windowSeconds || duration || 0 });
     if (adjustStage) { flashStages.push(adjustStage.text); sourceLabel = adjustStage.label; }
     const flashHeight = videoTransformOpts.sourceHeight || canvasHeight || 1080;

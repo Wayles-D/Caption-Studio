@@ -200,7 +200,7 @@ function __add(kind, spec) {
   var transform = Object.assign({}, spec.transform || {});
   TRANSFORM_KEYS.forEach(function (k) { if (spec[k] !== undefined) transform[k] = spec[k]; });
   node.transform = transform;
-  ['in', 'out', 'visible', 'shape', 'fill', 'stroke', 'mask', 'matte', 'media', 'follow', 'roll', 'code'].forEach(function (k) { if (spec[k] !== undefined) node[k] = spec[k]; });
+  ['in', 'out', 'visible', 'shape', 'fill', 'stroke', 'mask', 'matte', 'media', 'follow', 'roll', 'code', 'effects', 'blend'].forEach(function (k) { if (spec[k] !== undefined) node[k] = spec[k]; });
   if (kind === 'text') {
     var t = Object.assign({}, typeof spec.text === 'object' ? spec.text : {});
     if (typeof spec.text === 'string') t.content = spec.text;
@@ -227,7 +227,9 @@ function polygon(sides, size) { return { type: 'polygon', sides: sides || 6, w: 
 function line(x1, y1, x2, y2) { return { type: 'line', x1: x1, y1: y1, x2: x2, y2: y2 }; }
 function path(d) { return { type: 'svg', d: String(d) }; }
 function letter(char, size, font) { return { type: 'glyph', char: String(char).charAt(0), size: size || 200, font: font || 'Poppins' }; }
-function __result() { return JSON.stringify({ width: width, height: height, nodes: __nodes }); }
+var __bg = null;
+function background(color, opacity) { __bg = { color: color === undefined ? '#000000' : color, opacity: opacity === undefined ? 1 : opacity }; }
+function __result() { return JSON.stringify(Object.assign({ width: width, height: height, nodes: __nodes }, __bg ? { background: __bg } : {})); }
 `;
 
 // --- Loading -----------------------------------------------------------------------------------

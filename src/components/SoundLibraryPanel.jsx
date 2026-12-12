@@ -185,7 +185,7 @@ export function SoundLibraryPanel({ onClose, replaceTargetId = null, attachToTex
                     <div key={sound.id} className={ROW} data-sound-id={sound.id} title={sound.use || sound.label}>
                       <button
                         type="button"
-                        className="shrink-0 w-6 h-6 flex items-center justify-center rounded-full border border-[var(--border-color)]
+                        className="shrink-0 size-ctl-sm flex items-center justify-center rounded-full border border-[var(--border-color)]
                           text-[var(--text-secondary)] bg-transparent cursor-pointer
                           hover:border-[var(--accent-color)] hover:text-[var(--accent-color)]"
                         aria-label={`Preview ${sound.label}`}

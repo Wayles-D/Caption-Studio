@@ -13,31 +13,31 @@
  *                  rides and whether it rolls. Each animatable value has its
  *                  diamond: once a value has keyframes, changing it writes a
  *                  keyframe at the playhead (After Effects' stopwatch);
- *   KeyframesCard  the part's keyframes on a strip per property: click one to
- *                  go to it, drag it to retime it, and set the curve INTO it with
- *                  the shared Easing picker (presets, a custom curve you drag,
- *                  or a spring).
+ *   (the keyframes themselves are on the Motion Studio page's own wide
+ *   timeline: ./motionStudio/MotionTimeline.jsx, V2.9.33)
  *
  * Every write goes through shared/motionStudio/edit.js (pure) and
  * motionLayers.editMotionScene: one Undo per change, one per drag.
  */
-import { useRef, useState } from 'react';
-import { captureDocument, commitAsOneUndo } from '../js/state.js';
+import { useState } from 'react';
 import * as motionLayers from '../js/components/motionLayers.js';
 import { startDrawingPath, stopDrawingPath } from '../js/components/motionOverlay.js';
 import { seekTimeline } from '../js/timelineClock.js';
 import { appState } from '../js/state.js';
 import {
-  findNode, valueAt, isAnimated, hasKeyAt, toggleKey, setValue, animatedProps, neighbourKey, moveKey, setKeyEasing, deleteKey,
-  addNode, removeNode, duplicateNode, moveNodeOrder, setParent, setNodeFields, subtreeIds, defaultSpec, stopFollowing, KEY_TOLERANCE
+  findNode, valueAt, isAnimated, hasKeyAt, toggleKey, setValue, animatedProps, neighbourKey,
+  addNode, removeNode, duplicateNode, moveNodeOrder, setParent, setNodeFields, subtreeIds, defaultSpec, stopFollowing,
+  ANIMATION_PRESETS, PRESET_GROUPS, applyAnimationPreset, TURN_INTO_OPTIONS, turnNodeInto, morphNodeInto
 } from '../../shared/motionStudio/edit.js';
 import { isClosedSpec } from '../../shared/motionStudio/paths.js';
+import { BLEND_MODES, BACKGROUND_DEFAULTS } from '../../shared/motionStudio/scene.js';
+import { evaluateProp } from '../../shared/motionStudio/props.js';
 import { DEFAULT_KEY_EASING } from '../../shared/motionStudio/props.js';
 import { Popover, PopoverTrigger, PopoverContent } from './ui/popover.jsx';
 import { Icon } from './Icon.jsx';
 import { RowActions } from './RowActions.jsx';
 import { EasingPicker } from './EasingPicker.jsx';
-import { CARD, SECTION_TITLE, HINT, GROUP_LABEL, INPUT, SELECT, SECONDARY_BTN, ColorRow, Choice, Toggle } from './LayerInspectorControls.jsx';
+import { CARD, SECTION_TITLE, HINT, GROUP_LABEL, INPUT, SELECT, SECONDARY_BTN, SMALL_BTN, ColorRow, Choice, Toggle, GestureSlider } from './LayerInspectorControls.jsx';
 
 // --- Labels --------------------------------------------------------------------------------
 
@@ -48,8 +48,13 @@ const PROP_LABELS = {
   shape: 'Shape', 'fill.color': 'Fill colour', 'stroke.color': 'Outline colour', 'stroke.width': 'Outline width',
   'stroke.trimStart': 'Drawn from', 'stroke.trimEnd': 'Drawn to', 'stroke.trimOffset': 'Drawn offset',
   'text.content': 'Words', 'text.size': 'Text size', 'text.color': 'Text colour',
-  'media.w': 'Video width', 'media.h': 'Video height', 'follow.progress': 'Along the path'
+  'media.w': 'Video width', 'media.h': 'Video height', 'follow.progress': 'Along the path',
+  'effects.blur': 'Blur', 'effects.shadowOpacity': 'Shadow strength', 'effects.shadowBlur': 'Shadow softness', 'effects.shadowX': 'Shadow across',
+  'effects.shadowY': 'Shadow down', 'effects.shadowColor': 'Shadow colour', 'effects.glow': 'Glow', 'effects.glowColor': 'Glow colour'
 };
+
+const BLEND_LABELS = { 'color-dodge': 'Colour dodge', 'color-burn': 'Colour burn', 'hard-light': 'Hard light', 'soft-light': 'Soft light', color: 'Colour' };
+const blendLabel = (m) => BLEND_LABELS[m] || m.charAt(0).toUpperCase() + m.slice(1);
 export const propLabel = (root) => PROP_LABELS[root] || root.split('.').pop().replace(/([A-Z])/g, ' $1').replace(/^./, (c) => c.toUpperCase());
 
 const SHAPE_OPTIONS = [
@@ -67,7 +72,7 @@ const ADD_OPTIONS = [
   { value: 'group', label: 'Group', icon: 'group', kind: 'group' }
 ];
 
-function partIcon(node) {
+export function partIcon(node) {
   if (node.kind === 'group') return 'group';
   if (node.kind === 'text') return 'text';
   if (node.kind === 'media') return 'video';
@@ -76,7 +81,7 @@ function partIcon(node) {
   return SHAPE_OPTIONS.find((o) => o.value === type)?.icon || 'shapes';
 }
 
-const KIND_LABELS = { group: 'Group', text: 'Text', media: 'Video', shape: 'Shape' };
+export const KIND_LABELS = { group: 'Group', text: 'Text', media: 'Video', shape: 'Shape' };
 
 // --- Shared bits ---------------------------------------------------------------------------
 
@@ -143,7 +148,7 @@ function NumberField({ id, label, value, unit = '', min = -Infinity, max = Infin
         <label htmlFor={id} className={`${GROUP_LABEL} flex-1`}>{label}</label>
         <div className="flex items-center gap-1 w-[112px]">
           <input
-            id={id} inputMode="decimal" className={`${INPUT} h-8 text-right`} value={shown}
+            id={id} inputMode="decimal" className={`${INPUT} text-right`} value={shown}
             aria-invalid={error ? 'true' : 'false'} aria-describedby={error ? `${id}-error` : undefined}
             onChange={(e) => setDraft(e.target.value)} onBlur={commit}
             onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); commit(); } if (e.key === 'Escape') setDraft(null); }}
@@ -173,7 +178,7 @@ function TextRow({ id, label, value, required = false, max = 200, onCommit, keyB
       <div className="flex items-center gap-2">
         <label htmlFor={id} className={`${GROUP_LABEL} w-[72px] shrink-0`}>{label}</label>
         <input
-          id={id} type="text" className={`${INPUT} h-8 flex-1`} value={draft ?? value ?? ''}
+          id={id} type="text" className={`${INPUT} flex-1`} value={draft ?? value ?? ''}
           aria-invalid={error ? 'true' : 'false'} aria-describedby={error ? `${id}-error` : undefined}
           onChange={(e) => setDraft(e.target.value)} onBlur={commit}
           onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); commit(); } if (e.key === 'Escape') setDraft(null); }}
@@ -199,7 +204,7 @@ function SelectRow({ id, label, value, options, onChange }) {
 // --- The parts list ------------------------------------------------------------------------
 
 /** Rows top-first: siblings front-most first, each part followed by what is inside it. */
-function rowsFrontFirst(scene) {
+export function rowsFrontFirst(scene) {
   const kids = new Map();
   const roots = [];
   scene.nodes.forEach((nd) => {
@@ -229,7 +234,7 @@ function AddPartMenu({ layer, parentId }) {
   return (
     <Popover open={open} onOpenChange={setOpen}>
       <PopoverTrigger asChild>
-        <button type="button" id="motion-add-part" aria-haspopup="menu" aria-expanded={open} className={`${SECONDARY_BTN} px-3 h-8 inline-flex items-center gap-1.5`}>
+        <button type="button" id="motion-add-part" aria-haspopup="menu" aria-expanded={open} className={`${SECONDARY_BTN} px-3.5 inline-flex items-center gap-1.5`}>
           <Icon name="plus" size={14} /> Add
         </button>
       </PopoverTrigger>
@@ -353,11 +358,11 @@ export function PartCard({ layer, playhead }) {
         <div className="flex items-center justify-between gap-2">
           <span className={SECTION_TITLE}>{KIND_LABELS[node.kind]}: {node.name}</span>
           <div className="flex items-center">
-            <button type="button" className={`${SECONDARY_BTN} w-9 h-8 px-0 inline-flex items-center justify-center`} aria-label="Previous keyframe" title="Previous keyframe"
+            <button type="button" className={`${SMALL_BTN} w-ctl px-0 inline-flex items-center justify-center`} aria-label="Previous keyframe" title="Previous keyframe"
               onClick={() => { const k = neighbourKey(node, t, -1); if (k != null) seekTimeline(layer.start + k); }}>
               <Icon name="chevron-left" size={14} />
             </button>
-            <button type="button" className={`${SECONDARY_BTN} w-9 h-8 px-0 ml-1 inline-flex items-center justify-center`} aria-label="Next keyframe" title="Next keyframe"
+            <button type="button" className={`${SMALL_BTN} w-ctl px-0 ml-1 inline-flex items-center justify-center`} aria-label="Next keyframe" title="Next keyframe"
               onClick={() => { const k = neighbourKey(node, t, 1); if (k != null) seekTimeline(layer.start + k); }}>
               <Icon name="chevron-right" size={14} />
             </button>
@@ -365,6 +370,11 @@ export function PartCard({ layer, playhead }) {
         </div>
         {outside && <p className={HINT} id="motion-part-outside">The playhead is outside this motion, so changes go to its nearest end.</p>}
         <TextRow id="motion-part-name" label="Name" required max={60} value={node.name} onCommit={(v) => edit((s) => setNodeFields(s, id, { name: v.trim() }))} />
+        {node.kind !== 'group' && (
+          <SelectRow id="motion-part-turn-into" label="Turn it into" value=""
+            options={[{ value: '', label: 'Pick what it becomes…' }, ...TURN_INTO_OPTIONS.filter((o) => o.value !== (node.kind === 'shape' ? `shape:${shapeType}` : node.kind))]}
+            onChange={(v) => { if (v) edit((s) => turnNodeInto(s, id, v, t)); }} />
+        )}
 
         <span className={`${GROUP_LABEL} mt-1`}>Position and size</span>
         {num('transform.x', 'Across', { unit: 'px' })}
@@ -373,6 +383,26 @@ export function PartCard({ layer, playhead }) {
         {num('transform.rotation', 'Turn', { unit: '°', digits: 0 })}
         {num('transform.opacity', 'Opacity', { unit: '%', scale: 100, min: 0, max: 100, digits: 0 })}
         <p className={HINT}>Drag it on the video too: the corners resize it and the round handle turns it.</p>
+      </div>
+
+      {/* One click, and the part moves: keyframes from the playhead, yours to change on the timeline. */}
+      <div className={CARD} id="motion-part-animate">
+        <span className={SECTION_TITLE}>Animate it</span>
+        {PRESET_GROUPS.map((group) => (
+          <div key={group.id} className="flex flex-col gap-1.5">
+            <span className={GROUP_LABEL}>{group.label}</span>
+            <div className="flex flex-wrap gap-1.5">
+              {ANIMATION_PRESETS.filter((pr) => pr.group === group.id && (pr.needs !== 'stroke' || node.kind === 'shape')).map((pr) => (
+                <button key={pr.id} type="button" data-preset={pr.id}
+                  className="h-ctl-sm px-3 rounded-[var(--radius-sm)] border border-[var(--border-color)] bg-transparent text-[12px] font-medium text-[var(--text-primary)] cursor-pointer hover:border-[var(--accent-color)] hover:bg-[var(--bg-input)] focus-visible:outline focus-visible:outline-2 focus-visible:outline-[var(--accent-color)]"
+                  onClick={() => edit((s) => applyAnimationPreset(s, id, pr.id, { t, length: layer.end - layer.start }))}>
+                  {pr.label}
+                </button>
+              ))}
+            </div>
+          </div>
+        ))}
+        <p className={HINT}>It starts at the playhead. Coming in ends on the part as it is now; all-the-time ones run to the end of the motion.</p>
       </div>
 
       {node.kind === 'shape' && (
@@ -390,7 +420,17 @@ export function PartCard({ layer, playhead }) {
               const size = Number(spec?.w) || Number(spec?.size) || 240;
               set('shape', defaultSpec(type, size));
             }} />
-          <p className={HINT}>To morph: press the shape&apos;s diamond, move the playhead, then pick another shape.</p>
+          <span className={`${GROUP_LABEL} mt-1`}>Morph into, from the playhead</span>
+          <div className="flex flex-wrap gap-1.5" id="motion-morph-into">
+            {SHAPE_OPTIONS.filter((o) => o.value !== 'glyph' && o.value !== shapeType).map((o) => (
+              <button key={o.value} type="button" data-morph-into={o.value}
+                className={`${SMALL_BTN} px-3 inline-flex items-center gap-1.5`}
+                onClick={() => edit((s) => morphNodeInto(s, id, o.value, t, { length: layer.end - layer.start }))}>
+                <Icon name={o.icon} size={13} /> {o.label}
+              </button>
+            ))}
+          </div>
+          <p className={HINT}>It changes form over 0.6 seconds from the playhead; drag its diamonds on the timeline to make it faster or slower.</p>
           {['ellipse', 'rect', 'star', 'polygon'].includes(shapeType) && (
             <>
               {num('shape.w', 'Width', { unit: 'px', min: 0, keyPath: 'shape', noKey: true })}
@@ -408,6 +448,26 @@ export function PartCard({ layer, playhead }) {
             </>
           )}
           {(!spec || isClosedSpec(spec)) && node.visible !== false && colour('fill.color', 'Fill colour')}
+        </div>
+      )}
+
+      {node.visible !== false && (
+        <div className={CARD} id="motion-part-effects">
+          <span className={SECTION_TITLE}>Effects</span>
+          {num('effects.blur', 'Blur', { unit: 'px', min: 0, max: 400 })}
+          <span className={`${GROUP_LABEL} mt-1`}>Shadow</span>
+          {num('effects.shadowOpacity', 'Strength', { unit: '%', scale: 100, min: 0, max: 100, digits: 0 })}
+          {num('effects.shadowBlur', 'Softness', { unit: 'px', min: 0, max: 400 })}
+          {num('effects.shadowX', 'Across', { unit: 'px' })}
+          {num('effects.shadowY', 'Down', { unit: 'px' })}
+          {colour('effects.shadowColor', 'Shadow colour')}
+          <span className={`${GROUP_LABEL} mt-1`}>Glow</span>
+          {num('effects.glow', 'Size', { unit: 'px', min: 0, max: 400 })}
+          {colour('effects.glowColor', 'Glow colour')}
+          <SelectRow id="motion-part-blend" label="Blend" value={node.blend || 'normal'}
+            options={BLEND_MODES.map((m) => ({ value: m, label: blendLabel(m) }))}
+            onChange={(v) => edit((s) => setNodeFields(s, id, { blend: v === 'normal' ? undefined : v }))} />
+          <p className={HINT}>{node.kind === 'group' ? 'On a group, every part inside it gets these.' : 'Every value here can be animated with its diamond.'}</p>
         </div>
       )}
 
@@ -489,100 +549,34 @@ export function PartCard({ layer, playhead }) {
   );
 }
 
-// --- Keyframes -----------------------------------------------------------------------------
-
-export function KeyframesCard({ layer, playhead }) {
-  const [sel, setSel] = useState(null); // { root, t }
-  const trackRefs = useRef(new Map());
-  const node = findNode(layer.scene, appState.selectedMotionNodeId);
-  if (!node) return null;
-  const length = Math.max(0.1, layer.end - layer.start);
-  const props = animatedProps(node);
-  const t = playhead - layer.start;
-  const selKey = sel && props.find((p) => p.root === sel.root)?.keys.find((k) => Math.abs(k.t - sel.t) < KEY_TOLERANCE);
-  const edit = (fn, o) => motionLayers.editMotionScene(layer.id, fn, o);
-
-  const startDrag = (e, root, keyT) => {
-    e.preventDefault();
-    const track = trackRefs.current.get(root);
-    if (!track) return;
-    const rect = track.getBoundingClientRect();
-    const captured = captureDocument();
-    let at = keyT; let moved = false;
-    setSel({ root, t: keyT });
-    const move = (ev) => {
-      const next = Math.round(Math.max(0, Math.min(length, ((ev.clientX - rect.left) / rect.width) * length)) * 100) / 100;
-      if (Math.abs(next - at) < 0.005) return;
-      moved = true;
-      edit((s) => moveKey(s, node.id, root, at, next), { recordHistory: false });
-      at = next;
-      setSel({ root, t: next });
-    };
-    const up = () => {
-      window.removeEventListener('pointermove', move);
-      window.removeEventListener('pointerup', up);
-      if (moved) commitAsOneUndo(captured);
-      seekTimeline(layer.start + at);
-    };
-    window.addEventListener('pointermove', move);
-    window.addEventListener('pointerup', up);
-  };
-
+/**
+ * The motion's BACKGROUND (V2.9.33): see-through by default, so the video
+ * shows behind; or a colour of your choosing behind every part, at any
+ * opacity. Code and AI can animate both.
+ */
+export function BackgroundCard({ layer }) {
+  const [openField, setOpenField] = useState(null);
+  const bg = layer.scene?.background || null;
+  if (!layer.scene) return null;
+  const write = (patch, o) => motionLayers.setMotionBackground(layer.id, patch, o);
+  const colour = String(evaluateProp(bg?.color, 0) || BACKGROUND_DEFAULTS.color).toUpperCase();
+  const opacity = Number(evaluateProp(bg?.opacity, 0) ?? 1);
+  const animated = !!bg && (typeof bg.color === 'object' || typeof bg.opacity === 'object');
   return (
-    <div className={CARD} id="motion-keyframes">
-      <span className={SECTION_TITLE}>Keyframes</span>
-      {!props.length && <p className={HINT}>Nothing on this part is animated yet. Press a diamond next to a value to start.</p>}
-      {props.length > 0 && (
-        <div className="flex flex-col gap-1.5">
-          {props.map(({ root, keys }) => (
-            <div key={root} className="flex items-center gap-2">
-              <span className="text-[12px] text-[var(--text-secondary)] w-[92px] shrink-0 truncate" title={propLabel(root)}>{propLabel(root)}</span>
-              <div ref={(elRef) => { if (elRef) trackRefs.current.set(root, elRef); }} data-key-track={root}
-                className="relative flex-1 h-7 rounded-[var(--radius-sm)] bg-[var(--bg-input)] border border-[var(--border-color)]">
-                {t >= 0 && t <= length && <span aria-hidden="true" className="absolute top-0 bottom-0 w-px bg-[var(--accent-color)]" style={{ left: `${(t / length) * 100}%` }} />}
-                {keys.map((k) => {
-                  const on = sel && sel.root === root && Math.abs(sel.t - k.t) < KEY_TOLERANCE;
-                  return (
-                    <button
-                      key={k.t} type="button" data-key-at={k.t.toFixed(2)}
-                      aria-label={`${propLabel(root)} keyframe at ${k.t.toFixed(2)} seconds`} aria-pressed={!!on}
-                      className={`absolute top-1/2 -translate-x-1/2 -translate-y-1/2 w-7 h-7 inline-flex items-center justify-center border-0 bg-transparent cursor-grab
-                        ${on ? 'text-[var(--accent-color)]' : 'text-[var(--text-primary)]'} focus-visible:outline focus-visible:outline-2 focus-visible:outline-[var(--accent-color)]`}
-                      style={{ left: `${Math.min(100, (k.t / length) * 100)}%` }}
-                      onPointerDown={(e) => startDrag(e, root, k.t)}
-                      onKeyDown={(e) => {
-                        if (e.key === 'Delete' || e.key === 'Backspace') { e.preventDefault(); e.stopPropagation(); edit((s) => deleteKey(s, node.id, root, k.t)); setSel(null); }
-                        if (e.key === 'ArrowLeft' || e.key === 'ArrowRight') {
-                          e.preventDefault(); e.stopPropagation();
-                          const step = e.shiftKey ? 0.1 : 1 / 30;
-                          const next = Math.max(0, Math.min(length, Math.round((k.t + (e.key === 'ArrowLeft' ? -step : step)) * 1000) / 1000));
-                          edit((s) => moveKey(s, node.id, root, k.t, next));
-                          setSel({ root, t: next });
-                        }
-                      }}
-                      onClick={() => { setSel({ root, t: k.t }); seekTimeline(layer.start + k.t); }}
-                    >
-                      <Icon name="keyframe" size={12} strokeWidth={on ? 3 : 2} />
-                    </button>
-                  );
-                })}
-              </div>
-            </div>
-          ))}
-        </div>
+    <div className={CARD} id="motion-background">
+      <span className={SECTION_TITLE}>Background</span>
+      <Toggle id="motion-background-fill" label="A colour behind the motion" on={!!bg}
+        onChange={(on) => write(on ? { color: colour, opacity: 1 } : null)} />
+      {bg && (
+        <>
+          <ColorRow id="motion-background-color" label="Colour" value={colour} openField={openField} setOpenField={setOpenField}
+            apply={(hex, o) => write({ color: hex }, o)} />
+          <GestureSlider id="motion-background-opacity" label="Opacity" value={Math.round(opacity * 100)} min={0} max={100} step={1}
+            format={(v) => `${v}%`} write={(v, o) => write({ opacity: v / 100 }, o)} />
+          {animated && <p className={HINT}>Its colour changes over time (set by code or AI). A change here replaces that with one colour.</p>}
+        </>
       )}
-      {selKey && (
-        <div className="flex flex-col gap-2 pt-1 border-t border-[var(--border-color)]" id="motion-key-selected">
-          <span className={GROUP_LABEL}>{propLabel(sel.root)} at {selKey.t.toFixed(2)} s</span>
-          <EasingPicker id="motion-key-easing" label="Curve into this keyframe" value={selKey.e || DEFAULT_KEY_EASING}
-            onChange={(spec) => edit((s) => setKeyEasing(s, node.id, sel.root, selKey.t, spec))} />
-          <button type="button" id="motion-key-delete" className={`${SECONDARY_BTN} self-start px-3 h-8 inline-flex items-center gap-1.5`}
-            onClick={() => { edit((s) => deleteKey(s, node.id, sel.root, selKey.t)); setSel(null); }}>
-            <Icon name="trash" size={14} /> Delete keyframe
-          </button>
-        </div>
-      )}
-      {props.length > 0 && <p className={HINT}>Click a diamond to go to it, drag it to change its time (arrow keys nudge it), Delete removes it.</p>}
+      {!bg && <p className={HINT}>Off: the video shows behind the parts. Turn it on for a solid colour, then lower the opacity to tint the video.</p>}
     </div>
   );
 }

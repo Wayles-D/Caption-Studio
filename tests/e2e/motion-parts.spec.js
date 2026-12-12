@@ -53,7 +53,8 @@ test('a ready-made motion opens into its parts', async ({ page }) => {
   await page.locator('#timeline-add-motion-btn').click();
   await page.locator('[data-motion-recipe="ball"]').click();
   await page.waitForTimeout(800); // its letters load
-  await page.locator('#motion-edit-parts').click();
+  // The Studio opens it as its parts by itself (V2.9.33): nothing to press.
+  await page.locator('#motion-open-studio').click();
   await expect(page.locator('#motion-parts')).toBeVisible();
   const names = await page.locator('#motion-parts [data-part-id]').allInnerTexts();
   expect(names.join('|')).toContain('Full stop');
@@ -63,7 +64,9 @@ test('a ready-made motion opens into its parts', async ({ page }) => {
   await page.evaluate(() => document.activeElement?.blur());
   await page.keyboard.press('Control+z');
   await expect.poll(async () => (await layer(page)).recipe).toBe('ball');
-  await expect(page.locator('#motion-settings')).toBeVisible();
+  // In the Studio, one press opens its parts again.
+  await page.locator('#motion-studio-unlock').click();
+  await expect.poll(async () => (await layer(page)).recipe).toBeNull();
   expect(errors).toEqual([]);
 });
 

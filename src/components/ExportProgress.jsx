@@ -12,6 +12,7 @@
 import { useEffect, useState } from 'react';
 import { useExportProgressStore, EXPORT_STEPS, stepIndexOf } from '../store/exportProgressStore.js';
 import { ConfirmDialog } from './ui/ConfirmDialog.jsx';
+import { DIALOG_PRIMARY, DIALOG_SECONDARY } from './ui/dialogButtons.js';
 import { Icon } from './Icon.jsx';
 
 const MB = 1024 * 1024;
@@ -61,10 +62,6 @@ function useNow(active) {
   return now;
 }
 
-const BTN = `h-10 px-4 rounded-lg text-[13px] font-semibold cursor-pointer inline-flex items-center justify-center gap-2
-  transition-[background-color,transform] duration-[var(--dur-fast)] active:scale-[0.98]`;
-const PRIMARY = `${BTN} border-0 bg-[var(--accent-gradient)] text-[var(--text-on-accent)] hover:bg-[var(--accent-hover)] shadow-[var(--shadow-glow)]`;
-const SECONDARY = `${BTN} border border-[var(--border-color)] bg-transparent text-[var(--text-primary)] hover:bg-[var(--bg-hover)]`;
 
 export function ExportProgress({ onRetry }) {
   const s = useExportProgressStore();
@@ -169,16 +166,16 @@ export function ExportProgress({ onRetry }) {
 
         <footer className="flex flex-col-reverse sm:flex-row sm:justify-end gap-2">
           {running && (
-            <button type="button" id="export-progress-stop" className={SECONDARY} onClick={() => setAskStop(true)}>
+            <button type="button" id="export-progress-stop" className={DIALOG_SECONDARY} onClick={() => setAskStop(true)}>
               <Icon name="stop" size={14} /> Stop export
             </button>
           )}
           {s.status === 'ready' && (
             <>
-              <button type="button" id="export-progress-file" className={SECONDARY} onClick={() => s.saveFile()}>
+              <button type="button" id="export-progress-file" className={DIALOG_SECONDARY} onClick={() => s.saveFile()}>
                 <Icon name="download" size={15} /> Download file
               </button>
-              <button type="button" id="export-progress-share" className={PRIMARY} onClick={() => s.share()}>
+              <button type="button" id="export-progress-share" className={DIALOG_PRIMARY} onClick={() => s.share()}>
                 <Icon name="share" size={15} /> Save or share
               </button>
             </>
@@ -186,17 +183,17 @@ export function ExportProgress({ onRetry }) {
           {s.status === 'done' && (
             <>
               {s.file && (
-                <button type="button" id="export-progress-again" className={SECONDARY} onClick={() => s.saveFile()}>
+                <button type="button" id="export-progress-again" className={DIALOG_SECONDARY} onClick={() => s.saveFile()}>
                   <Icon name="download" size={15} /> Save again
                 </button>
               )}
-              <button type="button" id="export-progress-close" className={PRIMARY} onClick={() => s.reset()} autoFocus>Done</button>
+              <button type="button" id="export-progress-close" className={DIALOG_PRIMARY} onClick={() => s.reset()} autoFocus>Done</button>
             </>
           )}
           {s.status === 'error' && (
             <>
-              <button type="button" id="export-progress-close" className={SECONDARY} onClick={() => s.reset()}>Close</button>
-              {onRetry && <button type="button" id="export-progress-retry" className={PRIMARY} onClick={() => { s.reset(); onRetry(); }}>Try again</button>}
+              <button type="button" id="export-progress-close" className={DIALOG_SECONDARY} onClick={() => s.reset()}>Close</button>
+              {onRetry && <button type="button" id="export-progress-retry" className={DIALOG_PRIMARY} onClick={() => { s.reset(); onRetry(); }}>Try again</button>}
             </>
           )}
         </footer>

@@ -188,7 +188,7 @@ export function SilencePanel({ onNotify }) {
                   <div className="flex items-center gap-3 pl-6">
                     <EdgeNudge label="Start" onEarlier={() => nudge(p, 'start', -NUDGE)} onLater={() => nudge(p, 'start', NUDGE)} disabled={!!preview} />
                     <EdgeNudge label="End" onEarlier={() => nudge(p, 'end', -NUDGE)} onLater={() => nudge(p, 'end', NUDGE)} disabled={!!preview} />
-                    <button type="button" className="ml-auto h-7 px-2 bg-transparent border border-[var(--border-color)] rounded-[var(--radius-sm)] text-[11px] font-bold text-[var(--text-secondary)] cursor-pointer hover:border-[var(--accent-color)] hover:text-[var(--accent-color)] disabled:opacity-40" disabled={!!preview} onClick={() => listen(p)} aria-label={`Listen to the ${p.label.toLowerCase()} at ${formatTime(p.start)}`}>Listen</button>
+                    <button type="button" className="ml-auto h-ctl-sm px-3 bg-transparent border border-[var(--border-color)] rounded-[var(--radius-sm)] text-[12px] font-semibold text-[var(--text-secondary)] cursor-pointer hover:border-[var(--accent-color)] hover:text-[var(--accent-color)] disabled:opacity-40" disabled={!!preview} onClick={() => listen(p)} aria-label={`Listen to the ${p.label.toLowerCase()} at ${formatTime(p.start)}`}>Listen</button>
                   </div>
                 )}
               </li>

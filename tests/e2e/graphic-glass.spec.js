@@ -12,6 +12,7 @@
 import path from 'path';
 import { fileURLToPath } from 'url';
 import { test, expect } from '@playwright/test';
+import { clickTimelineButton } from './helpers/timeline.js';
 import { showTool } from './helpers/dock.js';
 
 const APP_URL = 'http://localhost:5173/?splash=0';
@@ -133,7 +134,7 @@ test('one word becomes a graphic from the Word panel; the rest of its caption st
 test('a colour made darker draws darker, and graphic glass blurs the video behind its surface', async ({ page }) => {
   await setup(page);
   await seek(page, 1);
-  await page.locator('#timeline-add-graphic-btn').click();
+  await clickTimelineButton(page, '#timeline-add-graphic-btn');
   await page.locator('[data-graphic-kind="typed"]').click();
   const id = await page.evaluate(() => window.__appState.graphicLayers[0].id);
   await page.evaluate((gid) => window.__graphicLayers.updateGraphicLayer(gid, { transform: { x: 50, y: 50, scale: 1.3, rotation: 0, opacity: 100 }, keyframes: [] }), id);

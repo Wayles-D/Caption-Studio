@@ -41,6 +41,8 @@ test('save a font pair, preview on hover, apply with one undo, persists', async 
   await page.evaluate(() => document.querySelector('[title^="Undo"]')?.click());
   await expect.poll(() => get(page, 'fontFamily')).toBe('Inter');
 
+  // Let the autosave reach IndexedDB first (as the other reload tests do).
+  await page.waitForTimeout(1200);
   await page.reload();
   // The project restores itself on reload, so there is no demo button to press.
   await openTool(page, 'Text');

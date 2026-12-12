@@ -135,6 +135,9 @@ export function PreviewStage({
           {/* The PICTURE where it is cut on its own (V2.9.24, src/js/pictureLayer.js):
               muted, shown only where it differs from what the voice's player shows. */}
           <video id="preview-video-picture" playsInline muted preload="auto" aria-hidden="true" tabIndex={-1} />
+          {/* The video GRADED (V2.9.33, src/js/components/gradeRenderer.js): takes
+              the place of whichever player is on screen while a grade is on. */}
+          <canvas id="preview-grade-canvas" aria-hidden="true" />
           {previewNotice && (
             <div className="preview-notice" id="preview-notice" role="status" aria-live="polite">
               <span className="preview-notice-spinner" aria-hidden="true" />

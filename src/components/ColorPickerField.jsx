@@ -35,6 +35,7 @@ import { useEffect, useRef, useState } from 'react';
 import { HexColorPicker, HexAlphaColorPicker, HexColorInput } from 'react-colorful';
 import { Popover, PopoverTrigger, PopoverContent } from './ui/popover.jsx';
 import { Tabs, TabsList, TabsTrigger, TabsContent } from './ui/tabs.jsx';
+import { Icon } from './Icon.jsx';
 import {
   hexToRgb, rgbToHex, hexToHsl, hslToHex, clampOpacity,
   hex6AndOpacityToHex8, hex8ToHex6AndOpacity, normalizeHex6
@@ -168,9 +169,9 @@ export function ColorPickerField({
             type="button"
             aria-label="Cancel"
             onClick={handleCancel}
-            className="shrink-0 w-5 h-5 leading-none flex items-center justify-center border-0 bg-transparent text-[var(--text-muted)] text-base cursor-pointer rounded-[var(--radius-sm)] p-0 hover:text-[var(--text-primary)] hover:bg-[var(--bg-input)]"
+            className="shrink-0 size-ctl-xs -mr-1 flex items-center justify-center border-0 bg-transparent text-[var(--text-secondary)] cursor-pointer rounded-[var(--radius-sm)] p-0 hover:text-[var(--text-primary)] hover:bg-[var(--bg-input)]"
           >
-            ×
+            <Icon name="close" size={14} />
           </button>
         </div>
 

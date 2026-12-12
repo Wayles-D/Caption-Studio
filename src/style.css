@@ -120,6 +120,18 @@
   --dur-med: 200ms;
 }
 
+/* Control sizes on touch screens: the scale in tailwind.css ("CONTROL
+   SIZES") grows to what a finger can hit, so every button, field and chip
+   that uses it follows without its own phone rule. */
+@media (pointer: coarse) {
+  :root {
+    --spacing-ctl-lg: 44px;
+    --spacing-ctl: 44px;
+    --spacing-ctl-sm: 40px;
+    --spacing-ctl-xs: 36px;
+  }
+}
+
 /* Light Theme Variables — the same system inverted: near-black ink on cool
    paper. */
 body.light-theme {
@@ -350,6 +362,24 @@ body.light-theme .phone-frame.is-playing {
 #preview-video-picture.is-showing {
   visibility: visible;
 }
+
+/* The video graded (V2.9.33, src/js/components/gradeRenderer.js): it copies
+   the inline placement of the player on screen, and stands in for all three
+   players while a grade is on. */
+#preview-grade-canvas {
+  position: absolute;
+  top: 0; left: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  visibility: hidden;
+  pointer-events: none;
+}
+#state-video.is-graded #preview-grade-canvas { visibility: visible; }
+#state-video.is-graded #preview-video,
+#state-video.is-graded #preview-video-standby,
+#state-video.is-graded #preview-video-picture { visibility: hidden !important; }
+#state-video.is-blank #preview-grade-canvas { visibility: hidden !important; }
 
 .subtitles-overlay {
   position: absolute;
@@ -786,13 +816,14 @@ body.light-theme .phone-frame.is-playing {
 }
 
 .caption-transform-scope-btn {
-  padding: 3px 8px;
+  min-height: var(--spacing-ctl-xs);
+  padding: 4px 10px;
   border-radius: 6px;
   border: 1px solid transparent;
   background: transparent;
   color: var(--text-secondary);
   cursor: pointer;
-  font-size: 11px;
+  font-size: 12px;
   white-space: nowrap;
 }
 
@@ -809,7 +840,7 @@ body.light-theme .phone-frame.is-playing {
 .multi-select-bar { flex-wrap: nowrap; white-space: nowrap; }
 .multi-select-count {
   padding: 0 4px;
-  font-size: 11px;
+  font-size: 12px;
   font-weight: 600;
   color: var(--text-primary);
 }
@@ -823,19 +854,20 @@ body.light-theme .phone-frame.is-playing {
 }
 
 .caption-transform-reset-btn {
-  padding: 3px 8px;
+  min-height: var(--spacing-ctl-xs);
+  padding: 4px 10px;
   border-radius: 6px;
   border: 1px solid var(--border-color-hover);
   background: transparent;
   color: var(--text-primary);
   cursor: pointer;
-  font-size: 11px;
+  font-size: 12px;
 }
 
 .caption-transform-keyword-multiselect-label {
   padding: 3px 6px;
   color: var(--text-secondary);
-  font-size: 11px;
+  font-size: 12px;
   white-space: nowrap;
 }
 
@@ -1008,8 +1040,8 @@ body.light-theme .phone-frame.is-playing {
   display: flex;
   align-items: center;
   justify-content: center;
-  width: 22px;
-  height: 22px;
+  width: var(--spacing-ctl-xs);
+  height: var(--spacing-ctl-xs);
   flex-shrink: 0;
   border-radius: 50%;
   border: 1px solid var(--border-color);
@@ -1609,15 +1641,15 @@ body.light-theme .phone-frame.is-playing {
   display: flex;
   align-items: center;
   justify-content: center;
-  width: 20px;
-  height: 20px;
+  width: 26px;
+  height: 26px;
   padding: 0;
   border-radius: 50%;
   border: 1px solid var(--border-color-hover, var(--border-color));
   background: var(--bg-card);
   color: var(--text-secondary);
   cursor: pointer;
-  opacity: 0.75;
+  opacity: 1;
   transition: color 150ms, border-color 150ms, background-color 150ms, opacity 150ms;
 }
 
@@ -2223,15 +2255,17 @@ body.light-theme .phone-frame.is-playing {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  width: 16px;
-  height: 16px;
+  /* A real hit area (it was a 16px dot): the arrow stays where it was, the
+     negative margin gives the extra room back to the label. */
+  width: 26px;
+  height: 26px;
   flex-shrink: 0;
   padding: 0;
-  margin-right: 2px;
+  margin: 0 -3px 0 -5px;
+  border-radius: 6px;
   border: 0;
-  border-radius: 3px;
   background: transparent;
-  color: var(--text-muted);
+  color: var(--text-secondary);
   cursor: pointer;
   transition: color 150ms, transform 150ms;
 }
@@ -2329,8 +2363,8 @@ body.light-theme .phone-frame.is-playing {
 
 .timeline-rhythm-controls .timeline-zoom-btn {
   width: auto;
-  padding: 0 6px;
-  font-size: 11px;
+  padding: 0 10px;
+  font-size: 12px;
 }
 
 .timeline-snap-btn.active {
@@ -2632,6 +2666,8 @@ body.light-theme .phone-frame.is-playing {
   font-size: 10px;
   line-height: 1;
   cursor: pointer;
+  display: grid;
+  place-items: center;
 }
 
 .timeline-sfx-clip-full:hover {
@@ -2835,7 +2871,7 @@ body.light-theme .phone-frame.is-playing {
   border-radius: 9px;
   background: transparent;
   color: var(--text-secondary);
-  font: 500 12.5px/1 var(--font-main);
+  font: 500 13px/1 var(--font-main);
   white-space: nowrap;
   cursor: pointer;
   transition: background-color var(--dur-fast) ease, color var(--dur-fast) ease, box-shadow var(--dur-fast) ease;
@@ -2891,13 +2927,13 @@ body.light-theme .phone-frame.is-playing {
   justify-content: center;
   gap: 5px;
   min-width: 64px;
-  height: 50px;
+  height: 52px;
   padding: 0 10px;
   border: 0;
   border-radius: 11px;
   background: transparent;
   color: var(--text-secondary);
-  font: 500 11px/1 var(--font-main);
+  font: 500 12px/1 var(--font-main);
   white-space: nowrap;
   cursor: pointer;
   transition: background-color var(--dur-fast) ease, color var(--dur-fast) ease;
@@ -2959,7 +2995,7 @@ body.light-theme .phone-frame.is-playing {
     height: 54px;
     min-width: 58px;
     padding: 0 8px;
-    font-size: 10.5px;
+    font-size: 12px;
   }
   .bhynd-dock-tab svg { width: 17px; height: 17px; }
   .bhynd-dock-btn { min-width: 58px; padding: 0 6px; }
@@ -3000,7 +3036,7 @@ body.light-theme .phone-frame.is-playing {
     min-width: 0;
     height: 57px;
     border-radius: 0;
-    color: var(--text-muted);
+    color: var(--text-secondary);
   }
   .bhynd-dock-tab.is-selected {
     background: transparent;
@@ -3122,8 +3158,8 @@ body.light-theme .phone-frame.is-playing {
 
 /* Transport */
 .timeline-play-btn {
-  width: 32px;
-  height: 32px;
+  width: var(--spacing-ctl);
+  height: var(--spacing-ctl);
   box-shadow: var(--shadow-sm);
 }
 
@@ -3146,8 +3182,8 @@ body.light-theme .phone-frame.is-playing {
 .timeline-duration-readout {
   font-family: var(--font-mono);
   font-variant-numeric: tabular-nums;
-  font-size: 11px;
-  color: var(--text-muted);
+  font-size: 12px;
+  color: var(--text-secondary);
 }
 
 .timeline-zone-divider {
@@ -3159,18 +3195,18 @@ body.light-theme .phone-frame.is-playing {
 }
 
 .timeline-history-btn {
-  width: 30px;
-  height: 30px;
+  width: var(--spacing-ctl);
+  height: var(--spacing-ctl);
   border-radius: 8px;
 }
 
 /* What you're editing */
 .timeline-target-chip {
-  height: 30px;
-  padding: 0 11px;
+  height: var(--spacing-ctl);
+  padding: 0 12px;
   gap: 6px;
   border-radius: 9px;
-  font-size: 12px;
+  font-size: 13px;
   font-weight: 500;
   background: var(--bg-input);
   border-color: var(--border-subtle);
@@ -3187,7 +3223,7 @@ body.light-theme .phone-frame.is-playing {
 }
 
 .timeline-target-label {
-  font-size: 12px;
+  font-size: 13px;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -3195,12 +3231,12 @@ body.light-theme .phone-frame.is-playing {
 
 .timeline-add-keyframe-btn,
 .timeline-advanced-toggle {
-  height: 30px;
-  padding: 0 11px;
+  height: var(--spacing-ctl);
+  padding: 0 12px;
   gap: 6px;
   border-radius: 9px;
   border: 1px solid var(--border-color);
-  font-size: 12px;
+  font-size: 13px;
   font-weight: 500;
   color: var(--text-secondary);
   white-space: nowrap;
@@ -3228,22 +3264,22 @@ body.light-theme .phone-frame.is-playing {
 
 .timeline-insert-label {
   padding: 0 6px 0 8px;
-  font-size: 11px;
+  font-size: 12px;
   font-weight: 500;
-  color: var(--text-muted);
+  color: var(--text-secondary);
 }
 
 .timeline-insert-group .timeline-add-keyframe-btn {
-  height: 26px;
-  padding: 0 9px;
+  height: var(--spacing-ctl-sm);
+  padding: 0 10px;
   border-color: transparent;
   border-radius: 8px;
 }
 
 /* View */
 .timeline-zoom-btn {
-  width: 28px;
-  height: 28px;
+  width: var(--spacing-ctl-sm);
+  height: var(--spacing-ctl-sm);
   border-radius: 8px;
   border-color: var(--border-color);
 }
@@ -3251,7 +3287,7 @@ body.light-theme .phone-frame.is-playing {
 .timeline-zoom-level {
   font-family: var(--font-mono);
   font-weight: 500;
-  font-size: 10.5px;
+  font-size: 12px;
 }
 
 /* Lane names: an icon each, so a lane is recognisable at a glance. */
@@ -3293,9 +3329,20 @@ body.light-theme .phone-frame.is-playing {
   font-size: 12px;
 }
 
-/* Laptops a little narrower than a desktop: the cluster's own word goes. */
-@media (max-width: 1279px) {
+/* Below a wide desktop (V2.9.33, with the larger control sizes): the cluster's
+   own word goes, and the insert buttons keep only their icons below 1500px
+   (each keeps its name: "Add a graphic at the playhead", and its title), so the
+   whole header fits on a laptop without the scroll arrows. */
+@media (max-width: 1699px) {
   .timeline-insert-label { display: none; }
+}
+@media (min-width: 1024px) and (max-width: 1499px) {
+  .timeline-insert-group .timeline-btn-label { display: none; }
+  .timeline-insert-group .timeline-add-keyframe-btn {
+    width: var(--spacing-ctl-sm);
+    padding: 0;
+    justify-content: center;
+  }
 }
 
 /* Tablets and unfolded foldables. */
@@ -3339,11 +3386,9 @@ body.light-theme .phone-frame.is-playing {
 /* Fingers: lanes and their handles big enough to hit. */
 @media (pointer: coarse) {
   .timeline-audio-lane { min-height: 44px; }
-  .timeline-history-btn,
-  .timeline-zoom-btn { width: 36px; height: 36px; }
-  .timeline-add-keyframe-btn,
-  .timeline-advanced-toggle,
-  .timeline-target-chip { height: 36px; }
+  /* The header's buttons, chips and zoom follow the touch control sizes
+     (--spacing-ctl*, raised for touch at the top of this file). */
+  .timeline-zoom-btn { width: var(--spacing-ctl); height: var(--spacing-ctl); }
 }
 
 /* ==========================================================================
@@ -4129,9 +4174,17 @@ body.light-theme .timeline-history-btn.timeline-delete-btn { --delete-colour: #C
    row slides sideways when they still do not all fit (.timeline-playback-wrap):
    Duplicate, Copy edits and Paste edits (V2.9.25) joined Delete and Lock, and
    even Lock ran off the edge. */
-@media (max-width: 600px) {
-  .timeline-history-btn.timeline-delete-btn, .timeline-history-btn.timeline-lock-btn, .timeline-history-btn.timeline-edit-btn { padding: 0 7px; }
+/* Below a wide desktop the same (V2.9.33): with the larger control sizes the
+   words alone took 440px, leaving the insert buttons under the scroll arrows. */
+@media (max-width: 1699px) {
+  .timeline-history-btn.timeline-delete-btn, .timeline-history-btn.timeline-lock-btn, .timeline-history-btn.timeline-edit-btn {
+    min-width: var(--spacing-ctl);
+    padding: 0;
+    justify-content: center;
+  }
   .timeline-delete-label { display: none; }
+}
+@media (max-width: 600px) {
   .timeline-header-row--playback { gap: 4px; }
 }
 
@@ -4183,8 +4236,8 @@ body.light-theme { --auth-error: #C62828; }
   .timeline-labels-toggle {
     display: grid;
     place-items: center;
-    width: 32px;
-    height: 28px;
+    width: var(--spacing-ctl-xs);
+    height: var(--spacing-ctl-xs);
     border: 1px solid var(--border-color);
     border-radius: 8px;
     background: transparent;
@@ -4192,7 +4245,8 @@ body.light-theme { --auth-error: #C62828; }
     cursor: pointer;
   }
   .timeline-labels-toggle[aria-pressed="true"] .timeline-labels-chevron { transform: scaleX(-1); transform-origin: 15px 12px; }
-  .timeline-panel:not(.lanes-labelled) { --tl-gutter: 58px; }
+  /* 68px: the lane icon plus its 26px "+" and a little air (it was 58px with a 20px "+"). */
+  .timeline-panel:not(.lanes-labelled) { --tl-gutter: 68px; }
   .timeline-panel:not(.lanes-labelled) .timeline-lane-collapse { display: none; }
   .timeline-panel:not(.lanes-labelled) .timeline-audio-lane .timeline-lane-label,
   .timeline-panel:not(.lanes-labelled) .timeline-filmstrip-row .timeline-lane-label {
@@ -4355,6 +4409,10 @@ body.light-theme { --auth-error: #C62828; }
   display: flex;
   align-items: center;
 }
+/* A control scrolled into view (Tab, a screen reader, a click on one half
+   showing) stops clear of the 34px arrows instead of underneath one, where
+   the arrow would take the click. */
+.timeline-controls-wrap > :not(.timeline-scroll-hint) { scroll-padding-inline: 40px; }
 /* The playback row's wrap keeps the row's own size beside the controls row
    (a computer); in the phone's bar above the timeline it takes the bar's
    width, and the row inside slides sideways with the arrows (V2.9.25). */
@@ -4553,7 +4611,7 @@ body.light-theme { --auth-error: #C62828; }
   color: var(--text-secondary);
   cursor: pointer;
 }
-.media-icon-btn { width: 30px; height: 30px; }
+.media-icon-btn { width: var(--spacing-ctl-sm); height: var(--spacing-ctl-sm); }
 .media-icon-btn:hover,
 .media-rail-btn:hover { color: var(--text-primary); background: var(--bg-hover); }
 .media-icon-btn:focus-visible,
@@ -4583,19 +4641,19 @@ body.light-theme { --auth-error: #C62828; }
   align-items: center;
   justify-content: center;
   gap: 4px;
-  height: 26px;
+  height: var(--spacing-ctl-sm);
   padding: 0 4px;
   border: 0;
   border-radius: 7px;
   background: transparent;
   color: var(--text-secondary);
-  font-size: 11px;
+  font-size: 12px;
   font-weight: 600;
   cursor: pointer;
   white-space: nowrap;
 }
 .media-filter[aria-pressed="true"] { background: var(--bg-hover); color: var(--text-primary); }
-.media-filter-count { font-size: 10px; color: var(--text-muted); font-variant-numeric: tabular-nums; }
+.media-filter-count { font-size: 12px; color: var(--text-secondary); font-variant-numeric: tabular-nums; }
 .media-scroll { flex: 1; min-height: 0; overflow-y: auto; margin: 0 -4px; padding: 0 4px; scrollbar-width: thin; }
 .media-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; padding-bottom: 4px; }
 .media-tile { display: flex; flex-direction: column; gap: 5px; border-radius: 10px; cursor: grab; touch-action: pan-y; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; }
@@ -4749,7 +4807,7 @@ body.is-media-dragging, body.is-media-dragging * { cursor: grabbing !important; 
 
 /* A sound's Music / SFX switch on its Media tile (V2.9.28). */
 .media-role { display: flex; gap: 3px; padding: 2px; border-radius: 8px; background: var(--bg-card); border: 1px solid var(--border-color); }
-.media-role button { flex: 1; height: 22px; border: 0; border-radius: 6px; background: transparent; color: var(--text-secondary); font-size: 10.5px; font-weight: 700; cursor: pointer; }
+.media-role button { flex: 1; height: var(--spacing-ctl-xs); border: 0; border-radius: 6px; background: transparent; color: var(--text-secondary); font-size: 12px; font-weight: 600; cursor: pointer; }
 .media-role button[aria-pressed="true"] { background: var(--bg-hover); color: var(--text-primary); }
 .media-role button:focus-visible { outline: 2px solid var(--accent-color); outline-offset: 1px; }
 
