@@ -18,6 +18,8 @@ import { getSourceTime, getTimelineTime, seekTimeline, timelineSpanAt } from '..
 import { registerThumb, prepareThumbCanvas, makeOffscreenCanvas, SAMPLE_SPAN } from './thumbLoop.js';
 import { CARD, SECTION_TITLE, HINT } from './LayerInspectorControls.jsx';
 import { MotionSounds } from './MotionSounds.jsx';
+import { GenerateCaptionsCard, useNeedsCaptions } from './GenerateCaptionsCard.jsx';
+import { useCaptionGenerationStore } from '../store/captionGenerationStore.js';
 
 // The sample: the small words, the keyword, the small words after — said in
 // turn, so the hierarchy forms as the keyword lands.
@@ -80,34 +82,44 @@ function replayCaption() {
 
 export function TemplatesPanel() {
   const current = useSyncExternalStore((onChange) => subscribe('captionTemplate', onChange), () => appState.captionTemplate || null);
+  // No captions yet (V2.9.36): a template click MAKES them, in that template.
+  const needsCaptions = useNeedsCaptions();
+  const generating = useCaptionGenerationStore((st) => st.status === 'working');
+  const pick = (id) => {
+    if (needsCaptions) { useCaptionGenerationStore.getState().generate({ template: id }); return; }
+    if (applyCaptionTemplate(id)) replayCaption();
+  };
   return (
-    <div className={CARD} id="templates-panel">
-      <span className={SECTION_TITLE}>Caption templates</span>
-      <p className={HINT}>One click styles every caption in your video — layout, type, motion, keyword marks and gentle sounds. Change anything afterwards in the other Captions tools.</p>
-      <div className="grid grid-cols-2 gap-2" role="radiogroup" aria-label="Caption templates">
-        {CAPTION_TEMPLATES.map((template) => {
-          const on = template.id === current;
-          return (
-            <button
-              key={template.id} type="button" role="radio" aria-checked={on} data-template={template.id}
-              onClick={() => { if (applyCaptionTemplate(template.id)) replayCaption(); }}
-              className={`flex flex-col gap-1 p-2.5 text-left rounded-[var(--radius-sm)] border cursor-pointer transition-colors duration-150 bg-[var(--bg-input)]
-                ${on ? 'border-[var(--accent-color)]' : 'border-[var(--border-color)] hover:border-[var(--border-color-hover)]'}`}
-            >
-              <TemplateThumb template={template} />
-              <span className={`text-[13px] font-semibold ${on ? 'text-[var(--accent-color)]' : 'text-[var(--text-primary)]'}`}>{template.label}</span>
-              <span className="text-[11px] leading-snug text-[var(--text-muted)]">{template.description}</span>
-            </button>
-          );
-        })}
-      </div>
-      {current && <p className={HINT} id="template-applied">Applied to every caption. Undo puts your previous look back.</p>}
-      {/* Its sounds, changed right here (V2.7.2): on/off, the whoosh, which gentle sounds. */}
-      {current && (
-        <div className="flex flex-col gap-2 p-3 rounded-[var(--radius-sm)] border border-[var(--border-color)] bg-[var(--bg-input)]" id="template-sounds">
-          <MotionSounds />
+    <div className="flex flex-col gap-3">
+      <GenerateCaptionsCard inTemplates />
+      <div className={CARD} id="templates-panel">
+        <span className={SECTION_TITLE}>Caption templates</span>
+        <p className={HINT}>One click styles every caption in your video — layout, type, motion, keyword marks and gentle sounds. Change anything afterwards in the other Captions tools.</p>
+        <div className="grid grid-cols-2 gap-2" role="radiogroup" aria-label="Caption templates">
+          {CAPTION_TEMPLATES.map((template) => {
+            const on = template.id === current;
+            return (
+              <button
+                key={template.id} type="button" role="radio" aria-checked={on} data-template={template.id}
+                onClick={() => pick(template.id)} disabled={generating}
+                className={`flex flex-col gap-1 p-2.5 text-left rounded-[var(--radius-sm)] border cursor-pointer disabled:cursor-wait disabled:opacity-60 transition-colors duration-150 bg-[var(--bg-input)]
+                  ${on ? 'border-[var(--accent-color)]' : 'border-[var(--border-color)] hover:border-[var(--border-color-hover)]'}`}
+              >
+                <TemplateThumb template={template} />
+                <span className={`text-[13px] font-semibold ${on ? 'text-[var(--accent-color)]' : 'text-[var(--text-primary)]'}`}>{template.label}</span>
+                <span className="text-[11px] leading-snug text-[var(--text-muted)]">{template.description}</span>
+              </button>
+            );
+          })}
         </div>
-      )}
+        {current && <p className={HINT} id="template-applied">Applied to every caption. Undo puts your previous look back.</p>}
+        {/* Its sounds, changed right here (V2.7.2): on/off, the whoosh, which gentle sounds. */}
+        {current && (
+          <div className="flex flex-col gap-2 p-3 rounded-[var(--radius-sm)] border border-[var(--border-color)] bg-[var(--bg-input)]" id="template-sounds">
+            <MotionSounds />
+          </div>
+        )}
+      </div>
     </div>
   );
 }

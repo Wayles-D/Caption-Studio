@@ -34,7 +34,7 @@ import { wordMotionParams, wordMarkSpans, wordMotionOwn } from '../../shared/mot
 import { textCurveMotionSpans } from '../../shared/textCurve.js';
 import { paintScene, sceneMotionSpans, withScenePushes } from '../../shared/scene.js';
 import { prepareSceneFrames } from './sceneFrames.js';
-import { cutsWithEffects, cutEffectScenes, withCutZooms } from '../../shared/cutEffects.js';
+import { cutsWithEffects, cutEffectScenes, withCutZooms, withoutCutPushes } from '../../shared/cutEffects.js';
 import { captionBlendLayers, captionLayerParams } from '../../shared/wordBlend.js';
 import { keywordIconSpans } from '../../shared/motion/keywordIcons.js';
 import { normalizeListList, listBoundaryTimes, listMotionSpans, drawListLayer } from '../../shared/listCards.js';
@@ -664,7 +664,7 @@ async function buildSubjectMatteSegments(entry, params, readers, tracks, canvasW
   return segments.some((x) => x.file !== blankFile) ? segments : [];
 }
 
-async function buildRunSegments(entries, params, canvasWidth, canvasHeight, videoDuration, outDir, blankFile, { imageSources = null, filePrefix = 'run', sceneFrames = null } = {}) {
+async function buildRunSegments(entries, params, canvasWidth, canvasHeight, videoDuration, outDir, blankFile, { imageSources = null, filePrefix = 'run', sceneFrames = null, outgoingPlacementAt = null } = {}) {
   // What this run can actually draw: text elements by the preview's own "does
   // it draw anything" rule (an interlude with no words still draws its
   // background — isTextElementRenderable), images whose picture decoded,
@@ -916,7 +916,10 @@ async function buildRunSegments(entries, params, canvasWidth, canvasHeight, vide
           canvasWidth, canvasHeight,
           getPicture: (id) => imageSources?.get(id) || null,
           getVideoFrame: sceneFrames ? sceneFrames.getVideoFrame : null,
-          createOffscreenCanvas: (w, h) => createCanvas(w, h)
+          createOffscreenCanvas: (w, h) => createCanvas(w, h),
+          // The outgoing shot of a transition at a cut, where the video sits (V2.9.35).
+          videoPlacementAt: outgoingPlacementAt,
+          videoCornerRadius: outgoingPlacementAt ? outgoingPlacementAt.cornerRadius : 0
         }, drawText);
       } else {
         drawText(ctx);
@@ -1347,7 +1350,10 @@ async function buildFullTimelineSegmentsOnGrid(phrases, params, canvasWidth, can
   const occlusionTracks = buildTracks(params.occlusionTracks);
   // Effects at the video's own cuts (shared/cutEffects.js): short scenes
   // straight over the video, under every other layer.
-  const cuts = picture ? cutsWithEffects(picture.segments, params.cutEffects) : [];
+  // The file's length: a transition's outgoing shot holds its last frame there.
+  // An already-cut file (sourceIsTimeline) has no footage past a cut: every
+  // outgoing shot holds the frame before it (sceneFrames, ownSourceTimes).
+  const cuts = picture ? cutsWithEffects(picture.segments, params.cutEffects, picture.sourceDuration ?? Infinity) : [];
   const cutScenes = normalizeTextElementList(cutEffectScenes(cuts));
   if (cutScenes.length) stack.unshift(...cutScenes.map((item) => ({ type: 'text', id: item.id, item })));
   const stackWithOcclusion = stackWithSubjects(stack, occludedLayersAt(
@@ -1361,6 +1367,7 @@ async function buildFullTimelineSegmentsOnGrid(phrases, params, canvasWidth, can
     motionLayers: normalizeMotionLayerList(params.motionLayers).filter(motionLayerShowsVideo),
     sourcePath,
     sourceAt: sourceIsTimeline ? (t) => t : editTimes(picture).sourceAt,
+    ownSourceTimes: !sourceIsTimeline,
     fps: sampleFps,
     canvasWidth,
     canvasHeight,
@@ -1368,11 +1375,25 @@ async function buildFullTimelineSegmentsOnGrid(phrases, params, canvasWidth, can
     // A speaker scene wears the video's colour (V2.9.27).
     videoTransform: params.videoTransform
   });
+  // Where the video sits at a moment, for a transition's outgoing shot: its
+  // resting box, moved, scaled and turned as the video is (without the
+  // transitions' own pushes), with its rounded corners.
+  const outgoingTransform = withoutCutPushes(withCutZooms(withScenePushes(params.videoTransform, normalizeTextElementList(params.textElements)), cuts));
+  let outgoingStyle = params.videoStyle;
+  if (typeof outgoingStyle === 'string') { try { outgoingStyle = JSON.parse(outgoingStyle); } catch { outgoingStyle = null; } }
+  const outgoingPlacementAt = cuts.some((c) => c.outgoing)
+    ? Object.assign((t) => ({
+      canvasWidth, canvasHeight,
+      boxWidth: videoBox?.boxWidth || canvasWidth,
+      boxHeight: videoBox?.boxHeight || canvasHeight,
+      transform: resolveVideoTransformAtTime(outgoingTransform, t)
+    }), { cornerRadius: normalizeVideoStyle(outgoingStyle).cornerRadius })
+    : null;
   const runs = [];
   for (const run of layerRuns(stackWithOcclusion).filter((r) => r.kind !== 'captions')) {
     const segments = run.kind === 'subject'
       ? await buildSubjectMatteSegments(run.entries[0], params, occlusionReaders, occlusionTracks, canvasWidth, canvasHeight, videoDuration, outDir, blankFile, videoBox, picture)
-      : await buildRunSegments(run.entries, params, canvasWidth, canvasHeight, videoDuration, outDir, blankFile, { imageSources, filePrefix: `run${run.index}`, sceneFrames });
+      : await buildRunSegments(run.entries, params, canvasWidth, canvasHeight, videoDuration, outDir, blankFile, { imageSources, filePrefix: `run${run.index}`, sceneFrames, outgoingPlacementAt });
     if (segments.length) runs.push({ kind: run.kind, beneathCaptions: run.beneathCaptions, segments });
     partDone();
   }

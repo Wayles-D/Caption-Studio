@@ -51,10 +51,17 @@ import { videoBoxToComposition } from './coordinates.js';
 import { BACKGROUND_MODES, SUBJECT_LOOKS } from './subject.js';
 import { effectAlpha, colouredMaskLayer, cellsPerReferencePixel } from './effectShapes.js';
 import { videoToComposition } from './coordinates.js';
-import { effectKeyframesField, effectAtTime, blurStrengthsOf, hasEffectKeyframes } from './effectKeyframes.js';
+import { effectKeyframesField, effectAtTime, blurStrengthsOf, hasEffectKeyframes, FLICKER_KEYFRAME_EASING } from './effectKeyframes.js';
+import { subjectFlashBeat } from '../cutEffects.js';
 
 export const OBJECT_EFFECT_TYPES = ['outline', 'glow', 'spotlight', 'blur', 'flicker', 'background'];
-export const OBJECT_EFFECT_LABELS = { outline: 'Outline', glow: 'Glow', spotlight: 'Spotlight', blur: 'Blur', flicker: 'Flicker', background: 'Background' };
+export const OBJECT_EFFECT_LABELS = { outline: 'Outline', glow: 'Glow', spotlight: 'Spotlight', blur: 'Blur', flicker: 'Flicker', background: 'Background', flash: 'Subject flash' };
+/**
+ * Every type a stored or made-up effect may have. 'flash' (V2.9.37) is made
+ * only by a Subject flash at a cut (shared/cutEffects.js
+ * cutFlashObjectEffects), never added by hand, so it is not offered above.
+ */
+const VALID_EFFECT_TYPES = [...OBJECT_EFFECT_TYPES, 'flash'];
 /**
  * Types that need the object's exact PIXELS, not just its box — they do
  * nothing without a segmentation of their track (shared/objects/subject.js).
@@ -104,29 +111,57 @@ export const EFFECT_DEFAULTS = {
   spotlight: { shape: 'object', color: '#000000', strength: 0.6, feather: 40, padding: 0.12, cornerRadius: 0.35 },
   blur: { shape: 'object', strength: 0.5, padding: 0.06, cornerRadius: 0.2 },
   /**
-   * FLICKER: the object itself strobes - a bad neon, a spark, a glitch -
-   * instead of being ringed or lit. It takes the object's own shape where
-   * it has one, so what flashes is the person, not the rectangle they
-   * stand in.
+   * FLICKER (reworked V2.9.37): the object itself goes SOLID in its colour —
+   * a person turned fully white, in their own shape — at its Opacity. When it
+   * is on is up to its OPACITY KEYFRAMES (added with it: a burst of hard
+   * on/off steps, the way editors cut this by hand); with none, it strobes
+   * by itself at `rate`, `intensity` deciding how harshly.
    *
    * It pairs with the flicker SOUNDS already in the library ("Flicker (1)",
    * "Flicker (2)", "Light Flicker").
    */
-  flicker: { shape: 'object', color: '#CFE9FF', rate: 9, intensity: 0.85, opacity: 0.55, radius: 26, padding: 0.02, cornerRadius: 0.2 },
+  flicker: { shape: 'object', color: '#FFFFFF', rate: 9, intensity: 0.85, opacity: 1, radius: 26, padding: 0.01, cornerRadius: 0.2 },
   // Subject isolation (shared/objects/subject.js): what goes BEHIND the
   // object once its own pixels are kept. No padding or corner radius — its
   // region is the mask, not a rectangle.
   // CUT-OUT LOOKS (pro edits 2): a moving WAVE behind the person
   // (waveColor over the base colour), and the person drawn as a SILHOUETTE
   // in subjectColor instead of as filmed.
-  background: { mode: 'transparent', color: '#000000', opacity: 1, imageAssetId: '', expand: 2, feather: 2, waveColor: '#2F80ED', subject: 'video', subjectColor: '#000000' }
+  background: { mode: 'transparent', color: '#000000', opacity: 1, imageAssetId: '', expand: 2, feather: 2, waveColor: '#2F80ED', subject: 'video', subjectColor: '#000000' },
+  // SUBJECT FLASH (V2.9.37, at a cut): the object alone, strobing over a
+  // covered frame — see drawSubjectFlashes.
+  flash: { shape: 'object', flashes: 3, look: 'lit', color: '#FFFFFF', backColor: '#000000', opacity: 1, brightness: 1, intensity: 0.8, radius: 26, padding: 0.02, cornerRadius: 0.2 }
 };
 
 const RANGES = {
   thickness: [1, 40], opacity: [0, 1], padding: [0, 1], cornerRadius: [0, 0.5],
   intensity: [0, 1], radius: [2, 120], strength: [0, 1], feather: [0, 200],
-  expand: [0, 40], rate: [1, 30]
+  expand: [0, 40], rate: [1, 30], flashes: [1, 8], brightness: [0, 1]
 };
+
+export { FLICKER_KEYFRAME_EASING };
+
+/** One burst: [seconds from its start, on?] — on, off, on, off, a longer on, then off (the object as filmed again). */
+export const FLICKER_BURST = [[0, true], [0.08, false], [0.16, true], [0.24, false], [0.36, true], [0.52, false]];
+
+/**
+ * The flicker's opacity keyframes with one more burst starting `at` seconds
+ * into the effect (its keyframe times count from its start): ON at `on`,
+ * OFF at 0. Kept inside `length`; keyframes already there stay, one at the
+ * very same time is replaced.
+ */
+export function flickerBurstKeyframes(keyframes, at, on = 1, length = Infinity) {
+  let list = Array.isArray(keyframes) ? keyframes.filter((k) => k && Number.isFinite(k.t)) : [];
+  FLICKER_BURST.forEach(([dt, lit]) => {
+    const t = +(at + dt).toFixed(3);
+    if (t < 0 || t > length + 1e-6) return;
+    const i = list.findIndex((k) => Math.abs(k.t - t) < 1e-3);
+    const entry = { t, easing: FLICKER_KEYFRAME_EASING, values: { opacity: lit ? on : 0 } };
+    if (i === -1) list = [...list, entry];
+    else list = list.map((k, j) => (j === i ? { ...k, easing: FLICKER_KEYFRAME_EASING, values: { ...k.values, opacity: entry.values.opacity } } : k));
+  });
+  return list.sort((a, b) => a.t - b.t);
+}
 
 /**
  * HOW HARD THE FLICKER BURNS at one instant, 0 to 1.
@@ -155,7 +190,7 @@ export function flickerAt(time, rate = 9, intensity = 0.85, seed = 0) {
 }
 
 /** Appearance fields that are not numbers and not colours. */
-const CHOICES = { mode: BACKGROUND_MODES, shape: ['object', 'box'], subject: SUBJECT_LOOKS };
+const CHOICES = { mode: BACKGROUND_MODES, shape: ['object', 'box'], subject: SUBJECT_LOOKS, look: ['lit', 'silhouette'] };
 
 const clamp = (v, lo, hi) => Math.min(hi, Math.max(lo, v));
 const finite = (v, d) => (Number.isFinite(+v) && v !== null && v !== '' ? +v : d);
@@ -169,7 +204,7 @@ function newId() {
 
 /** A stored or new effect, made whole and in range — or null if it is not one. */
 export function normalizeObjectEffect(raw) {
-  if (!raw || typeof raw !== 'object' || !OBJECT_EFFECT_TYPES.includes(raw.type)) return null;
+  if (!raw || typeof raw !== 'object' || !VALID_EFFECT_TYPES.includes(raw.type)) return null;
   if (typeof raw.trackKey !== 'string' || !raw.trackKey) return null;
   const start = Math.max(0, finite(raw.start, 0));
   const end = Math.max(start + MIN_EFFECT_DURATION, finite(raw.end, start + 3));
@@ -177,7 +212,7 @@ export function normalizeObjectEffect(raw) {
   const given = raw.appearance && typeof raw.appearance === 'object' ? raw.appearance : {};
   const appearance = {};
   Object.entries(defaults).forEach(([k, d]) => {
-    if (k === 'color' || k === 'waveColor' || k === 'subjectColor') appearance[k] = isColor(given[k]) ? given[k] : d;
+    if (k === 'color' || k === 'waveColor' || k === 'subjectColor' || k === 'backColor') appearance[k] = isColor(given[k]) ? given[k] : d;
     else if (CHOICES[k]) appearance[k] = CHOICES[k].includes(given[k]) ? given[k] : d;
     // An asset id is an opaque string (an image the project already holds).
     else if (k === 'imageAssetId') appearance[k] = typeof given[k] === 'string' ? given[k].slice(0, 200) : d;
@@ -528,33 +563,26 @@ export function drawObjectEffects(ctx, resolved, { canvasWidth, canvasHeight, cr
     of('flicker').forEach((r) => {
       reset(ctx);
       const a = r.effect.appearance;
-      const burn = flickerAt(r.time ?? 0, a.rate, a.intensity, (r.effect.id || '').length);
-      if (burn <= 0.01) return;
+      // Keyframed (as it is added): its Opacity keyframes say when it is on.
+      // None: it strobes by itself.
+      const burn = hasEffectKeyframes(r.effect) ? 1 : flickerAt(r.time ?? 0, a.rate, a.intensity, (r.effect.id || '').length);
       const strength = Math.min(1, a.opacity * state_(r) * burn);
-      if (r.mask) {
-        // The object LIGHTS UP: a halo thrown off its silhouette, and the
-        // silhouette itself lifted — not painted over. A solid fill replaced
-        // the person with a white cut-out, which reads as a hole, not a spark.
-        const halo = effectAlpha('glow', r.mask, a, r.cell);
-        if (halo) {
-          const h = colouredMaskLayer(r.mask, halo, a.color, r.placement, canvasWidth, canvasHeight, createOffscreenCanvas);
-          ctx.globalAlpha = strength;
-          ctx.drawImage(h, 0, 0);
-        }
-        const body = shapedLayer(r, a.color, createOffscreenCanvas, canvasWidth, canvasHeight);
-        if (body) {
-          ctx.globalAlpha = strength * 0.45;
-          ctx.drawImage(body, 0, 0);
-        }
-      } else {
+      if (strength <= 0.01) return;
+      // The object itself goes SOLID in the colour, in its own shape — at
+      // full Opacity, a person turned fully white. (The V1 look, a halo and a
+      // faint tint, read as an outline, not as the object flashing.)
+      ctx.globalAlpha = strength;
+      const body = shapedLayer(r, a.color, createOffscreenCanvas, canvasWidth, canvasHeight);
+      if (body) ctx.drawImage(body, 0, 0);
+      else {
         // No segmentation: the tracked box, so it still does something.
-        ctx.globalAlpha = strength * 0.5;
         ctx.fillStyle = a.color;
         traceRegion(ctx, r.geometry);
         ctx.fill();
       }
       ctx.globalAlpha = 1;
     });
+    drawSubjectFlashes(ctx, of('flash'), { canvasWidth, canvasHeight, createOffscreenCanvas });
     of('outline').forEach((r) => {
       reset(ctx);
       const a = r.effect.appearance;
@@ -571,6 +599,64 @@ export function drawObjectEffects(ctx, resolved, { canvasWidth, canvasHeight, cr
     reset(ctx);
     ctx.restore();
   }
+}
+
+/**
+ * SUBJECT FLASH (V2.9.37): every flashing object at once — one covered
+ * frame with all of them showing through it, so two people flashing at one
+ * cut never cover each other. On an ON beat the objects show, lit with the
+ * flash colour (or as a solid silhouette of it); on an OFF beat the frame
+ * is covered, objects and all. Where an object has no cut-out shape yet,
+ * its tracked box stands in, so it still flashes.
+ */
+function drawSubjectFlashes(ctx, items, { canvasWidth, canvasHeight, createOffscreenCanvas }) {
+  if (!items.length) return;
+  const beatOf = (r) => subjectFlashBeat((r.time ?? 0) - r.effect.start, r.effect.end - r.effect.start, r.effect.appearance.flashes);
+  const live = items.map((r) => ({ r, beat: beatOf(r) })).filter((x) => x.beat);
+  if (!live.length) return;
+  const lead = live[0].r.effect.appearance;
+  // The cover is the Opacity setting itself: how sure the tracker is changes
+  // how strongly an object shows, never how dark the rest of the frame goes.
+  const cover = Math.min(1, Math.max(...live.map(({ r }) => r.effect.appearance.opacity)));
+  const on = live.filter((x) => x.beat.on).map((x) => x.r);
+  // The covered frame, with the ON objects' shapes punched out of it.
+  const layer = createOffscreenCanvas(canvasWidth, canvasHeight);
+  const lc = layer.getContext('2d');
+  reset(lc);
+  lc.fillStyle = lead.backColor;
+  lc.fillRect(0, 0, canvasWidth, canvasHeight);
+  lc.globalCompositeOperation = 'destination-out';
+  on.forEach((r) => {
+    const body = shapedLayer(r, '#000', createOffscreenCanvas, canvasWidth, canvasHeight);
+    if (body) lc.drawImage(body, 0, 0);
+    else { lc.fillStyle = '#000'; traceRegion(lc, r.geometry); lc.fill(); }
+  });
+  reset(ctx);
+  ctx.globalAlpha = cover;
+  ctx.drawImage(layer, 0, 0);
+  // The objects themselves: FILLED with the flash colour, in their own
+  // shape, at Brightness — 1 is solid (a person gone fully white), 0 the
+  // object as filmed. 'lit' (Glowing) adds a halo thrown off the shape;
+  // 'silhouette' (Flat) is the fill alone.
+  on.forEach((r) => {
+    reset(ctx);
+    const a = r.effect.appearance;
+    const fill = Math.min(1, Math.max(0, a.brightness ?? 1));
+    if (a.look !== 'silhouette' && r.mask) {
+      const halo = effectAlpha('glow', r.mask, a, r.cell);
+      if (halo) {
+        ctx.globalAlpha = Math.min(1, state_(r) * a.intensity * Math.max(fill, 0.25));
+        ctx.drawImage(colouredMaskLayer(r.mask, halo, a.color, r.placement, canvasWidth, canvasHeight, createOffscreenCanvas), 0, 0);
+      }
+    }
+    if (fill <= 0.01) return;
+    // Not dimmed by how sure the tracker is: a fill half there reads as a ghost, not a flash.
+    ctx.globalAlpha = fill;
+    const body = shapedLayer(r, a.color, createOffscreenCanvas, canvasWidth, canvasHeight);
+    if (body) ctx.drawImage(body, 0, 0);
+    else { ctx.fillStyle = a.color; traceRegion(ctx, r.geometry); ctx.fill(); }
+  });
+  reset(ctx);
 }
 
 /**

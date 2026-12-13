@@ -20,6 +20,7 @@ import { BACKGROUND_MODES, BACKGROUND_MODE_LABELS, SUBJECT_LOOKS, SUBJECT_LOOK_L
 import { CutoutLooks } from './CutoutLooks.jsx';
 import * as tamSeg from '../js/components/tamSegmentation.js';
 import { useFollowStore } from '../store/followStore.js';
+import { useSegmentSpanStore, resolveSegmentSpan } from '../store/segmentSpanStore.js';
 
 /**
  * FINE EDGE (cut-out looks): follows the person again with the matting
@@ -203,6 +204,10 @@ function EffectEditor({ effect }) {
   );
   const padding = <Slider id="object-effect-padding" layerId={id} label="Padding" value={a.padding} min={0} max={0.6} step={0.01} format={pct} onLive={(v, o) => look({ padding: v }, o)} />;
   const onBox = a.shape === 'box';
+  // Flicker: one more burst at the playhead — it has to be inside the effect.
+  const addBurst = () => {
+    if (!effects.addFlickerBurst(id)) window.dispatchEvent(new CustomEvent('bhynd:toast', { detail: 'Move the playhead inside this effect first, then add the flicker.' }));
+  };
   const roundness = !onBox ? null : <Slider id="object-effect-roundness" layerId={id} label="Roundness" value={a.cornerRadius} min={0} max={0.5} step={0.01} format={pct} onLive={(v, o) => look({ cornerRadius: v }, o)} />;
   return (
     <div className="flex flex-col gap-3 border-t border-[var(--border-color)] pt-3" id="object-effect-editor" data-type={effect.type} data-linked={linked ? 'yes' : 'no'}>
@@ -253,9 +258,22 @@ function EffectEditor({ effect }) {
       {effect.type === 'flicker' && (
         <>
           {colour('Flash colour')}
-          <Slider id="object-effect-rate" layerId={id} label="Speed" value={a.rate} min={1} max={30} step={1} format={(v) => `${v}/s`} onLive={(v, o) => look({ rate: v }, o)} />
-          <Slider id="object-effect-intensity" layerId={id} label="Harshness" value={a.intensity} min={0} max={1} step={0.01} format={pct} onLive={(v, o) => look({ intensity: v }, o)} />
           <Slider id="object-effect-opacity" layerId={id} label="Opacity" value={a.opacity} min={0} max={1} step={0.01} format={pct} onLive={(v, o) => look({ opacity: v }, o)} />
+          {hasEffectKeyframes(effect) ? (
+            <>
+              <p className={HINT} id="object-effect-flicker-keyframes">
+                At 100% the {effect.label?.toLowerCase() || 'object'} turns solid {a.color.toUpperCase() === '#FFFFFF' ? 'white' : 'in the flash colour'}; at 0% it shows as filmed. Its keyframes on the timeline decide when: drag them to retime, or move the playhead and change Opacity to add one.
+              </p>
+              <button type="button" id="object-effect-flicker-add" className={BTN} onClick={addBurst}>Add a flicker here</button>
+            </>
+          ) : (
+            <>
+              <Slider id="object-effect-rate" layerId={id} label="Speed" value={a.rate} min={1} max={30} step={1} format={(v) => `${v}/s`} onLive={(v, o) => look({ rate: v }, o)} />
+              <Slider id="object-effect-intensity" layerId={id} label="Harshness" value={a.intensity} min={0} max={1} step={0.01} format={pct} onLive={(v, o) => look({ intensity: v }, o)} />
+              <p className={HINT} id="object-effect-flicker-auto">No keyframes: it flickers by itself the whole time. Add a flicker to control exactly when.</p>
+              <button type="button" id="object-effect-flicker-add" className={BTN} onClick={addBurst}>Add a flicker here</button>
+            </>
+          )}
           {padding}
           <p className={HINT}>
             Pairs with the flicker sounds in the library — “Flicker (1)”, “Flicker (2)” or “Light Flicker”.
@@ -291,7 +309,7 @@ function EffectsSection() {
       <span className={SECTION_TITLE}>Effects</span>
       {track ? (
         <>
-          <p className={HINT}>Follows the selected {track.label?.toLowerCase() || 'object'} wherever it goes — no keyframes. Starts at the playhead.</p>
+          <p className={HINT}>Follows the selected {track.label?.toLowerCase() || 'object'} wherever it goes. Starts at the playhead.</p>
           <div className="grid grid-cols-2 gap-2">
             {OBJECT_EFFECT_TYPES.map((t) => (
               <button type="button" key={t} id={`objects-effect-add-${t}`} data-add-effect={t} className={BTN} onClick={() => effects.addObjectEffect(t)}>
@@ -375,6 +393,42 @@ const duration = (sec) => (sec >= 90 ? `${Math.round(sec / 60)} min` : `${Math.m
 
 const MASK_VIEWS = [['overlay', 'Mask'], ['silhouette', 'Silhouette'], ['boundary', 'Outline'], ['off', 'Off']];
 
+const CHIP = 'h-ctl-sm flex-1 rounded-[var(--radius-sm)] border text-[12px] font-semibold cursor-pointer';
+const chipClass = (on) => `${CHIP} ${on ? 'border-[var(--accent-color)] text-[var(--accent-color)]' : 'border-[var(--border-color)] text-[var(--text-muted)]'}`;
+
+/**
+ * HOW MUCH TO SEGMENT (V2.9.37): this part — From and To, each set from the
+ * playhead — or the whole track. A talking head needs a few seconds for a
+ * flash or text behind it, not every frame of the video.
+ */
+function SegmentSpanControl({ trackKey, track, span }) {
+  const patch = useSegmentSpanStore((s) => s.patch);
+  const set = (fields) => patch(trackKey, fields);
+  const end = (id, label, value, key) => (
+    <div className="flex items-end gap-2">
+      <TimeField id={`objects-segment-${id}`} label={`${label} (seconds)`} value={value} onCommit={(v) => set({ [key]: v })} />
+      <button type="button" id={`objects-segment-${id}-here`} className={`${SECONDARY_BTN} px-3`} onClick={() => set({ [key]: getSourceTime() })}>Use playhead</button>
+    </div>
+  );
+  return (
+    <div className="flex flex-col gap-2" id="objects-segment-span" role="group" aria-label="How much to segment">
+      <div className="flex gap-1">
+        <button type="button" id="objects-segment-part" aria-pressed={!span.whole} className={chipClass(!span.whole)} onClick={() => set({ whole: false })}>This part</button>
+        <button type="button" id="objects-segment-whole" aria-pressed={span.whole} className={chipClass(span.whole)} onClick={() => set({ whole: true })}>Whole track</button>
+      </div>
+      {!span.whole && (
+        <>
+          {end('from', 'From', span.start, 'start')}
+          {end('to', 'To', span.end, 'end')}
+          {span.error
+            ? <p className="text-[12px] text-[var(--error)] m-0" id="objects-segment-span-error" role="alert">{span.error}</p>
+            : <p className={HINT} id="objects-segment-span-hint">Only this part gets exact pixels; elsewhere, effects follow the object’s box. It is tracked from {track.startTime.toFixed(1)}s to {track.endTime.toFixed(1)}s.</p>}
+        </>
+      )}
+    </div>
+  );
+}
+
 /**
  * Segmenting the tracked object (objectSegmentation.js): which PIXELS are it,
  * over time. Shown once the object is tracked; the mask shows on the frame
@@ -389,7 +443,11 @@ function SegmentSection() {
   const info = segmentation.describeSegmentation(record);
   const failed = !running && status.state === 'failed' && !record;
   const view = appState.maskView || 'overlay';
-  const estimate = !running && !record ? segmentation.estimateSegmentation() : null;
+  const trackKey = tracking.getSelectedTrackKey();
+  const choice = useSegmentSpanStore((s) => s.byTrack[trackKey]);
+  const span = resolveSegmentSpan(choice, track, getSourceTime());
+  const part = span.whole ? null : { start: span.start, end: span.end };
+  const estimate = !running && !record ? segmentation.estimateSegmentation(part) : null;
   return (
     <div className="flex flex-col gap-2 border-t border-[var(--border-color)] pt-3" id="objects-segment" data-state={running ? 'segmenting' : record ? record.status : failed ? 'failed' : 'none'}>
       {running && (
@@ -415,8 +473,12 @@ function SegmentSection() {
           Find exactly which pixels are the {track.label?.toLowerCase() || 'object'}, frame by frame.{estimate ? ` About ${estimate.keyframes} keyframes — roughly ${duration(estimate.seconds)} on this device.` : ''} Masks appear as each is done; keep editing meanwhile.
         </p>
       )}
+      {!running && <SegmentSpanControl trackKey={trackKey} track={track} span={span} />}
       {!running && (
-        <button type="button" id="objects-segment-start" className={BTN} onClick={() => segmentation.segmentSelectedObject({ force: !!record })}>
+        <button
+          type="button" id="objects-segment-start" className={BTN} disabled={!!span.error} aria-describedby={span.error ? 'objects-segment-span-error' : undefined}
+          onClick={() => { if (!span.error) segmentation.segmentSelectedObject({ force: !!record, span: part }); }}
+        >
           {record ? 'Re-segment' : 'Segment object'}
         </button>
       )}

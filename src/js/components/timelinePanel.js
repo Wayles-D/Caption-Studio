@@ -65,6 +65,8 @@ import { useMultiSelectStore, multiRefs } from '../../store/multiSelectStore.js'
 import { getSelectedRefs, toggleLockSelection, onSelectionChange, toggleRefInSelection } from './canvasTransform.js';
 import { isLocked, makeRef, parseRef } from './objectGroups.js';
 import { iconSvg } from '../icons.js';
+import { useCutSelectionStore, openCutTransition } from '../../store/cutSelectionStore.js';
+import { listCuts, getCutEffectBefore } from './cutEffects.js';
 
 /** The object a timeline clip (or a list card's mark) stands for, as a ref (objectGroups.js), or null. */
 function refFromClip(target) {
@@ -3787,6 +3789,56 @@ function syncVideoPieces(duration) {
   });
 }
 
+// --- The joins between the video's pieces (V2.9.36) ---------------------------
+//
+// A small button on every cut, where one piece meets the next — as in CapCut:
+// it opens Transitions on that cut. Filled when the cut has a transition or
+// effect. Kept by the id of the piece that starts there (the key a cut's own
+// choice is stored under, shared/cutEffects.js).
+const joinButtons = new Map();
+let joinsSignature = '';
+
+function syncCutJoins(duration) {
+  const layer = els?.piecesLayer;
+  if (!layer) return;
+  const cuts = duration > 0 && getVideo() && !pieceDrag ? listCuts() : [];
+  const chosen = useCutSelectionStore.getState().segmentId;
+  const marks = cuts.map((c) => ({ ...c, type: getCutEffectBefore(c.segmentId).type }));
+  const signature = JSON.stringify([marks, chosen, duration]);
+  if (signature === joinsSignature) return;
+  joinsSignature = signature;
+  const wanted = new Set(marks.map((c) => c.segmentId));
+  joinButtons.forEach((btn, id) => { if (!wanted.has(id)) { btn.remove(); joinButtons.delete(id); } });
+  marks.forEach((cut) => {
+    let btn = joinButtons.get(cut.segmentId);
+    if (!btn) {
+      btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = 'timeline-cut-join';
+      btn.dataset.cutJoin = cut.segmentId;
+      btn.innerHTML = iconSvg('blend', { size: 12, strokeWidth: 2.4 });
+      // Its own click: the strip under it must not scrub or select a piece.
+      btn.addEventListener('pointerdown', (e) => e.stopPropagation());
+      btn.addEventListener('click', (e) => {
+        e.stopPropagation();
+        const at = listCuts().find((c) => c.segmentId === btn.dataset.cutJoin)?.at;
+        if (Number.isFinite(at)) seekTimeline(at);
+        openCutTransition(btn.dataset.cutJoin);
+      });
+      joinButtons.set(cut.segmentId, btn);
+      layer.appendChild(btn);
+    }
+    btn.style.left = `${timeToPercent(cut.at, duration)}%`;
+    btn.classList.toggle('has-effect', cut.type !== 'none');
+    btn.classList.toggle('selected', cut.segmentId === chosen);
+    const label = `Transition at cut ${cut.index}${cut.type !== 'none' ? '' : ' (none yet)'}`;
+    btn.setAttribute('aria-label', label);
+    btn.title = `${label}: click to choose how the video moves from one part to the next`;
+  });
+}
+// Picking a cut in Transitions (or its arrows) marks its join at once.
+useCutSelectionStore.subscribe(() => { joinsSignature = ''; });
+
 function buildVideoPieceBox(id) {
   const box = document.createElement('div');
   box.className = 'timeline-video-piece';
@@ -4027,6 +4079,7 @@ function tick() {
   // when the video or the ideal tile count actually changed.
   syncFilmstrip(duration);
   syncVideoPieces(duration);
+  syncCutJoins(duration);
   syncSilenceMarks(duration);
   // Audio clips are independent of the keyframe TARGET (a sound effect exists
   // whether or not a caption happens to be selected), so this refreshes on

@@ -36,13 +36,6 @@ async function addTextElementsToFallbackRender(renderedVideoPath, styles, frames
 }
 import { getVideoInfo, getAudioInfo } from '../utils/graphicsCompositor.js';
 import { normalizeAudioTimeline, hasAnyAudio } from '../../shared/audioTimeline.js';
-import { normalizeTextElementList, isTextElementRenderable } from '../../shared/textElement.js';
-import { normalizeImageLayerList } from '../../shared/imageLayer.js';
-import { normalizeShapeLayerList } from '../../shared/shapeLayer.js';
-import { normalizeGraphicLayerList } from '../../shared/graphicLayer.js';
-import { normalizeMotionLayerList } from '../../shared/motionLayer.js';
-import { normalizeObjectEffectList } from '../../shared/objects/effects.js';
-import { compositionNeedsRender } from '../utils/videoDecoration.js';
 import { isValidProgressId, runWithProgress, currentProgressJob, trackFfmpeg, finishProgress, cancelProgress, ExportCancelled } from '../utils/exportProgress.js';
 
 /**
@@ -139,81 +132,26 @@ if (!fs.existsSync(subtitlesDir)) {
 }
 
 /**
- * Handles the video upload, triggers FFmpeg audio extraction,
- * sends audio WAV to Whisper API, records output json,
- * compiles ASS karaoke subtitles, burns subtitles into video,
- * and cleans up temporary files.
+ * THE TRANSCRIPTION STEP, on its own (V2.9.36). Extracts the audio, sends it
+ * to Whisper, runs the one content-analysis pass, saves the transcript JSON
+ * and writes the ASS subtitles. Used by the import (only when the caller asks
+ * for captions straight away) and by POST /api/upload/transcribe, which is
+ * how the editor makes captions on demand: an import now brings the video in
+ * on its own, the way CapCut does, and captions come when the user asks.
+ *
+ * The WAV is always removed afterwards (unless KEEP_TEMP_FILES). Throws on
+ * failure; the caller decides what else to clean.
  */
-export async function uploadAndExtractAudio(req, res, next) {
-  const videoFile = req.file;
-
-  if (!videoFile) {
-    return res.status(400).json({
-      success: false,
-      message: 'No video file provided or file rejected by validations.'
-    });
-  }
-
-  const videoPath = videoFile.path;
-  const videoFilename = videoFile.filename;
-  // Use the same base UUID for files
-  const baseName = path.parse(videoFilename).name;
-  const audioFilename = `${baseName}.wav`;
-  const audioPath = path.join(outputDir, audioFilename);
-  const transcriptFilename = `${baseName}.json`;
-  const transcriptPath = path.join(transcriptsDir, transcriptFilename);
-  const subtitleFilename = `${baseName}.ass`;
-  const subtitlePath = path.join(subtitlesDir, subtitleFilename);
-  const renderedVideoFilename = `${baseName}_captioned.mp4`;
-  const renderedVideoPath = path.join(outputDir, renderedVideoFilename);
-
-  if (activeJobIds.size >= getMaxConcurrentJobs()) {
-    cleanupJobAssets(baseName);
-    return res.status(503).json({
-      success: false,
-      message: 'The processing queue is full. Please try again shortly.'
-    });
-  }
-
-  console.log(`[Pipeline] [${baseName}] Processing media pipeline:\n  Video: ${videoPath}\n  Audio: ${audioPath}\n  Transcript: ${transcriptPath}\n  Subtitles: ${subtitlePath}\n  Rendered: ${renderedVideoPath}`);
-
-  activeJobIds.add(baseName);
-
-  // THE EDITING PROXY (utils/proxyVideo.js) — a browser-safe H.264 copy of a
-  // video the browser may not be able to play (an iPhone's HEVC, 4K). It runs
-  // in the BACKGROUND, side by side with transcription below; the response
-  // does not wait for it, and the editor asks GET /api/upload/proxy/:baseName
-  // until it is ready. The original stays untouched as the export master.
-  startProxyJob(baseName, videoPath, path.join(outputDir, `${baseName}_proxy.mp4`));
-
-  let activeProc = null;
-  let isRequestFinished = false;
-
-  // Handle client request cancellation/abort during upload/processing
-  req.on('aborted', () => {
-    if (!isRequestFinished) {
-      console.log(`[Pipeline] [${baseName}] Warning: Client request aborted before completion. Initiating cleanup...`);
-      if (activeProc) {
-        try {
-          activeProc.kill('SIGKILL');
-          console.log(`[Pipeline] [${baseName}] Signal sent: Killed active FFmpeg child process.`);
-        } catch (killErr) {
-          console.error(`[Pipeline] [${baseName}] Error killing FFmpeg process:`, killErr.message);
-        }
-      }
-      cleanupJobAssets(baseName);
-    }
-  });
-
+async function transcribeJob(baseName, videoPath, styles, { onSpawn } = {}) {
+  const audioPath = path.join(outputDir, `${baseName}.wav`);
+  const transcriptPath = path.join(transcriptsDir, `${baseName}.json`);
+  const subtitlePath = path.join(subtitlesDir, `${baseName}.ass`);
   try {
     // 1. Extract audio from video file using local FFmpeg
     console.log(`[Pipeline] [${baseName}] Stage: Audio Extraction Started`);
     const audioExtractStart = Date.now();
-    await extractAudio(videoPath, audioPath, {
-      onSpawn: (proc) => { activeProc = proc; }
-    });
+    await extractAudio(videoPath, audioPath, { onSpawn });
     console.log(`[Pipeline] [${baseName}] Stage: Audio Extraction Completed (Duration: ${Date.now() - audioExtractStart}ms)`);
-    activeProc = null;
 
     // 2. Send audio file to Whisper-compatible transcription service
     console.log(`[Pipeline] [${baseName}] Stage: Whisper Request Started`);
@@ -221,18 +159,14 @@ export async function uploadAndExtractAudio(req, res, next) {
     const transcriptionJSON = await transcribeAudio(audioPath);
     console.log(`[Pipeline] [${baseName}] Stage: Whisper Request Completed (Duration: ${Date.now() - whisperStart}ms)`);
 
-    // 3. Extract flat word-level data, run AI keyword emphasis tagging (best-effort,
-    // never fails the pipeline), and merge the enriched words back into the
-    // transcription payload before anything downstream reads it.
+    // 3. Flat word-level data, then the ONE analysis pass: emphasis keywords,
+    // semantic content events and suggested visual moments (see
+    // keywordAnalysisService.js's analyzeTranscript). The events carry
+    // timestamps already resolved from this transcript's own word timings.
+    // Best-effort: it never fails the step.
     let words = extractFlatWords(transcriptionJSON);
-
     console.log(`[Pipeline] [${baseName}] Stage: AI Content Analysis Started`);
     const keywordAnalysisStart = Date.now();
-    // ONE analysis pass now produces three things: emphasis keywords (as
-    // before), semantic content events, and suggested visual moments — see
-    // keywordAnalysisService.js's analyzeTranscript. The events carry
-    // timestamps already resolved from this transcript's own word timings, so
-    // the editor never has to reconcile two clocks.
     const analysis = await analyzeTranscript(words);
     words = analysis.words;
     const contentEvents = analysis.contentEvents;
@@ -249,80 +183,135 @@ export async function uploadAndExtractAudio(req, res, next) {
     transcriptionJSON.contentEvents = contentEvents;
     transcriptionJSON.visualSuggestions = visualSuggestions;
 
-    // 4. Save raw transcription JSON output (now enriched with keyword metadata)
-    console.log(`[Pipeline] [${baseName}] Stage: Saving Transcript JSON...`);
+    // 4. Save the transcription JSON (enriched with keyword metadata)
     fs.writeFileSync(transcriptPath, JSON.stringify(transcriptionJSON, null, 2));
     console.log(`[Pipeline] [${baseName}] Stage: Transcripts saved`);
 
-    // 5. Generate Advanced SubStation Alpha (.ass) style subtitles
-    console.log(`[Pipeline] [${baseName}] Stage: Subtitle Generation Started`);
+    // 5. Advanced SubStation Alpha (.ass) subtitles, plus the unified-shadow
+    // track (only written when Shadow Mode is 'unified', see ffmpeg.js).
     const subtitleStart = Date.now();
-    await generateSubtitleFromTranscript(transcriptPath, subtitlePath, { styles: req.body });
-    // Only written when Style & Colors > Shadow Mode is 'unified' — a
-    // separate silhouette track burnSubtitles composites as one blurred/
-    // offset layer beneath the real captions (see ffmpeg.js).
-    const shadowSubtitlePath = path.join(subtitlesDir, `${baseName}.shadow.ass`);
-    await generateUnifiedShadowSubtitle(transcriptPath, shadowSubtitlePath, { styles: req.body });
+    await generateSubtitleFromTranscript(transcriptPath, subtitlePath, { styles });
+    await generateUnifiedShadowSubtitle(transcriptPath, path.join(subtitlesDir, `${baseName}.shadow.ass`), { styles });
     console.log(`[Pipeline] [${baseName}] Stage: Subtitle Generation Completed (Duration: ${Date.now() - subtitleStart}ms)`);
 
-    // 6. NO RENDER DURING IMPORT. This used to burn the captions into a full
-    // render here, before the editor could open — 13 of the 14 minutes a
-    // 3.5-minute 4K iPhone clip took to import — and nothing used the result:
-    // the editor draws captions live over the video, and Download always
-    // renders the CURRENT edits fresh (/regenerate) before serving a file. A
-    // render whose output was always thrown away is pure waiting, so it goes.
-    activeProc = null;
-
-    // Clean up large intermediate temporary files - only WAV audio (video is retained for re-rendering)
+    const backendRoot = path.join(__dirname, '..');
+    return {
+      transcription: transcriptionJSON,
+      words,
+      // Phrases from words, the single source of truth for captioning.
+      phrases: groupWordsToPhrases(transcriptionJSON),
+      // What the speech is DOING, as semantic moments. The editor — not the
+      // model — decides which sound, if any, each produces (soundProfiles.js).
+      contentEvents,
+      analysisError,
+      // Moments a supporting image would help: empty slots for the user to
+      // fill; nothing is ever placed into one automatically.
+      visualSuggestions,
+      transcriptPath: path.relative(backendRoot, transcriptPath).replace(/\\/g, '/'),
+      subtitlePath: path.relative(backendRoot, subtitlePath).replace(/\\/g, '/')
+    };
+  } finally {
     if (process.env.KEEP_TEMP_FILES !== 'true') {
-      try {
-        if (fs.existsSync(audioPath)) fs.unlinkSync(audioPath);
-        console.log(`[Pipeline] [${baseName}] Cleaned up temporary audio file: ${audioFilename}`);
-      } catch (err) {
+      try { if (fs.existsSync(audioPath)) fs.unlinkSync(audioPath); } catch (err) {
         console.error(`[Pipeline] [${baseName}] Failed to delete audio file:`, err.message);
       }
     }
+  }
+}
 
-    // Mark completion to prevent client connection close handler from wiping files
+/** Whether a multipart/JSON flag says "no" ('false', '0', false). */
+function isNo(value) {
+  return value === false || value === 'false' || value === '0';
+}
+
+/**
+ * Handles the video upload: stores the video and starts its editing proxy.
+ *
+ * CAPTIONS COME LATER (V2.9.36). The editor sends `transcribe=false`: the
+ * video is imported on its own and the response returns at once with no
+ * words, so the user can watch and cut first and make captions from the
+ * Captions tool (POST /transcribe). Any other caller (old clients, scripts)
+ * still gets the full transcription here, exactly as before.
+ *
+ * Nothing is rendered during import: the editor draws captions live over the
+ * video, and Download renders the CURRENT edits fresh (/regenerate).
+ */
+export async function uploadAndExtractAudio(req, res, next) {
+  const videoFile = req.file;
+
+  if (!videoFile) {
+    return res.status(400).json({
+      success: false,
+      message: 'No video file provided or file rejected by validations.'
+    });
+  }
+
+  const videoPath = videoFile.path;
+  // Use the same base UUID for files
+  const baseName = path.parse(videoFile.filename).name;
+  const transcribe = !isNo(req.body?.transcribe);
+
+  if (activeJobIds.size >= getMaxConcurrentJobs()) {
+    cleanupJobAssets(baseName);
+    return res.status(503).json({
+      success: false,
+      message: 'The processing queue is full. Please try again shortly.'
+    });
+  }
+
+  console.log(`[Pipeline] [${baseName}] Processing upload (${transcribe ? 'with' : 'without'} transcription): ${videoPath}`);
+
+  activeJobIds.add(baseName);
+
+  // THE EDITING PROXY (utils/proxyVideo.js) — a browser-safe H.264 copy of a
+  // video the browser may not be able to play (an iPhone's HEVC, 4K). It runs
+  // in the BACKGROUND; the response does not wait for it, and the editor asks
+  // GET /api/upload/proxy/:baseName until it is ready. The original stays
+  // untouched as the export master.
+  startProxyJob(baseName, videoPath, path.join(outputDir, `${baseName}_proxy.mp4`));
+
+  let activeProc = null;
+  let isRequestFinished = false;
+
+  // Handle client request cancellation/abort during upload/processing
+  req.on('aborted', () => {
+    if (!isRequestFinished) {
+      console.log(`[Pipeline] [${baseName}] Warning: Client request aborted before completion. Initiating cleanup...`);
+      if (activeProc) {
+        try { activeProc.kill('SIGKILL'); } catch (killErr) {
+          console.error(`[Pipeline] [${baseName}] Error killing FFmpeg process:`, killErr.message);
+        }
+      }
+      cleanupJobAssets(baseName);
+    }
+  });
+
+  try {
+    const transcript = transcribe
+      ? await transcribeJob(baseName, videoPath, req.body, { onSpawn: (proc) => { activeProc = proc; } })
+      : null;
+    activeProc = null;
     isRequestFinished = true;
 
-    // Return localized relative paths for convenience
     const backendRoot = path.join(__dirname, '..');
-    const relativeVideoPath = path.relative(backendRoot, videoPath);
-    const relativeAudioPath = path.relative(backendRoot, audioPath);
-    const relativeTranscriptPath = path.relative(backendRoot, transcriptPath);
-    const relativeSubtitlePath = path.relative(backendRoot, subtitlePath);
-
-    // Generate phrases from words for single source of truth captioning
-    const phrases = groupWordsToPhrases(transcriptionJSON);
-
     const responsePayload = {
       success: true,
-      message: 'Video processed, transcribing completed, subtitles compiled and burned successfully.',
+      message: transcript ? 'Video imported and transcribed.' : 'Video imported.',
       baseName,
-      videoPath: relativeVideoPath.replace(/\\/g, '/'),
-      audioPath: relativeAudioPath.replace(/\\/g, '/'),
-      transcriptPath: relativeTranscriptPath.replace(/\\/g, '/'),
-      subtitlePath: relativeSubtitlePath.replace(/\\/g, '/'),
-      // Nothing is rendered during import (see step 6) — Download renders fresh.
+      videoPath: path.relative(backendRoot, videoPath).replace(/\\/g, '/'),
+      // Nothing is rendered during import — Download renders fresh.
       renderedVideoPath: null,
       // The editing proxy, if this video needs one — the editor polls for it.
       proxy: proxyStatusPayload(baseName),
-      transcription: transcriptionJSON,
-      words,
-      phrases,
-      // What the speech is DOING, as semantic moments with timestamps already
-      // resolved from the word timings above (see analyzeTranscript). The
-      // editor — not the model — decides which sound, if any, each of these
-      // produces; see shared/soundProfiles.js.
-      contentEvents,
-      analysisError,
-      // Moments a supporting image would help. Surfaced as empty slots for the
-      // user to fill; nothing is ever placed into one automatically.
-      visualSuggestions,
-      // The render-outcome keys (renderedWithEffects, textElementsRendered,
-      // graphicsFailureReason) are reported by /regenerate, which is where a
-      // render now happens.
+      // Whether captions were made now; false = the editor makes them later.
+      transcribed: !!transcript,
+      transcription: null,
+      words: [],
+      phrases: [],
+      contentEvents: [],
+      analysisError: null,
+      visualSuggestions: [],
+      ...(transcript || {})
     };
 
     console.log(`[Pipeline] [${baseName}] Returning response payload keys:`, Object.keys(responsePayload));
@@ -331,9 +320,51 @@ export async function uploadAndExtractAudio(req, res, next) {
   } catch (error) {
     isRequestFinished = true;
     console.error(`[Pipeline] [${baseName}] Step Failure: Execution error in pipeline: ${error.message}`);
-    
     // Immediate cleanup on error path
     cleanupJobAssets(baseName);
+    next(error);
+  } finally {
+    activeJobIds.delete(baseName);
+  }
+}
+
+/**
+ * POST /api/upload/transcribe — { baseName, styles } → the captions for a
+ * video already imported (V2.9.36): words, phrases, content events and
+ * visual suggestions, the same shape the import used to return.
+ *
+ * Unlike a failed import, a failed transcription keeps the video: the user
+ * has been editing it, and can simply try again.
+ */
+export async function transcribeVideo(req, res, next) {
+  const { baseName, styles } = req.body || {};
+  if (!isValidJobId(baseName)) {
+    return res.status(400).json({ success: false, message: 'baseName must be a valid job ID.' });
+  }
+  const videoPath = findUploadedVideo(baseName);
+  if (!videoPath) {
+    return res.status(404).json({ success: false, code: 'video-missing', message: 'Original video file not found. Please re-upload the video first.' });
+  }
+  if (activeJobIds.has(baseName)) {
+    return res.status(409).json({ success: false, message: 'This video is busy. Try again when the export has finished.' });
+  }
+  activeJobIds.add(baseName);
+
+  let activeProc = null;
+  let finished = false;
+  req.on('aborted', () => {
+    if (finished || !activeProc) return;
+    try { activeProc.kill('SIGKILL'); } catch { /* already gone */ }
+  });
+
+  try {
+    const transcript = await transcribeJob(baseName, videoPath, styles || {}, { onSpawn: (proc) => { activeProc = proc; } });
+    finished = true;
+    console.log(`[Transcribe] [${baseName}] ${transcript.words.length} words.`);
+    return res.status(200).json({ success: true, baseName, ...transcript });
+  } catch (error) {
+    finished = true;
+    console.error(`[Transcribe] [${baseName}] Failed: ${error.message}`);
     next(error);
   } finally {
     activeJobIds.delete(baseName);
@@ -459,21 +490,11 @@ async function regenerateCaptionsWithProgress(req, res, next, progressId) {
     return res.status(400).json({ success: false, message: 'baseName must be a valid job ID.' });
   }
 
-  // An empty transcript is allowed when there is text to draw: a video with no
-  // speech can still carry cinematic text and overlays (see graphicsExport.js).
-  const hasTextElements = normalizeTextElementList(styles?.textElements).some(isTextElementRenderable)
-    || normalizeImageLayerList(styles?.imageLayers).some((img) => img.enabled !== false)
-    || normalizeShapeLayerList(styles?.shapeLayers).some((s) => s.enabled !== false)
-    // ...or a graphic (V2.9.29).
-    || normalizeGraphicLayerList(styles?.graphicLayers).some((g) => g.enabled !== false)
-    // ...or a motion scene (V2.10).
-    || normalizeMotionLayerList(styles?.motionLayers).some((m) => m.enabled !== false)
-    // ...or object-aware effects (shared/objects/effects.js).
-    || normalizeObjectEffectList(styles?.objectEffects).some((e) => e.enabled !== false)
-    // ...or a reshaped canvas / decorated video (shared/composition.js).
-    || compositionNeedsRender(styles);
-  if (!words || !Array.isArray(words) || (words.length === 0 && !hasTextElements)) {
-    return res.status(400).json({ success: false, message: 'words array is required and must not be empty.' });
+  // Captions are optional (V2.9.36): a video imported without them, and only
+  // cut, still exports. With nothing to draw it falls back to the plain burn
+  // below, with an empty subtitle track.
+  if (!Array.isArray(words)) {
+    return res.status(400).json({ success: false, message: 'words must be an array.' });
   }
 
   const transcriptPath = path.join(transcriptsDir, `${baseName}.json`);

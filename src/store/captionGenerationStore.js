@@ -1,0 +1,106 @@
+/**
+ * CAPTIONS ON DEMAND (V2.9.36). An import brings the video in on its own —
+ * no transcription — the way CapCut and other editors work today: watch it,
+ * cut it, and make captions when you are ready, from the Captions tools.
+ *
+ * This store is the one place that makes them: it asks the server to
+ * transcribe the video already uploaded (POST /api/upload/transcribe), then
+ * hands the words to the editor exactly as the old import did — caption
+ * events captured, sound moments placed — and, when the person picked a
+ * template to start from, puts that template on every new caption.
+ *
+ * Every Captions panel reads the same status from here, so a generation
+ * started in one panel shows its progress in all of them.
+ */
+import { create } from 'zustand';
+import { appState, updateState, getStyleParams } from '../js/state.js';
+import { fetchJson } from '../js/utils/apiRequest.js';
+import { applySemanticEvents } from '../js/components/audioTimeline.js';
+import { captureCaptionEventsFromPhrases } from '../js/components/captionEvents.js';
+import { applyCaptionTemplate } from '../js/components/captionTemplates.js';
+import { getCaptionTemplate } from '../../shared/captionTemplates.js';
+import { ensureServerHasProjectFiles } from '../js/projectPersistence.js';
+
+const API_BASE_URL = import.meta.env.VITE_API_URL || 'http://localhost:5000';
+
+const toast = (message) => window.dispatchEvent(new CustomEvent('bhynd:toast', { detail: message }));
+
+/** What went wrong, in words a person can act on (the detail goes to the console). */
+function friendlyError(err) {
+  if (err instanceof TypeError) return "We couldn't reach the server. Check your connection, then try again.";
+  if (err?.status === 404) return "The video is no longer on the server. Open it again from your projects, then try again.";
+  if (err?.status === 409) return "The video is busy while it exports. Try again when the export has finished.";
+  return "Something went wrong while listening to the video. Please try again.";
+}
+
+/** Whether this project can have captions made for it (a real upload, no captions yet). */
+export function canGenerateCaptions(state = appState) {
+  return !!state.baseName && state.baseName !== 'demo' && !(state.words || []).length;
+}
+
+export const useCaptionGenerationStore = create((set, get) => ({
+  /** 'idle' | 'working' | 'empty' (no speech found) | 'error' */
+  status: 'idle',
+  /** The template being applied when they arrive, while working. */
+  templateId: null,
+  /** A plain sentence for the person, when status is 'error'. */
+  error: null,
+
+  /**
+   * Makes the captions. `template` (an id from shared/captionTemplates.js) is
+   * put on every caption once they exist; without one they come in the
+   * project's current caption style. Resolves to whether captions were made.
+   */
+  async generate({ template = null } = {}) {
+    if (get().status === 'working') return false;
+    const baseName = appState.baseName;
+    if (!canGenerateCaptions()) return false;
+    set({ status: 'working', templateId: template, error: null });
+    try {
+      // A reopened project: the server may have cleared its copy of the
+      // video meanwhile. Puts it back first (projectPersistence.js).
+      await ensureServerHasProjectFiles(API_BASE_URL);
+      const data = await fetchJson(`${API_BASE_URL}/api/upload/transcribe`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ baseName, styles: getStyleParams() })
+      });
+      // Another video was opened while this one was being transcribed.
+      if (appState.baseName !== baseName) { set({ status: 'idle', templateId: null }); return false; }
+      const words = data.words || [];
+      if (!words.length) {
+        set({ status: 'empty', templateId: null });
+        toast("No speech was found in this video, so there are no captions to add. You can still add text from Overlay.");
+        return false;
+      }
+      updateState({
+        words,
+        phrases: data.phrases || [],
+        visualSuggestions: data.visualSuggestions || []
+      }, { recordHistory: false });
+      // The handoff from "grouped automatically" to "owned by the user" — see
+      // shared/captionEvent.js. `force`: a brand new transcript.
+      captureCaptionEventsFromPhrases(data.phrases || [], { force: true });
+      if (template) applyCaptionTemplate(template);
+      // The SAME analysis pass that tagged the keywords reported what the
+      // speech is doing; the editor's own mapping decides which sound, if
+      // any, each moment gets (honours the Auto Sound Effects switch).
+      const placed = applySemanticEvents(data.contentEvents || []);
+      set({ status: 'idle', templateId: null });
+      const look = template ? ` in the ${getCaptionTemplate(template)?.label || 'chosen'} style` : '';
+      toast(data.analysisError
+        ? `Captions added${look}. Sound effects weren't placed — ${data.analysisError.message}`
+        : placed.length > 0
+          ? `Captions added${look}, and ${placed.length} sound effect${placed.length === 1 ? '' : 's'} placed from what is said.`
+          : `Captions added${look}.`);
+      return true;
+    } catch (err) {
+      console.error('Caption generation failed:', err);
+      set({ status: 'error', templateId: null, error: friendlyError(err) });
+      return false;
+    }
+  },
+
+  /** Clears an error or "no speech" note (the person dismissed it). */
+  reset() { set({ status: 'idle', templateId: null, error: null }); }
+}));

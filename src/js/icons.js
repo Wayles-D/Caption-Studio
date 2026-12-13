@@ -6,7 +6,7 @@
  * An icon is decoration: the word beside it, or the button's accessible name,
  * carries the meaning.
  */
-import { Star, Music, CaseSensitive, Eye, EyeOff, Diamond, DiamondPlus, DiamondMinus, Play, Check, Share, Download, CircleAlert, Square, ArrowUp, ArrowDown, ChevronUp, ChevronDown, X, StepBack, StepForward, ChevronLeft, ChevronRight, Plus, CopyPlus, ClipboardCopy, ClipboardPaste, Images, Image, Film, Upload, ArrowLeftRight, PanelLeftClose, PanelLeftOpen, Pause, Trash2, LoaderCircle, EllipsisVertical, Circle, Hexagon, Minus, Type, Video, Group, Route, PenLine, Layers, Shapes, Spline, Braces, CodeXml, BookOpen, RotateCcw, ArrowLeft, Undo2, Redo2, Repeat, ZoomIn, ZoomOut, SkipBack, Clapperboard, Copy, Sparkles, SlidersHorizontal, Palette, Sun, Contrast, Droplet, Pipette, Aperture, ChartSpline, FileUp, Save, Blend, MoveHorizontal } from 'lucide';
+import { Star, Music, CaseSensitive, Eye, EyeOff, Diamond, DiamondPlus, DiamondMinus, Play, Check, Share, Download, CircleAlert, Square, ArrowUp, ArrowDown, ChevronUp, ChevronDown, X, StepBack, StepForward, ChevronLeft, ChevronRight, Plus, CopyPlus, ClipboardCopy, ClipboardPaste, Images, Image, Film, Upload, ArrowLeftRight, PanelLeftClose, PanelLeftOpen, Pause, Trash2, LoaderCircle, EllipsisVertical, Circle, Hexagon, Minus, Type, Video, Group, Route, PenLine, Layers, Shapes, Spline, Braces, CodeXml, BookOpen, RotateCcw, ArrowLeft, Undo2, Redo2, Repeat, ZoomIn, ZoomOut, SkipBack, Clapperboard, Copy, Sparkles, SlidersHorizontal, Palette, Sun, Contrast, Droplet, Pipette, Aperture, ChartSpline, FileUp, Save, Blend, MoveHorizontal, Captions, LayoutTemplate } from 'lucide';
 
 export const ICONS = {
   keyword: Star,
@@ -46,6 +46,8 @@ export const ICONS = {
   pause: Pause,
   trash: Trash2,
   loading: LoaderCircle,
+  captions: Captions,
+  template: LayoutTemplate,
   // Motion Studio (Stage 3): the parts of a scene and their tools.
   more: EllipsisVertical,
   circle: Circle,

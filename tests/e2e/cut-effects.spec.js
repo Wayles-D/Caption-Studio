@@ -54,8 +54,8 @@ test('a flash at every cut: picked from live cards in the Pauses tool, white at 
   const card = page.locator('#cut-effect-every-card');
   await expect(card).toBeVisible();
   await expect(card).toContainText('1 cut now');
-  // Every choice is a card playing it.
-  await expect(card.locator('[data-cut-thumb]')).toHaveCount(5);
+  // Every choice is a card playing it: 6 effects (Subject flash, V2.9.37) and 15 transitions.
+  await expect(card.locator('[data-cut-thumb]')).toHaveCount(21);
   await card.locator('[data-cut-effect="every:flash"]').click();
   expect((await cutEffects(page)).all.type).toBe('flash');
   await expect(page.locator('#cut-effect-every-duration')).toBeVisible();
@@ -104,4 +104,58 @@ test('one cut of its own from the Speed tool: glitch there, then back to the sam
   // The first piece has no cut before it: no card for it.
   await page.evaluate(() => window.__updateState({ selectedVideoSegmentId: 'A' }, { recordHistory: false }));
   await expect(page.locator('#cut-effect-this-card')).toHaveCount(0);
+});
+
+/** The layer straight over the video at (fx, fy), fractions of its size: its alpha. */
+const underAlpha = (page, fx, fy) => page.evaluate(([x, y]) => {
+  const c = document.getElementById('images-under-canvas');
+  if (!c.classList.contains('active')) return 0;
+  return c.getContext('2d').getImageData(Math.floor(c.width * x), Math.floor(c.height * y), 1, 1).data[3];
+}, [fx, fy]);
+
+test('a page peel BETWEEN the two shots (V2.9.35): the outgoing shot plays on and peels away over the incoming one; one Undo', async ({ page }) => {
+  const errs = [];
+  page.on('pageerror', (e) => errs.push(e.message));
+  await setup(page);
+  await showTool(page, 'Pauses');
+  const card = page.locator('#cut-effect-every-card');
+  await expect(card.locator('#cut-effect-every-transitions [data-cut-thumb="tr-peel"]')).toBeVisible();
+  await card.locator('[data-cut-effect="every:tr-peel"]').click();
+  const fx = await cutEffects(page);
+  expect(fx.all.type).toBe('tr-peel');
+  // A transition starts at its own length (not the effect's 0.3 s), up to 1.5 s.
+  expect(fx.all.duration).toBe(0.5);
+  await expect(page.locator('#cut-effect-every-duration')).toBeVisible();
+  // A full second, set on its Length slider.
+  await page.locator('#cut-effect-every-duration').fill('1');
+  await expect.poll(async () => (await cutEffects(page)).all.duration).toBe(1);
+
+  // 0.6 s in: the laid part (top-left) is the outgoing shot, drawn over the
+  // video; the lifted corner (bottom-right) shows the incoming video itself.
+  await seek(page, CUT_AT + 0.6);
+  await expect.poll(() => underAlpha(page, 0.03, 0.03)).toBe(255);
+  expect(await underAlpha(page, 0.98, 0.98)).toBe(0);
+  // It is the outgoing shot playing ON past its cut point (source 4 s + 0.6 s), not a held frame.
+  await expect.poll(() => page.evaluate(() => window.__cutOutgoingPlayer?.currentTime ?? -1)).toBeGreaterThan(4.5);
+  expect(await page.evaluate(() => window.__cutOutgoingPlayer.currentTime)).toBeLessThan(4.7);
+  // Before the cut and after the transition: nothing over the video.
+  await seek(page, CUT_AT - 0.3);
+  expect(await underAlpha(page, 0.03, 0.03)).toBe(0);
+  await seek(page, CUT_AT + 1.2);
+  expect(await underAlpha(page, 0.03, 0.03)).toBe(0);
+
+  // Played through: the outgoing player plays during the transition and stops after it.
+  await seek(page, CUT_AT - 1);
+  await page.evaluate(() => document.getElementById('preview-video').play());
+  await expect.poll(() => page.evaluate(() => window.__timelineClock.getTimelineTime()), { timeout: 8000 }).toBeGreaterThan(CUT_AT + 1.6);
+  await page.evaluate(() => document.getElementById('preview-video').pause());
+  await expect.poll(() => page.evaluate(() => window.__cutOutgoingPlayer.paused)).toBe(true);
+
+  // Undo: the length, then the choice — back to a plain cut.
+  for (let i = 0; i < 3 && (await cutEffects(page))?.all?.type === 'tr-peel'; i++) {
+    await page.keyboard.press('Control+z');
+    await page.waitForTimeout(300);
+  }
+  expect((await cutEffects(page))?.all?.type ?? 'none').not.toBe('tr-peel');
+  expect(errs).toEqual([]);
 });

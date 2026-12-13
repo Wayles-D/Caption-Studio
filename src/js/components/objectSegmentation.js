@@ -21,7 +21,7 @@
  */
 import { appState, updateState, subscribe } from '../state.js';
 import {
-  segmentTrack, segmentationCacheKey, isSegmentationValidFor, normalizeSegmentation, packMasks, unpackMasks,
+  segmentTrack, segmentationCacheKey, normalizeSegmentSpan, trackWithin, isSegmentationValidFor, normalizeSegmentation, packMasks, unpackMasks,
   createMaskReader, getMaskAtTime, encodeRLE, buildSegmentation, DEFAULT_SEGMENTATION_CONFIG
 } from '../../../shared/objects/segmentation.js';
 import { getTrackAtTime } from '../../../shared/objects/tracking.js';
@@ -45,11 +45,23 @@ export function setSegmentationConfig(patch) {
 
 // --- Finding a segmentation ------------------------------------------------------------
 
-/** The segmentation of `track` (key `trackKey`) for the current settings — or null (none, or stale). */
+/**
+ * Whether `rec` is a segmentation of this track with the current settings —
+ * of all of it, or of a part (its config.span, V2.9.37).
+ */
+function isOwnSegmentation(rec, trackKey, track) {
+  return !!rec && rec.trackKey === trackKey && rec.key === segmentationCacheKey(trackKey, track, { ...config, span: rec.config?.span || null });
+}
+
+/** The segmentation of `track` (key `trackKey`) for the current settings — of all of it or of a part — or null (none, or stale). */
 export function getSegmentationFor(trackKey, track) {
   const key = segmentationCacheKey(trackKey, track, config);
   const rec = key ? appState.objectSegmentations?.[key] : null;
-  return rec && isSegmentationValidFor(rec, trackKey, track, config) ? rec : null;
+  if (rec && isSegmentationValidFor(rec, trackKey, track, config)) return rec;
+  if (!key) return null;
+  // Only a part of it was segmented: the latest such.
+  const parts = Object.values(appState.objectSegmentations || {}).filter((r) => r?.config?.span && isOwnSegmentation(r, trackKey, track));
+  return parts[parts.length - 1] || null;
 }
 
 export function getSelectedSegmentation() {
@@ -174,10 +186,11 @@ function rememberSpeed(seconds) {
   try { if (seconds > 0) window.localStorage.setItem(SPEED_KEY, String(Math.round(seconds * 10) / 10)); } catch { /* fine */ }
 }
 
-/** Before starting: about how many keyframes, and how long, for the selected object. */
-export function estimateSegmentation() {
-  const track = getSelectedTrack();
-  if (!track) return null;
+/** Before starting: about how many keyframes, and how long, for the selected object — over `span` ({start, end}) only, if given. */
+export function estimateSegmentation(span = null) {
+  const whole = getSelectedTrack();
+  if (!whole) return null;
+  const track = trackWithin(whole, normalizeSegmentSpan(span, whole));
   const keyframes = Math.max(2, Math.ceil((track.endTime - track.startTime) / 0.5) + 1);
   return { keyframes, seconds: Math.round(keyframes * secondsPerKeyframe()) };
 }
@@ -221,18 +234,20 @@ export function dropStaleSegmentations() {
 }
 
 /**
- * Segments the selected, tracked object — every keyframe of its track. A
- * segmentation that already exists for it (same track, same settings) is
- * reused, not redone.
+ * Segments the selected, tracked object — every keyframe of its track, or
+ * only of `span` ({start, end} seconds, V2.9.37: a talking head needs its
+ * few seconds, not the whole video). A segmentation that already exists for
+ * it is reused, not redone, unless `force`.
  */
-export async function segmentSelectedObject({ force = false } = {}) {
+export async function segmentSelectedObject({ force = false, span = null } = {}) {
   if (job) return job;
   const track = getSelectedTrack();
   const trackKey = getSelectedTrackKey();
   const source = getDetectionSource();
   if (!track || !trackKey || !source) return null;
   if (!force && getSegmentationFor(trackKey, track)) return getSegmentationFor(trackKey, track);
-  const key = segmentationCacheKey(trackKey, track, config);
+  const jobConfig = { ...config, span: normalizeSegmentSpan(span, track) };
+  const key = segmentationCacheKey(trackKey, track, jobConfig);
   const detectionCacheKey = getCacheKey();
   cancelled = false;
   const liveKeyframes = [];
@@ -240,13 +255,13 @@ export async function segmentSelectedObject({ force = false } = {}) {
   let grid = null;
   job = (async () => {
     const t0 = performance.now();
-    setStatus({ state: 'segmenting', done: 0, total: 0, message: null, key, secondsLeft: estimateSegmentation()?.seconds ?? null });
+    setStatus({ state: 'segmenting', done: 0, total: 0, message: null, key, secondsLeft: estimateSegmentation(jobConfig.span)?.seconds ?? null });
     try {
       const { record, masks } = await segmentTrack({
         track,
         trackKey,
         frameSize: { width: source.width, height: source.height },
-        config,
+        config: jobConfig,
         boxAt: (t) => getTrackAtTime(track, t),
         grab: (t, crop) => grabSegmentationInput(t, crop),
         // Who else of its class is there — "not this" points (segmentation.js's negativePoints).
@@ -306,7 +321,13 @@ export async function storeSegmentationResult({ record, masks, seconds = null, b
     ...(backend ? { backend } : {})
   });
   readers.set(stored.key, createMaskReader(stored, masks.map(encodeRLE)));
-  updateState({ objectSegmentations: { ...(appState.objectSegmentations || {}), [stored.key]: stored } }, { recordHistory: false });
+  // One segmentation per object: a new one (all of it, or another part)
+  // replaces what it had, so the masks drawn are always the latest asked for.
+  const track = appState.objectTracks?.[stored.trackKey];
+  const kept = Object.fromEntries(Object.entries(appState.objectSegmentations || {})
+    .filter(([key, rec]) => key === stored.key || !track || !isOwnSegmentation(rec, stored.trackKey, track)));
+  Object.keys(appState.objectSegmentations || {}).filter((key) => !(key in kept)).forEach((key) => { readers.delete(key); deleteAnalysisFile(key).catch(() => {}); });
+  updateState({ objectSegmentations: { ...kept, [stored.key]: stored } }, { recordHistory: false });
   dropStaleSegmentations();
   return stored;
 }
@@ -321,6 +342,8 @@ export function describeSegmentation(record) {
   const notes = [];
   if (hidden) notes.push(`${hidden} of ${kfs.length} keyframes without a mask (hidden behind something, or not itself).`);
   if (low) notes.push(`${low} low-confidence (partly hidden, or crossing).`);
+  // Only a part (V2.9.37): say so, and what happens elsewhere.
+  if (record.config?.span) notes.push(`Only ${record.config.span.start.toFixed(1)}–${record.config.span.end.toFixed(1)}s; elsewhere effects follow its box.`);
   return {
     title: titles[record.status] || record.status,
     detail: `${kfs.length} keyframes, ${kfs[0]?.time.toFixed(1) ?? 0}–${kfs[kfs.length - 1]?.time.toFixed(1) ?? 0}s${record.seconds ? ` · ${record.seconds}s on the ${record.backend === 'gpu' ? 'GPU' : 'CPU'}` : ''}.`,

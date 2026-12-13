@@ -45,6 +45,9 @@ import { AudioInspector } from './components/AudioInspector.jsx';
 import { SilencePanel } from './components/SilencePanel.jsx';
 import { SpeedPanel } from './components/SpeedPanel.jsx';
 import { CutEffectsCard } from './components/CutEffectsCard.jsx';
+import { TransitionsPanel } from './components/TransitionsPanel.jsx';
+import { GenerateCaptionsCard } from './components/GenerateCaptionsCard.jsx';
+import { useCaptionGenerationStore } from './store/captionGenerationStore.js';
 import { MotionPanel } from './components/MotionPanel.jsx';
 import { TemplatesPanel } from './components/TemplatesPanel.jsx';
 import { ListPanel } from './components/ListPanel.jsx';
@@ -105,6 +108,8 @@ import { pictureLayerState } from './js/pictureLayer.js';
 import * as videoSoundApi from './js/components/videoSound.js';
 
 const API_BASE_URL = import.meta.env.VITE_API_URL || 'http://localhost:5000';
+// The tool sections that work on captions: each shows "Add captions" while there are none.
+const CAPTION_TOOL_SECTIONS = new Set(['Captions', 'Words']);
 
 // On every screen size — not just phones/tablets — both side inspectors
 // live in this CapCut/Premiere-style bottom dock instead of as permanent
@@ -251,6 +256,12 @@ const MOBILE_TOOLS = [
     // V2.5.0 — the selected part of the video, faster or slower (SpeedPanel.jsx).
     key: 'speed', label: 'Speed', group: 'speed', section: 'Project', title: 'Speed',
     icon: <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" className="w-5 h-5"><path d="M4.5 17a8 8 0 1 1 15 0" /><path d="M12 13l4-4" /><circle cx="12" cy="13" r="1" /></svg>
+  },
+  {
+    // V2.9.36 — what happens at the cuts: one transition for every cut, or
+    // one cut at a time from its join button on the timeline (TransitionsPanel.jsx).
+    key: 'transitions', label: 'Transitions', group: 'transitions', section: 'Project', title: 'Transitions',
+    icon: <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" className="w-5 h-5"><path d="M4 5l8 7-8 7z" /><path d="M20 5l-8 7 8 7z" /></svg>
   }
 ];
 
@@ -903,7 +914,7 @@ export function App() {
     requestPersistentStorage();
     if (!videoSaved) showToast("This computer is running out of space, so this video couldn't be saved for next time. Your edits still work while this page is open.");
   }, []);
-  const [processingTitle, setProcessingTitle] = useState('Transcribing Audio...');
+  const [processingTitle, setProcessingTitle] = useState('Importing your video...');
   const [videoSrc, setVideoSrc] = useState(undefined);
   // The sentence over the video while the editing proxy is being prepared.
   const [previewNotice, setPreviewNotice] = useState(null);
@@ -976,6 +987,19 @@ export function App() {
     };
     window.addEventListener('bhynd:open-motion', open);
     return () => window.removeEventListener('bhynd:open-motion', open);
+  }, []);
+
+  // Any tool, by its key (V2.9.36): e.g. "Choose a template" on the Generate
+  // captions card opens Templates.
+  useEffect(() => {
+    const open = (e) => {
+      const key = e.detail;
+      if (!MOBILE_TOOLS.some((t) => t.key === key)) return;
+      if (isDesktopRef.current) setDesktopSidePanel(key);
+      else setMobileActivePanel(key);
+    };
+    window.addEventListener('bhynd:open-tool', open);
+    return () => window.removeEventListener('bhynd:open-tool', open);
   }, []);
 
   // MOTION STUDIO (V2.9.33). A motion that is no longer in the project (Undo
@@ -1102,6 +1126,7 @@ export function App() {
     }
     // A new video: the previous one's proxy is no longer wanted.
     cancelProxyWait();
+    useCaptionGenerationStore.getState().reset();
     setPreviewNotice(null);
     setHomeOpen(false);
 
@@ -1110,6 +1135,9 @@ export function App() {
 
     const formData = new FormData();
     formData.append('video', file);
+    // The video only (V2.9.36): captions are made later, when the person asks
+    // for them from Captions (src/store/captionGenerationStore.js).
+    formData.append('transcribe', 'false');
     Object.entries(getStyleParams()).forEach(([key, value]) => {
       if (value === null || value === undefined) return;
       // Multipart form fields are strings, so a structured value (the audio
@@ -1154,25 +1182,14 @@ export function App() {
       // switching to it in place.
       if (data.proxy && data.proxy.status !== 'not-needed') followProxyFor(data.baseName);
 
-      // The SAME analysis pass that tagged the keywords also reported what the
-      // speech is structurally doing (lists, reveals, transitions) and where a
-      // visual would help. Semantic events are handed to the editor's own
-      // mapping layer, which decides which sound — if any — each one means and
-      // places it at the transcript's own word timing. Honours the Auto Sound
-      // Effects switch: with it off, the analysis is still stored and
-      // browsable, nothing is placed.
+      // Captions are not made on import (V2.9.36): watch, cut, then add them
+      // from Captions. A server that transcribed anyway (an old one) still
+      // hands its words over above, and nothing is lost.
       updateState({ visualSuggestions: data.visualSuggestions || [] }, { recordHistory: false });
-      const placed = applySemanticEvents(data.contentEvents || []);
-
-      // Three different outcomes that used to share one message. A rate-limited
-      // or failed analysis reported "Subtitles generated successfully!" — true,
-      // and exactly as quiet as a video with no moments in it, so there was no
-      // way to tell "BHYND found nothing" from "BHYND never looked".
-      showToast(data.analysisError
-        ? `Subtitles generated. Sound effects weren't placed — ${data.analysisError.message}`
-        : placed.length > 0
-          ? `Subtitles generated — and ${placed.length} sound effect${placed.length === 1 ? '' : 's'} placed from the transcript.`
-          : 'Subtitles generated successfully!');
+      if ((data.words || []).length) applySemanticEvents(data.contentEvents || []);
+      showToast((data.words || []).length
+        ? 'Video imported with captions.'
+        : 'Video imported. Watch it and cut it, then add captions from Captions when you are ready.');
       // Transcript chips rebuild reactively inside RightInspector's own
       // effect (keyed on the `words` field this updateState call just set).
     } catch (err) {
@@ -1241,12 +1258,8 @@ export function App() {
     }
 
     const editedWords = collectEditedWords(appState);
-    // A video with no speech can still carry cinematic text and overlays,
-    // which only need the render, not a transcript.
-    if (editedWords.length === 0 && !(appState.textElements || []).some(isTextElementRenderable)) {
-      showToast("No transcript words to render.");
-      return { ok: false, renderedWithEffects: true };
-    }
+    // No captions is fine (V2.9.36): a video imported and only cut still
+    // exports, with or without text, pictures or anything else on it.
 
     updateState({ isProcessing: true }, { recordHistory: false });
     // The export sheet follows it from here, with the server's real counts
@@ -1419,6 +1432,14 @@ export function App() {
   // One renderer for a tool's panel body, used by both the desktop panel and
   // the phone sheet, so the two can never drift apart.
   const renderToolBody = (tool) => {
+    const body = toolBody(tool);
+    // A video imported without captions (V2.9.36): every Captions tool offers
+    // to make them first (Templates shows its own, with its template grid).
+    if (!CAPTION_TOOL_SECTIONS.has(tool.section) && tool.key !== 'transcript') return body;
+    if (tool.key === 'caption-templates') return body;
+    return <><GenerateCaptionsCard framed />{body}</>;
+  };
+  const toolBody = (tool) => {
     switch (tool.group) {
       case 'caption': return <SidebarInspector sectionFilter={tool.key} />;
       case 'audio': return <div className="p-4"><AudioInspector onNotify={showToast} /></div>;
@@ -1435,6 +1456,7 @@ export function App() {
       // Removing pauses makes the cuts, so what happens at them is chosen here too.
       case 'silence': return <div className="p-4 flex flex-col gap-3"><SilencePanel onNotify={showToast} /><CutEffectsCard /></div>;
       case 'speed': return <div className="p-4"><SpeedPanel /></div>;
+      case 'transitions': return <div className="p-4"><TransitionsPanel /></div>;
       case 'motion': return <div className="p-4"><MotionPanel /></div>;
       case 'templates': return <div className="p-4"><TemplatesPanel /></div>;
       case 'list': return <div className="p-4"><ListPanel /></div>;
