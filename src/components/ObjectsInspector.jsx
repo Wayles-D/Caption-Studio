@@ -20,7 +20,8 @@ import { BACKGROUND_MODES, BACKGROUND_MODE_LABELS, SUBJECT_LOOKS, SUBJECT_LOOK_L
 import { CutoutLooks } from './CutoutLooks.jsx';
 import * as tamSeg from '../js/components/tamSegmentation.js';
 import { useFollowStore } from '../store/followStore.js';
-import { useSegmentSpanStore, resolveSegmentSpan } from '../store/segmentSpanStore.js';
+import { useSpanStore, resolveSegmentSpan, resolveTrackSpan, trackSpanKey, segmentSpanKey } from '../store/spanStore.js';
+import { SpanControl } from './SpanControl.jsx';
 
 /**
  * FINE EDGE (cut-out looks): follows the person again with the matting
@@ -59,7 +60,7 @@ function FineEdgeControl({ effect }) {
   );
 }
 import * as imageLayers from '../js/components/imageLayers.js';
-import { SELECT, SELECT_INLINE, SECONDARY_BTN, SMALL_BTN, Slider as SharedSlider, Toggle, ColorRow, TimeField } from './LayerInspectorControls.jsx';
+import { SELECT, SELECT_INLINE, SECONDARY_BTN, SMALL_BTN, choiceChip, Slider as SharedSlider, Toggle, ColorRow, TimeField } from './LayerInspectorControls.jsx';
 import { getSourceTime, seekSource } from '../js/timelineClock.js';
 import { usePlayheadTime } from '../lib/usePlayheadTime.js';
 import { effectAtTime, hasEffectKeyframes } from '../../shared/objects/effectKeyframes.js';
@@ -107,7 +108,7 @@ function BackgroundEditor({ effect, colour, openField, setOpenField }) {
         {BACKGROUND_MODES.map((m) => (
           <button
             type="button" key={m} id={`object-background-mode-${m}`} data-mode={m}
-            className={`h-ctl-sm flex-1 rounded-[var(--radius-sm)] border text-[12px] font-semibold cursor-pointer ${a.mode === m ? 'border-[var(--accent-color)] text-[var(--accent-color)]' : 'border-[var(--border-color)] text-[var(--text-muted)]'}`}
+            className={choiceChip(a.mode === m)}
             onClick={() => look({ mode: m })}
           >{BACKGROUND_MODE_LABELS[m]}</button>
         ))}
@@ -136,7 +137,7 @@ function BackgroundEditor({ effect, colour, openField, setOpenField }) {
           {SUBJECT_LOOKS.map((m) => (
             <button
               type="button" key={m} id={`object-subject-${m}`} aria-pressed={a.subject === m}
-              className={`h-ctl-sm flex-1 rounded-[var(--radius-sm)] border text-[12px] font-semibold cursor-pointer ${a.subject === m ? 'border-[var(--accent-color)] text-[var(--accent-color)]' : 'border-[var(--border-color)] text-[var(--text-muted)]'}`}
+              className={choiceChip(a.subject === m)}
               onClick={() => look({ subject: m })}
             >{SUBJECT_LOOK_LABELS[m]}</button>
           ))}
@@ -169,7 +170,7 @@ function ShapeChoice({ effect }) {
         {[['object', 'Object’s shape'], ['box', 'Box']].map(([value, label]) => (
           <button
             type="button" key={value} id={`object-effect-shape-${value}`} data-shape={value}
-            className={`h-ctl-sm flex-1 rounded-[var(--radius-sm)] border text-[12px] font-semibold cursor-pointer ${shape === value ? 'border-[var(--accent-color)] text-[var(--accent-color)]' : 'border-[var(--border-color)] text-[var(--text-muted)]'}`}
+            className={choiceChip(shape === value)}
             onClick={() => effects.patchObjectEffectAppearance(effect.id, { shape: value })}
           >{label}</button>
         ))}
@@ -359,6 +360,13 @@ function TrackSection() {
   const track = tracking.getSelectedTrack();
   const info = tracking.describeTrack(track);
   const failed = !running && status.state === 'failed' && status.key === tracking.getSelectedTrackKey();
+  // How much of the video to follow it through (V2.9.38): it starts where it was picked.
+  const objectKey = tracking.getSelectedTrackKey();
+  const pickedAt = objects.getSelectedObject()?.timestamp;
+  const videoLength = objects.getDetectionSource()?.duration;
+  const choice = useSpanStore((s) => s.byKey[trackSpanKey(objectKey)]);
+  const span = resolveTrackSpan(choice, pickedAt, videoLength);
+  const part = span.whole ? null : { start: span.start, end: span.end };
   return (
     <div className="flex flex-col gap-2" id="objects-track" data-state={running ? 'tracking' : track ? track.status : failed ? 'failed' : 'none'}>
       {running && (
@@ -380,8 +388,17 @@ function TrackSection() {
         <span className="text-[12px] text-[var(--text-primary)]" id="objects-track-status">Tracking failed — {status.message}. Editing works as normal.</span>
       )}
       {!running && !track && !failed && <p className={HINT}>Not tracked yet — follow it through the video to see where it goes.</p>}
+      {!running && Number.isFinite(pickedAt) && videoLength > 0 && (
+        <SpanControl
+          idPrefix="objects-track" storeKey={trackSpanKey(objectKey)} span={span} wholeLabel="Whole video" ariaLabel="How much of the video to track"
+          hint={`It is followed only through this part, starting at ${pickedAt.toFixed(1)}s where you picked it. Its effects show only where it is followed.`}
+        />
+      )}
       {!running && (
-        <button type="button" id="objects-track-start" className={BTN} onClick={() => tracking.trackSelectedObject({ force: !!track })}>
+        <button
+          type="button" id="objects-track-start" className={BTN} disabled={!!span.error} aria-describedby={span.error ? 'objects-track-span-error' : undefined}
+          onClick={() => { if (!span.error) tracking.trackSelectedObject({ force: !!track, span: part }); }}
+        >
           {track ? 'Re-track' : 'Track object'}
         </button>
       )}
@@ -393,42 +410,6 @@ const duration = (sec) => (sec >= 90 ? `${Math.round(sec / 60)} min` : `${Math.m
 
 const MASK_VIEWS = [['overlay', 'Mask'], ['silhouette', 'Silhouette'], ['boundary', 'Outline'], ['off', 'Off']];
 
-const CHIP = 'h-ctl-sm flex-1 rounded-[var(--radius-sm)] border text-[12px] font-semibold cursor-pointer';
-const chipClass = (on) => `${CHIP} ${on ? 'border-[var(--accent-color)] text-[var(--accent-color)]' : 'border-[var(--border-color)] text-[var(--text-muted)]'}`;
-
-/**
- * HOW MUCH TO SEGMENT (V2.9.37): this part — From and To, each set from the
- * playhead — or the whole track. A talking head needs a few seconds for a
- * flash or text behind it, not every frame of the video.
- */
-function SegmentSpanControl({ trackKey, track, span }) {
-  const patch = useSegmentSpanStore((s) => s.patch);
-  const set = (fields) => patch(trackKey, fields);
-  const end = (id, label, value, key) => (
-    <div className="flex items-end gap-2">
-      <TimeField id={`objects-segment-${id}`} label={`${label} (seconds)`} value={value} onCommit={(v) => set({ [key]: v })} />
-      <button type="button" id={`objects-segment-${id}-here`} className={`${SECONDARY_BTN} px-3`} onClick={() => set({ [key]: getSourceTime() })}>Use playhead</button>
-    </div>
-  );
-  return (
-    <div className="flex flex-col gap-2" id="objects-segment-span" role="group" aria-label="How much to segment">
-      <div className="flex gap-1">
-        <button type="button" id="objects-segment-part" aria-pressed={!span.whole} className={chipClass(!span.whole)} onClick={() => set({ whole: false })}>This part</button>
-        <button type="button" id="objects-segment-whole" aria-pressed={span.whole} className={chipClass(span.whole)} onClick={() => set({ whole: true })}>Whole track</button>
-      </div>
-      {!span.whole && (
-        <>
-          {end('from', 'From', span.start, 'start')}
-          {end('to', 'To', span.end, 'end')}
-          {span.error
-            ? <p className="text-[12px] text-[var(--error)] m-0" id="objects-segment-span-error" role="alert">{span.error}</p>
-            : <p className={HINT} id="objects-segment-span-hint">Only this part gets exact pixels; elsewhere, effects follow the object’s box. It is tracked from {track.startTime.toFixed(1)}s to {track.endTime.toFixed(1)}s.</p>}
-        </>
-      )}
-    </div>
-  );
-}
-
 /**
  * Segmenting the tracked object (objectSegmentation.js): which PIXELS are it,
  * over time. Shown once the object is tracked; the mask shows on the frame
@@ -436,6 +417,9 @@ function SegmentSpanControl({ trackKey, track, span }) {
  */
 function SegmentSection() {
   const track = tracking.getSelectedTrack();
+  const trackKey = tracking.getSelectedTrackKey();
+  // Hooks before the early return: they must run on every render, tracked or not.
+  const choice = useSpanStore((s) => s.byKey[segmentSpanKey(trackKey)]);
   if (!track) return null;
   const status = appState.segmentationStatus || {};
   const running = segmentation.isSegmenting();
@@ -443,8 +427,6 @@ function SegmentSection() {
   const info = segmentation.describeSegmentation(record);
   const failed = !running && status.state === 'failed' && !record;
   const view = appState.maskView || 'overlay';
-  const trackKey = tracking.getSelectedTrackKey();
-  const choice = useSegmentSpanStore((s) => s.byTrack[trackKey]);
   const span = resolveSegmentSpan(choice, track, getSourceTime());
   const part = span.whole ? null : { start: span.start, end: span.end };
   const estimate = !running && !record ? segmentation.estimateSegmentation(part) : null;
@@ -473,7 +455,12 @@ function SegmentSection() {
           Find exactly which pixels are the {track.label?.toLowerCase() || 'object'}, frame by frame.{estimate ? ` About ${estimate.keyframes} keyframes — roughly ${duration(estimate.seconds)} on this device.` : ''} Masks appear as each is done; keep editing meanwhile.
         </p>
       )}
-      {!running && <SegmentSpanControl trackKey={trackKey} track={track} span={span} />}
+      {!running && (
+        <SpanControl
+          idPrefix="objects-segment" storeKey={segmentSpanKey(trackKey)} span={span} wholeLabel="Whole track" ariaLabel="How much to segment"
+          hint={`Only this part gets exact pixels; elsewhere, effects follow the object’s box. It is tracked from ${track.startTime.toFixed(1)}s to ${track.endTime.toFixed(1)}s.`}
+        />
+      )}
       {!running && (
         <button
           type="button" id="objects-segment-start" className={BTN} disabled={!!span.error} aria-describedby={span.error ? 'objects-segment-span-error' : undefined}
@@ -487,7 +474,7 @@ function SegmentSection() {
           {MASK_VIEWS.map(([v, label]) => (
             <button
               type="button" key={v} id={`objects-mask-view-${v}`} data-mask-view={v}
-              className={`h-ctl-sm flex-1 rounded-[var(--radius-sm)] border text-[12px] font-semibold cursor-pointer ${view === v ? 'border-[var(--accent-color)] text-[var(--accent-color)]' : 'border-[var(--border-color)] text-[var(--text-muted)]'}`}
+              className={choiceChip(view === v)}
               onClick={() => segmentation.setMaskView(v)}
             >{label}</button>
           ))}

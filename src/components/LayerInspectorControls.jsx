@@ -11,6 +11,12 @@ import { captureDocument, commitAsOneUndo } from '../js/state.js';
 export const CARD = 'bg-[var(--bg-card)] border border-[var(--border-color)] rounded-[var(--radius-md)] p-4 flex flex-col gap-3';
 export const SECTION_TITLE = 'text-[13px] font-semibold tracking-[-0.01em] text-[var(--text-primary)]';
 export const HINT = 'text-[12px] text-[var(--text-muted)] m-0';
+/**
+ * One choice among a few, side by side (Mask / Silhouette / Outline, This part
+ * / Whole track…): its own transparent background, so it reads in every
+ * colour mode; the chosen one in the accent colour.
+ */
+export const choiceChip = (on) => `h-ctl-sm flex-1 rounded-[var(--radius-sm)] border bg-transparent text-[12px] font-semibold cursor-pointer ${on ? 'border-[var(--accent-color)] text-[var(--accent-color)]' : 'border-[var(--border-color)] text-[var(--text-secondary)]'}`;
 export const GROUP_LABEL = 'text-[12px] font-medium text-[var(--text-secondary)]';
 export const INPUT = `h-ctl w-full bg-[var(--bg-input)] border border-[var(--border-color)] rounded-[var(--radius-sm)]
   text-[var(--text-primary)] text-[13px] px-2.5 outline-none transition-colors duration-200
