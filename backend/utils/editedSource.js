@@ -45,7 +45,11 @@ export function pieceInputArgs(videoPath, piece) {
 export function videoJoinStages(pieces, inputIndexes, outLabel, fps = null) {
   const guard = fps > 0 ? 0.25 / fps : 0;
   const stages = pieces.map((p, i) => {
-    const length = (p.sourceOut - p.sourceIn) - guard;
+    // A sliver shorter than the guard (the last chunk of a variable-rate
+    // phone video can end a hair past the edit) keeps half its span instead
+    // of going negative — ffmpeg refuses a negative trim, failing the render.
+    const span = p.sourceOut - p.sourceIn;
+    const length = Math.max(span / 2, span - guard);
     // At another speed its frames come faster or slower than the file's:
     // back onto the file's frame grid (frames dropped at 2×, repeated at 0.5×).
     const speed = p.speed > 0 && Math.abs(p.speed - 1) > 1e-6 ? `,setpts=PTS/${num(p.speed)}${fps > 0 ? `,fps=${num(fps)}` : ''}` : '';

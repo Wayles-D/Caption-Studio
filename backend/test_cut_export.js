@@ -12,7 +12,7 @@
  *  4. the background render (renderCache.js) gives the same file, and a cut
  *     moved later re-renders only the chunks it changes.
  *
- *   node backend/test_cut_export.js <video> [startAt=30] [hd|original]
+ *   node backend/test_cut_export.js <video> [startAt=0] [hd|original]  (the video must run 26 s past startAt)
  */
 import fs from 'fs';
 import os from 'os';
@@ -24,19 +24,22 @@ import { renderFromChunks, requestPrerender, prerenderStatus } from './utils/ren
 import { getVideoInfo, frameRateValue, setExportGpu } from './utils/graphicsCompositor.js';
 import { normalizeVideoEdits, snapEditsToFrames, resolveSegments, timelineToSource } from '../shared/timelineMap.js';
 
-const [, , src, startArg = '30', exportSize = 'hd'] = process.argv;
+const [, , src, startArg = '0', exportSize = 'hd'] = process.argv;
 if (!src || !fs.existsSync(src)) {
-  console.error('usage: node backend/test_cut_export.js <video> [startAt=30] [hd|original]');
+  console.error('usage: node backend/test_cut_export.js <video> [startAt=0] [hd|original]');
   process.exit(1);
 }
 const SECONDS = 26;
 const work = fs.mkdtempSync(path.join(os.tmpdir(), 'bhynd-cutexport-'));
-// The picture is copied; the SOUND is re-encoded. A stream-copied cut of an
+// The picture is re-encoded at a CONSTANT 30 fps: every check below compares
+// frames by index (frame i is i/fps), which only holds for a constant-rate
+// file — a phone records at a variable rate (28-30 fps), and its frames do not
+// fall on any one grid. The SOUND is re-encoded too. A stream-copied cut of an
 // AAC track keeps its pre-roll and an edit list, and ffmpeg decodes that
 // file's audio to about three times its length (packets read more than once)
 // — which wrecks any comparison of sound. Checked below before anything runs.
 const clip = path.join(work, 'clip.mp4');
-const r = spawnSync(ffmpegPath, ['-y', '-v', 'error', '-ss', startArg, '-i', src, '-t', String(SECONDS), '-map', '0:v', '-map', '0:a', '-c:v', 'copy', '-c:a', 'aac', '-b:a', '160k', '-avoid_negative_ts', 'make_zero', '-map_metadata', '0', clip]);
+const r = spawnSync(ffmpegPath, ['-y', '-v', 'error', '-ss', startArg, '-i', src, '-t', String(SECONDS), '-map', '0:v', '-map', '0:a', '-vf', 'fps=30', '-fps_mode', 'cfr', '-c:v', 'libx264', '-preset', 'veryfast', '-crf', '16', '-pix_fmt', 'yuv420p', '-c:a', 'aac', '-b:a', '160k', '-avoid_negative_ts', 'make_zero', '-map_metadata', '0', clip]);
 if (r.status !== 0) { console.error(r.stderr.toString()); process.exit(1); }
 // The CPU encoder gives the same output every run: two exports compare frame for frame.
 setExportGpu(false);

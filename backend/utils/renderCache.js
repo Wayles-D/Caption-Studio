@@ -35,6 +35,7 @@ import { compositeGraphicsCaptionTrack, exportEncoderInUse, frameRateValue } fro
 import { buildAudioMixGraph } from './audioMixFilter.js';
 import { sourcePiecesForRange } from '../../shared/timelineMap.js';
 import { audioJoinStages } from './editedSource.js';
+import { normalizeFade } from '../../shared/adjust.js';
 import { trackFfmpeg, currentProgressJob, reportProgress, ExportCancelled, withoutProgress, localProgress, runInProgress } from './exportProgress.js';
 
 const CHUNK_SECONDS = 10;
@@ -205,13 +206,23 @@ function globalPart(source, opts, exportSize, hashFile) {
     // The video's own transform, keyframes and all: a window renders through
     // the WHOLE export's chain (videoTransformFilter.js's absoluteFrom), whose
     // canvas is sized from every keyframe — so any change re-renders all chunks.
-    videoTransform: opts.videoTransform || null,
+    // Its length (timelineEnd, V2.9.27) only when it fades out: otherwise a
+    // cut that shortens the video changed this and re-rendered every chunk.
+    videoTransform: transformForHash(opts.videoTransform),
     textBlendMode: opts.textBlendMode,
     // The STRUCTURE of the layer stack (how many streams, which kinds) —
     // their contents are per chunk.
     captionLayerBlend: opts.captionLayerBlend || null,
     blendLayers: (opts.blendSegments || []).map((layer) => layer.mode)
   });
+}
+
+/** The video's transform as far as the picture depends on it: its length counts only for a fade out. */
+function transformForHash(videoTransform) {
+  if (!videoTransform) return null;
+  if (normalizeFade(videoTransform.fadeOut) > 0) return videoTransform;
+  const { timelineEnd, ...rest } = videoTransform;
+  return rest;
 }
 
 /** The chunks of a video, on its frame grid. */
