@@ -13,12 +13,12 @@
 import { useEffect, useRef, useSyncExternalStore } from 'react';
 import { appState, subscribe } from '../js/state.js';
 import * as cutEffects from '../js/components/cutEffects.js';
-import { CUT_EFFECTS, CUT_TRANSITIONS, isCutTransition, cutEffectScenes, cutZoomScaleAt, withCutZooms, cutDurationRange, subjectFlashBeat } from '../../shared/cutEffects.js';
+import { CUT_EFFECTS, CUT_TRANSITIONS, CUT_SOUNDS, isCutTransition, cutEffectScenes, cutZoomScaleAt, withCutZooms, cutDurationRange, subjectFlashBeat } from '../../shared/cutEffects.js';
 import { resolveVideoTransformAtTime } from '../../shared/videoTransform.js';
 import { paintScene } from '../../shared/scene.js';
 import { registerThumb, prepareThumbCanvas, makeOffscreenCanvas, drawStandInVideo, drawStandInFigure } from './thumbLoop.js';
 import { SubjectFlashSettings } from './SubjectFlashSettings.jsx';
-import { CARD, SECTION_TITLE, HINT, GROUP_LABEL, SECONDARY_BTN, GestureSlider } from './LayerInspectorControls.jsx';
+import { CARD, SECTION_TITLE, HINT, GROUP_LABEL, SECONDARY_BTN, GestureSlider, choiceChip } from './LayerInspectorControls.jsx';
 
 // The card's loop: the first angle, a cut here, then the second.
 const THUMB_CUT_AT = 1.0;
@@ -160,6 +160,23 @@ export function CutEffectsCard({ segmentId = null }) {
           min={range.min} max={range.max} step={0.05}
           format={(v) => `${v.toFixed(2)}s`} write={(duration, o) => write({ duration }, o)}
         />
+      )}
+      {isCutTransition(effect.type) && (
+        <div className="flex flex-col gap-1.5" role="group" aria-label="Sound at the transition" id={`${idPrefix}-sound`}>
+          <span className={GROUP_LABEL}>Sound</span>
+          <div className="flex gap-1">
+            {CUT_SOUNDS.map((s) => {
+              const on = (effect.sound || 'cut') === s.id;
+              return (
+                <button
+                  key={s.id} type="button" id={`${idPrefix}-sound-${s.id}`} aria-pressed={on}
+                  className={choiceChip(on)} onClick={() => write({ sound: s.id })}
+                >{s.label}</button>
+              );
+            })}
+          </div>
+          <p className={HINT} id={`${idPrefix}-sound-hint`}>{CUT_SOUNDS.find((s) => s.id === (effect.sound || 'cut')).description}</p>
+        </div>
       )}
       {effect.type === 'subject-flash' && <SubjectFlashSettings idPrefix={idPrefix} flash={effect.flash} write={write} />}
       {segmentId && cutCount > 1 && (

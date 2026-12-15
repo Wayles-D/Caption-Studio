@@ -7,8 +7,8 @@
  */
 import { appState, updateState, subscribe } from '../state.js';
 import { createSoundEvent } from '../../../shared/audioTimeline.js';
-import { getPictureSegments, isUncut, isPictureLinked, getSourceDuration } from '../timelineClock.js';
-import { cutsWithEffects, cutEffectScenes, normalizeCutEffects, normalizeCutEffect, cutEffectFor, cutFlashSounds } from '../../../shared/cutEffects.js';
+import { getPictureSegments, getSegments, isUncut, isPictureLinked, getSourceDuration } from '../timelineClock.js';
+import { cutsWithEffects, cutEffectScenes, normalizeCutEffects, normalizeCutEffect, cutEffectFor, cutFlashSounds, cutSoundCrossfades } from '../../../shared/cutEffects.js';
 import { normalizeTextElementList } from '../../../shared/textElement.js';
 
 let memo = { segments: undefined, fx: undefined, duration: undefined, cuts: [], scenes: [] };
@@ -28,6 +28,21 @@ function current() {
 /** The transitions between two shots now: [{ at, duration, outgoing }] (cutOutgoing.js primes its player for them). */
 export function getCutTransitions() {
   return current().cuts.filter((c) => c.outgoing);
+}
+
+let crossfadeMemo = { cuts: undefined, sound: undefined, list: [] };
+
+/**
+ * The transitions whose sound crossfades now (V2.9.40): [{ at, duration }] —
+ * only where the sound is cut too, as the export does (cutOutgoing.js plays them).
+ */
+export function getCutSoundCrossfades() {
+  const { cuts } = current();
+  const sound = getSegments();
+  if (crossfadeMemo.cuts !== cuts || crossfadeMemo.sound !== sound) {
+    crossfadeMemo = { cuts, sound, list: cutSoundCrossfades(cuts, sound) };
+  }
+  return crossfadeMemo.list;
 }
 
 /** Every cut on the timeline with an effect: [{ segmentId, at, type, duration }]. */

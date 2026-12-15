@@ -85,14 +85,48 @@ export function speedStages(speed, keepPitch = true) {
   return stages;
 }
 
+/** Two sounds this close in time are the same cut. */
+const SAME_CUT = 0.02;
+
+/**
+ * Which joins CROSSFADE their sound (V2.9.40): `crossfades` are the cuts whose
+ * transition asked for it ([{ at, duration }], in timeline time —
+ * shared/cutEffects.js cutSoundCrossfades). A join gets one when a piece of
+ * the sound starts at that cut and neither side is a gap; the crossfade is
+ * cut short to fit the incoming piece. Returns { [pieceIndex]: seconds }.
+ */
+export function crossfadeJoins(pieces, crossfades = []) {
+  const out = {};
+  if (!Array.isArray(crossfades) || !crossfades.length) return out;
+  for (let i = 1; i < pieces.length; i++) {
+    const p = pieces[i];
+    const prev = pieces[i - 1];
+    if (p.blank || prev.blank || !Number.isFinite(p.timelineStart)) continue;
+    const cf = crossfades.find((c) => Math.abs(c.at - p.timelineStart) < SAME_CUT);
+    if (!cf) continue;
+    const length = (p.sourceOut - p.sourceIn) / (p.speed > 0 ? p.speed : 1);
+    const d = Math.min(cf.duration, length - 4 * CUT_FADE_SECONDS);
+    if (d >= 0.05) out[i] = d;
+  }
+  return out;
+}
+
 /**
  * The pieces' sound joined into `outLabel`, cut out of input `inputIndex`
  * (soundInputArgs: the whole file, not seeked), with a short
  * fade either side of every cut (not at the very start or end, where
  * nothing is cut).
+ *
+ * A join in `crossfades` (see crossfadeJoins) CROSSFADES instead: the
+ * outgoing piece plays on past its cut, on the sound that was cut out, for
+ * the transition's length, fading out as the incoming one fades in — as the
+ * transition's picture does. The outgoing piece is made that much longer and
+ * the crossfade overlaps it by exactly that much, so the sound stays the
+ * picture's length.
  */
-export function audioJoinStages(pieces, inputIndex, outLabel) {
+export function audioJoinStages(pieces, inputIndex, outLabel, crossfades = []) {
   const fade = CUT_FADE_SECONDS;
+  const joins = crossfadeJoins(pieces, crossfades);
   // ONE clock for the whole sound first. A player plays a file's samples one
   // after another from its first timestamp; the timestamps on the frames
   // themselves drift a little against the sample count (measured: trimming
@@ -104,17 +138,30 @@ export function audioJoinStages(pieces, inputIndex, outLabel) {
   const branches = pieces.map((_, i) => `[asrc${i}]`).join('');
   const stages = [`[${inputIndex}:a]aresample=async=1:first_pts=0,asetpts=N/SR/TB,asplit=${pieces.length}${branches}`];
   pieces.forEach((p, i) => {
-    const span = p.sourceOut - p.sourceIn;
-    const length = span / (p.speed > 0 ? p.speed : 1);
-    // Padded or trimmed to exactly its length, so the sound never drifts from the picture.
-    const chain = [`atrim=start=${num(p.sourceIn)}:end=${num(p.sourceOut)}`, 'asetpts=PTS-STARTPTS', `apad=whole_dur=${num(span)}`, `atrim=end=${num(span)}`];
+    const speed = p.speed > 0 ? p.speed : 1;
+    // Played on past its cut when the next join crossfades (in the file's time).
+    const tail = joins[i + 1] ? joins[i + 1] * speed : 0;
+    const span = p.sourceOut - p.sourceIn + tail;
+    const length = (p.sourceOut - p.sourceIn) / speed;
+    // Padded or trimmed to exactly its length, so the sound never drifts from
+    // the picture (padded with silence where the file ends).
+    const chain = [`atrim=start=${num(p.sourceIn)}:end=${num(p.sourceIn + span)}`, 'asetpts=PTS-STARTPTS', `apad=whole_dur=${num(span)}`, `atrim=end=${num(span)}`];
     if (p.speed > 0 && Math.abs(p.speed - 1) > 1e-6) chain.push(...speedStages(p.speed, p.keepPitch !== false));
     if (p.blank) chain.push('volume=0'); // a gap is silent
-    if (i > 0 && length > 2 * fade) chain.push(`afade=t=in:st=0:d=${num(fade)}`);
-    if (i < pieces.length - 1 && length > 2 * fade) chain.push(`afade=t=out:st=${num(length - fade)}:d=${num(fade)}`);
+    if (i > 0 && !joins[i] && length > 2 * fade) chain.push(`afade=t=in:st=0:d=${num(fade)}`);
+    if (i < pieces.length - 1 && !joins[i + 1] && length > 2 * fade) chain.push(`afade=t=out:st=${num(length - fade)}:d=${num(fade)}`);
     stages.push(`[asrc${i}]${chain.join(',')}[apiece${i}]`);
   });
-  const joined = pieces.map((_, i) => `[apiece${i}]`).join('');
-  stages.push(`${joined}concat=n=${pieces.length}:v=0:a=1${outLabel}`);
+  // Crossfaded runs first (each overlap equal-power: neither side dips), then
+  // every run end to end.
+  const runs = [];
+  pieces.forEach((_, i) => {
+    if (i > 0 && joins[i]) {
+      const label = `[axf${i}]`;
+      stages.push(`${runs.pop()}[apiece${i}]acrossfade=d=${num(joins[i])}:c1=qsin:c2=qsin${label}`);
+      runs.push(label);
+    } else runs.push(`[apiece${i}]`);
+  });
+  stages.push(`${runs.join('')}concat=n=${runs.length}:v=0:a=1${outLabel}`);
   return stages;
 }

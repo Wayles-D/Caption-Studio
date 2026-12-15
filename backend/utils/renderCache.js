@@ -298,7 +298,7 @@ async function runPass(job, want) {
     const globalHash = sha1(globalPart(source, compositeOpts, want.exportSize, hashFile));
     // A chunk is frames only: what it shows is the PICTURE's pieces (V2.9.24).
     const chunks = planChunks(compositeOpts.duration, fps).map((c) => ({ ...c, hash: chunkHash(c, globalHash, streams, hashFile, compositeOpts.pictureSegments || compositeOpts.videoSegments) }));
-    job.plan = { exportSize: want.exportSize, chunks, audio: compositeOpts.audio, hasSourceAudio: compositeOpts.hasSourceAudio, duration: compositeOpts.duration, videoSegments: compositeOpts.videoSegments || null };
+    job.plan = { exportSize: want.exportSize, chunks, audio: compositeOpts.audio, hasSourceAudio: compositeOpts.hasSourceAudio, duration: compositeOpts.duration, videoSegments: compositeOpts.videoSegments || null, soundCrossfades: compositeOpts.soundCrossfades || [] };
     adoptAndSweep(job, chunks, framesDir);
     const stale = chunks.filter((c) => {
       const have = job.chunks.get(c.index);
@@ -404,7 +404,7 @@ function joinChunks(files, videoPath, plan, outputPath, progressJob = null) {
       : null;
     if (audioMix) inputArgs.push(...audioMix.inputArgs);
     const editAudio = pieces && plan.hasSourceAudio !== false && (audioMix ? audioMix.usesSourceAudio : true);
-    const stages = [...(editAudio ? audioJoinStages(pieces, 0, '[aedit]') : []), ...(audioMix ? audioMix.filterStages : [])];
+    const stages = [...(editAudio ? audioJoinStages(pieces, 0, '[aedit]', plan.soundCrossfades) : []), ...(audioMix ? audioMix.filterStages : [])];
     const args = [
       ...inputArgs,
       ...(stages.length ? ['-filter_complex', stages.join(';')] : []),

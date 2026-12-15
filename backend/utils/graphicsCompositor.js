@@ -826,7 +826,7 @@ export function compositeGraphicsCaptionTrack(inputVideoPath, segments, outputPa
     const soundPieces = pieces
       ? sourcePiecesForRange(soundSegments || resolveSegments(null, duration), 0, duration)
       : null;
-    if (editAudio) editStages.push(...audioJoinStages(soundPieces, soundIndex, '[aedit]'));
+    if (editAudio) editStages.push(...audioJoinStages(soundPieces, soundIndex, '[aedit]', videoTransformOpts.soundCrossfades));
     if (audioMix) inputArgs.push(...audioMix.inputArgs);
 
     const filterComplex = [
