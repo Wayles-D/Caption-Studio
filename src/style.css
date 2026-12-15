@@ -4921,3 +4921,19 @@ body.is-media-dragging, body.is-media-dragging * { cursor: grabbing !important; 
   font-weight: 600;
   white-space: nowrap;
 }
+
+/* THE EDITING OVERLAY NEVER SELECTS TEXT. A press-and-drag here used to leave
+   the browser's own text selection on the selection box; the next press inside
+   it then began the browser's drag of that "selection", which cancels the
+   pointer (pointercancel), so a second drag of the same object moved one step
+   and stopped. The inline text editor keeps selection (it is for typing). */
+.caption-transform-overlay,
+.caption-transform-overlay * {
+  -webkit-user-select: none;
+  user-select: none;
+  -webkit-user-drag: none;
+}
+.caption-transform-overlay .text-element-inline-editor {
+  -webkit-user-select: text;
+  user-select: text;
+}

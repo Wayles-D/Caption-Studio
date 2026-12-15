@@ -4176,6 +4176,9 @@ export function initCanvasTransform() {
     }
   };
   hitAreaEl.addEventListener('pointerdown', onCanvasPointerDown);
+  // No browser drag-and-drop from the overlay (see style.css: the editing
+  // overlay never selects text): a native drag would cancel our own.
+  overlayEl.addEventListener('dragstart', (e) => { if (!e.target.closest?.('.text-element-inline-editor')) e.preventDefault(); });
 
   boxEl.addEventListener('pointerdown', (e) => {
     if (e.target.closest('.caption-transform-handle') || e.target.closest('.caption-transform-toolbar')) return;
