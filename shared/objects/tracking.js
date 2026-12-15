@@ -21,7 +21,9 @@
  *   │                     frame) and was then FOUND AGAIN; nothing is claimed
  *   │                     inside a gap
  *   ├── ends              { forward, backward }: { reason, time }
- *   │                     reason: 'video-start'|'video-end'|'exited'|'lost'|'cut'|'limit'|'cancelled'
+ *   │                     reason: 'video-start'|'video-end'|'exited'|'lost'|'cut'|'limit'|'cancelled'|'span'
+ *   │                     ('span': the edge of the part asked for, V2.9.38)
+ *   ├── span              { start, end } when only a part of the video was asked for (V2.9.38); absent for all of it
  *   ├── confidence        0-1 over the whole track
  *   └── status            'completed'|'low-confidence'|'lost'|'partial'|'failed'
  *                         (partial: stopped by the user before either end)
@@ -85,7 +87,28 @@ export const DEFAULT_TRACK_CONFIG = {
 };
 
 export const TRACK_STATUSES = ['completed', 'low-confidence', 'lost', 'partial', 'failed'];
-export const TRACK_END_REASONS = ['video-start', 'video-end', 'exited', 'lost', 'cut', 'limit', 'cancelled'];
+export const TRACK_END_REASONS = ['video-start', 'video-end', 'exited', 'lost', 'cut', 'limit', 'cancelled', 'span'];
+
+/** The shortest part worth tracking, in seconds. */
+export const MIN_TRACK_SPAN = 0.5;
+
+/**
+ * A part of the video to track (V2.9.38): {start, end} in seconds, kept
+ * inside the video and always holding `anchor` (the moment the object was
+ * picked: tracking starts there) — or null for the whole video (none given,
+ * too short, or all of it anyway). Not part of the track's cache key: the
+ * key is how effects and occlusion find their object, and a re-track of
+ * another part must keep them.
+ */
+export function normalizeTrackSpan(span, anchor, duration) {
+  if (!span || !Number.isFinite(anchor)) return null;
+  const end0 = Number.isFinite(duration) && duration > 0 ? duration : Infinity;
+  const start = Math.min(anchor, Math.max(0, Number(span.start)));
+  const end = Math.max(anchor, Math.min(end0, Number(span.end)));
+  if (!Number.isFinite(start) || !Number.isFinite(end) || end - start < MIN_TRACK_SPAN - 1e-6) return null;
+  if (start <= 1e-6 && end >= end0 - 1e-6) return null;
+  return { start: +start.toFixed(2), end: +end.toFixed(2) };
+}
 
 const clamp01 = (v) => Math.min(1, Math.max(0, v));
 const centre = (b) => ({ x: b.x + b.width / 2, y: b.y + b.height / 2 });
@@ -418,8 +441,12 @@ async function follow(dir, ctx) {
   const { detection, config, frameSize } = ctx;
   const observe = (time, region) => ctx.observe(time, { region, direction: dir });
   let state = startTracker(detection, ctx.appearance, ctx.startThumb);
-  const limit = dir > 0 ? Math.min(ctx.duration, detection.time + config.maxSeconds) : Math.max(0, detection.time - config.maxSeconds);
-  const reachedVideoEdge = dir > 0 ? limit >= ctx.duration - 1e-6 : limit <= 1e-6;
+  let limit = dir > 0 ? Math.min(ctx.duration, detection.time + config.maxSeconds) : Math.max(0, detection.time - config.maxSeconds);
+  // Only a part asked for (V2.9.38): its edge, when nearer than the others.
+  const spanEdge = ctx.span ? (dir > 0 ? ctx.span.end : ctx.span.start) : null;
+  const bySpan = spanEdge != null && (dir > 0 ? spanEdge < limit - 1e-6 : spanEdge > limit + 1e-6);
+  if (bySpan) limit = spanEdge;
+  const reachedVideoEdge = !bySpan && (dir > 0 ? limit >= ctx.duration - 1e-6 : limit <= 1e-6);
   const pastLimit = (time) => (dir > 0 ? time > limit - 1e-6 : time < limit + 1e-6);
   let t = detection.time;
   let step = config.step;
@@ -431,7 +458,7 @@ async function follow(dir, ctx) {
     let next = t + dir * step;
     // The video's own ends: a final step onto the last/first frame.
     if (pastLimit(next)) next = limit;
-    if (Math.abs(next - t) < 1e-6) { ended = { reason: reachedVideoEdge ? (dir > 0 ? 'video-end' : 'video-start') : 'limit', time: state.lastMatched.time }; break; }
+    if (Math.abs(next - t) < 1e-6) { ended = { reason: bySpan ? 'span' : reachedVideoEdge ? (dir > 0 ? 'video-end' : 'video-start') : 'limit', time: state.lastMatched.time }; break; }
     const snapshot = cloneState(state);
     const obs = await observe(next, lookRegion(state, next, frameSize));
     ctx.tick();
@@ -537,23 +564,28 @@ export async function trackObject(opts) {
   const { detection, duration } = opts;
   const first = { time: detection.time, box: { ...detection.box }, confidence: clamp01(detection.confidence), state: 'tracked', detectionId: detection.id };
   const startThumb = opts.startThumb ?? (await opts.observe(detection.time, { region: null, direction: 0 })).thumb ?? null;
-  const estimate = Math.ceil(Math.min(duration - detection.time, config.maxSeconds) / config.step) + Math.ceil(Math.min(detection.time, config.maxSeconds) / config.step);
+  // Only a part of the video, if asked (opts.span, V2.9.38).
+  const span = normalizeTrackSpan(opts.span, detection.time, duration);
+  const ahead = Math.min((span?.end ?? duration) - detection.time, config.maxSeconds);
+  const behind = Math.min(detection.time - (span?.start ?? 0), config.maxSeconds);
+  const estimate = Math.ceil(Math.max(0, ahead) / config.step) + Math.ceil(Math.max(0, behind) / config.step);
   let done = 0;
   const ctx = {
     ...opts,
     config,
     first,
     startThumb,
+    span,
     isCancelled: () => !!opts.isCancelled?.(),
     tick: () => { done++; opts.onProgress?.(done, Math.max(estimate, done)); }
   };
   const [fwd, bwd] = await Promise.all([follow(1, ctx), follow(-1, ctx)]);
   const samples = [...bwd.run.reverse(), first, ...fwd.run];
-  return buildTrack({ ...opts, config, samples, gaps: [...bwd.gaps, ...fwd.gaps], ends: { forward: fwd.ended, backward: bwd.ended } });
+  return buildTrack({ ...opts, config, span, samples, gaps: [...bwd.gaps, ...fwd.gaps], ends: { forward: fwd.ended, backward: bwd.ended } });
 }
 
 /** Assembles the track record and judges it. */
-export function buildTrack({ detection, config, samples, ends, gaps = [], source = null }) {
+export function buildTrack({ detection, config, samples, ends, gaps = [], source = null, span = null }) {
   const sorted = [...samples].sort((a, b) => a.time - b.time);
   const tracked = sorted.filter((s) => s.state === 'tracked');
   const confidence = sorted.length ? sorted.reduce((a, s) => a + s.confidence, 0) / sorted.length : 0;
@@ -577,6 +609,7 @@ export function buildTrack({ detection, config, samples, ends, gaps = [], source
     samples: sorted,
     gaps: [...gaps].sort((a, b) => a.start - b.start),
     ends,
+    ...(span ? { span: { start: span.start, end: span.end } } : {}),
     confidence: +confidence.toFixed(3),
     status
   };

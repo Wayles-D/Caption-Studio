@@ -4,7 +4,7 @@
  * part's rules (shared/objects/segmentation.js normalizeSegmentSpan,
  * trackWithin, the cache key), that segmentTrack runs keyframes ONLY inside
  * the part, that the stored masks answer only inside it, and the panel's
- * From / To defaults (src/store/segmentSpanStore.js).
+ * From / To defaults (src/store/spanStore.js).
  *
  * The model is stood in for (a mask filling its crop): what is under test is
  * WHERE it is asked to run, not what it sees.
@@ -15,7 +15,7 @@ import {
   normalizeSegmentSpan, trackWithin, segmentationCacheKey, segmentTrack,
   createMaskReader, getMaskAtTime, encodeRLE, normalizeSegmentation, MIN_SEGMENT_SPAN
 } from '../shared/objects/segmentation.js';
-import { resolveSegmentSpan, DEFAULT_PART_SECONDS, WHOLE_BY_DEFAULT_SECONDS } from '../src/store/segmentSpanStore.js';
+import { resolveSegmentSpan, DEFAULT_PART_SECONDS, WHOLE_BY_DEFAULT_SECONDS } from '../src/store/spanStore.js';
 
 let passed = 0;
 function check(name, ok, detail = '') {

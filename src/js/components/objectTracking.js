@@ -68,7 +68,13 @@ export function cancelTracking() {
  * Tracks the selected object, forward and backward from the frame it was
  * picked in. A track that already exists for it is reused, not redone.
  */
-export async function trackSelectedObject({ force = false } = {}) {
+/**
+ * Follows the selected object through the video — or only through `span`
+ * ({start, end} seconds, V2.9.38; it must hold the moment the object was
+ * picked, where tracking starts). A track already made is reused unless
+ * `force`. A re-track keeps the same key, so the object's effects stay on it.
+ */
+export async function trackSelectedObject({ force = false, span = null } = {}) {
   if (job) return job;
   const sel = getSelectedObject();
   const source = getDetectionSource();
@@ -113,6 +119,7 @@ export async function trackSelectedObject({ force = false } = {}) {
         frameSize,
         duration: source.duration,
         config: DEFAULT_TRACK_CONFIG,
+        span,
         observe,
         onProgress: (done, total) => setStatus({ done, total }),
         isCancelled: () => cancelled || getCacheKey() !== detectionCacheKey
@@ -152,8 +159,10 @@ export function describeTrack(track) {
   if (!track) return null;
   const titles = { completed: 'Tracked', 'low-confidence': 'Tracked — low confidence', lost: 'Track lost', partial: 'Tracked — stopped early', failed: 'Tracking failed' };
   const parts = [];
-  if (track.ends?.backward) parts.push(`back to ${track.startTime.toFixed(1)}s (${END_WORDS[track.ends.backward.reason] || track.ends.backward.reason})`);
-  if (track.ends?.forward) parts.push(`on to ${track.endTime.toFixed(1)}s (${END_WORDS[track.ends.forward.reason] || track.ends.forward.reason})`);
+  // The edge of a part (V2.9.38) reads by direction.
+  const words = (end, dir) => (end.reason === 'span' ? `the ${dir < 0 ? 'start' : 'end'} of the part you chose` : END_WORDS[end.reason] || 'the end of what could be followed');
+  if (track.ends?.backward) parts.push(`back to ${track.startTime.toFixed(1)}s (${words(track.ends.backward, -1)})`);
+  if (track.ends?.forward) parts.push(`on to ${track.endTime.toFixed(1)}s (${words(track.ends.forward, 1)})`);
   const uncertain = track.samples.filter((s) => s.state === 'uncertain').length;
   const gaps = (track.gaps || []).map((g) => `${g.reason === 'exited' ? 'out of the frame' : 'out of sight'} ${g.start.toFixed(1)}–${g.end.toFixed(1)}s, then found again`);
   const notes = [
