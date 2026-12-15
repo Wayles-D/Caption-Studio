@@ -8,7 +8,7 @@
  */
 import { appState } from '../state.js';
 import { getTimelineTime } from '../timelineClock.js';
-import { removeKeyframeEntry, moveKeyframeEntry, findKeyframeEntryNear } from '../../../shared/keyframes.js';
+import { removeKeyframeEntry, moveKeyframeEntry, findKeyframeEntryNear, setKeyframeEntryEasing } from '../../../shared/keyframes.js';
 import {
   layerAtTime, keyframeLayerNow, readLayerValue, writeLayerValue, localTime, hasLayerKeyframes
 } from '../../../shared/layerKeyframes.js';
@@ -89,6 +89,14 @@ export function deleteLayerKeyframeAt(time) {
   const target = selectedLayerTarget();
   if (!target) return;
   const next = removeKeyframeEntry(target.layer.keyframes, localTime(target.layer, time));
+  if (next !== target.layer.keyframes) target.api.update(target.layer.id, { keyframes: next }, { recordHistory: true });
+}
+
+/** The curve into the selected picture's/shape's keyframe at `time` (V2.9.41). */
+export function setLayerKeyframeEasingAt(time, easing) {
+  const target = selectedLayerTarget();
+  if (!target) return;
+  const next = setKeyframeEntryEasing(target.layer.keyframes, localTime(target.layer, time), easing);
   if (next !== target.layer.keyframes) target.api.update(target.layer.id, { keyframes: next }, { recordHistory: true });
 }
 

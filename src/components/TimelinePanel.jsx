@@ -20,6 +20,7 @@
  */
 import { useEffect, useRef, useState } from 'react';
 import { initTimelinePanel } from '../js/components/timelinePanel.js';
+import { KeyframeCurveButton } from './KeyframeCurveButton.jsx';
 
 /** The panel's default height, and its limits: never so short the lanes vanish, never so tall the preview does. */
 export const TIMELINE_DEFAULT_HEIGHT = 288;
@@ -68,10 +69,12 @@ export function TimelinePanel({
   const internalContainerRef = useRef(null);
   const [resizing, setResizing] = useState(false);
   const containerRef = externalContainerRef || internalContainerRef;
+  // Where the keyframe curve button goes in the timeline's own header (V2.9.41).
+  const [curveSlot, setCurveSlot] = useState(null);
 
   useEffect(() => {
     if (!containerRef.current) return;
-    return initTimelinePanel(containerRef.current, {
+    const teardown = initTimelinePanel(containerRef.current, {
       isDesktopGetter,
       getAdvancedContainer,
       isAdvancedOpenGetter,
@@ -81,6 +84,9 @@ export function TimelinePanel({
       onSoundReplace,
       getPlaybackRowContainer
     });
+    // The header is built by initTimelinePanel, so its slot exists only now.
+    setCurveSlot(containerRef.current.querySelector('#timeline-keyframe-curve-slot'));
+    return teardown;
     // Mount-once, matching PreviewStage.jsx's initPreviewWorkspace() pattern
     // (a live drag/scrub rAF loop fighting React reconciliation has no
     // benefit) — every callback prop above is a stable identity (see
@@ -135,6 +141,7 @@ export function TimelinePanel({
         style={{ height }}
         ref={containerRef}
       />
+      <KeyframeCurveButton slot={curveSlot} />
     </div>
   );
 }

@@ -85,6 +85,7 @@ import {
   isSteppedProperty,
   removeKeyframeEntry,
   moveKeyframeEntry,
+  setKeyframeEntryEasing,
   evaluatePropertyAtTime,
   WORD_STYLE_KEYFRAME_FIELDS,
   KEYFRAME_INHERIT,
@@ -4941,6 +4942,23 @@ export function deleteAllKeyframesAt(time) {
 }
 
 /** Moves the whole keyframe entry at ~`oldTime` to `newTime`, for the current selection — the timeline marker's drag-to-retime affordance. */
+/**
+ * The curve into the keyframe at `time` of the selected caption/word/group
+ * (V2.9.41) — on every override that has an entry there (a group's words
+ * move together), one Undo.
+ */
+export function setAllKeyframesEasingAt(time, easing) {
+  const entries = getKeyframeOverrideEntries(getKeyframeTarget());
+  let nextTransforms = appState.captionTransforms;
+  entries.forEach(({ key }) => {
+    const existing = nextTransforms[key];
+    if (!existing?.keyframes) return;
+    const nextKeyframes = setKeyframeEntryEasing(existing.keyframes, time, easing);
+    if (nextKeyframes !== existing.keyframes) nextTransforms = { ...nextTransforms, [key]: { ...existing, keyframes: nextKeyframes } };
+  });
+  if (nextTransforms !== appState.captionTransforms) updateState({ captionTransforms: nextTransforms }, { recordHistory: true });
+}
+
 export function moveAllKeyframesAt(oldTime, newTime) {
   const target = getKeyframeTarget();
   const entries = getKeyframeOverrideEntries(target);

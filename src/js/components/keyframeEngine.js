@@ -36,6 +36,7 @@ import {
   getKeyframeEntriesForCurrentSelection as getCanvasKeyframeEntries,
   deleteAllKeyframesAt as deleteCanvasKeyframeAt,
   moveAllKeyframesAt as moveCanvasKeyframeAt,
+  setAllKeyframesEasingAt as setCanvasKeyframeEasingAt,
   deselectCanvasSelection,
   keyframeMultiSelection
 } from './canvasTransform.js';
@@ -51,7 +52,8 @@ import {
   getVideoKeyframeTimestamps,
   getVideoKeyframeEntries,
   deleteVideoKeyframeAt,
-  moveVideoKeyframeAt
+  moveVideoKeyframeAt,
+  setVideoKeyframeEasingAt
 } from './videoTransform.js';
 import {
   isTextTargetSelected,
@@ -63,7 +65,8 @@ import {
   getTextElementKeyframeTimestamps,
   getTextElementKeyframeEntries,
   deleteTextElementKeyframeAt,
-  moveTextElementKeyframeAt
+  moveTextElementKeyframeAt,
+  setTextElementKeyframeEasingAt
 } from './textElements.js';
 import { getTimelineTime, getSourceTime, seekTimeline, seekSource } from '../timelineClock.js';
 // V2.9.0: a selected picture or shape (layerKeyframeTarget.js).
@@ -269,6 +272,20 @@ export function nudgeKeyframeAtPlayhead(seconds) {
   if (onTimelineClock()) seekTimeline(to);
   else seekSource(to);
   return to;
+}
+
+/**
+ * THE CURVE INTO A KEYFRAME (V2.9.41): the selected thing's keyframe at
+ * `time` (on its own clock, as getKeyframeEntries gives it) eases in by
+ * `easing` — how it moves from the keyframe before into this one. One Undo.
+ */
+export function setKeyframeEasingAt(time, easing) {
+  if (isVideoTargetSelected()) setVideoKeyframeEasingAt(time, easing);
+  else if (isTextTargetSelected()) setTextElementKeyframeEasingAt(time, easing);
+  else if (isLayerTargetSelected()) layerTarget.setLayerKeyframeEasingAt(time, easing);
+  else if (isAudioTargetSelected()) audioTarget.setAudioKeyframeEasingAt(time, easing);
+  else if (isEffectTargetSelected()) effectTarget.setEffectKeyframeEasingAt(time, easing);
+  else setCanvasKeyframeEasingAt(time, easing);
 }
 
 export function moveKeyframeAt(oldTime, newTime) {

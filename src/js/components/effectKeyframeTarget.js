@@ -8,7 +8,7 @@
  */
 import { appState } from '../state.js';
 import { getTimelineTime } from '../timelineClock.js';
-import { removeKeyframeEntry, moveKeyframeEntry, findKeyframeEntryNear } from '../../../shared/keyframes.js';
+import { removeKeyframeEntry, moveKeyframeEntry, findKeyframeEntryNear, setKeyframeEntryEasing } from '../../../shared/keyframes.js';
 import { keyframeEffectNow, effectAtTime, readEffectValue, hasEffectKeyframes } from '../../../shared/objects/effectKeyframes.js';
 import { getObjectEffect, updateObjectEffect } from './objectEffects.js';
 
@@ -59,6 +59,14 @@ export function deleteEffectKeyframeAt(time) {
   const effect = selectedEffectTarget();
   if (!effect) return;
   const next = removeKeyframeEntry(effect.keyframes, time - effect.start);
+  if (next !== effect.keyframes) updateObjectEffect(effect.id, { keyframes: next }, { recordHistory: true });
+}
+
+/** The curve into the selected effect's keyframe at `time` (V2.9.41). */
+export function setEffectKeyframeEasingAt(time, easing) {
+  const effect = selectedEffectTarget();
+  if (!effect) return;
+  const next = setKeyframeEntryEasing(effect.keyframes, time - effect.start, easing);
   if (next !== effect.keyframes) updateObjectEffect(effect.id, { keyframes: next }, { recordHistory: true });
 }
 

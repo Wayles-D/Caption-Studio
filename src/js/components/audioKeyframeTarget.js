@@ -10,7 +10,7 @@
  */
 import { appState } from '../state.js';
 import { getTimelineTime } from '../timelineClock.js';
-import { removeKeyframeEntry, moveKeyframeEntry, findKeyframeEntryNear } from '../../../shared/keyframes.js';
+import { removeKeyframeEntry, moveKeyframeEntry, findKeyframeEntryNear, setKeyframeEntryEasing } from '../../../shared/keyframes.js';
 import { keyframeVolumeNow, volumeAt } from '../../../shared/audioKeyframes.js';
 import { soundEventDuration, getAudioTrackDuration } from '../../../shared/audioTimeline.js';
 import * as audioTimeline from './audioTimeline.js';
@@ -74,6 +74,14 @@ export function deleteAudioKeyframeAt(time) {
   const target = selectedAudioTarget();
   if (!target) return;
   const next = removeKeyframeEntry(target.clip.keyframes, local(target, time));
+  if (next !== target.clip.keyframes) target.update(target.clip.id, { keyframes: next }, { recordHistory: true });
+}
+
+/** The curve into the selected sound's volume keyframe at `time` (V2.9.41). */
+export function setAudioKeyframeEasingAt(time, easing) {
+  const target = selectedAudioTarget();
+  if (!target) return;
+  const next = setKeyframeEntryEasing(target.clip.keyframes, local(target, time), easing);
   if (next !== target.clip.keyframes) target.update(target.clip.id, { keyframes: next }, { recordHistory: true });
 }
 

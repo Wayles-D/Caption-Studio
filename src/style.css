@@ -4900,3 +4900,8 @@ body.is-media-dragging, body.is-media-dragging * { cursor: grabbing !important; 
    button is turned off, so there is only ever the one eye. */
 .cs-secret-input::-ms-reveal,
 .cs-secret-input::-ms-clear { display: none; }
+
+/* THE KEYFRAME'S CURVE (V2.9.41, KeyframeCurveButton.jsx): beside the arrows,
+   while the playhead is on a keyframe; takes no room otherwise. */
+.timeline-keyframe-curve-slot { display: inline-flex; align-items: center; flex-shrink: 0; }
+.timeline-keyframe-curve-slot:empty { display: none; }
