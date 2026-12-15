@@ -105,12 +105,15 @@ test('Flicker turns the segmented person solid white in their own shape, on keyf
   await seek(page, start + 0.8);
   expect((await pixelAt(page, (await regionPoints(page)).body))[3]).toBeLessThan(10);
 
-  // Another flicker at 1.5 s: six more keyframes, one Undo.
-  await seek(page, 1.5);
+  // Another flicker, at a moment the person is seen (not a keyframe marked
+  // hidden, where nothing is drawn for them — V2.9.39): six more keyframes, one Undo.
+  const seen = await page.evaluate((from) => window.__segmentation.getSelectedSegmentation().keyframes.find((k) => !k.hidden && k.time > from && !!window.__segmentation.getSelectedMaskAt(k.time + 0.04))?.time, start + 0.7);
+  expect(seen).toBeTruthy();
+  await seek(page, seen);
   await page.locator('#object-effect-flicker-add').click();
   fx = await flickerEffect(page);
   expect(fx.keyframes).toHaveLength(12);
-  await seek(page, 1.54);
+  await seek(page, seen + 0.04);
   expect((await pixelAt(page, (await regionPoints(page)).body))[3]).toBeGreaterThan(240);
   await page.locator('#timeline-undo-btn').click();
   expect((await flickerEffect(page)).keyframes).toHaveLength(6);

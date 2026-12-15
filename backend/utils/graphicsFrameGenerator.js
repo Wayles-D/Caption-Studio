@@ -63,7 +63,7 @@ import {
   normalizeObjectEffectList, resolveObjectEffects, drawObjectEffects, drawObjectEffectMasks, blurSigmas, objectEffectBoundaryTimes, effectUnit, MASK_EFFECT_TYPES, effectMaskTrackKeys
 } from '../../shared/objects/effects.js';
 import { resolveSubjects, drawSubjectBackground, drawSubjectSilhouette, drawMaskAlpha, hasBackgroundEffect, maskWithEdges } from '../../shared/objects/subject.js';
-import { createMaskReader, getMaskAtTime, normalizeSegmentation } from '../../shared/objects/segmentation.js';
+import { createMaskReader, getMaskAtTime, normalizeSegmentation, segmentationCovers } from '../../shared/objects/segmentation.js';
 import { getTrackAtTime } from '../../shared/objects/tracking.js';
 import { normalizeVideoStyle } from '../../shared/composition.js';
 import { normalizeTrack } from '../../shared/objects/tracking.js';
@@ -1042,6 +1042,8 @@ async function buildObjectEffectSegments(params, canvasWidth, canvasHeight, vide
     const track = tracks.get(effect.trackKey);
     return reader && track ? getMaskAtTime(reader, (t) => getTrackAtTime(track, t), time) : null;
   };
+  // Its shape known around this moment (V2.9.39): where hidden, a flash draws nothing rather than a box.
+  const shapeCoveredAt = (effect, time) => segmentationCovers(readers.get(effect.trackKey)?.record, time);
   const canvasBackground = params.composition?.background?.color || null;
   // The video's own rounded corners (it may arrive as JSON, as every param may).
   let rawStyle = params.videoStyle;
@@ -1057,7 +1059,7 @@ async function buildObjectEffectSegments(params, canvasWidth, canvasHeight, vide
     if (end - start < 0.001) continue;
     // On the timeline, following an object tracked in the original (V2.5.0).
     const sourceStart = sourceAt(start);
-    const resolved = sourceStart == null ? [] : resolveObjectEffects(usable, tracks, start, placementAt, canvasWidth, canvasHeight, undefined, maskAt, sourceStart);
+    const resolved = sourceStart == null ? [] : resolveObjectEffects(usable, tracks, start, placementAt, canvasWidth, canvasHeight, undefined, maskAt, sourceStart, shapeCoveredAt);
     const drawn = resolved.filter((r) => r.effect.type !== 'blur');
     if (drawn.length) {
       const canvas = await frames.canvas(canvasWidth, canvasHeight);

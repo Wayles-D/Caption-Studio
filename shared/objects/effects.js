@@ -377,7 +377,14 @@ export function effectGeometry(effect, box, placement, canvasWidth, canvasHeight
  *        object's own shape instead of its box — see effectShapes.js. Without
  *        it (no segmentation, or a caller that has none) nothing changes.
  */
-export function resolveObjectEffects(effects, tracks, time, placementAt, canvasWidth, canvasHeight, policy = EFFECT_POLICY, maskAt = null, sourceTime = time) {
+/**
+ * `shapeCoveredAt(effect, sourceTime)` (optional, V2.9.39): whether the
+ * object's shape is known around this moment (its segmentation spans it).
+ * Where it is but no mask comes back — the object hidden, or not itself —
+ * the item is marked `shapeHidden`, and a SHAPE effect (flicker, subject
+ * flash) draws nothing for it instead of its tracked box.
+ */
+export function resolveObjectEffects(effects, tracks, time, placementAt, canvasWidth, canvasHeight, policy = EFFECT_POLICY, maskAt = null, sourceTime = time, shapeCoveredAt = null) {
   const get = (k) => (tracks instanceof Map ? tracks.get(k) : tracks?.[k]);
   const out = [];
   let placement = null;
@@ -393,6 +400,7 @@ export function resolveObjectEffects(effects, tracks, time, placementAt, canvasW
     const item = { effect, state, time, sourceTime, geometry: effectGeometry(effect, state.box, placement, canvasWidth, canvasHeight), placement };
     // THE OBJECT'S OWN SHAPE, where it is known and the user wants it.
     const mask = maskAt && effect.appearance?.shape !== 'box' ? maskAt(effect, sourceTime) : null;
+    if (!mask && maskAt && effect.appearance?.shape !== 'box' && shapeCoveredAt?.(effect, sourceTime)) item.shapeHidden = true;
     if (mask) {
       const a = videoToComposition({ x: mask.frame.x, y: mask.frame.y }, placement);
       const b = videoToComposition({ x: mask.frame.x + mask.frame.width, y: mask.frame.y }, placement);
@@ -567,7 +575,8 @@ export function drawObjectEffects(ctx, resolved, { canvasWidth, canvasHeight, cr
       // None: it strobes by itself.
       const burn = hasEffectKeyframes(r.effect) ? 1 : flickerAt(r.time ?? 0, a.rate, a.intensity, (r.effect.id || '').length);
       const strength = Math.min(1, a.opacity * state_(r) * burn);
-      if (strength <= 0.01) return;
+      // Segmented, but hidden here: nothing — a white box is not the object.
+      if (strength <= 0.01 || r.shapeHidden) return;
       // The object itself goes SOLID in the colour, in its own shape — at
       // full Opacity, a person turned fully white. (The V1 look, a halo and a
       // faint tint, read as an outline, not as the object flashing.)
@@ -618,7 +627,8 @@ function drawSubjectFlashes(ctx, items, { canvasWidth, canvasHeight, createOffsc
   // The cover is the Opacity setting itself: how sure the tracker is changes
   // how strongly an object shows, never how dark the rest of the frame goes.
   const cover = Math.min(1, Math.max(...live.map(({ r }) => r.effect.appearance.opacity)));
-  const on = live.filter((x) => x.beat.on).map((x) => x.r);
+  // An object segmented but hidden at this moment does not show: the cover hides it, as on an OFF beat.
+  const on = live.filter((x) => x.beat.on && !x.r.shapeHidden).map((x) => x.r);
   // The covered frame, with the ON objects' shapes punched out of it.
   const layer = createOffscreenCanvas(canvasWidth, canvasHeight);
   const lc = layer.getContext('2d');
