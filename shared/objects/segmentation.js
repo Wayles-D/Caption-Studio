@@ -976,6 +976,18 @@ export function signedDistance(alpha, grid) {
 }
 
 /**
+ * Whether a segmentation spans `time` (V2.9.39): from its first keyframe to
+ * its last. Inside, a missing mask means the object is hidden or not itself
+ * there — not that its shape is unknown — so a shape-only effect (a flash)
+ * draws nothing rather than falling back to the box.
+ */
+export function segmentationCovers(record, time) {
+  const kfs = record?.keyframes;
+  if (!kfs?.length || record.status === 'failed') return false;
+  return time >= kfs[0].time - 1e-6 && time <= kfs[kfs.length - 1].time + 1e-6;
+}
+
+/**
  * The object's mask at `time`.
  * @param {object} reader      createMaskReader's
  * @param {(time:number) => {box:object, state:string}|null} boxAt  the track's box at a time (getTrackAtTime)

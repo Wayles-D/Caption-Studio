@@ -31,7 +31,8 @@ import { routeEffectEdit } from '../../../shared/objects/effectKeyframes.js';
 import { shiftForNewStart } from '../../../shared/layerKeyframes.js';
 import { getCanvasContentRect } from '../utils/canvasGeometry.js';
 import * as subject from '../../../shared/objects/subject.js';
-import { getMaskAt, segmentationPayloadFor, awaitSegmentations } from './objectSegmentation.js';
+import { getMaskAt, getSegmentationFor, segmentationPayloadFor, awaitSegmentations } from './objectSegmentation.js';
+import { segmentationCovers } from '../../../shared/objects/segmentation.js';
 import { getImagePicture } from './imageLayers.js';
 import { getTimelineDuration, getPicturePlayer, pictureSourceAt, isPictureBlankAt } from '../timelineClock.js';
 import { getCutsWithEffects } from './cutEffects.js';
@@ -47,6 +48,12 @@ import { glassLayers, glassSigmas, drawGlassMasks, isGlassOnAt } from '../../../
 function maskForEffect(effect, time) {
   const track = getEffectTrack(effect);
   return track ? getMaskAt(effect.trackKey, track, time) : null;
+}
+
+/** Whether the effect's object has a segmentation spanning `time` (V2.9.39: a flash draws nothing where it is hidden, not a box). */
+function shapeCoveredFor(effect, time) {
+  const track = getEffectTrack(effect);
+  return !!track && segmentationCovers(getSegmentationFor(effect.trackKey, track), time);
 }
 
 function videoDuration() {
@@ -450,7 +457,7 @@ export function syncObjectEffectsCanvas(time) {
     // Placed on the timeline, following an object tracked in the ORIGINAL
     // (V2.5.0): read at both times. Inside a deleted piece left as a gap the
     // object is not on screen, so nothing is drawn.
-    const resolved = isPictureBlankAt(time) ? [] : resolveObjectEffects(effects, tracks, time, currentPlacement, W, H, undefined, maskForEffect, pictureSourceAt(time));
+    const resolved = isPictureBlankAt(time) ? [] : resolveObjectEffects(effects, tracks, time, currentPlacement, W, H, undefined, maskForEffect, pictureSourceAt(time), shapeCoveredFor);
     lastDrawn = lastDrawn || resolved.length > 0;
     if (!resolved.length) return;
     const placement = currentPlacement(time);
@@ -511,7 +518,7 @@ export function debugEffectRegions(time) {
   const canvas = document.getElementById('object-effects-canvas');
   const { effects, tracks } = linkedEffects();
   if (!canvas) return [];
-  return resolveObjectEffects(effects, tracks, time, currentPlacement, canvas.width, canvas.height, undefined, maskForEffect, pictureSourceAt(time))
+  return resolveObjectEffects(effects, tracks, time, currentPlacement, canvas.width, canvas.height, undefined, maskForEffect, pictureSourceAt(time), shapeCoveredFor)
     .map(({ effect, state, geometry }) => ({ id: effect.id, type: effect.type, presence: state.presence, state: state.state, geometry }));
 }
 

@@ -139,6 +139,33 @@ const silhouette = cutFlashObjectEffects(cutsWithEffects(segments, { all: { type
   ok(Math.abs(px(d, 10, 10)[3] - 128) < 4, 'and the cover follows its opacity (50%)');
 }
 
+// --- 5b. Segmented, but hidden at this moment (V2.9.39) -------------------------------
+// Where the object's segmentation spans a moment but gives no mask there (it
+// is hidden, or not itself), a shape effect draws NOTHING for it — not its
+// tracked box. Without any segmentation the box still stands in.
+{
+  const noMask = () => null;
+  const covered = () => true;
+  const draw = (effects, t, shapeCoveredAt) => {
+    const c = createCanvas(W, H);
+    const ctx = c.getContext('2d');
+    const resolved = resolveObjectEffects(effects, tracks, t, placementAt, W, H, undefined, noMask, t, shapeCoveredAt);
+    drawObjectEffects(ctx, resolved, { canvasWidth: W, canvasHeight: H, createOffscreenCanvas: (w, h) => createCanvas(w, h) });
+    return { d: ctx.getImageData(0, 0, W, H).data, resolved };
+  };
+  const centre = [W / 2, Math.round(H * 0.6)];
+  const flicker = [normalizeObjectEffect({ id: 'fl', type: 'flicker', trackKey: 'person', label: 'Person', start: 0, end: 8, fade: 0, fadeIn: 0, fadeOut: 0, keyframes: [{ t: 0, easing: 'steps(1)', values: { opacity: 1 } }] })];
+  const hidden = draw(flicker, 3, covered);
+  ok(hidden.resolved[0]?.shapeHidden === true, 'hidden here: the item says so');
+  ok(px(hidden.d, ...centre)[3] === 0, 'Flicker, segmented but hidden here: nothing drawn (no white box)');
+  const unsegmented = draw(flicker, 3, null);
+  ok(!unsegmented.resolved[0]?.shapeHidden && px(unsegmented.d, ...centre)[3] > 240, 'Flicker, never segmented: its box still stands in');
+  const flashHidden = draw(personFlash, 2.05, covered);
+  const at = px(flashHidden.d, ...centre);
+  ok(at[3] === 255 && Math.max(at[0], at[1], at[2]) < 30, 'Subject flash, hidden on an ON beat: the cover hides it (black, no white box)');
+  ok(px(draw(personFlash, 2.05, null).d, ...centre)[0] > 240, 'Subject flash, never segmented: its box still flashes white');
+}
+
 // --- 6. A real export -------------------------------------------------------------------
 {
   setExportGpu(false);
