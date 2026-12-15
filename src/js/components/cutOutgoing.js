@@ -5,7 +5,10 @@
  * A transition shows two shots at once: the incoming one plays as always
  * (#preview-video, and the stand-in at the jump, cutPlayback.js) while the
  * outgoing one is drawn over it as a made-up scene. Its picture comes from
- * this module: one more muted <video> of the same file, the OUTGOING PLAYER.
+ * this module: one more <video> of the same file, the OUTGOING PLAYER —
+ * muted, except through a transition whose sound CROSSFADES (V2.9.40): then
+ * it is heard fading out as the incoming shot fades in (equal power, as the
+ * export's acrossfade, backend/utils/editedSource.js).
  *
  *   - Ahead of a transition (while playing) it waits, paused and decoded, on
  *     the outgoing shot's first frame, so it is ready the moment the cut comes.
@@ -18,8 +21,10 @@
  * The frame is handed over in the video's colour (Adjust and grade,
  * videoAdjustedCopy), as the speaker background always has been.
  */
-import { getCutTransitions } from './cutEffects.js';
+import { getCutTransitions, getCutSoundCrossfades } from './cutEffects.js';
 import { videoAdjustedCopy } from './videoAdjustDraw.js';
+import { setCutSoundGain, videoSoundLevel, videoOutputLevel } from './audioEngine.js';
+import { getTimelineTime } from '../timelineClock.js';
 
 // How far a playing outgoing shot may drift before it is put back.
 const MAX_DRIFT = 0.2;
@@ -94,6 +99,7 @@ export function getOutgoingFrame(sourceTime, speed) {
  * outgoing frame shortly before that cut, so it starts without a stall.
  */
 export function tickCutOutgoing(timelineTime, { stop = false } = {}) {
+  crossfadeSound(stop ? null : timelineTime);
   if (!video) {
     if (stop || !getCutTransitions().length) return;
   }
@@ -105,4 +111,43 @@ export function tickCutOutgoing(timelineTime, { stop = false } = {}) {
   if (!next || primedFor === next.at || !v.paused) return;
   primedFor = next.at;
   v.currentTime = next.outgoing.from;
+}
+
+let crossfading = false;
+
+/**
+ * A transition's sound crossfade, while playing through one: the incoming
+ * shot's share (sin) on the video's own level, the outgoing player's (cos)
+ * on its volume — both at the video's level, mute and part on the Video
+ * sound lane. Anywhere else the incoming shot is heard alone.
+ */
+function crossfadeSound(timelineTime) {
+  const playing = !!main() && !main().paused;
+  const cf = playing && Number.isFinite(timelineTime)
+    ? getCutSoundCrossfades().find((c) => timelineTime >= c.at && timelineTime < c.at + c.duration)
+    : null;
+  if (!cf || !video || !video.getAttribute('src')) {
+    if (!crossfading) return;
+    crossfading = false;
+    setCutSoundGain(1);
+    if (video) video.muted = true;
+    return;
+  }
+  crossfading = true;
+  const p = (timelineTime - cf.at) / cf.duration;
+  setCutSoundGain(Math.sin(p * Math.PI / 2));
+  const level = videoSoundLevel();
+  video.muted = level.muted;
+  video.volume = Math.min(1, level.volume) * Math.cos(p * Math.PI / 2);
+}
+
+if (import.meta.env.DEV && typeof window !== 'undefined') {
+  // Tests read how the sound is shared out right now.
+  window.__cutSoundCrossfade = () => ({
+    t: getTimelineTime(),
+    crossfading,
+    outgoingMuted: video ? video.muted : true,
+    outgoingVolume: video ? video.volume : 0,
+    incomingVolume: videoOutputLevel()
+  });
 }

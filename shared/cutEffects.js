@@ -150,8 +150,16 @@ export function normalizeCutEffect(raw) {
   // The flash's own settings, kept while another choice is tried, so going
   // back to Subject flash finds them as they were.
   if (type === 'subject-flash' || e.flash) out.flash = normalizeSubjectFlash(e.flash);
+  // A transition's sound (V2.9.40): a plain cut, or a crossfade over its length.
+  if (e.sound === 'crossfade') out.sound = 'crossfade';
   return out;
 }
+
+/** The choices for a transition's sound. */
+export const CUT_SOUNDS = [
+  { id: 'cut', label: 'Cut', description: 'The sound cuts straight to the new shot.' },
+  { id: 'crossfade', label: 'Crossfade', description: 'The old shot\'s sound fades out as the new one fades in.' }
+];
 
 /** The project's cut effects made safe (null when there are none). */
 export function normalizeCutEffects(raw) {
@@ -192,9 +200,35 @@ export function cutsWithEffects(segments, cutEffects, sourceDuration = Infinity)
     const duration = Math.min(fx.duration, room);
     if (duration <= 0.02) continue;
     if (!isCutTransition(fx.type)) { out.push({ segmentId: seg.id, at: seg.timelineStart, type: fx.type, duration, ...(fx.type === 'subject-flash' ? { flash: fx.flash || normalizeSubjectFlash(null) } : {}) }); continue; }
-    out.push({ segmentId: seg.id, at: seg.timelineStart, type: fx.type, duration, outgoing: outgoingShot(segments[i - 1], seg, sourceDuration) });
+    const outgoing = outgoingShot(segments[i - 1], seg, sourceDuration);
+    // A crossfade needs sound after the cut point: none for a held last frame.
+    const sound = fx.sound === 'crossfade' && outgoing.speed > 0 ? { sound: 'crossfade' } : {};
+    out.push({ segmentId: seg.id, at: seg.timelineStart, type: fx.type, duration, outgoing, ...sound });
   }
   return out;
+}
+
+/**
+ * The cuts whose sound crossfades (V2.9.40): [{ at, duration }], in timeline
+ * time — what the export's sound join (backend/utils/editedSource.js) and the
+ * preview (src/js/components/cutOutgoing.js) crossfade. Given the SOUND's
+ * pieces (V2.9.24: the picture can be cut on its own), only where the sound
+ * is cut too: a picture-only cut has one sound running on, nothing to fade.
+ */
+export function cutSoundCrossfades(cuts, soundSegments = null) {
+  return (cuts || []).filter((c) => c.sound === 'crossfade' && (!soundSegments || soundCutAt(soundSegments, c.at)))
+    .map((c) => ({ at: c.at, duration: c.duration }));
+}
+
+/** Whether the sound jumps at `at` (timeline time): a join between two kept pieces that do not carry on. */
+function soundCutAt(segments, at) {
+  for (let i = 1; i < segments.length; i++) {
+    const seg = segments[i];
+    const prev = segments[i - 1];
+    if (Math.abs(seg.timelineStart - at) >= 0.02) continue;
+    return !seg.blank && !prev.blank && Math.abs(seg.sourceIn - prev.sourceOut) >= 0.002;
+  }
+  return false;
 }
 
 // A frame's worth (at 30 fps): a held frame sits this far inside its shot.

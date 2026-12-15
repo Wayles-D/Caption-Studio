@@ -53,7 +53,7 @@ import { normalizeVideoEdits, snapEditsToFrames, isIdentityEdits, resolveSegment
 import { focusFlashSpans } from '../../shared/motion/focusFlash.js';
 import { normalizeListList, listImageAssets } from '../../shared/listCards.js';
 import { scenePictureAssets, withScenePushes } from '../../shared/scene.js';
-import { normalizeCutEffects, cutsWithEffects, withCutZooms } from '../../shared/cutEffects.js';
+import { normalizeCutEffects, cutsWithEffects, withCutZooms, cutSoundCrossfades } from '../../shared/cutEffects.js';
 
 /** Whether a project has anything only this pipeline can draw: text elements, image layers, shapes or object effects. */
 function hasVisualObjects(params) {
@@ -411,6 +411,8 @@ export async function prepareGraphicsRender(videoPath, words, styles, framesDir,
       // sound's, and the picture's (V2.9.24; the frames are cut from these).
       videoSegments,
       pictureSegments,
+      // Transitions whose sound crossfades (V2.9.40): where, and for how long.
+      soundCrossfades: pictureSegments ? cutSoundCrossfades(cutsWithEffects(pictureSegments, params.cutEffects, sourceDuration), videoSegments) : [],
       // The keyword focus flash (shared/motion/focusFlash.js): worked out in
       // source time, like the words, then laid onto the edited timeline.
       focusFlash: focusFlashSpans(phrases, params).flatMap((s) => (videoSegments

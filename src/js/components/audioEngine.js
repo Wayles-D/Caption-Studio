@@ -481,18 +481,51 @@ export function videoFader(element) {
 // The video's sound as parts on its lane (V2.9.25): src/js/components/videoSound.js.
 const videoSoundClips = getVideoSound;
 
-export function applyVideoAudio() {
-  const video = getVideo();
-  if (!video) return;
-
-  // Inside a deleted piece left as a gap the video is silent (V2.5.0) — its
-  // picture is black, its sound was deleted with it.
+/**
+ * The video's own sound level now, before any transition crossfade: muted
+ * (switched off, inside a gap, or its part on the Video sound lane silent),
+ * and the level (0–2) its part and the volume give.
+ */
+export function videoSoundLevel() {
   const t = getTimelineTime();
   const sound = videoSoundClips();
   // Its part on the Video sound lane: that part's level, fades, mute.
   const part = sound.plain ? 1 : videoSoundGainAt(sound.clips, t);
-  const muted = appState.videoMuted === true || isBlankAt(t) || part <= 0;
-  const volume = Math.min(2, Math.max(0, (appState.videoVolume ?? 1) * part));
+  return {
+    muted: appState.videoMuted === true || isBlankAt(t) || part <= 0,
+    volume: Math.min(2, Math.max(0, (appState.videoVolume ?? 1) * part))
+  };
+}
+
+// How far a transition's sound crossfade has brought the incoming shot in
+// (V2.9.40, src/js/components/cutOutgoing.js): 1 outside one.
+let cutSoundGain = 1;
+
+/** The incoming shot's share of the sound during a transition crossfade (0–1). */
+export function setCutSoundGain(gain) {
+  const g = Math.min(1, Math.max(0, Number.isFinite(gain) ? gain : 1));
+  if (Math.abs(g - cutSoundGain) < 1e-3) return;
+  cutSoundGain = g;
+  applyVideoAudio();
+}
+
+/** What the video's own sound is played at now, for the browser tests: the level gain when routed, else the element's volume. */
+export function videoOutputLevel() {
+  const video = getVideo();
+  if (!video) return null;
+  if (video.muted) return 0;
+  return videoRoutes.has(video) && videoGainNode ? videoGainNode.gain.value : video.volume;
+}
+
+export function applyVideoAudio() {
+  const video = getVideo();
+  if (!video) return;
+
+  // Inside a deleted piece left as a gap (V2.5.0) the video is silent — its
+  // picture is black, its sound was deleted with it.
+  const level = videoSoundLevel();
+  const muted = level.muted;
+  const volume = level.volume * cutSoundGain;
 
   video.muted = muted;
 
@@ -506,6 +539,9 @@ export function applyVideoAudio() {
   }
   // No Web Audio route — clamp a boost rather than pretend to apply it.
   video.volume = Math.min(1, volume);
+  // The stand-in covering a cut is heard instead of it: the same level.
+  const standIn = document.getElementById('preview-video-standby');
+  if (standIn?.classList.contains('is-standing-in') && !videoRoutes.has(standIn)) standIn.volume = video.volume;
 }
 
 /**
