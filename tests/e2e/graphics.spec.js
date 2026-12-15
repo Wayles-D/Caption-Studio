@@ -20,11 +20,11 @@ async function setup(page, viewport = { width: 1400, height: 900 }) {
 const graphics = (page) => page.evaluate(() => window.__appState.graphicLayers || []);
 const seek = async (page, t) => { await page.evaluate((x) => window.__timelineClock.seekTimeline(x), t); await page.waitForTimeout(250); };
 
-test('the Graphic button opens a gallery that plays all five; picking one adds it at the playhead, on its own lane, selected', async ({ page }) => {
+test('the Graphic button opens a gallery that plays all ten; picking one adds it at the playhead, on its own lane, selected', async ({ page }) => {
   await setup(page);
   await clickTimelineButton(page, '#timeline-add-graphic-btn');
   await expect(page.locator('#graphic-gallery')).toBeVisible();
-  await expect(page.locator('[data-graphic-thumb]')).toHaveCount(5);
+  await expect(page.locator('[data-graphic-thumb]')).toHaveCount(10);
   // The cards really play: across one loop a card shows different pictures.
   const sample = () => page.locator('[data-graphic-thumb="tag"]').evaluate((c) => c.toDataURL());
   const seen = new Set();

@@ -155,7 +155,7 @@ function graphicKind() {
         position: { positionX: t.x, positionY: t.y, scale: t.scale, rotation: t.rotation },
         opacity: t.opacity,
         keyframes: clone(g.keyframes || []),
-        graphicLook: { style: clone(g.style), animIn: g.animIn, animOut: g.animOut }
+        graphicLook: { style: clone(g.style), animIn: g.animIn, animOut: g.animOut, ...(g.buildFor != null ? { buildFor: g.buildFor } : {}) }
       };
     },
     accepts: () => ['position', 'opacity', 'keyframes', 'graphicLook'],
@@ -172,6 +172,7 @@ function graphicKind() {
         Object.keys(next.style).forEach((k) => { if (edits.graphicLook.style?.[k] != null) next.style[k] = edits.graphicLook.style[k]; });
         next.animIn = edits.graphicLook.animIn ?? next.animIn;
         next.animOut = edits.graphicLook.animOut ?? next.animOut;
+        if (next.buildFor != null && edits.graphicLook.buildFor != null) next.buildFor = edits.graphicLook.buildFor;
       }
       updateState({ [listKey]: (appState[listKey] || []).map((x) => (x.id === id ? normalizeGraphicLayer(next) : x)) }, { recordHistory: true });
     }

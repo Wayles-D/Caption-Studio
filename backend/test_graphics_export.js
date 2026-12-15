@@ -13,6 +13,7 @@ import ffmpegPath from 'ffmpeg-static';
 import { buildFullTimelineSegments } from './utils/graphicsFrameGenerator.js';
 import { compositeGraphicsCaptionTrack } from './utils/graphicsCompositor.js';
 import { createGraphicLayer, GRAPHIC_KINDS } from '../shared/graphicLayer.js';
+import { createCanvas } from '@napi-rs/canvas';
 
 console.log('--- Graphics Export Verification (real ffmpeg renders) ---');
 
@@ -52,8 +53,8 @@ for (const kind of GRAPHIC_KINDS) {
   const p = { ...params, graphicLayers: [g] };
   const { captions, text } = await buildFullTimelineSegments([], p, W, H, DURATION, frames, { frameRate: 25 });
   await compositeGraphicsCaptionTrack(src, captions, out, { duration: DURATION, canvasWidth: W, canvasHeight: H, textElementSegments: text });
-  // Its most telling colour: the accent (a panel for the typed card).
-  const colour = hexRgb(kind === 'typed' ? g.style.panel : g.style.accent);
+  // Its most telling colour: the accent (the card for the typed card and the photo card).
+  const colour = hexRgb(kind === 'typed' || kind === 'photocard' ? g.style.panel : g.style.accent);
   const before = await countColour(out, 0.5, colour);
   const early = await countColour(out, 1.08, colour);
   const rest = await countColour(out, 2.6, colour);
@@ -65,6 +66,26 @@ for (const kind of GRAPHIC_KINDS) {
   assert.ok(after < 20, `${kind}: gone after its end`);
 }
 console.log('✓ Every graphic exports for its span, in its colours, animating in');
+
+// V2.9.44: the photo card and the logo outro draw their picture in the export.
+{
+  const pic = createCanvas(200, 200);
+  const pctx = pic.getContext('2d');
+  pctx.fillStyle = '#E01010'; pctx.fillRect(0, 0, 200, 200);
+  const imageSources = new Map([['pic-1', pic]]);
+  for (const kind of ['photocard', 'logooutro']) {
+    const frames = path.join(work, `pic-${kind}`);
+    fs.mkdirSync(frames, { recursive: true });
+    const out = path.join(work, `pic-${kind}.mp4`);
+    const withPic = createGraphicLayer({ kind, start: 1, duration: 3, transform: { x: 50, y: 50, scale: 1.4 }, picture: { assetId: 'pic-1', naturalWidth: 200, naturalHeight: 200 } });
+    const { captions, text } = await buildFullTimelineSegments([], { ...params, graphicLayers: [withPic] }, W, H, DURATION, frames, { frameRate: 25, imageSources });
+    await compositeGraphicsCaptionTrack(src, captions, out, { duration: DURATION, canvasWidth: W, canvasHeight: H, textElementSegments: text });
+    const red = await countColour(out, 2.6, [224, 16, 16], 50);
+    console.log(`  ${kind.padEnd(11)} picture pixels at rest: ${red}`);
+    assert.ok(red > 1500, `${kind}: its picture is drawn in the export`);
+  }
+  console.log('✓ The photo card and the logo outro export with their picture');
+}
 
 fs.rmSync(work, { recursive: true, force: true });
 console.log('\nAll graphics export checks passed.');

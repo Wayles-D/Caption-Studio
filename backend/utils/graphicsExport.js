@@ -20,7 +20,7 @@ import { compositeGraphicsCaptionTrack, getVideoInfo, frameRateValue } from './g
 import { probeVideo, makeExportSource, PROXY_LONG_SIDE } from './proxyVideo.js';
 import { normalizeImageLayerList } from '../../shared/imageLayer.js';
 import { normalizeShapeLayerList } from '../../shared/shapeLayer.js';
-import { normalizeGraphicLayerList } from '../../shared/graphicLayer.js';
+import { normalizeGraphicLayerList, graphicLayerPictureAssets } from '../../shared/graphicLayer.js';
 import { normalizeMotionLayerList, motionLayerPictureAssets } from '../../shared/motionLayer.js';
 import { loadImageSources } from './imageAssets.js';
 import { prepareVideoComposition, compositionNeedsRender } from './videoDecoration.js';
@@ -45,7 +45,9 @@ function imageAssetsNeeded(params) {
   const scenePictures = scenePictureAssets(normalizeTextElementList(params.textElements));
   // ...and pictures shown by Motion Studio parts (V2.9.34).
   const motionPictures = motionLayerPictureAssets(normalizeMotionLayerList(params.motionLayers));
-  return [...layers, ...backgrounds, ...shapeFills, ...listPictures, ...scenePictures, ...motionPictures];
+  // ...and the photo cards' and logo outros' pictures (V2.9.44).
+  const graphicPictures = graphicLayerPictureAssets(normalizeGraphicLayerList(params.graphicLayers));
+  return [...layers, ...backgrounds, ...shapeFills, ...listPictures, ...scenePictures, ...motionPictures, ...graphicPictures];
 }
 import { normalizeObjectEffectList } from '../../shared/objects/effects.js';
 import { migrateProjectDocument } from '../../shared/projectMigration.js';

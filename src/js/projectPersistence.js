@@ -37,6 +37,7 @@ import { appState, subscribe, getProjectSnapshot, restoreProjectSnapshot } from 
 import { userSoundAssetId } from '../../shared/soundRegistry.js';
 import { scenePictureAssets, sceneClipAssets } from '../../shared/scene.js';
 import { motionLayerPictureAssets } from '../../shared/motionLayer.js';
+import { graphicLayerPictureAssets } from '../../shared/graphicLayer.js';
 
 const DB_NAME = 'bhynd';
 const DB_VERSION = 2;
@@ -530,7 +531,8 @@ export async function ensureServerHasProjectFiles(apiBase) {
   const scenePictureIds = scenePictureAssets(appState.textElements).map((p) => p.assetId);
   // ...and pictures shown by Motion Studio parts (V2.9.34).
   const motionPictureIds = motionLayerPictureAssets(appState.motionLayers).map((p) => p.assetId);
-  const imageAssetIds = [...new Set([...(appState.imageLayers || []).flatMap((img) => [img?.assetId, img?.animation?.assetId]), ...backgroundAssetIds, ...shapeFillAssetIds, ...scenePictureIds, ...motionPictureIds].filter(Boolean))];
+  const graphicPictureIds = graphicLayerPictureAssets(appState.graphicLayers).map((p) => p.assetId);
+  const imageAssetIds = [...new Set([...(appState.imageLayers || []).flatMap((img) => [img?.assetId, img?.animation?.assetId]), ...backgroundAssetIds, ...shapeFillAssetIds, ...scenePictureIds, ...motionPictureIds, ...graphicPictureIds].filter(Boolean))];
   // A scene's video clip (b-roll) is the user's own file too.
   const clipAssetIds = sceneClipAssets(appState.textElements);
   if (!baseName && !imageAssetIds.length && !clipAssetIds.length) return;
