@@ -140,7 +140,13 @@ function BezierEditor({ handles, onDraft, onCommit }) {
  * @param {(spec: string) => void} props.onChange - commits a choice (one Undo)
  * @param {string} [props.label] - shown above the button; omit to render the button alone
  */
-export function EasingPicker({ id, value, onChange, label = 'Easing' }) {
+/**
+ * @param {object} props
+ * @param {boolean} [props.compact]  a small trigger (the curve and a short word) for a toolbar — the timeline's keyframe curve (V2.9.41)
+ * @param {string} [props.hint]      a sentence at the top of the panel saying what the curve changes
+ * @param {string} [props.title]     the trigger's accessible name when there is no label
+ */
+export function EasingPicker({ id, value, onChange, label = 'Easing', compact = false, hint = null, title = null }) {
   const uid = useId();
   const current = isEasing(value) ? value : 'ease-out';
   const [open, setOpen] = useState(false);
@@ -168,10 +174,14 @@ export function EasingPicker({ id, value, onChange, label = 'Easing' }) {
           <button
             type="button" id={id} aria-haspopup="dialog" aria-expanded={open}
             data-easing-value={current}
-            className={`${SELECT} flex items-center gap-2 px-2.5 text-left cursor-pointer`}
+            aria-label={title ? `${title}: ${easingLabel(current)}` : undefined}
+            title={title ? `${title}: ${easingLabel(current)}` : undefined}
+            className={compact
+              ? 'h-ctl-sm inline-flex items-center gap-1.5 px-2 rounded-[var(--radius-sm)] border border-[var(--border-color)] bg-[var(--bg-input)] text-[var(--text-primary)] text-[12px] font-semibold cursor-pointer hover:border-[var(--accent-color)] max-w-[150px]'
+              : `${SELECT} flex items-center gap-2 px-2.5 text-left cursor-pointer`}
           >
             <CurveGlyph spec={current} className="text-[var(--accent-color)]" />
-            <span className="truncate flex-1 text-[12.5px]">{easingLabel(current)}</span>
+            <span className={compact ? 'truncate timeline-btn-label' : 'truncate flex-1 text-[12.5px]'}>{easingLabel(current)}</span>
             <svg width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" className="shrink-0 text-[var(--text-secondary)]" aria-hidden="true">
               <path d="m6 9 6 6 6-6" />
             </svg>
@@ -183,6 +193,7 @@ export function EasingPicker({ id, value, onChange, label = 'Easing' }) {
           aria-label="Choose an easing"
           data-easing-panel
         >
+          {hint && <p className="m-0 mb-2 px-1 text-[12px] leading-snug text-[var(--text-secondary)]" data-easing-hint>{hint}</p>}
           <Tabs value={tab} onValueChange={setTab}>
             <TabsList>
               <TabsTrigger value="presets">Presets</TabsTrigger>

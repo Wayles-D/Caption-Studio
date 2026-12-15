@@ -19,6 +19,7 @@ import {
   upsertKeyframeEntry,
   removeKeyframeEntry,
   moveKeyframeEntry,
+  setKeyframeEntryEasing,
   findKeyframeEntryNear,
   evaluatePropertyAtTime
 } from '../../../shared/keyframes.js';
@@ -123,6 +124,15 @@ export function deleteVideoKeyframeAt(time) {
 }
 
 /** Moves the whole keyframe entry at ~`oldTime` to `newTime`. */
+/** The curve into the video's keyframe at `time` (V2.9.41). */
+export function setVideoKeyframeEasingAt(time, easing) {
+  const existing = getOverride();
+  const nextKeyframes = setKeyframeEntryEasing(existing.keyframes, time, easing);
+  if (nextKeyframes !== existing.keyframes) {
+    updateState({ videoTransform: { ...existing, keyframes: nextKeyframes } }, { recordHistory: true });
+  }
+}
+
 export function moveVideoKeyframeAt(oldTime, newTime) {
   const existing = getOverride();
   const nextKeyframes = moveKeyframeEntry(existing.keyframes, oldTime, newTime);

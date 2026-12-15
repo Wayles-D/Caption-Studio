@@ -42,6 +42,7 @@ import {
   upsertKeyframeEntry,
   removeKeyframeEntry,
   moveKeyframeEntry,
+  setKeyframeEntryEasing,
   findKeyframeEntryNear,
   evaluatePropertyAtTime
 } from '../../../shared/keyframes.js';
@@ -742,6 +743,15 @@ export function deleteTextElementKeyframeAt(time) {
   const element = id ? getTextElement(id) : null;
   if (!element) return;
   const next = removeKeyframeEntry(element.keyframes, time);
+  if (next !== element.keyframes) updateTextElement(id, { keyframes: next }, { recordHistory: true });
+}
+
+/** The curve into the selected text's keyframe at `time` (V2.9.41). */
+export function setTextElementKeyframeEasingAt(time, easing) {
+  const id = getSelectedId();
+  const element = id ? getTextElement(id) : null;
+  if (!element) return;
+  const next = setKeyframeEntryEasing(element.keyframes, time, easing);
   if (next !== element.keyframes) updateTextElement(id, { keyframes: next }, { recordHistory: true });
 }
 

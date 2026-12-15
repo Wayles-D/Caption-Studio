@@ -442,6 +442,22 @@ export function removeKeyframeEntry(keyframeList, time) {
   return keyframeList.filter((k) => k && Math.abs(k.t - time) > TIME_EPSILON_SECONDS);
 }
 
+/**
+ * THE CURVE INTO A KEYFRAME (V2.9.41): the entry at `time` given `easing`
+ * (any shared/motion/easing.js spec: a name, cubic-bezier(...), spring(...),
+ * steps(n)). It shapes the move from the keyframe before into this one. The
+ * same list back when there is no entry there, the easing is not one, or it
+ * is already that.
+ */
+export function setKeyframeEntryEasing(keyframeList, time, easing) {
+  if (!isValidList(keyframeList) || !isEasing(easing)) return keyframeList;
+  const idx = keyframeList.findIndex((k) => k && Math.abs(k.t - time) <= TIME_EPSILON_SECONDS);
+  if (idx === -1 || keyframeList[idx].easing === easing) return keyframeList;
+  const next = [...keyframeList];
+  next[idx] = { ...next[idx], easing };
+  return next;
+}
+
 /** Moves the whole keyframe entry nearest `oldTime` to `newTime` (timeline drag-to-retime), re-sorting. */
 export function moveKeyframeEntry(keyframeList, oldTime, newTime) {
   if (!isValidList(keyframeList)) return keyframeList;

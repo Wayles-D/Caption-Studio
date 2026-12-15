@@ -111,6 +111,7 @@ function markClipStates() {
 import { deleteSelection, deletableSelection, selectedKeyframe, setSelectedKeyframe, onKeyframeSelection } from './deleteSelection.js';
 import { duplicateSelection, duplicatableSelection, copyEdits, openPasteEdits, canPasteEdits, selectedObjects, useEditClipboard } from './objectClipboard.js';
 import { useSilenceStore } from '../../store/silenceStore.js';
+import { useKeyframeCurveStore } from '../../store/keyframeCurveStore.js';
 import { sourceSpanToTimeline, MIN_SEGMENT_SECONDS } from '../../../shared/timelineMap.js';
 
 const LANES = [
@@ -789,7 +790,12 @@ function buildDom(container, options) {
   };
   const keyframeEarlierBtn = makeKeyframeNudge('timeline-keyframe-earlier', 'Move keyframe earlier', 'chevron-left', -1);
   const keyframeLaterBtn = makeKeyframeNudge('timeline-keyframe-later', 'Move keyframe later', 'chevron-right', 1);
-  addBtn.after(keyframeEarlierBtn, keyframeLaterBtn);
+  // THE CURVE INTO THE KEYFRAME (V2.9.41): KeyframeCurveButton.jsx is drawn
+  // here (TimelinePanel.jsx) while the playhead is on a keyframe.
+  const keyframeCurveSlot = document.createElement('span');
+  keyframeCurveSlot.id = 'timeline-keyframe-curve-slot';
+  keyframeCurveSlot.className = 'timeline-keyframe-curve-slot';
+  addBtn.after(keyframeEarlierBtn, keyframeLaterBtn, keyframeCurveSlot);
 
   // "+ Cinematic": a cinematic text interlude starting exactly at the
   // playhead (see textElements.js's addInterlude). In the header rather than
@@ -1533,6 +1539,20 @@ function markerLeft(t, span) {
  * on both sides of the playhead's line — a fresh keyframe reads as "landed
  * here" at a glance instead of vanishing under the line.
  */
+/**
+ * Tells the keyframe curve button (KeyframeCurveButton.jsx) which keyframe
+ * the playhead is on — its time, its curve, whether it is the first — or
+ * that it is on none.
+ */
+function showKeyframeCurve(onKeyframe) {
+  const at = onKeyframe ? keyframeEngine.keyframeTimeAtPlayhead() : null;
+  if (at == null) { useKeyframeCurveStore.getState().show(null, null, false); return; }
+  const entries = keyframeEngine.getKeyframeEntries();
+  const entry = entries.find((e) => Math.abs(e.t - at) < 1e-6);
+  const first = !entries.some((e) => Number.isFinite(e.t) && e.t < at - 1e-6);
+  useKeyframeCurveStore.getState().show(at, entry?.easing || null, first);
+}
+
 function markDiamondAtPlayhead(onKeyframe) {
   const playhead = document.getElementById('timeline-playhead');
   const markers = els?.scroll?.querySelectorAll('.timeline-marker:not(.is-passive)') || [];
@@ -4176,6 +4196,8 @@ function tick() {
     els.addBtn.classList.toggle('active', onKeyframe);
     // The arrows that retime it, only while the playhead is on one (V2.9.19).
     [els.keyframeEarlierBtn, els.keyframeLaterBtn].forEach((b) => { if (b && b.hidden === onKeyframe) b.hidden = !onKeyframe; });
+    // ...and its curve (V2.9.41).
+    showKeyframeCurve(onKeyframe);
     markDiamondAtPlayhead(onKeyframe);
     // Says what the press will do.
     const state = onKeyframe ? 'remove' : 'add';
