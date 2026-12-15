@@ -28,6 +28,7 @@ import { Icon } from './Icon.jsx';
 import { openMotionStudio } from '../js/motionStudioRoute.js';
 import * as motionLayers from '../js/components/motionLayers.js';
 import { BetaBadge } from './ui/BetaBadge.jsx';
+import { GuidesMenu } from './GuidesMenu.jsx';
 import { getTimelineTime } from '../js/timelineClock.js';
 
 // Quiet chrome: no border, no fill until hovered. Labels collapse to icons
@@ -173,7 +174,7 @@ function MotionStudioButton() {
   );
 }
 
-export function Toolbar({ onExportVideo }) {
+export function Toolbar({ onExportVideo, guides = false }) {
   return (
     <>
       <div className="flex items-center gap-3 min-w-0 flex-1">
@@ -193,6 +194,9 @@ export function Toolbar({ onExportVideo }) {
 
       <div className="flex items-center gap-1 shrink-0">
         <MotionStudioButton />
+
+        {/* Composition guides and snapping (V2.9.42), on desktop while a video is open. */}
+        {guides && <GuidesMenu inToolbar />}
 
         <button type="button" id="btn-toolbar-reset" onClick={() => resetStyles()} className={GHOST} aria-label="Reset caption style" title="Reset the caption style to its defaults">
           <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round"><path d="M3 12a9 9 0 109-9 9.75 9.75 0 00-6.74 2.74L3 8" /><path d="M3 3v5h5" /></svg>

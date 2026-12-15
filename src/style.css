@@ -4905,3 +4905,19 @@ body.is-media-dragging, body.is-media-dragging * { cursor: grabbing !important; 
    while the playhead is on a keyframe; takes no room otherwise. */
 .timeline-keyframe-curve-slot { display: inline-flex; align-items: center; flex-shrink: 0; }
 .timeline-keyframe-curve-slot:empty { display: none; }
+
+/* COMPOSITION GUIDES (V2.9.42, CompositionGuides.jsx): over the frame, under
+   the selection handles, never taking a click. */
+.composition-guides { position: absolute; inset: 0; z-index: 15; pointer-events: none; }
+.composition-guides svg { display: block; }
+.composition-guides-label {
+  position: absolute;
+  margin: 4px 0 0 4px;
+  padding: 1px 6px;
+  border-radius: 4px;
+  background: rgba(0, 0, 0, 0.55);
+  color: #fff;
+  font-size: 12px;
+  font-weight: 600;
+  white-space: nowrap;
+}
