@@ -40,6 +40,7 @@ import { SoundLibraryPanel } from './components/SoundLibraryPanel.jsx';
 import { SplashScreen, shouldShowSplash } from './components/SplashScreen.jsx';
 import { PreviewStage } from './components/PreviewStage.jsx';
 import NudgePad from './components/NudgePad.jsx';
+import { GuidesMenu } from './components/GuidesMenu.jsx';
 import { RightInspector } from './components/RightInspector.jsx';
 import { AudioInspector } from './components/AudioInspector.jsx';
 import { SilencePanel } from './components/SilencePanel.jsx';
@@ -1502,7 +1503,7 @@ export function App() {
       />
 
       <header ref={headerRef} className="editor-header h-14 w-full bg-[var(--bg-toolbar)] backdrop-blur-xl border-b border-[var(--border-color)] flex items-center justify-between gap-3 px-3 sm:px-4 z-[100] relative">
-        {studioOpen ? <MotionStudioHeader layer={studioLayer} /> : <Toolbar onExportVideo={requestExport} />}
+        {studioOpen ? <MotionStudioHeader layer={studioLayer} /> : <Toolbar onExportVideo={requestExport} guides={viewState === 'video' && isDesktop} />}
       </header>
 
       {/* Preview above, TIMELINE below — the timeline is a first-class
@@ -1557,6 +1558,8 @@ export function App() {
           )}
           {/* Arrows that move the selection a pixel at a time — touch screens only (V2.9.9). */}
           {viewState === 'video' && <NudgePad />}
+          {/* Composition guides and snapping (V2.9.42). */}
+          {viewState === 'video' && !isDesktop && <div className="absolute top-3 left-3 z-30"><GuidesMenu /></div>}
         </main>
 
         {/* Play/Undo/Redo land here on mobile/tablet — a thin bar sitting

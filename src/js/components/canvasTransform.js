@@ -63,6 +63,8 @@ import { getShapeLayer, updateShapeLayer, patchShapeLayer, selectShapeLayer } fr
 import { getGraphicLayer, updateGraphicLayer, patchGraphicLayer, selectGraphicLayer } from './graphicLayers.js';
 import { resolveLayerStack } from '../../../shared/visualLayers.js';
 import { getCanvasContentRect } from '../utils/canvasGeometry.js';
+import { useGuidesStore } from '../../store/guidesStore.js';
+import { snapLines, snapBox } from '../../../shared/guides.js';
 import { wordOffsetToCanvasPx, canvasPxToWordOffset } from '../../../shared/captionGraphics.js';
 
 /**
@@ -2864,6 +2866,37 @@ function beginGraphicDrag(e, kind, captureEl = e.target) {
   captureEl.setPointerCapture(e.pointerId);
 }
 
+// SNAPPING (V2.9.42, shared/guides.js): how close (screen px) an edge or the
+// middle of a dragged object has to come to a line to land on it.
+const SNAP_PX = 6;
+
+/**
+ * A move's delta (percent of the frame) snapped so the object's box lands on
+ * the centre, an edge, a third or the safe area (the last two while shown),
+ * and the line it landed on published for the guides to draw. `rawBox` is
+ * the object's own box (canvas px) as the move began — read on the first
+ * call, before the move has changed it. Alt, or Snap switched off, moves freely.
+ */
+function snapMoveDelta(d, dxPct, dyPct, e, rawBox, rect) {
+  const g = useGuidesStore.getState();
+  if (!g.snap || e.altKey || !rect || !(rect.width > 0) || !(rect.height > 0)) { g.setActive(null); return { dx: dxPct, dy: dyPct }; }
+  if (d.snapStart === undefined) {
+    const s = rawBox?.cssPxScale || 1;
+    d.snapStart = rawBox && rawBox.width > 0 ? {
+      left: (rawBox.x / s / rect.width) * 100,
+      right: ((rawBox.x + rawBox.width) / s / rect.width) * 100,
+      top: (rawBox.y / s / rect.height) * 100,
+      bottom: ((rawBox.y + rawBox.height) / s / rect.height) * 100
+    } : null;
+  }
+  const b = d.snapStart;
+  if (!b) { g.setActive(null); return { dx: dxPct, dy: dyPct }; }
+  const lines = snapLines({ thirds: g.thirds, safe: g.safe, aspect: rect.width / rect.height });
+  const r = snapBox({ left: b.left + dxPct, right: b.right + dxPct, top: b.top + dyPct, bottom: b.bottom + dyPct }, lines, { x: (SNAP_PX / rect.width) * 100, y: (SNAP_PX / rect.height) * 100 });
+  g.setActive(r.guides);
+  return { dx: dxPct + r.dx, dy: dyPct + r.dy };
+}
+
 function onGraphicPointerMove(e) {
   if (!drag.moved) {
     const origin = drag.pressClient || (drag.pressClient = pressClient || { x: e.clientX, y: e.clientY });
@@ -2877,10 +2910,8 @@ function onGraphicPointerMove(e) {
   const t = drag.base;
   let fields;
   if (drag.kind === 'move') {
-    fields = {
-      x: t.x + ((x / rect.width) * 100 - drag.startPointerXPct),
-      y: t.y + ((y / rect.height) * 100 - drag.startPointerYPct)
-    };
+    const moved = snapMoveDelta(drag, (x / rect.width) * 100 - drag.startPointerXPct, (y / rect.height) * 100 - drag.startPointerYPct, e, graphicBoxById(drag.graphicId)?.box, rect);
+    fields = { x: t.x + moved.dx, y: t.y + moved.dy };
   } else if (drag.kind === 'resize') {
     const ratio = (Math.hypot(x - box.centerX / s, y - box.centerY / s) || 1) / drag.startDist;
     fields = { scale: Math.max(0.05, Math.min(20, t.scale * ratio)) };
@@ -3247,9 +3278,10 @@ function onTextPointerMove(e) {
     // making the drag look like it did nothing). It also stamps
     // position:'manual' — an element inheriting an ANCHORED position has
     // nowhere to put a dragged coordinate.
+    const moved = snapMoveDelta(drag, xPct - drag.startPointerXPct, yPct - drag.startPointerYPct, e, textElementBoxes.find((b) => b.id === id)?.box, rect);
     setTextElementValues({
-      positionX: Math.max(0, Math.min(100, drag.startPosXPct + (xPct - drag.startPointerXPct))),
-      positionY: Math.max(0, Math.min(100, drag.startPosYPct + (yPct - drag.startPointerYPct)))
+      positionX: Math.max(0, Math.min(100, drag.startPosXPct + moved.dx)),
+      positionY: Math.max(0, Math.min(100, drag.startPosYPct + moved.dy))
     }, { recordHistory: false });
   } else if (drag.kind === 'resize') {
     // V2.9.24: the corner changes the text's SCALE — one of the animatable
@@ -3563,8 +3595,9 @@ function onPointerMove(e) {
       const { rect } = clientToCssPoint(e.clientX, e.clientY);
       const xPct = (x / rect.width) * 100;
       const yPct = (y / rect.height) * 100;
-      const nextXPct = Math.max(0, Math.min(100, drag.startPosXPct + (xPct - drag.startPointerXPct)));
-      const nextYPct = Math.max(0, Math.min(100, drag.startPosYPct + (yPct - drag.startPointerYPct)));
+      const moved = snapMoveDelta(drag, xPct - drag.startPointerXPct, yPct - drag.startPointerYPct, e, currentBox, rect);
+      const nextXPct = Math.max(0, Math.min(100, drag.startPosXPct + moved.dx));
+      const nextYPct = Math.max(0, Math.min(100, drag.startPosYPct + moved.dy));
       applyTransformFields({ customPosX: nextXPct, customPosY: nextYPct }, { recordHistory: false, phrase: drag.phrase });
     }
   } else if (drag.kind === 'resize') {
@@ -3614,6 +3647,8 @@ function onPointerMove(e) {
 }
 
 function endDrag() {
+  // The snap line goes with the gesture.
+  useGuidesStore.getState().setActive(null);
   if (!drag) return;
   const finished = drag;
   const { kind, phrase, wordIndex, groupMembers, textElementId } = drag;

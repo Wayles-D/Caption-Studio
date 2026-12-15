@@ -37,6 +37,7 @@ import { initPreviewWorkspace } from '../js/components/preview.js';
 import { BhyndIntro } from './BhyndIntro.jsx';
 import { INTRO_MORPH_SECONDS } from '../js/brand/bhyndIntro.js';
 import { Icon } from './Icon.jsx';
+import { CompositionGuides } from './CompositionGuides.jsx';
 
 /** The rotate button's icon: a turning arrow, in the button's own ink. */
 function RotateIcon() {
@@ -177,6 +178,8 @@ export function PreviewStage({
               into one PNG. Sits directly above the captions layer, which is
               also the z-order the exporter draws in. */}
           <canvas className="text-elements-canvas" id="text-elements-canvas" />
+          {/* Composition guides (V2.9.42): editor-only lines over the frame, never exported. */}
+          <CompositionGuides />
           {/* On-canvas caption transform overlay (editor-only UI — see
               src/js/components/canvasTransform.js). Never rendered into the
               exported video; populated/positioned entirely from JS. */}
