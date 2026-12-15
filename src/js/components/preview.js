@@ -401,7 +401,8 @@ function paintGraphicLayer(ctx, graphic, currentTime, prepped) {
     canvasWidth: prepped.targetW,
     canvasHeight: prepped.targetH,
     time: currentTime,
-    createOffscreenCanvas: makeOffscreenCanvas
+    createOffscreenCanvas: makeOffscreenCanvas,
+    getPicture: getImagePicture
   });
   return {
     id: graphic.id,

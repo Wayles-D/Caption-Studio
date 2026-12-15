@@ -3774,6 +3774,10 @@ if (import.meta.env.DEV) {
     return { id, centerX: box.centerX / s, centerY: box.centerY / s, width: box.width / s, height: box.height / s, rotationDeg: box.rotationDeg };
   });
   window.__debugSelectedShapeId = () => (selectedGraphicType === 'shape' ? selectedGraphicId : null);
+  window.__debugGraphicRects = () => graphicBoxes.filter((g) => g.type === 'graphic').map(({ id, box }) => {
+    const s = box.cssPxScale || 1;
+    return { id, centerX: box.centerX / s, centerY: box.centerY / s, width: box.width / s, height: box.height / s, rotationDeg: box.rotationDeg };
+  });
   // Several at once (V2.9.8): the selected refs, and each one's box on screen (CSS px in the frame).
   window.__debugMultiRefs = () => useMultiSelectStore.getState().refs;
   // The caption on screen: each word's centre (CSS px in the frame; an unturned caption).

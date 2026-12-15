@@ -8,6 +8,19 @@
  *   typed       a card whose text types itself in, with a cursor
  *   icontile    a rounded square holding an icon, a label under it
  *
+ * V2.9.44 (Graphics part B):
+ *
+ *   counter     a number that counts up to its value, a label under it
+ *   barchart    bars that grow, one per "name number" pair
+ *   linechart   a line that draws itself through the same kind of pairs
+ *   photocard   a picture on a card with a caption, tossed in
+ *   logooutro   a logo (or the name's first letter) in a badge, a ring
+ *               bursting out, the name and a line under it
+ *
+ * The counter, the bars and the line take `buildFor` seconds to count,
+ * grow and draw. The photo card and the logo outro hold a picture (an image
+ * asset, as shapes and image layers use), drawn through `getPicture`.
+ *
  * Each animates in (and out) in its own way over `animIn` / `animOut`
  * seconds. Like a shape, a graphic has a place (transform: x, y, scale,
  * rotation, opacity — keyframeable), fades, and a span on the timeline.
@@ -72,20 +85,108 @@ export const GRAPHIC_TEMPLATES = {
     content: { icon: 'Lightbulb', label: 'Big idea' },
     style: { accent: '#0A84FF', accentText: '#FFFFFF', textColor: '#FFFFFF' },
     fields: [['label', 'Label']]
+  },
+  counter: {
+    label: 'Counter', x: 50, y: 40,
+    content: { prefix: '', value: '10,000', suffix: '+', label: 'Happy customers' },
+    style: { accent: '#30D158', textColor: '#FFFFFF', panel: '#111114' },
+    fields: [['value', 'Number'], ['prefix', 'Before the number'], ['suffix', 'After the number'], ['label', 'Label']],
+    buildFor: 1.6
+  },
+  barchart: {
+    label: 'Bar chart', x: 50, y: 45,
+    content: { title: 'Views per month', data: 'Jan 12, Feb 19, Mar 27, Apr 40' },
+    style: { accent: '#0A84FF', textColor: '#FFFFFF', panel: '#111114' },
+    fields: [['title', 'Title'], ['data', 'Bars']],
+    buildFor: 1.4
+  },
+  linechart: {
+    label: 'Line chart', x: 50, y: 45,
+    content: { title: 'Followers', data: 'Mon 120, Tue 180, Wed 160, Thu 260, Fri 410' },
+    style: { accent: '#FF9F0A', textColor: '#FFFFFF', panel: '#111114' },
+    fields: [['title', 'Title'], ['data', 'Points']],
+    buildFor: 1.6
+  },
+  photocard: {
+    label: 'Photo card', x: 50, y: 45,
+    content: { caption: 'Where it all started' },
+    style: { panel: '#FFFFFF', textColor: '#111114' },
+    fields: [['caption', 'Caption']],
+    animIn: 0.8
+  },
+  logooutro: {
+    label: 'Logo outro', x: 50, y: 46,
+    content: { name: 'BHYND', tagline: 'Follow for more' },
+    style: { accent: '#7C5CFF', accentText: '#FFFFFF', textColor: '#FFFFFF' },
+    fields: [['name', 'Name'], ['tagline', 'Line under it']],
+    animIn: 1
   }
 };
 export const GRAPHIC_KINDS = Object.keys(GRAPHIC_TEMPLATES);
 export const isGraphicKind = (k) => GRAPHIC_KINDS.includes(k);
 /** The templates that hold an icon. */
 export const GRAPHIC_ICON_KINDS = ['tag', 'icontile'];
+/** The templates that hold a picture (V2.9.44). */
+export const GRAPHIC_PICTURE_KINDS = ['photocard', 'logooutro'];
+/** The templates that count, grow or draw over `buildFor` seconds (V2.9.44). */
+export const GRAPHIC_BUILD_KINDS = ['counter', 'barchart', 'linechart'];
+/** The data fields: "name number" pairs, split by commas or new lines. */
+export const GRAPHIC_DATA_FIELDS = { barchart: 'data', linechart: 'data' };
+const MAX_CHART_ITEMS = 8;
 /** Each template's main surface — the colour that becomes the glass (V2.9.30), and its name in the panel. */
 export const GRAPHIC_GLASS_SURFACE = {
   highlight: { key: 'accent', name: 'bar' },
   lowerthird: { key: 'panel', name: 'panel' },
   tag: { key: 'accent', name: 'pill' },
   typed: { key: 'panel', name: 'card' },
-  icontile: { key: 'accent', name: 'tile' }
+  icontile: { key: 'accent', name: 'tile' },
+  counter: { key: 'panel', name: 'card' },
+  barchart: { key: 'panel', name: 'card' },
+  linechart: { key: 'panel', name: 'card' },
+  photocard: { key: 'panel', name: 'card' },
+  logooutro: { key: 'accent', name: 'badge' }
 };
+
+// --- Numbers and chart data (V2.9.44) ------------------------------------------------
+/**
+ * A typed number, as the counter shows it: "10,000" → 10000 with commas,
+ * "4.5" → one decimal, "1 200" → spaces. Null when it is not a number.
+ */
+export function parseCounterValue(str) {
+  const raw = String(str ?? '').trim();
+  if (!/^-?[\d][\d,\s]*(\.\d+)?$|^-?\.\d+$/.test(raw)) return null;
+  const grouping = raw.includes(',') ? ',' : (/\d\s\d/.test(raw) ? ' ' : '');
+  const plain = raw.replace(/[,\s]/g, '');
+  const value = Number(plain);
+  if (!Number.isFinite(value)) return null;
+  const decimals = plain.includes('.') ? plain.split('.')[1].length : 0;
+  return { value, decimals, grouping };
+}
+
+/** `n` written the way its typed value was (same decimals and grouping). */
+export function formatCounterValue(n, { decimals = 0, grouping = '' } = {}) {
+  const fixed = Math.abs(n).toFixed(decimals);
+  const [whole, frac] = fixed.split('.');
+  const grouped = grouping ? whole.replace(/\B(?=(\d{3})+(?!\d))/g, grouping) : whole;
+  return `${n < 0 && Number(fixed) !== 0 ? '-' : ''}${grouped}${frac ? `.${frac}` : ''}`;
+}
+
+/**
+ * "Jan 12, Feb 19, Mar 27" → [{ label: 'Jan', value: 12 }, …]: each item's
+ * LAST number is its value, the words before it its name. Items without a
+ * number are skipped; at most eight.
+ */
+export function parseChartData(str) {
+  return String(str ?? '')
+    .split(/[,;\n]+/)
+    .map((part) => {
+      const m = part.trim().match(/^(.*?)\s*(-?\d+(?:\.\d+)?)\s*%?$/);
+      if (!m) return null;
+      return { label: m[1].trim(), value: Number(m[2]) };
+    })
+    .filter((d) => d && Number.isFinite(d.value))
+    .slice(0, MAX_CHART_ITEMS);
+}
 
 // --- The model ---------------------------------------------------------------------
 export function normalizeGraphicLayer(raw) {
@@ -101,6 +202,7 @@ export function normalizeGraphicLayer(raw) {
   Object.entries(tpl.content).forEach(([k, d]) => { content[k] = k === 'icon' ? (isKeywordIcon(c[k]) ? c[k] : (c[k] === '' ? '' : d)) : text(c[k], d); });
   const style = {};
   Object.entries(tpl.style).forEach(([k, d]) => { style[k] = colour(s[k], d); });
+  const pic = raw.picture;
   return {
     id: typeof raw.id === 'string' && raw.id ? raw.id : createClipId('gfx'),
     kind,
@@ -119,9 +221,15 @@ export function normalizeGraphicLayer(raw) {
     // Each colour's tone (shared/glass.js) — only those changed.
     ...tonesField(raw.tones, tpl.style),
     // How long its way in and way out take (seconds); each held to half its span.
-    animIn: clamp(finite(raw.animIn, 0.6), 0, 3),
+    animIn: clamp(finite(raw.animIn, tpl.animIn ?? 0.6), 0, 3),
     animOut: clamp(finite(raw.animOut, 0.4), 0, 3),
     ...(kind === 'typed' ? { typeSpeed: clamp(finite(raw.typeSpeed, tpl.typeSpeed), 2, 80) } : {}),
+    // How long it counts, grows or draws (V2.9.44).
+    ...(GRAPHIC_BUILD_KINDS.includes(kind) ? { buildFor: clamp(finite(raw.buildFor, tpl.buildFor), 0.2, 10) } : {}),
+    // Its picture (V2.9.44): an image asset, as image layers and shapes use.
+    ...(GRAPHIC_PICTURE_KINDS.includes(kind) && pic && typeof pic.assetId === 'string' && pic.assetId
+      ? { picture: { assetId: pic.assetId, naturalWidth: Math.max(1, finite(pic.naturalWidth, 1)), naturalHeight: Math.max(1, finite(pic.naturalHeight, 1)) } }
+      : {}),
     ...(normalizeFade(raw.fadeIn) > 0 ? { fadeIn: normalizeFade(raw.fadeIn) } : {}),
     ...(normalizeFade(raw.fadeOut) > 0 ? { fadeOut: normalizeFade(raw.fadeOut) } : {}),
     ...layerKeyframesField(raw.keyframes),
@@ -184,6 +292,18 @@ export function graphicFromCaption({ kind, words, start, end, x = 50, y = 50 }) 
   } else if (kind === 'lowerthird') content = { name: all, role: '' };
   else if (kind === 'tag') content = { text: all };
   else if (kind === 'typed') content = { text: all };
+  else if (kind === 'counter') {
+    // The first number said becomes the count; the other words its label.
+    const at = list.findIndex((w) => parseCounterValue(w.replace(/[^\d.,-]/g, '')) && /\d/.test(w));
+    if (at >= 0) {
+      const word = list[at];
+      const digits = word.match(/-?[\d.,]*\d/)[0];
+      const [before, after] = word.split(digits);
+      content = { prefix: before, value: digits, suffix: after, label: list.filter((_, i) => i !== at).join(' ') };
+    } else content = { label: all };
+  } else if (kind === 'barchart' || kind === 'linechart') content = { title: all };
+  else if (kind === 'photocard') content = { caption: all };
+  else if (kind === 'logooutro') content = { name: all };
   else content = { label: all };
   const span = Math.max(MIN_GRAPHIC_DURATION, end - start);
   const extra = kind === 'typed'
@@ -195,6 +315,13 @@ export function graphicFromCaption({ kind, words, start, end, x = 50, y = 50 }) 
     content: { ...GRAPHIC_TEMPLATES[kind].content, ...content },
     ...extra
   });
+}
+
+/** Every picture the graphics show (V2.9.44): [{ assetId }], once each, enabled graphics only. */
+export function graphicLayerPictureAssets(list) {
+  const ids = new Set();
+  (list || []).forEach((g) => { if (g && g.enabled !== false && g.picture?.assetId) ids.add(g.picture.assetId); });
+  return [...ids].map((assetId) => ({ assetId }));
 }
 
 export const isGraphicLayerActive = (g, time) => !!g && g.enabled !== false && time >= g.start && time < g.end;
@@ -212,16 +339,24 @@ const originOf = (g) => (Number.isFinite(g.timeOrigin) ? g.timeOrigin : g.start)
 export function graphicLayerMotionSpans(g) {
   const half = (g.end - g.start) / 2;
   const spans = [];
-  const inEnd = originOf(g) + Math.min(g.animIn, half) + (g.kind === 'typed' ? typingSeconds(g) : 0);
+  const inEnd = originOf(g) + Math.min(g.animIn, half) + (g.kind === 'typed' ? typingSeconds(g) : 0) + (g.buildFor || 0);
   if (inEnd > g.start) spans.push({ start: g.start, end: Math.min(g.end, inEnd) });
   if (g.animOut > 0) spans.push({ start: g.end - Math.min(g.animOut, half), end: g.end });
   // The typed card's cursor blinks the whole time it shows.
   if (g.kind === 'typed') spans.push({ start: g.start, end: g.end });
+  // The logo outro's ring bursts out after its way in.
+  if (g.kind === 'logooutro') spans.push({ start: g.start, end: Math.min(g.end, originOf(g) + Math.min(g.animIn, half) + RING_SECONDS) });
   if (g.motions) spans.push(...motionActiveSpans(g.motions, g));
   return [...spans, ...layerKeyframeSpans(g), ...fadeSpans(g.start, g.end, g.fadeIn, g.fadeOut).map(([start, end]) => ({ start, end }))];
 }
 
 const typingSeconds = (g) => (g.content.text || '').length / (g.typeSpeed || 18);
+const RING_SECONDS = 1.1;
+/** How far (0-1) a counter, the bars or the line are built at local time `local`: after the way in, over buildFor. */
+const buildProgress = (g, local) => {
+  const from = Math.min(g.animIn, (g.end - g.start) / 2) * 0.5;
+  return clamp((local - from) / Math.max(0.05, g.buildFor || 1), 0, 1);
+};
 
 // --- Easing ------------------------------------------------------------------------
 const easeOut = (p) => 1 - (1 - p) ** 3;
@@ -286,10 +421,53 @@ function layoutBox(g, unit, measure) {
     const wText = Math.max(...lines.map((l) => measureWith(measure, fontOf(g, 600, s), l)), s);
     return { w: wText + pad * 2 + s * 0.6, h: lines.length * s * 1.35 + pad * 2, s, pad, lines };
   }
+  if (g.kind === 'counter') {
+    const sV = 40 * unit; const sL = 12 * unit; const pad = 14 * unit;
+    const num = counterText(g, 1);
+    const wNum = measureWith(measure, fontOf(g, 800, sV), num);
+    const wL = c.label ? measureWith(measure, fontOf(g, 600, sL), c.label) : 0;
+    return { w: Math.max(wNum, wL) + pad * 2, h: pad * 1.6 + sV * 1.1 + (c.label ? sL * 1.7 : 0), sV, sL, pad, wNum };
+  }
+  if (g.kind === 'barchart' || g.kind === 'linechart') {
+    const pad = 12 * unit; const sT = 12 * unit; const sL = 9 * unit;
+    const plotW = 200 * unit; const plotH = 92 * unit;
+    const titleH = c.title ? sT * 1.8 : 0;
+    return { w: plotW + pad * 2, h: pad * 2 + titleH + plotH + sL * 1.9, pad, sT, sL, plotW, plotH, titleH, items: parseChartData(c.data) };
+  }
+  if (g.kind === 'photocard') {
+    const border = 8 * unit; const sC = 13 * unit; const photoW = 140 * unit;
+    const aspect = g.picture ? clamp(g.picture.naturalWidth / g.picture.naturalHeight, 0.75, 1.34) : 1;
+    const photoH = photoW / aspect;
+    const bottom = c.caption ? sC * 2.7 : border * 2.2;
+    return { w: photoW + border * 2, h: border + photoH + bottom, border, sC, photoW, photoH, bottom };
+  }
+  if (g.kind === 'logooutro') {
+    const D = 72 * unit; const sN = 22 * unit; const sT = 12 * unit; const gap = 10 * unit;
+    const wN = c.name ? measureWith(measure, fontOf(g, 800, sN), c.name) : 0;
+    const wT = c.tagline ? measureWith(measure, fontOf(g, 500, sT), c.tagline) : 0;
+    return { w: Math.max(D * 1.5, wN, wT), h: D + (c.name ? gap + sN * 1.25 : 0) + (c.tagline ? sT * 1.6 : 0), D, sN, sT, gap };
+  }
   // icontile
   const tile = 64 * unit; const sL = 12 * unit;
   const wL = c.label ? measureWith(measure, fontOf(g, 700, sL), c.label) : 0;
   return { w: Math.max(tile, wL), h: tile + (c.label ? sL * 2 : 0), tile, sL, wL };
+}
+
+/** The counter's text at build progress `p` (0-1): its prefix, the number so far, its suffix. */
+function counterText(g, p) {
+  const c = g.content;
+  const parsed = parseCounterValue(c.value);
+  // Not a number: shown as typed, without counting.
+  const num = parsed ? formatCounterValue(parsed.value * p, parsed) : c.value;
+  return `${c.prefix || ''}${num}${c.suffix || ''}`;
+}
+
+/** Draws `img` into the box, covering it (cut to the box) or fitting inside it. */
+function drawPictureIn(o, img, x, y, w, h, mode = 'cover') {
+  const iw = img.naturalWidth || img.videoWidth || img.width || 1;
+  const ih = img.naturalHeight || img.videoHeight || img.height || 1;
+  const k = mode === 'cover' ? Math.max(w / iw, h / ih) : Math.min(w / iw, h / ih);
+  o.drawImage(img, x + (w - iw * k) / 2, y + (h - ih * k) / 2, iw * k, ih * k);
 }
 
 function wrap(measure, font, str, maxW) {
@@ -352,7 +530,7 @@ function drawIcon(o, name, cx, cy, size, stroke) {
  * its colour a tint over the blurred video, with the glass's sheen and edge.
  * In `mask` mode only the glass surface is drawn, in white (the blur's mask).
  */
-function paint(o, g, box, pin, local, mask = false) {
+function paint(o, g, box, pin, local, mask = false, getPicture = null) {
   const c = g.content;
   const unit = box.unit;
   const glass = hasGlass(g);
@@ -486,6 +664,299 @@ function paint(o, g, box, pin, local, mask = false) {
     }
     return;
   }
+  if (g.kind === 'counter') {
+    // The card rises in; the number counts up to its value; the label fades up.
+    const pc = easeOut(step01(pin, 0, 1));
+    o.globalAlpha *= pc;
+    o.translate(0, (1 - pc) * box.sV * 0.3);
+    roundRect(o, -box.w / 2, -box.h / 2, box.w, box.h, 14 * unit);
+    surface('panel', { y: -box.h / 2, h: box.h }, true);
+    if (mask) return;
+    const p = easeOut(buildProgress(g, local));
+    const top = -box.h / 2 + box.pad * 0.8;
+    o.textAlign = 'center';
+    o.fillStyle = col('accent');
+    o.font = fontOf(g, 800, box.sV);
+    o.fillText(counterText(g, p), 0, top + box.sV * 0.58);
+    if (c.label) {
+      const pl = easeOut(step01(pin, 0.4, 1));
+      o.globalAlpha *= pl;
+      o.fillStyle = col('textColor');
+      o.font = fontOf(g, 600, box.sL);
+      o.fillText(c.label, 0, top + box.sV * 1.1 + box.sL * 0.85 + (1 - pl) * box.sL * 0.5);
+    }
+    return;
+  }
+  if (g.kind === 'barchart' || g.kind === 'linechart') {
+    // The card rises in; the title fades; then the bars grow (one after
+    // another) or the line draws itself, each value showing as it lands.
+    const pc = easeOut(step01(pin, 0, 1));
+    o.globalAlpha *= pc;
+    o.translate(0, (1 - pc) * 10 * unit);
+    roundRect(o, -box.w / 2, -box.h / 2, box.w, box.h, 14 * unit);
+    surface('panel', { y: -box.h / 2, h: box.h }, true);
+    if (mask) return;
+    const left = -box.w / 2 + box.pad;
+    const top = -box.h / 2 + box.pad;
+    if (c.title) {
+      o.fillStyle = col('textColor');
+      o.font = fontOf(g, 700, box.sT);
+      o.textAlign = 'left';
+      o.fillText(c.title, left, top + box.sT * 0.6);
+    }
+    const plotTop = top + box.titleH;
+    const base = plotTop + box.plotH;
+    const items = box.items;
+    // A faint baseline.
+    o.save();
+    o.globalAlpha *= 0.35;
+    o.fillStyle = col('textColor');
+    o.fillRect(left, base, box.plotW, Math.max(1, unit));
+    o.restore();
+    if (!items.length) {
+      o.save();
+      o.globalAlpha *= 0.7;
+      o.fillStyle = col('textColor');
+      o.font = fontOf(g, 500, box.sL * 1.2);
+      o.textAlign = 'center';
+      o.fillText('Add a name and a number, like Jan 12', 0, plotTop + box.plotH / 2);
+      o.restore();
+      return;
+    }
+    const n = items.length;
+    const build = buildProgress(g, local);
+    const valueFont = fontOf(g, 700, box.sL * 1.1);
+    const labelFont = fontOf(g, 500, box.sL);
+    const fmt = (v) => formatCounterValue(v, { decimals: Number.isInteger(v) ? 0 : 1, grouping: Math.abs(v) >= 10000 ? ',' : '' });
+    o.textAlign = 'center';
+    if (g.kind === 'barchart') {
+      const max = Math.max(...items.map((d) => d.value), 1e-9);
+      const gapK = 0.35;
+      // Never wider than a fifth of the chart: a few bars stay bars, centred.
+      const barW = Math.min(box.plotW / (n + (n - 1) * gapK), box.plotW / 5);
+      const groupW = barW * (n + (n - 1) * gapK);
+      const startX = left + (box.plotW - groupW) / 2;
+      const roomTop = box.sL * 1.8;
+      const stagger = n > 1 ? 0.45 / (n - 1) : 0;
+      items.forEach((d, i) => {
+        const x = startX + i * barW * (1 + gapK);
+        const grow = easeOut(step01(build, i * stagger, i * stagger + 0.55));
+        const h = Math.max(0, d.value / max) * (box.plotH - roomTop) * grow;
+        if (h > 0.5) {
+          roundRect(o, x, base - h, barW, h, Math.min(barW * 0.18, h / 2));
+          o.fillStyle = col('accent');
+          o.fill();
+        }
+        o.save();
+        o.globalAlpha *= step01(grow, 0.6, 1);
+        o.fillStyle = col('textColor');
+        o.font = valueFont;
+        o.fillText(fmt(d.value), x + barW / 2, base - h - box.sL * 0.8);
+        o.restore();
+        o.save();
+        o.globalAlpha *= 0.8 * step01(pin, 0.3, 1);
+        o.fillStyle = col('textColor');
+        o.font = labelFont;
+        o.fillText(d.label, x + barW / 2, base + box.sL * 1.05);
+        o.restore();
+      });
+      return;
+    }
+    // The line: points evenly across, scaled between the lowest and highest.
+    let lo = Math.min(...items.map((d) => d.value));
+    let hi = Math.max(...items.map((d) => d.value));
+    if (hi === lo) { lo -= 1; hi += 1; }
+    const roomTop = box.sL * 2;
+    // Inset at both ends, so the first and last names stay on the card.
+    const inset = box.sL * 1.6;
+    const spanW = box.plotW - inset * 2;
+    const pts = items.map((d, i) => ({
+      x: n > 1 ? left + inset + (i / (n - 1)) * spanW : left + box.plotW / 2,
+      y: base - box.sL * 0.6 - ((d.value - lo) / (hi - lo)) * (box.plotH - roomTop - box.sL * 0.6),
+      d
+    }));
+    const p = easeOut(build);
+    const drawnX = n > 1 ? left + inset + p * spanW : left + box.plotW;
+    // The part drawn so far, ending part-way along a segment.
+    const path = [pts[0]];
+    for (let i = 1; i < n; i += 1) {
+      const a = pts[i - 1]; const b = pts[i];
+      if (b.x <= drawnX) { path.push(b); continue; }
+      if (a.x < drawnX) { const t = (drawnX - a.x) / (b.x - a.x); path.push({ x: drawnX, y: a.y + (b.y - a.y) * t }); }
+      break;
+    }
+    if (p > 0 && path.length > 1) {
+      // The area under it, faint...
+      o.save();
+      o.globalAlpha *= 0.22;
+      o.beginPath();
+      o.moveTo(path[0].x, base);
+      path.forEach((q) => o.lineTo(q.x, q.y));
+      o.lineTo(path[path.length - 1].x, base);
+      o.closePath();
+      o.fillStyle = col('accent');
+      o.fill();
+      o.restore();
+      // ...and the line.
+      o.beginPath();
+      path.forEach((q, i) => (i ? o.lineTo(q.x, q.y) : o.moveTo(q.x, q.y)));
+      o.strokeStyle = col('accent');
+      o.lineWidth = 3 * unit;
+      o.lineJoin = 'round';
+      o.lineCap = 'round';
+      o.stroke();
+    }
+    pts.forEach((q, i) => {
+      // Each point pops as the line reaches it.
+      const reached = n > 1 ? step01(p, i / (n - 1) - 0.02, i / (n - 1) + 0.12) : step01(p, 0, 0.2);
+      if (reached > 0) {
+        o.beginPath();
+        o.arc(q.x, q.y, 3.6 * unit * backOut(reached), 0, Math.PI * 2);
+        o.fillStyle = col('accent');
+        o.fill();
+        o.beginPath();
+        o.arc(q.x, q.y, 1.6 * unit * reached, 0, Math.PI * 2);
+        o.fillStyle = col('panel');
+        o.fill();
+      }
+      o.save();
+      o.globalAlpha *= 0.8 * step01(pin, 0.3, 1);
+      o.fillStyle = col('textColor');
+      o.font = labelFont;
+      o.fillText(q.d.label, q.x, base + box.sL * 1.05);
+      o.restore();
+    });
+    // The last value, once the line is there.
+    const last = pts[n - 1];
+    o.save();
+    o.globalAlpha *= step01(p, 0.85, 1);
+    o.fillStyle = col('textColor');
+    o.font = valueFont;
+    o.textAlign = n > 1 ? 'right' : 'center';
+    o.fillText(fmt(last.d.value), last.x + (n > 1 ? box.sL * 0.3 : 0), last.y - box.sL * 1.1);
+    o.restore();
+    return;
+  }
+  if (g.kind === 'photocard') {
+    // Tossed in: it turns, shrinks onto the video and settles with a little bounce.
+    const p = step01(pin, 0, 1);
+    const k = 0.7 + 0.3 * Math.max(0, backOut(p));
+    o.globalAlpha *= Math.min(1, p * 2.5);
+    o.rotate((1 - easeOut(p)) * -0.4);
+    o.scale(k, k);
+    const left = -box.w / 2;
+    const top = -box.h / 2;
+    const r = 4 * unit;
+    if (!mask && !glass) {
+      // Its shadow on the video.
+      o.save();
+      o.shadowColor = 'rgba(0,0,0,0.35)';
+      o.shadowBlur = 14 * unit;
+      o.shadowOffsetY = 5 * unit;
+      roundRect(o, left, top, box.w, box.h, r);
+      o.fillStyle = col('panel');
+      o.fill();
+      o.restore();
+    }
+    roundRect(o, left, top, box.w, box.h, r);
+    surface('panel', { y: top, h: box.h }, true);
+    if (mask) return;
+    const px = left + box.border;
+    const py = top + box.border;
+    const img = g.picture && getPicture ? getPicture(g.picture.assetId) : null;
+    o.save();
+    o.beginPath(); o.rect(px, py, box.photoW, box.photoH); o.clip();
+    if (img) drawPictureIn(o, img, px, py, box.photoW, box.photoH, 'cover');
+    else {
+      // No picture yet (or still loading): a plain stand-in, a hill and a sun.
+      o.fillStyle = '#D9DCE3';
+      o.fillRect(px, py, box.photoW, box.photoH);
+      o.fillStyle = '#B4B9C4';
+      o.beginPath();
+      o.moveTo(px, py + box.photoH);
+      o.lineTo(px + box.photoW * 0.35, py + box.photoH * 0.5);
+      o.lineTo(px + box.photoW * 0.6, py + box.photoH * 0.75);
+      o.lineTo(px + box.photoW * 0.78, py + box.photoH * 0.58);
+      o.lineTo(px + box.photoW, py + box.photoH * 0.8);
+      o.lineTo(px + box.photoW, py + box.photoH);
+      o.closePath();
+      o.fill();
+      o.beginPath();
+      o.arc(px + box.photoW * 0.74, py + box.photoH * 0.28, box.photoW * 0.08, 0, Math.PI * 2);
+      o.fill();
+    }
+    o.restore();
+    if (c.caption) {
+      o.fillStyle = col('textColor');
+      o.font = fontOf(g, 600, box.sC);
+      o.textAlign = 'center';
+      o.fillText(c.caption, 0, py + box.photoH + box.bottom / 2);
+    }
+    return;
+  }
+  if (g.kind === 'logooutro') {
+    // The badge pops in; a ring bursts out of it; the name rises, then the line under it.
+    const top = -box.h / 2;
+    const cy = top + box.D / 2;
+    const tin = Math.min(g.animIn, (g.end - g.start) / 2);
+    const rp = step01(local, tin * 0.55, tin * 0.55 + RING_SECONDS);
+    if (!mask && rp > 0 && rp < 1) {
+      o.save();
+      o.globalAlpha *= (1 - rp) * 0.85;
+      o.beginPath();
+      o.arc(0, cy, (box.D / 2) * (1 + 0.85 * easeOut(rp)), 0, Math.PI * 2);
+      o.strokeStyle = col('accent');
+      o.lineWidth = Math.max(0.5, 4 * unit * (1 - rp));
+      o.stroke();
+      o.restore();
+    }
+    const pb = step01(pin, 0, 0.75);
+    const k = Math.max(0, backOut(pb));
+    o.save();
+    o.translate(0, cy);
+    o.scale(k, k);
+    o.beginPath();
+    o.arc(0, 0, box.D / 2, 0, Math.PI * 2);
+    surface('accent', { y: -box.D / 2, h: box.D }, true);
+    if (!mask) {
+      const img = g.picture && getPicture ? getPicture(g.picture.assetId) : null;
+      if (img) {
+        o.save();
+        o.beginPath(); o.arc(0, 0, box.D / 2, 0, Math.PI * 2); o.clip();
+        const s = box.D * 0.72;
+        drawPictureIn(o, img, -s / 2, -s / 2, s, s, 'contain');
+        o.restore();
+      } else if (c.name) {
+        // No logo: the name's first letter.
+        o.fillStyle = col('accentText');
+        o.font = fontOf(g, 800, box.D * 0.46);
+        o.textAlign = 'center';
+        o.fillText(Array.from(c.name.trim())[0]?.toUpperCase() || '', 0, box.D * 0.03);
+      }
+    }
+    o.restore();
+    if (mask) return;
+    o.textAlign = 'center';
+    let y = top + box.D + box.gap;
+    if (c.name) {
+      const pn = easeOut(step01(pin, 0.45, 0.9));
+      o.save();
+      o.globalAlpha *= pn;
+      o.fillStyle = col('textColor');
+      o.font = fontOf(g, 800, box.sN);
+      o.fillText(c.name, 0, y + box.sN * 0.6 + (1 - pn) * box.sN * 0.6);
+      o.restore();
+      y += box.sN * 1.25;
+    }
+    if (c.tagline) {
+      const pt = easeOut(step01(pin, 0.65, 1));
+      o.globalAlpha *= pt * 0.9;
+      o.fillStyle = col('textColor');
+      o.font = fontOf(g, 500, box.sT);
+      o.fillText(c.tagline, 0, y + box.sT * 0.75);
+    }
+    return;
+  }
   // icontile: the tile pops in turning a little; the icon grows in; the label fades up.
   const pt = step01(pin, 0, 0.7);
   const k = Math.max(0, backOut(pt));
@@ -513,9 +984,10 @@ function paint(o, g, box, pin, local, mask = false) {
  * Draws a graphic at `time` — its keyframes (shared/layerKeyframes.js), way
  * in, way out, fades and opacity — onto `ctx`. Returns its resting geometry
  * (for the editor's selection box). With `mask`, draws only its glass
- * surface in white: the blur's mask (shared/glass.js).
+ * surface in white: the blur's mask (shared/glass.js). `getPicture(assetId)`
+ * gives a decoded picture for the photo card and the logo outro.
  */
-export function drawGraphicLayer(ctx, keyframed, { canvasWidth, canvasHeight, time, mask = false }) {
+export function drawGraphicLayer(ctx, keyframed, { canvasWidth, canvasHeight, time, mask = false, getPicture = null }) {
   const g = layerAtTime(keyframed, time);
   const geo = resolveGraphicGeometry(g, canvasWidth, canvasHeight, ctx);
   if (!isGraphicLayerActive(g, time)) return geo;
@@ -534,7 +1006,7 @@ export function drawGraphicLayer(ctx, keyframed, { canvasWidth, canvasHeight, ti
   applyMotionToCanvas(ctx, motion, { unitPx: motionUnit, baseRotation: geo.rotationDeg });
   if (motion.blur > 0) ctx.filter = `blur(${(motion.blur * motionUnit).toFixed(2)}px)`;
   ctx.globalAlpha *= Math.min(1, alpha);
-  paint(ctx, g, box, pin, local, mask);
+  paint(ctx, g, box, pin, local, mask, getPicture);
   ctx.restore();
   return geo;
 }

@@ -850,7 +850,7 @@ async function buildRunSegments(entries, params, canvasWidth, canvasHeight, vide
         return;
       }
       if (type === 'graphic') {
-        drawGraphicLayer(ctx, element, { canvasWidth, canvasHeight, time: start, createOffscreenCanvas: (w, h) => createCanvas(w, h) });
+        drawGraphicLayer(ctx, element, { canvasWidth, canvasHeight, time: start, createOffscreenCanvas: (w, h) => createCanvas(w, h), getPicture: (id) => imageSources?.get(id) || null });
         return;
       }
       if (type === 'motion') {
