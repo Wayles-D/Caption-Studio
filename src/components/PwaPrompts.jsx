@@ -14,6 +14,10 @@
  * hours (and whenever bhYnd is opened again), and meanwhile the version in
  * the account menu and the sidebar turns the warning colour with an Update
  * button (store/updateStore.js). An open tab looks for updates every 30 minutes.
+ *
+ * V2.9.49: and each time the app is brought back or the connection returns. A
+ * phone keeps an installed app in the background for days with its timers
+ * paused, so the 30 minutes never passed and it stayed on an old version.
  */
 import { useEffect, useState } from 'react';
 import { useRegisterSW } from 'virtual:pwa-register/react';
@@ -24,13 +28,32 @@ import { useUpdateStore } from '../store/updateStore.js';
 // A tab left open still hears about a new version (V2.9.19): the browser
 // itself only looks when the app is opened.
 const CHECK_EVERY_MS = 30 * 60 * 1000;
+// Going back and forth between apps asks at most this often.
+const CHECK_AGAIN_MS = 60 * 1000;
 
 export function PwaPrompts() {
+  const [registration, setRegistration] = useState(null);
   const { needRefresh: [needRefresh], updateServiceWorker } = useRegisterSW({
-    onRegisteredSW(_url, registration) {
-      if (registration) setInterval(() => { registration.update().catch(() => {}); }, CHECK_EVERY_MS);
-    }
+    onRegisteredSW(_url, reg) { if (reg) setRegistration(reg); }
   });
+  useEffect(() => {
+    if (!registration) return undefined;
+    let askedAt = 0;
+    const look = () => {
+      if (document.visibilityState !== 'visible' || Date.now() - askedAt < CHECK_AGAIN_MS) return;
+      askedAt = Date.now();
+      // Offline, say: the next return to the app asks again.
+      registration.update().catch(() => { askedAt = 0; });
+    };
+    const timer = setInterval(look, CHECK_EVERY_MS);
+    document.addEventListener('visibilitychange', look);
+    window.addEventListener('online', look);
+    return () => {
+      clearInterval(timer);
+      document.removeEventListener('visibilitychange', look);
+      window.removeEventListener('online', look);
+    };
+  }, [registration]);
   // Development only: the notice can be looked at without a real update
   // (window.dispatchEvent(new Event('bhynd:preview-update'))).
   const [preview, setPreview] = useState(false);
