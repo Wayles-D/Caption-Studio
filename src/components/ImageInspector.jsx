@@ -9,6 +9,7 @@
  * dragged and commits ONE undo step when it is let go.
  */
 import { BasicCard } from './BasicCard.jsx';
+import { PictureBurstMaker, BurstCard } from './PictureBurst.jsx';
 import { imageBasicTarget, imageAdjustTarget, resetImageAdjust, layerFadesTarget } from '../js/components/basicTransform.js';
 import { FadesCard } from './FadesCard.jsx';
 import { useEffect, useState } from 'react';
@@ -192,6 +193,7 @@ export function ImageInspector() {
         </div>
         <p className={HINT}>Pictures placed over the video for a stretch of the timeline. Any picture works, including iPhone photos, and moving GIFs play.</p>
         <button type="button" id="img-add" className={PRIMARY_BTN} onClick={() => imageLayers.promptForImageFile()}>+ Image at playhead</button>
+        <PictureBurstMaker />
         {layers.length > 0 && (
           <div className="flex flex-col gap-1.5" id="img-list">
             {layers.map((img) => (
@@ -208,6 +210,7 @@ export function ImageInspector() {
           </div>
         )}
       </div>
+      {selected?.burst && <BurstCard layer={selected} />}
       {selected
         ? <ImageEditorAtPlayhead layer={selected} />
         : layers.length > 0 && (

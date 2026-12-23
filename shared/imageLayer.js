@@ -33,6 +33,7 @@ import { normalizeAdjust, isNeutralAdjust, applyAdjustToPixels, fadeFactor, fade
 import { normalizeMotionList, evaluateMotions, motionActiveSpans } from './motion/motion.js';
 import { applyMotionToCanvas } from './motion/canvas.js';
 import { resolveTransform3d, drawWithTransform3d, pivotFor, rotatedBounds, transform3dField } from './transform3d.js';
+import { normalizeBurst, burstLayerAt, burstSpans } from './pictureBurst.js';
 import { normalizeTone, toneColour, glassField, hasGlass, finishGlass } from './glass.js';
 
 export const IMAGE_LAYER_PLACEMENTS = ['under-captions', 'under-text', 'over-text'];
@@ -152,6 +153,8 @@ export function normalizeImageLayer(raw) {
     ...(normalizeFade(raw.fadeOut) > 0 ? { fadeOut: normalizeFade(raw.fadeOut) } : {}),
     // V2.9.0: its keyframes (shared/layerKeyframes.js) — times from its own start.
     ...layerKeyframesField(raw.keyframes),
+    // V2.9.51: thrown out from a word with others (shared/pictureBurst.js).
+    ...(normalizeBurst(raw.burst) ? { burst: normalizeBurst(raw.burst) } : {}),
     // Where its own animation clock starts (its entrance), when that is not
     // its start: the later half of a split keeps the original's, so it
     // continues the entrance instead of replaying it (splitClip.js).
@@ -221,7 +224,7 @@ export function getImageLayerBoundaryTimes(layers) {
 /** Where the layer's motions move it — what the exporter samples densely. */
 export function imageLayerMotionSpans(layer) {
   // ...and wherever its keyframes move it, and its fades (V2.9.27).
-  return [...motionActiveSpans(layer.motions, layer), ...layerKeyframeSpans(layer), ...fadeSpans(layer.start, layer.end, layer.fadeIn, layer.fadeOut).map(([start, end]) => ({ start, end }))];
+  return [...motionActiveSpans(layer.motions, layer), ...layerKeyframeSpans(layer), ...burstSpans(layer), ...fadeSpans(layer.start, layer.end, layer.fadeIn, layer.fadeOut).map(([start, end]) => ({ start, end }))];
 }
 
 // --- Moving pictures ---------------------------------------------------------------
@@ -384,7 +387,13 @@ function hexToRgba(hex, alpha) {
  */
 export function drawImageLayer(ctx, keyframedLayer, source, { canvasWidth, canvasHeight, time, createOffscreenCanvas, mask = false }) {
   // As it looks at this moment of its keyframes (V2.9.0) — preview and export alike.
-  const layer = layerAtTime(keyframedLayer, time);
+  const landed = layerAtTime(keyframedLayer, time);
+  // In flight (V2.9.51): drawn where it is now; the box handed back is where it rests.
+  const layer = burstLayerAt(landed, time);
+  if (layer !== landed) {
+    drawImageLayer(ctx, { ...layer, keyframes: undefined, burst: undefined }, source, { canvasWidth, canvasHeight, time, createOffscreenCanvas, mask });
+    return resolveImageGeometry(landed, canvasWidth, canvasHeight);
+  }
   const g = resolveImageGeometry(layer, canvasWidth, canvasHeight);
   if (mask ? !hasGlass(layer) : !source) return g;
   if (!createOffscreenCanvas || g.width < 0.5 || g.height < 0.5) return g;

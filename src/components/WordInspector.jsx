@@ -35,6 +35,7 @@ import { breakWordOutOfCaption, canBreakWordOutOfCaption } from '../js/component
 import { wordToOverlay } from '../js/components/textElements.js';
 import { pickGraphicFor } from '../js/components/graphicLayers.js';
 import { WordCardButton } from './WordCards.jsx';
+import { PictureBurstMaker } from './PictureBurst.jsx';
 import { bigWordBehind, lastBehindPerson } from '../js/components/bigWordBehind.js';
 import { KEYWORD_ICON_SET, suggestKeywordIcon, searchIcons } from '../../shared/motion/keywordIcons.js';
 import { KeywordIconGlyph } from './KeywordIconGlyph.jsx';
@@ -469,6 +470,9 @@ export function WordInspector() {
 
           {/* A WORD CARD (V2.9.48): its whole sentence, full screen. */}
           <WordCardButton wordIndex={wordIndex} />
+
+          {/* PICTURE BURST (V2.9.51): pictures thrown out round it. */}
+          <PictureBurstMaker key={wordIndex} wordIndex={wordIndex} text={text} />
 
           <BigBehindButton wordIndex={wordIndex} text={text} />
 

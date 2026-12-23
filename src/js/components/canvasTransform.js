@@ -605,6 +605,15 @@ function findWordAtPoint(px, py, box) {
  * TOP of the parent block's rotation, since that's how it's actually painted
  * (see shared/captionGraphics.js's per-word ctx.save/rotate).
  */
+/** Where a word on screen now is: its centre, % of the frame — or null when it is not showing. */
+export function wordCentreOnScreen(wordIndex) {
+  const word = currentBox && getWordCandidates(currentBox).find((w) => w.wordIndex === wordIndex);
+  const canvas = document.getElementById('captions-canvas');
+  if (!word || !canvas?.width || !canvas.height) return null;
+  const box = wordBoxFor(word, currentBox);
+  return { x: (box.centerX / canvas.width) * 100, y: (box.centerY / canvas.height) * 100 };
+}
+
 function wordBoxFor(word, box, map = null) {
   // A keyword's scale can already be in its laid-out WIDTH (see
   // computeSentenceLines's layoutScale: the layout gives it a slot as wide as

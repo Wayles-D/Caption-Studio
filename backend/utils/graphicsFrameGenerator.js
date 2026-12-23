@@ -779,7 +779,12 @@ async function buildRunSegments(entries, params, canvasWidth, canvasHeight, vide
 
   // Image and shape motions, sampled on the same grid as an element's.
   activeImages.forEach((img) => {
-    imageLayerMotionSpans(img).forEach((span) => addSamples(Math.max(span.start, img.start), Math.min(span.end, img.end)));
+    imageLayerMotionSpans(img).forEach((span) => {
+      const to = Math.min(span.end, img.end);
+      addSamples(Math.max(span.start, img.start), to);
+      // ...and where it lands, or its last in-between frame would be held.
+      addCut(to);
+    });
     // A moving picture (GIF, WebP, APNG): a cut at every frame change while
     // it is on screen — its own frame rate, no denser — so the file plays
     // its frames exactly when the preview does.

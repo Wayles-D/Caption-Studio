@@ -17,6 +17,7 @@ clips (2), documentary stories (3), and motion design, ads and tutorials (7).
 | Closer shot on a keyword, a slow push, opening close | Camera moves (V2.9.46) |
 | Captions, camera and cuts that belong together | Edit styles (V2.9.46) |
 | Full-screen word card between shots | Word cards (V2.9.48) |
+| Pictures thrown out round a word, or ringed about it | Picture burst (V2.9.51) |
 
 ## Possible, but too many steps
 
@@ -28,8 +29,7 @@ clips (2), documentary stories (3), and motion design, ads and tutorials (7).
 
 ## Not possible yet
 
-Pictures thrown out round a word or ringed about it; split screen; a news
-headline card with a line highlighted; a sticker outline round a person; motion
+Split screen; a news headline card with a line highlighted; a sticker outline round a person; motion
 blur on fast moves; an animated cursor and app window; film grain, halftone and
 pixel looks.
 
@@ -41,6 +41,7 @@ work it saves:
 1. Camera moves and edit styles. **Done, V2.9.46.**
 2. Word cards: one tap turns a sentence into a full-screen card. **Done, V2.9.48.**
 3. Picture burst: pick pictures, they fan out or ring round a word.
+   **Done, V2.9.51.**
 4. Layouts: video as a card, and split screen, one tap each.
 5. Word behind the head without marking the person first.
 6. Headline card with a highlighted line; sticker outline.
