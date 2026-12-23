@@ -106,7 +106,7 @@ test('across a cut the playhead runs on, the cut moments never show, and the sta
   for (let i = 1; i < samples.length; i++) {
     const step = samples[i].timeline - samples[i - 1].timeline;
     const elapsed = samples[i].wall - samples[i - 1].wall;
-    expect(step, `step at ${samples[i].timeline.toFixed(3)}`).toBeGreaterThan(-0.045);
+    expect(step, `step at ${samples[i].timeline.toFixed(3)}`).toBeGreaterThan(-0.015);
     expect(step - elapsed, `jump ahead at ${samples[i].timeline.toFixed(3)}`).toBeLessThan(0.1);
     if (step > 0.001) stillSince = samples[i].wall;
     longestStill = Math.max(longestStill, samples[i].wall - stillSince);
@@ -213,7 +213,7 @@ test('on a starved machine the hand-back never jumps: the picture holds on the r
   for (let i = 1; i < samples.length; i++) {
     const step = samples[i].timeline - samples[i - 1].timeline;
     const elapsed = samples[i].wall - samples[i - 1].wall;
-    expect(step, `step back at ${samples[i].timeline.toFixed(3)}`).toBeGreaterThan(-0.045);
+    expect(step, `step back at ${samples[i].timeline.toFixed(3)}`).toBeGreaterThan(-0.015);
     expect(step - elapsed, `jump ahead at ${samples[i].timeline.toFixed(3)}`).toBeLessThan(0.3);
   }
   // No cut-away moment shown (3–6 and 6.6–9); played on into the last piece; handed back on the frame the clock shows.

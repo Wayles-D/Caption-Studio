@@ -32,6 +32,10 @@ const standby = () => document.getElementById('preview-video-standby');
 
 /** A frame at 30fps: how close to a piece's end counts as "at the end". */
 const FRAME = 1 / 30;
+/** The two players show the same moment: the hand-back moves the playhead by no more than this. */
+const SAME = 0.008;
+/** Held within a frame but not SAME for this long (a machine reading too rarely to steer finer): near enough. */
+const NEAR_MS = 400;
 /** Pieces this close together in the file play straight on: no jump needed. */
 const CONTIGUOUS = 0.002;
 /** A crossing that has not finished in this long is ended anyway (a stalled seek). */
@@ -241,19 +245,33 @@ function crossInto(index) {
     // then takes over. Only a gap too big to close that way is seeked again.
     me.stuck = 0;
     me.lastGap = Infinity;
+    let readAt = performance.now();
+    let every = FRAME * 1000; // how often this gets to look, in ms
+    let nearSince = 0;
     const follow = (now, meta) => {
       // Holding (settle) — #preview-video is on its way to where play goes
       // on: catching up now would send it somewhere else.
       if (me.cancelled || crossing !== me || me.settling) return;
-      const ahead = (meta?.mediaTime ?? v.currentTime) - s.currentTime;
-      if (Math.abs(ahead) <= FRAME) {
+      // Clock against clock (V2.9.50). It compared the frame #preview-video had
+      // presented with the stand-in's running clock, and took over anywhere
+      // within a frame: coming from behind, always a frame or two back.
+      const ahead = v.currentTime - s.currentTime;
+      const at = performance.now();
+      every = Math.min(250, Math.max(8, every * 0.6 + (at - readAt) * 0.4));
+      readAt = at;
+      const near = Math.abs(ahead) <= FRAME;
+      if (!near) nearSince = 0;
+      else if (!nearSince) nearSince = at;
+      // (...and the frame it has really presented is there too, not still decoding.)
+      const shown = meta?.mediaTime == null || Math.abs(meta.mediaTime - s.currentTime) <= 2 * FRAME * Math.max(1, me.rate);
+      if ((shown && Math.abs(ahead) <= SAME) || (near && at - nearSince > NEAR_MS)) {
         v.playbackRate = me.rate;
         endCrossing();
         return;
       }
       // Not closing (a starved machine cannot decode faster than real time):
       // seek again rather than fall further behind.
-      me.stuck = Math.abs(ahead) >= me.lastGap - 0.002 ? me.stuck + 1 : 0;
+      me.stuck = !near && Math.abs(ahead) >= me.lastGap - 0.002 ? me.stuck + 1 : 0;
       me.lastGap = Math.abs(ahead);
       if ((Math.abs(ahead) > 0.75 || me.stuck > 8) && me.tries < MAX_TRIES) {
         me.tries++;
@@ -261,7 +279,9 @@ function crossInto(index) {
         send(Math.min(segments[index].sourceOut - FRAME, s.currentTime + seekLead * me.rate));
         return;
       }
-      v.playbackRate = me.rate * (ahead > 0 ? 0.5 : 1.5);
+      // Just enough faster or slower to be level by the next look; a big gap at full tilt.
+      const closing = ahead / me.rate / (every / 1000);
+      v.playbackRate = me.rate * Math.min(1.5, Math.max(0.5, 1 - closing));
       nextFrame(follow);
     };
     nextFrame(follow);
