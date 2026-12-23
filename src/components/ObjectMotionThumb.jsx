@@ -18,6 +18,10 @@ import { registerThumb, prepareThumbCanvas, makeOffscreenCanvas, SAMPLE_SPAN } f
 // How much of the card the object may fill (of its width, of its height).
 const FIT = { width: 0.5, height: 0.62 };
 
+/** One motion, a whole saved list (V2.9.45) or none, as the sample plays it: an emphasis comes within the card's short timeline. */
+const cardMotions = (motion) => normalizeMotionList([motion].flat())
+  .map((m) => (m.delay > 0.5 ? { ...m, delay: 0.5 } : m));
+
 /** A graphic fitted into the card: its own way in and out switched off, so the card shows the motion alone. */
 function graphicSampleOf(object, motion, w, h, ctx) {
   const t = object.transform;
@@ -34,7 +38,7 @@ function graphicSampleOf(object, motion, w, h, ctx) {
     fadeIn: 0,
     fadeOut: 0,
     transform: { ...t, x: 50, y: 50, scale, rotation: 0 },
-    motions: normalizeMotionList(motion ? [motion] : [])
+    motions: cardMotions(motion)
   };
 }
 
@@ -54,11 +58,11 @@ function sampleOf(object, type, motion, w, h) {
     keyframes: [],
     transform: { ...t, x: 50, y: 50, scale },
     // Completed as a stored motion is (intensity, anchor…), so the card plays it exactly as the object will.
-    motions: normalizeMotionList(motion ? [motion] : [])
+    motions: cardMotions(motion)
   };
 }
 
-/** `object`: the image, shape or graphic layer; `type`: 'image' | 'shape' | 'graphic'; `motion`: the card's one motion, or null. */
+/** `object`: the image, shape or graphic layer; `type`: 'image' | 'shape' | 'graphic'; `motion`: the card's one motion, a list of them, or null. */
 export function ObjectMotionThumb({ object, type, motion, cardKey }) {
   const ref = useRef(null);
   const latest = useRef({ object, motion });

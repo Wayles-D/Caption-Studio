@@ -172,7 +172,7 @@ function ImageEditor({ layer }) {
 
       {/* Motion (V2.6.3): arriving, leaving and moving while on screen, each
           card playing on this image itself (ObjectMotionGallery.jsx). */}
-      <ObjectMotionGallery object={layer} type="image" idPrefix="img" onSet={(motionKind, fields, opts) => imageLayers.setImageLayerMotion(id, motionKind, fields, opts)} Slider={Slider} />
+      <ObjectMotionGallery object={layer} type="image" idPrefix="img" onSet={(motionKind, fields, opts) => imageLayers.setImageLayerMotion(id, motionKind, fields, opts)} onApply={(motions) => imageLayers.updateImageLayer(id, { motions })} Slider={Slider} />
     </>
   );
 }

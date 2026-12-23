@@ -298,6 +298,7 @@ function GraphicEditor({ graphic }) {
 
       {/* The shared motion engine (V2.9.31): every card plays on this graphic. */}
       <ObjectMotionGallery object={graphic} type="graphic" idPrefix="gfx" Slider={MotionSlider}
+        onApply={(motions) => graphicLayers.updateGraphicLayer(id, { motions })}
         onSet={(motionKind, fields, opts) => graphicLayers.setGraphicLayerMotion(id, motionKind, fields, opts)} />
 
       <LayerOrderControls id={id} idPrefix="graphic" />

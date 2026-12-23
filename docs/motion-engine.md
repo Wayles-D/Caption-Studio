@@ -93,8 +93,10 @@ A move is stored as plain data, for example `{ kind: 'entrance', preset: 'zoom-i
   - the caption easing list.
 - Updated: `object-motion.spec.js` (Show all), `test_text_motion.js` (the new style count).
 
+## Your motions (V2.9.45)
+
+An object's whole move list can be saved under a name and used on any picture, shape or graphic, in any project on the same device (`src/js/motionPresets.js`, `src/components/MotionPresets.jsx`). Applying one replaces the object's motion in one Undo. Captions and texts use their own motion styles, so they are not covered. Tests: `backend/test_motion_presets.js`, `tests/e2e/motion-presets.spec.js`.
+
 ## Not done yet (next steps)
 
-1. **An easing control on keyframes.** Keyframes already accept every new curve in the data. What's missing is a control on a selected diamond in the timeline. Each of the six keyframe targets (video, text, caption, layer, audio, effect) needs a small setter, plus the `EasingPicker` placed in the timeline.
-2. **Text along a path / per-letter range selectors** (After Effects text animators). These build on `stagger.js`.
-3. **Motion presets you save yourself.** A move list is plain data, so "save as preset" is a small step.
+1. **Text along a path / per-letter range selectors** (After Effects text animators). These build on `stagger.js`.

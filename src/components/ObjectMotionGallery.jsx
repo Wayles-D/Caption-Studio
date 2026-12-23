@@ -15,6 +15,7 @@
 import { useState } from 'react';
 import { getMotionPreset, listMotionPresets } from '../../shared/motion/presets.js';
 import { ObjectMotionThumb } from './ObjectMotionThumb.jsx';
+import { MotionPresets } from './MotionPresets.jsx';
 import { EasingPicker } from './EasingPicker.jsx';
 import { CARD, SECTION_TITLE, HINT, GROUP_LABEL, titleCase } from './LayerInspectorControls.jsx';
 
@@ -65,7 +66,8 @@ function MotionGroup({ group, object, type, idPrefix, onSet, Slider }) {
   const chosen = current?.preset || 'none';
   // Open from the start when the chosen card would otherwise be hidden.
   const [all, setAll] = useState(() => group.presets.indexOf(chosen) >= FIRST);
-  const shown = all ? group.presets : group.presets.slice(0, FIRST);
+  // A saved motion (V2.9.45) can choose a card past the first ones: it is shown too.
+  const shown = all ? group.presets : group.presets.filter((p, i) => i < FIRST || p === chosen);
   // Switching preset keeps a chosen duration and easing — except a loop's or
   // an emphasis' length, which belongs to the preset.
   const choose = (preset) => {
@@ -136,13 +138,15 @@ function MotionGroup({ group, object, type, idPrefix, onSet, Slider }) {
  * @param {'image'|'shape'|'graphic'} props.type
  * @param {string} props.idPrefix - 'img' | 'shape' | 'gfx', for control ids
  * @param {(kind: string, fields: object, options?: object) => void} props.onSet - sets one motion slot
+ * @param {(motions: object[]) => void} props.onApply - puts a whole saved motion list on the object (one Undo)
  * @param {Function} props.Slider - the panel's own slider (one Undo per drag)
  */
-export function ObjectMotionGallery({ object, type, idPrefix, onSet, Slider }) {
+export function ObjectMotionGallery({ object, type, idPrefix, onSet, onApply, Slider }) {
   return (
     <div className={CARD} id={`${idPrefix}-motion`}>
       <span className={SECTION_TITLE}>Motion</span>
       <p className={HINT}>Each card plays on your {NOUN[type] || 'object'}. Pick how it arrives, a moment of emphasis, how it leaves and how it moves while it is on screen.</p>
+      <MotionPresets key={object.id} object={object} type={type} idPrefix={idPrefix} onApply={onApply} />
       {GROUPS.map((group) => (
         <MotionGroup key={group.kind} group={group} object={object} type={type} idPrefix={idPrefix} onSet={onSet} Slider={Slider} />
       ))}

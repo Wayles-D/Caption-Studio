@@ -305,7 +305,7 @@ function ShapeEditor({ shape }) {
 
       {/* Motion (V2.6.3): arriving, leaving and moving while on screen, each
           card playing on this shape itself (ObjectMotionGallery.jsx). */}
-      <ObjectMotionGallery object={shape} type="shape" idPrefix="shape" onSet={(motionKind, fields, opts) => shapeLayers.setShapeLayerMotion(id, motionKind, fields, opts)} Slider={Slider} />
+      <ObjectMotionGallery object={shape} type="shape" idPrefix="shape" onSet={(motionKind, fields, opts) => shapeLayers.setShapeLayerMotion(id, motionKind, fields, opts)} onApply={(motions) => shapeLayers.updateShapeLayer(id, { motions })} Slider={Slider} />
     </>
   );
 }
