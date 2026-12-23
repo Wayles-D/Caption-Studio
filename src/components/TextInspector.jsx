@@ -36,6 +36,7 @@ import { BasicCard } from './BasicCard.jsx';
 import { textBasicTarget, textFadesTarget } from '../js/components/basicTransform.js';
 import { FadesCard } from './FadesCard.jsx';
 import { CurveCard } from './CurveCard.jsx';
+import { CardLooks } from './WordCards.jsx';
 import { SceneBackground, SceneTransition } from './SceneCard.jsx';
 import { current3d } from '../js/components/transform3dEdit.js';
 import { getPropertyTrack } from '../../shared/keyframes.js';
@@ -883,6 +884,8 @@ Text you place and time yourself. A <b>caption</b> sits on the Captions lane and
               Delete
             </button>
           </div>
+
+          {selected.kind === 'interlude' && !selectedWord && <CardLooks element={selected} />}
 
           {/* 3D (V2.4.0) — the WHOLE element's place in space: always here
               while it is selected, including while one of its words is being

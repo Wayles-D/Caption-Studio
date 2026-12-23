@@ -40,6 +40,8 @@ async function selectWord(page, index) {
   await page.mouse.click(frame.x + r.centerX, frame.y + r.centerY);
   await page.mouse.click(frame.x + r.centerX, frame.y + r.centerY);
   expect((await page.evaluate(() => window.__debugGroupState())).selectedWordIndex).toBe(index);
+  // The word's own panel opens first; switching before it does is undone by it.
+  await expect(page.locator('#dock-tools').getByRole('button', { name: 'Word', exact: true })).toHaveAttribute('aria-pressed', 'true');
   await showTool(page, 'Motion');
   await page.waitForTimeout(300);
 }

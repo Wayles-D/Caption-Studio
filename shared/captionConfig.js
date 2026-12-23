@@ -406,6 +406,18 @@ export const CREATOR_PROFILES = {
 };
 
 // Backwards compatibility mapping for legacy code referencing CAPTION_PRESETS
+// A word card's (V2.9.48, shared/wordCards.js), not offered for captions: its
+// keywords keep their colour the whole time, and every word, keyword or not,
+// is in the card's own font and weight.
+CREATOR_PROFILES['word-card'] = {
+  ...CREATOR_PROFILES['wayles-poppins'],
+  id: 'word-card',
+  name: 'Word card',
+  fontFamily: null,
+  autoFontFamilyOnSelect: undefined,
+  keywordStyle: { ...CREATOR_PROFILES['wayles-poppins'].keywordStyle, fontFamily: null, fontWeight: null, face: 'regular' }
+};
+
 export const CAPTION_PRESETS = CREATOR_PROFILES;
 
 export const CAPTION_POSITIONS = {

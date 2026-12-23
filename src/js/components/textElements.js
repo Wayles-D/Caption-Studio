@@ -15,7 +15,7 @@
  *   - normalize on every write, not just on read.
  */
 import { appState, updateState, getStyleParams, captureDocument, commitAsOneUndo } from '../state.js';
-import { resolveCaptionPhrases, normalizeCaptionEvent } from '../../../shared/captionEvent.js';
+import { resolveCaptionPhrases, normalizeCaptionEvent, mergeCaptionEvents } from '../../../shared/captionEvent.js';
 import { breakWordOutOfCaption } from './captionEvents.js';
 import { createSoundEvent } from '../../../shared/audioTimeline.js';
 import { getWordTransformKey, captionOverrideKey, migrateCaptionTransformKeys } from '../../../shared/captionTransform.js';
@@ -48,7 +48,7 @@ import {
 } from '../../../shared/keyframes.js';
 import { transform3dPatch, keyframeSnapshot3d } from './transform3dEdit.js';
 import { normalizeTextCurve, defaultCurveAmount } from '../../../shared/textCurve.js';
-import { getTimelineTime, getTimelineDuration } from '../timelineClock.js';
+import { getTimelineTime, getTimelineDuration, timelineSpanAt } from '../timelineClock.js';
 import { normalizeSceneTransition } from '../../../shared/scene.js';
 
 // Property -> the element style field holding its STATIC (un-keyframed)
@@ -199,7 +199,8 @@ export function convertCaptionToTextElement(captionEventId, kind = 'interlude', 
   const transforms = migrateCaptionTransformKeys(appState.captionTransforms || {}, events);
   const transform = transforms[transformKey] || null;
 
-  const element = textElementFromCaption({ kind, event, words, transform });
+  // On the edited timeline, where the speech plays now.
+  const element = textElementFromCaption({ kind, event, words, transform, spanAt: timelineSpanAt });
   if (!element.text.trim()) return null;
   // Per-word edits live on the element itself (shared/textElement.js's
   // wordTransforms). An OVERLAY is the caption carried on as it was, so its
@@ -225,6 +226,48 @@ export function convertCaptionToTextElement(captionEventId, kind = 'interlude', 
     textElements: [...getTextElements(), element].sort((a, b) => a.start - b.start),
     selectedCaptionEventId: null
   }, { recordHistory });
+  selectTextElement(element.id);
+  return element;
+}
+
+/** The least time a card made from captions stays up: long enough to read. */
+const MIN_CARD_SECONDS = 1.2;
+
+/**
+ * SEVERAL CAPTIONS AS ONE SCENE (V2.9.48, a word card): the captions of a
+ * sentence leave the Captions lane together and their words, still timed to
+ * the voice, become one scene dressed in `look` ({ style, background,
+ * transition }). One Undo; "Back to caption" puts every one of them back.
+ */
+export function captionsToScene(captionEventIds, look = {}) {
+  const words = appState.words || [];
+  const ids = new Set(captionEventIds);
+  const events = appState.captionEvents || [];
+  const chosen = events.filter((e) => ids.has(e.id)).sort((a, b) => a.start - b.start);
+  if (!chosen.length) return null;
+  const transforms = migrateCaptionTransformKeys(appState.captionTransforms || {}, events);
+  const whole = chosen.reduce((a, b) => mergeCaptionEvents(a, b));
+  // A word hidden from the captions stays hidden here.
+  const shown = whole.wordIndices.filter((i) => !transforms[getWordTransformKey(i)]?.hidden);
+  const made = textElementFromCaption({ kind: 'interlude', event: { ...whole, wordIndices: shown, breakAfterIndices: [] }, words, spanAt: timelineSpanAt });
+  if (!made.timing?.length) return null;
+
+  const rest = events.filter((e) => !ids.has(e.id));
+  // Up long enough to read, but never over the next caption's words.
+  const nextStart = Math.min(getTimelineDuration() || Infinity, ...rest.map((e) => timelineSpanAt(e.start, e.end)?.start ?? Infinity).filter((t) => t >= made.end - 1e-3));
+  const end = Math.max(made.end, Math.min(made.start + MIN_CARD_SECONDS, nextStart));
+  const sourceOf = (e) => ({ event: { ...e }, transform: transforms[captionOverrideKey(e.id)] || null });
+  const element = normalizeTextElement({ ...made, ...look, end, source: { kind: 'caption', ...sourceOf(chosen[0]), more: chosen.slice(1).map(sourceOf) } });
+
+  const nextTransforms = { ...transforms };
+  chosen.forEach((e) => delete nextTransforms[captionOverrideKey(e.id)]);
+  updateState({
+    captionEvents: rest,
+    phrases: resolveCaptionPhrases(words, rest),
+    captionTransforms: nextTransforms,
+    textElements: [...getTextElements(), element].sort((a, b) => a.start - b.start),
+    selectedCaptionEventId: null
+  }, { recordHistory: true });
   selectTextElement(element.id);
   return element;
 }
@@ -269,9 +312,12 @@ export function restoreCaptionFromTextElement(id) {
   const event = normalizeCaptionEvent(source.event);
   if (!event) return null;
   const words = appState.words || [];
-  const nextEvents = [...(appState.captionEvents || []).filter((e) => e.id !== event.id), event].sort((a, b) => a.start - b.start);
+  // A word card was several captions: every one comes back.
+  const back = [{ event, transform: source.transform }, ...(source.more || []).map((m) => ({ event: normalizeCaptionEvent(m.event), transform: m.transform }))].filter((b) => b.event);
+  const backIds = new Set(back.map((b) => b.event.id));
+  const nextEvents = [...(appState.captionEvents || []).filter((e) => !backIds.has(e.id)), ...back.map((b) => b.event)].sort((a, b) => a.start - b.start);
   const nextTransforms = { ...(appState.captionTransforms || {}) };
-  if (source.transform) nextTransforms[captionOverrideKey(event.id)] = source.transform;
+  back.forEach((b) => { if (b.transform) nextTransforms[captionOverrideKey(b.event.id)] = b.transform; });
   updateState({
     captionEvents: nextEvents,
     phrases: resolveCaptionPhrases(words, nextEvents),

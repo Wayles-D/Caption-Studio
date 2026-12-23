@@ -211,7 +211,8 @@ export function normalizeTextElement(raw) {
     // Only an element made FROM a caption has these (see
     // textElementFromCaption); a typed element keeps its original shape.
     ...(normalizeTiming(raw.timing) ? { timing: normalizeTiming(raw.timing) } : {}),
-    ...(raw.source && raw.source.kind === 'caption' && raw.source.event ? { source: { kind: 'caption', event: raw.source.event, transform: raw.source.transform || null } } : {}),
+    ...(raw.source && raw.source.kind === 'caption' && raw.source.event ? { source: { kind: 'caption', event: raw.source.event, transform: raw.source.transform || null, ...(Array.isArray(raw.source.more) && raw.source.more.length ? { more: raw.source.more.filter((m) => m?.event) } : {}) } } : {}),
+    // (`more`: the sentence's other captions, for a word card made of several.)
     // Sound effects LINKED to this element (their clip ids): they move with
     // it and are removed with it — see textElements.js's moveTextElement /
     // removeTextElement. Ordinary SFX clips otherwise; only the link lives here.
@@ -343,18 +344,25 @@ function normalizeTiming(raw) {
  *     An INTERLUDE is a card of its own and starts from the cinematic look.
  *
  * source records the caption it came from, so it can be turned back.
+ *
+ * `spanAt(start, end)` puts a moment of SPEECH on the edited timeline, where
+ * an element lives: { start, end }, or null for speech cut away (V2.9.48).
+ * Without it the video is taken to be uncut, and the two are the same.
  */
-export function textElementFromCaption({ kind = 'interlude', event, words, transform = null }) {
+export function textElementFromCaption({ kind = 'interlude', event, words, transform = null, spanAt = (start, end) => ({ start, end }) }) {
+  const span = spanAt(event.start, event.end) || { start: event.start, end: event.end };
   const breaks = new Set(event.breakAfterIndices || []);
   const timing = [];
   event.wordIndices.forEach((idx, pos) => {
     const w = (words || [])[idx];
     const word = String(w?.word ?? w?.text ?? '').trim();
     if (!w || !word) return;
+    const said = spanAt(finiteOr(w.start, event.start), finiteOr(w.end, event.end));
+    if (!said) return; // its footage was cut away: it is not said any more
     timing.push({
       word,
-      offset: Math.max(0, finiteOr(w.start, event.start) - event.start),
-      duration: Math.max(0.01, finiteOr(w.end, event.end) - finiteOr(w.start, event.start)),
+      offset: Math.max(0, said.start - span.start),
+      duration: Math.max(0.01, said.end - said.start),
       wordIndex: idx,
       isKeyword: !!w.isKeyword,
       breakAfter: breaks.has(pos)
@@ -388,10 +396,13 @@ export function textElementFromCaption({ kind = 'interlude', event, words, trans
     if (transform.animationDuration != null) style.captionAnimationDuration = transform.animationDuration;
     if (transform.animationEasing != null) style.captionAnimationEasing = transform.animationEasing;
     if (transform.animationIntensity != null) style.captionAnimationIntensity = transform.animationIntensity;
-    if (Array.isArray(transform.keyframes)) keyframes = transform.keyframes;
+    // Theirs are moments of speech too; one in cut footage goes with it.
+    if (Array.isArray(transform.keyframes)) {
+      keyframes = transform.keyframes.flatMap((k) => { const at = spanAt(k.t, k.t); return at ? [at.start === k.t ? k : { ...k, t: at.start }] : []; });
+    }
   }
 
-  const common = { start: event.start, end: event.end, text, style, keyframes, timing, source: { kind: 'caption', event: { ...event }, transform: transform || null } };
+  const common = { start: span.start, end: span.end, text, style, keyframes, timing, source: { kind: 'caption', event: { ...event }, transform: transform || null } };
   return kind === 'interlude'
     ? createInterlude(common)
     : createTextElement({ kind: kind === 'caption' ? 'caption' : 'overlay', ...common });

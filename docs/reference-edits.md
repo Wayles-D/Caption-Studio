@@ -16,13 +16,13 @@ clips (2), documentary stories (3), and motion design, ads and tutorials (7).
 | Counters, charts, photo card, logo ending | Graphics |
 | Closer shot on a keyword, a slow push, opening close | Camera moves (V2.9.46) |
 | Captions, camera and cuts that belong together | Edit styles (V2.9.46) |
+| Full-screen word card between shots | Word cards (V2.9.48) |
 
 ## Possible, but too many steps
 
 | Seen in the references | What it takes today |
 | --- | --- |
 | Word behind the speaker's head | Marking the person, then the word |
-| Full-screen word card between shots | Building a scene by hand |
 | Video shrinks to a rounded card on a colour | Canvas, background and keyframes |
 | Curved words round the speaker | Placing and curving each text |
 
@@ -39,7 +39,7 @@ By how many of the talking-head and podcast references use it, then by how much
 work it saves:
 
 1. Camera moves and edit styles. **Done, V2.9.46.**
-2. Word cards: one tap turns a sentence into a full-screen card.
+2. Word cards: one tap turns a sentence into a full-screen card. **Done, V2.9.48.**
 3. Picture burst: pick pictures, they fan out or ring round a word.
 4. Layouts: video as a card, and split screen, one tap each.
 5. Word behind the head without marking the person first.

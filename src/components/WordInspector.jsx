@@ -34,6 +34,7 @@ import {
 import { breakWordOutOfCaption, canBreakWordOutOfCaption } from '../js/components/captionEvents.js';
 import { wordToOverlay } from '../js/components/textElements.js';
 import { pickGraphicFor } from '../js/components/graphicLayers.js';
+import { WordCardButton } from './WordCards.jsx';
 import { bigWordBehind, lastBehindPerson } from '../js/components/bigWordBehind.js';
 import { KEYWORD_ICON_SET, suggestKeywordIcon, searchIcons } from '../../shared/motion/keywordIcons.js';
 import { KeywordIconGlyph } from './KeywordIconGlyph.jsx';
@@ -465,6 +466,9 @@ export function WordInspector() {
               Make “{text}” a graphic
             </button>
           </div>
+
+          {/* A WORD CARD (V2.9.48): its whole sentence, full screen. */}
+          <WordCardButton wordIndex={wordIndex} />
 
           <BigBehindButton wordIndex={wordIndex} text={text} />
 

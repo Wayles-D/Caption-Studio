@@ -758,6 +758,14 @@ async function buildRunSegments(entries, params, canvasWidth, canvasHeight, vide
     });
     // ...and each of its words' own entrances and keyframes.
     const phrase = textElementToPhrase(element);
+    // Its words moving in as they are said, its marks and icons drawing on
+    // (V2.9.48): sampled as a caption's are. Without this each word froze part
+    // way in, in the file only, until the next word began.
+    [...wordTextMotionSpans(elementParams, phrase), ...wordMarkSpans(elementParams, phrase), ...keywordIconSpans(elementParams, phrase), ...emphasisSpans(elementParams, phrase), ...hierarchySpans(elementParams, phrase)].forEach((span) => {
+      const from = Math.max(span.start, element.start);
+      const to = Math.min(span.end, element.end);
+      if (to > from) { addSamples(from, to); addCut(to); }
+    });
     phrase.words.forEach((w) => {
       const override = resolveWordOverride(elementParams, w.wordIndex);
       if (!override) return;

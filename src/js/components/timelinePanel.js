@@ -33,6 +33,7 @@ import { previewSound } from './audioEngine.js';
 import { promptForAudioFile } from './audioImport.js';
 import { getSoundDefinition } from '../../../shared/soundRegistry.js';
 import { getAudioTrackDuration } from '../../../shared/audioTimeline.js';
+import { makeWordCard } from './wordCards.js';
 import * as textElements from './textElements.js';
 import * as videoSound from './videoSound.js';
 import * as imageLayers from './imageLayers.js';
@@ -3319,6 +3320,8 @@ function openCaptionConvertMenu(anchor, captionEventId) {
   heading.textContent = 'Turn caption into';
   el.appendChild(heading);
   [
+    // V2.9.48: its whole sentence, dressed (src/js/components/wordCards.js).
+    { kind: 'card', label: 'Word card', hint: 'The whole sentence, full screen' },
     { kind: 'interlude', label: 'Scene', hint: 'Full-frame card, audio keeps playing' },
     { kind: 'overlay', label: 'Text overlay', hint: 'Free text over the video' },
     // V2.9.30: its words on a ready-made graphic, picked from the gallery.
@@ -3335,6 +3338,7 @@ function openCaptionConvertMenu(anchor, captionEventId) {
     btn.addEventListener('click', (e) => {
       e.stopPropagation();
       closeCaptionConvertMenu();
+      if (item.kind === 'card') { makeWordCard({ captionEventId }); return; }
       if (item.kind === 'graphic') {
         const caption = captionEvents.getCaptionEvent(captionEventId);
         const words = appState.words || [];
