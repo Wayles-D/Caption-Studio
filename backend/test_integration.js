@@ -193,8 +193,8 @@ async function runTests() {
         }
 
         // Assert style properties exist
-        if (!assContent.includes('Montserrat SemiBold')) {
-          throw new Error('Style Failed: Montserrat SemiBold is not specified in styles configuration.');
+        if (!/^Style: Default,Poppins,/m.test(assContent)) {
+          throw new Error('Style Failed: the default caption font (Poppins) is not in the styles.');
         }
         if (!assContent.includes('PlayResX: 1080') || !assContent.includes('PlayResY: 1920')) {
           throw new Error('Style Failed: Resolution should match vertical layout coordinates (1080x1920).');
@@ -205,42 +205,53 @@ async function runTests() {
           throw new Error('Format Failed: Subtitle file is missing dialogue event tags.');
         }
 
-        // Assert Karaoke tags exist
-        if (!assContent.includes('\\kf')) {
-          throw new Error('Format Failed: Dialogue track is missing karaoke timing (\\kf) events.');
+        // The spoken word is lit: one dialogue line per word, that word alone in the highlight colour.
+        const lit = assContent.split('\n').filter((l) => l.startsWith('Dialogue:'))
+          .map((l) => (l.match(/\\1c&H00FFFF&\}([^{\s]+)/g) || []).map((m) => m.split('}')[1]));
+        if (JSON.stringify(lit) !== JSON.stringify([['HELLO'], ['WORLD.'], ['THIS'], ['IS'], ['A'], ['WHISPER'], ['TEST.']])) {
+          throw new Error(`Format Failed: the words are not lit one at a time as they are said: ${JSON.stringify(lit)}`);
         }
-        
+
         console.log('ASS Subtitle structure verification: SUCCESS.');
 
-        // Verify rendered video path returned
-        if (!body.renderedVideoPath) {
-          throw new Error('Verify Failed: Response body does not contain a renderedVideoPath field.');
+        // An import renders nothing: the captioned video is made by the export.
+        if (body.renderedVideoPath !== null) {
+          throw new Error('Verify Failed: the import should not render a video.');
+        }
+        const exported = await (await fetch(`http://localhost:${PORT}/api/upload/regenerate`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ baseName: body.baseName, words: body.words, styles: {} })
+        })).json();
+        if (!exported.success || !exported.renderedVideoPath) {
+          throw new Error(`Export Failed: ${JSON.stringify(exported).slice(0, 400)}`);
         }
 
-        const absoluteRenderedVideoPath = nodePath.join(__dirname, body.renderedVideoPath);
+        const absoluteRenderedVideoPath = nodePath.join(__dirname, exported.renderedVideoPath);
         console.log(`Verifying rendered captioned video exists at: ${absoluteRenderedVideoPath}`);
 
         if (!fs.existsSync(absoluteRenderedVideoPath)) {
           throw new Error(`Write Failed: The local rendered video file was not found at: ${absoluteRenderedVideoPath}`);
         }
 
-        // Verify that temporary files were deleted (since KEEP_TEMP_FILES=false)
+        // The sound taken out for transcription is deleted (KEEP_TEMP_FILES=false);
+        // the video stays, for the next export.
         const absoluteVideoPath = nodePath.join(__dirname, body.videoPath);
-        const absoluteAudioPath = nodePath.join(__dirname, body.audioPath);
-
-        if (fs.existsSync(absoluteVideoPath)) {
-          throw new Error(`Cleanup Failed: Temporary video file at ${absoluteVideoPath} was not unlinked.`);
-        }
+        const absoluteAudioPath = nodePath.join(nodePath.dirname(absoluteRenderedVideoPath), `${body.baseName}.wav`);
         if (fs.existsSync(absoluteAudioPath)) {
           throw new Error(`Cleanup Failed: Temporary audio file at ${absoluteAudioPath} was not unlinked.`);
         }
-        console.log('Cleanup Success: Both temporary video and audio WAV files were successfully deleted.');
+        if (!fs.existsSync(absoluteVideoPath)) {
+          throw new Error(`The imported video at ${absoluteVideoPath} is gone after the export.`);
+        }
+        console.log('Cleanup Success: the temporary WAV was deleted and the imported video kept.');
 
         // Clean up generated artifacts
         const absoluteTranscriptPath = nodePath.join(__dirname, body.transcriptPath);
         fs.unlinkSync(absoluteTranscriptPath);
         fs.unlinkSync(absoluteSubtitlePath);
         fs.unlinkSync(absoluteRenderedVideoPath);
+        fs.unlinkSync(absoluteVideoPath);
         console.log('Cleaned up integration test generated transcript, subtitle, and rendered video files.');
 
         // --- Test 2: Uploading an invalid extension file (should fail validation) ---

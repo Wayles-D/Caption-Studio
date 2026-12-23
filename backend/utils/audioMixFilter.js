@@ -45,13 +45,20 @@ const __dirname = path.dirname(__filename);
  * object storage-backed local cache or a different layout.
  */
 /**
+ * `volume` with eval=frame sets one level per audio frame, and a file's frames
+ * can be 85 ms long: a fade in steps, late against its curve. Cut to 512
+ * samples first (about 11 ms), it follows (V2.9.47).
+ */
+const curveStages = (expr) => ['asetnsamples=n=512:p=0', `volume='${expr}':eval=frame`];
+
+/**
  * A clip's level: its fixed volume, or — keyframed (V2.9.0) — its curve,
  * evaluated per audio frame on the clip's own clock (the stage sits after the
  * trims' asetpts, so `t` is seconds into the clip, as the keyframes count).
  */
 function volumeStage(clip) {
   const expr = volumeExpression(clip);
-  if (expr) return [`volume='${expr}':eval=frame`];
+  if (expr) return curveStages(expr);
   return Math.abs(clip.volume - 1) > 1e-3 ? [`volume=${clip.volume.toFixed(4)}`] : [];
 }
 
@@ -158,7 +165,7 @@ export function buildAudioMixGraph(audioTimeline, { duration, hasSourceAudio, fi
     // level curve over the timeline — each part's volume, keyframes and
     // fades, silence where a part is muted. `t` counts from the timeline's 0.
     const clips = normalizeVideoSound(video.clips, duration);
-    if (!isDefaultVideoSound(clips)) sourceChain.push('asetpts=PTS-STARTPTS', `volume='${videoSoundExpression(clips)}':eval=frame`);
+    if (!isDefaultVideoSound(clips)) sourceChain.push('asetpts=PTS-STARTPTS', ...curveStages(videoSoundExpression(clips)));
     sourceChain.push(AFORMAT);
     filterStages.push(`${sourceLabel}${sourceChain.join(',')}[asrc]`);
     mixLabels.push('[asrc]');

@@ -6,26 +6,21 @@
  *  2. changing one word near the end re-renders only the chunk it is in;
  *  3. an export of an unchanged project renders nothing — it only joins.
  *
- *   node backend/test_render_cache.js <video> [seconds=25] [startAt=60] [hd|original]
+ *   node backend/test_render_cache.js [video] [seconds=25] [startAt=60] [hd|original]  (without a video, testClip.js makes a clip)
  */
 import fs from 'fs';
 import os from 'os';
 import path from 'path';
 import { spawnSync } from 'child_process';
 import ffmpegPath from 'ffmpeg-static';
+import { makeTestClip } from './testClip.js';
 import { tryRenderCaptionsWithGraphics } from './utils/graphicsExport.js';
 import { renderFromChunks, requestPrerender, prerenderStatus } from './utils/renderCache.js';
 
 const [, , src, secondsArg = '25', startArg = '60', exportSize = 'hd'] = process.argv;
-if (!src || !fs.existsSync(src)) {
-  console.error('usage: node backend/test_render_cache.js <video> [seconds=25] [startAt=60] [hd|original]');
-  process.exit(1);
-}
 const seconds = Number(secondsArg);
 const work = fs.mkdtempSync(path.join(os.tmpdir(), 'bhynd-cache-'));
-const cut = path.join(work, `cut${path.extname(src)}`);
-const r = spawnSync(ffmpegPath, ['-y', '-v', 'error', '-ss', startArg, '-i', src, '-t', String(seconds), '-c', 'copy', '-map_metadata', '0', cut]);
-if (r.status !== 0) { console.error(r.stderr.toString()); process.exit(1); }
+const cut = makeTestClip(work, { src, startAt: startArg, seconds });
 
 const said = 'so this is how we put a word behind a person and it just works on every phone the captions follow the speech and the sound effects land on the beat';
 const words = [];

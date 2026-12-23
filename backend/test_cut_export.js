@@ -12,35 +12,23 @@
  *  4. the background render (renderCache.js) gives the same file, and a cut
  *     moved later re-renders only the chunks it changes.
  *
- *   node backend/test_cut_export.js <video> [startAt=0] [hd|original]  (the video must run 26 s past startAt)
+ *   node backend/test_cut_export.js [video] [startAt=0] [hd|original]  (the video must run 26 s past startAt; without one, testClip.js makes a clip)
  */
 import fs from 'fs';
 import os from 'os';
 import path from 'path';
 import { spawnSync } from 'child_process';
 import ffmpegPath from 'ffmpeg-static';
+import { makeTestClip } from './testClip.js';
 import { tryRenderCaptionsWithGraphics } from './utils/graphicsExport.js';
 import { renderFromChunks, requestPrerender, prerenderStatus } from './utils/renderCache.js';
 import { getVideoInfo, frameRateValue, setExportGpu } from './utils/graphicsCompositor.js';
 import { normalizeVideoEdits, snapEditsToFrames, resolveSegments, timelineToSource } from '../shared/timelineMap.js';
 
 const [, , src, startArg = '0', exportSize = 'hd'] = process.argv;
-if (!src || !fs.existsSync(src)) {
-  console.error('usage: node backend/test_cut_export.js <video> [startAt=0] [hd|original]');
-  process.exit(1);
-}
 const SECONDS = 26;
 const work = fs.mkdtempSync(path.join(os.tmpdir(), 'bhynd-cutexport-'));
-// The picture is re-encoded at a CONSTANT 30 fps: every check below compares
-// frames by index (frame i is i/fps), which only holds for a constant-rate
-// file — a phone records at a variable rate (28-30 fps), and its frames do not
-// fall on any one grid. The SOUND is re-encoded too. A stream-copied cut of an
-// AAC track keeps its pre-roll and an edit list, and ffmpeg decodes that
-// file's audio to about three times its length (packets read more than once)
-// — which wrecks any comparison of sound. Checked below before anything runs.
-const clip = path.join(work, 'clip.mp4');
-const r = spawnSync(ffmpegPath, ['-y', '-v', 'error', '-ss', startArg, '-i', src, '-t', String(SECONDS), '-map', '0:v', '-map', '0:a', '-vf', 'fps=30', '-fps_mode', 'cfr', '-c:v', 'libx264', '-preset', 'veryfast', '-crf', '16', '-pix_fmt', 'yuv420p', '-c:a', 'aac', '-b:a', '160k', '-avoid_negative_ts', 'make_zero', '-map_metadata', '0', clip]);
-if (r.status !== 0) { console.error(r.stderr.toString()); process.exit(1); }
+const clip = makeTestClip(work, { src, startAt: startArg, seconds: SECONDS });
 // The CPU encoder gives the same output every run: two exports compare frame for frame.
 setExportGpu(false);
 
@@ -256,7 +244,9 @@ check(changed.some((f) => f.startsWith('chunk-0001')), 'the chunk the moved cut 
   // the two (it changes when its word plays, at the timeline's own pace): the
   // picture is that source frame, the caption the next moment's. The uncut
   // reference cannot hold that pairing, so such a frame is judged band by
-  // band: all but one eighth of it (the caption's) must match.
+  // band: all of it must match but the caption's own, one eighth or the two
+  // next to each other it lies across. (The wrong frame of moving footage
+  // misses more: its neighbour here, five of the eight.)
   const bands = (a, b) => [0, 1, 2, 3, 4, 5, 6, 7].map((q) => psnr(a.subarray(q * 20 * 90, (q + 1) * 20 * 90), b.subarray(q * 20 * 90, (q + 1) * 20 * 90)));
   let worst = { psnr: 99, k: -1 };
   let captionOnly = 0;
@@ -264,7 +254,11 @@ check(changed.some((f) => f.startsWith('chunk-0001')), 'the chunk the moved cut 
     const j = Math.floor(timelineToSource(speedSegs, (k + 0.5) / fps).source * fps + 1e-6);
     const near = [j - 1, j, j + 1].filter((i) => U[i]);
     let best = Math.max(...near.map((i) => psnr(f, U[i])));
-    if (best <= 40 && near.some((i) => bands(f, U[i]).filter((p) => p > 40).length >= 7)) { captionOnly += 1; best = 99; }
+    const onlyCaption = (i) => {
+      const off = bands(f, U[i]).flatMap((p, q) => (p > 40 ? [] : [q]));
+      return off.length === 1 || (off.length === 2 && off[1] - off[0] === 1);
+    };
+    if (best <= 40 && near.some(onlyCaption)) { captionOnly += 1; best = 99; }
     if (best < worst.psnr) worst = { psnr: best, k, j };
   });
   console.log(`  worst frame against the footage the edit list puts there: ${worst.psnr.toFixed(1)}dB (frame ${worst.k} vs uncut ${worst.j}); ${captionOnly} frame(s) where only the caption had moved on`);

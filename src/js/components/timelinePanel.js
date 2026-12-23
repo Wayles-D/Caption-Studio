@@ -3817,13 +3817,29 @@ function syncVideoPieces(duration) {
 // choice is stored under, shared/cutEffects.js).
 const joinButtons = new Map();
 let joinsSignature = '';
+/** The narrowest piece that keeps its buttons: one hit area (32px, half at each end) and room to click between. */
+const JOIN_ROOM_PX = 48;
 
 function syncCutJoins(duration) {
   const layer = els?.piecesLayer;
   if (!layer) return;
   const cuts = duration > 0 && getVideo() && !pieceDrag ? listCuts() : [];
   const chosen = useCutSelectionStore.getState().segmentId;
-  const marks = cuts.map((c) => ({ ...c, type: getCutEffectBefore(c.segmentId).type }));
+  // A SELECTED piece's edges are for trimming (V2.9.47): the button lies right
+  // over both handles, and pressing one opened Transitions instead. So the
+  // buttons at its two ends step aside until it is deselected.
+  const picked = appState.selectedVideoSegmentId;
+  const pieces = cuts.length ? getPictureSegments() : [];
+  // And a piece too SHORT on screen for its buttons to leave any of it to
+  // click (an "um" cut out, about to be deleted) could not be selected at all:
+  // there a button is a small mark the pointer passes through, until zoomed in.
+  const pxPerSecond = cuts.length ? layer.clientWidth / duration : 0;
+  const short = (x) => (x.timelineEnd - x.timelineStart) * pxPerSecond < JOIN_ROOM_PX;
+  const marks = cuts.map((c) => {
+    const i = pieces.findIndex((x) => x.id === c.segmentId);
+    const sides = [pieces[i - 1], pieces[i]];
+    return { ...c, type: getCutEffectBefore(c.segmentId).type, aside: sides.some((x) => x.id === picked), tight: sides.some(short) };
+  });
   const signature = JSON.stringify([marks, chosen, duration]);
   if (signature === joinsSignature) return;
   joinsSignature = signature;
@@ -3851,6 +3867,8 @@ function syncCutJoins(duration) {
     btn.style.left = `${timeToPercent(cut.at, duration)}%`;
     btn.classList.toggle('has-effect', cut.type !== 'none');
     btn.classList.toggle('selected', cut.segmentId === chosen);
+    btn.classList.toggle('is-aside', cut.aside);
+    btn.classList.toggle('is-tight', cut.tight);
     const label = `Transition at cut ${cut.index}${cut.type !== 'none' ? '' : ' (none yet)'}`;
     btn.setAttribute('aria-label', label);
     btn.title = `${label}: click to choose how the video moves from one part to the next`;

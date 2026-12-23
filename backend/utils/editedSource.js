@@ -41,6 +41,12 @@ export function pieceInputArgs(videoPath, piece) {
  * input piece i was given. `fps`, when known, keeps each piece to whole
  * frames: frames up to a quarter frame short of the piece's end, so a frame
  * whose timestamp rounds onto the end is never taken twice.
+ *
+ * Every piece is put on the frame grid BEFORE the join, and nothing re-times
+ * the picture after it (V2.9.47). ffmpeg 7's setpts forgets the frame rate and
+ * how long each frame lasts: joined that way, an export with a cut was written
+ * at the encoder's 25 frames a second whatever it was filmed at. Said again on
+ * each piece, both survive the join; `fps` after a join drops its last frame.
  */
 export function videoJoinStages(pieces, inputIndexes, outLabel, fps = null) {
   const guard = fps > 0 ? 0.25 / fps : 0;
@@ -51,12 +57,13 @@ export function videoJoinStages(pieces, inputIndexes, outLabel, fps = null) {
     const span = p.sourceOut - p.sourceIn;
     const length = Math.max(span / 2, span - guard);
     // At another speed its frames come faster or slower than the file's:
-    // back onto the file's frame grid (frames dropped at 2×, repeated at 0.5×).
-    const speed = p.speed > 0 && Math.abs(p.speed - 1) > 1e-6 ? `,setpts=PTS/${num(p.speed)}${fps > 0 ? `,fps=${num(fps)}` : ''}` : '';
+    // the grid below drops frames at 2× and repeats them at 0.5×.
+    const speed = p.speed > 0 && Math.abs(p.speed - 1) > 1e-6 ? `,setpts=PTS/${num(p.speed)}` : '';
+    const grid = fps > 0 ? `,fps=${num(fps)}` : '';
     // A deleted piece left as a gap (blank): black, at the size and format of
     // the rest — painted over its own frames, so the join never meets a mismatch.
     const black = p.blank ? ',drawbox=x=0:y=0:w=iw:h=ih:color=black:t=fill' : '';
-    return `[${inputIndexes[i]}:v]trim=duration=${num(length)},setpts=PTS-STARTPTS${speed}${black}[vpiece${i}]`;
+    return `[${inputIndexes[i]}:v]trim=duration=${num(length)},setpts=PTS-STARTPTS${speed}${grid}${black}[vpiece${i}]`;
   });
   const joined = pieces.map((_, i) => `[vpiece${i}]`).join('');
   stages.push(`${joined}concat=n=${pieces.length}:v=1:a=0${outLabel}`);

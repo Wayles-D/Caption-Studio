@@ -517,12 +517,35 @@ export function buildVideoTransformFilterChain(videoTransform, duration, canvasW
   const splitSource = windowed || !!sourceLabel || !!fpsStep;
   const input = sourceLabel || '[0:v]';
   const sources = splitSource ? Array.from({ length: sourceUses }, (_, i) => `[vt_in${i}]`) : Array(sourceUses).fill('[0:v]');
-  const windowStages = splitSource ? [`${input}${windowed ? `setpts=PTS+${formatNum(absoluteFrom)}/TB,` : ''}${fpsStep}split=${sourceUses}${sources.join('')}`] : [];
+  // Counted in whole frames, like everything below: 10.01 s of 29.97 fps is
+  // frame 300, but in seconds it can come out a hair under and be cut to 299.
+  const gridUnit = fpsStep ? `settb=1/${formatNum(Number(frameRate))},` : '';
+  const lead = !windowed ? '' : fpsStep
+    ? `${gridUnit}setpts=PTS+${Math.round(absoluteFrom * Number(frameRate))},`
+    : `setpts=PTS+${formatNum(absoluteFrom)}/TB,`;
+  const windowStages = splitSource ? [`${input}${lead}${fpsStep}split=${sourceUses}${sources.join('')}`] : [];
   const preSource = trimStart > EPS ? sources[0] : null;
   const activeSource = sources[trimStart > EPS ? 1 : 0];
   const postSource = sources[sources.length - 1];
-  const activeRebase = windowed ? `setpts=PTS-${formatNum(trimStart)}/TB` : 'setpts=PTS-STARTPTS';
-  const activeStages = [`${activeSource}trim=start=${trimStart.toFixed(3)}:end=${trimEnd.toFixed(3)},${activeRebase},split=${in3d ? 3 : 2}[vt_active_src][vt_bg_src]${in3d ? '[vt_clear_src]' : ''}`];
+  // Where the still and moving stretches part, and what the moving one's clock
+  // is counted from, are FRAME NUMBERS, not times (V2.9.47). After `fps=` a
+  // frame's timestamp IS its number (the time unit is one frame, in a window
+  // too), so both are exact. In seconds they were rounded: frame 60 less
+  // 1.966667 s is 0.99999 frames, which setpts cuts to 0, the same as frame 59
+  // — so a frame was lost where a move began, and a background-rendered chunk
+  // ran one frame ahead from there to its end. Only a video whose rate is
+  // unknown, which has no grid, is still split by time.
+  const stretch = (from, to) => (gridFps
+    ? `trim=start_pts=${Math.round(from * gridFps)}${to < duration - EPS ? `:end_pts=${Math.round(to * gridFps)}` : ''}`
+    : `trim=start=${from.toFixed(3)}:end=${to.toFixed(3)}`);
+  // ffmpeg 7's setpts forgets the frame rate and how long each frame lasts, so
+  // wherever a stretch's clock is restarted both are said again at once — then
+  // they survive the join, and nothing has to re-time the picture after it
+  // (V2.9.47; `fps` after a join drops its last frame: one from every
+  // background-rendered chunk).
+  const sayRate = fpsStep ? `,${fpsStep.slice(0, -1)}` : '';
+  const activeRebase = windowed ? `setpts=PTS-${gridFps ? Math.round(trimStart * gridFps) : `${formatNum(trimStart)}/TB`}` : 'setpts=PTS-STARTPTS';
+  const activeStages = [`${activeSource}${stretch(trimStart, trimEnd)},${activeRebase}${sayRate},split=${in3d ? 3 : 2}[vt_active_src][vt_bg_src]${in3d ? '[vt_clear_src]' : ''}`];
   // drawbox with t=fill paints the whole frame black in place — the cheap way
   // to get "a black frame carrying this exact source frame's timing". The
   // explicit scale keeps the documented guarantee that the composite canvas is
@@ -724,35 +747,34 @@ export function buildVideoTransformFilterChain(videoTransform, duration, canvasW
   // continuous animation, and losing keyframes/blend-mode/every other
   // graphics-only effect at once when it silently falls back to ASS.
   const preStages = trimStart > EPS
-    ? [`${preSource}trim=start=0:end=${trimStart.toFixed(3)},setpts=PTS-STARTPTS,format=yuv420p,setsar=1[vt_pre]`]
+    ? [`${preSource}${stretch(0, trimStart)},setpts=PTS-STARTPTS${sayRate},format=yuv420p,setsar=1[vt_pre]`]
     : [];
   const postStages = trimEnd < duration - EPS
-    ? [`${postSource}trim=start=${trimEnd.toFixed(3)}:end=${duration.toFixed(3)},setpts=PTS-STARTPTS,format=yuv420p,setsar=1[vt_post]`]
+    ? [`${postSource}${stretch(trimEnd, duration)},setpts=PTS-STARTPTS${sayRate},format=yuv420p,setsar=1[vt_post]`]
     : [];
 
   const segmentLabels = [...(preStages.length ? ['[vt_pre]'] : []), '[vt_active_out]', ...(postStages.length ? ['[vt_post]'] : [])];
 
   // A window's output is re-based to start at 0 (the layers composited over
   // it start there), through one more label.
+  // The join counts in millionths of a second, where frame k's time rounds to a
+  // hair before the layers' own frame k, and the overlay then pairs it with the
+  // layer's PREVIOUS frame (a scene a frame behind the video it pushes). So its
+  // stamps go back to the layers' own unit, one frame (graphicsCompositor's
+  // fps=): relabelled (gridUnit), not resampled, so no frame is added or dropped.
   const joined = windowed ? '[vt_joined]' : '[vt_out]';
   const filterComplex = [
     ...windowStages,
     ...preStages,
     ...activeStages,
     ...postStages,
-    ...(segmentLabels.length > 1 ? [`${segmentLabels.join('')}concat=n=${segmentLabels.length}:v=1:a=0${joined}`] : []),
-    ...(windowed ? [`${segmentLabels.length > 1 ? joined : '[vt_active_out]'}setpts=PTS-STARTPTS[vt_out]`] : [])
+    ...(segmentLabels.length > 1 ? [`${segmentLabels.join('')}concat=n=${segmentLabels.length}:v=1:a=0${windowed || !gridUnit ? '' : `,${gridUnit.slice(0, -1)}`}${joined}`] : []),
+    ...(windowed ? [`${segmentLabels.length > 1 ? joined : '[vt_active_out]'}${gridUnit}setpts=PTS-STARTPTS[vt_out]`] : [])
   ].join(';');
 
   // With no pre/post segment at all (the animated window spans the whole
   // clip), there's nothing to concat — vt_active_out IS the final output,
   // just needs relabeling so the caller always gets a stable `[vt_out]`.
   const graph = segmentLabels.length === 1 && !windowed ? filterComplex.replace('[vt_active_out]', '[vt_out]') : filterComplex;
-  // Stamped once more on the grid as it leaves: the joins above can carry the
-  // frames in a finer time unit, where frame k's time rounds to a hair before
-  // the layers' own frame k — and the overlay then pairs it with the layer's
-  // PREVIOUS frame (a scene a frame behind the video it pushes). On the very
-  // same 1/fps unit as the layers (graphicsCompositor's fps=), the two match exactly.
-  if (fpsStep) return { filterComplex: `${graph};[vt_out]${fpsStep.slice(0, -1)}[vt_grid]`, outputLabel: '[vt_grid]' };
   return { filterComplex: graph, outputLabel: '[vt_out]' };
 }

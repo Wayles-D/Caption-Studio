@@ -235,7 +235,7 @@ test('trimming zoomed in: the edge stays under the cursor and the timeline does 
     scroller.scrollLeft += box.right - (scroller.getBoundingClientRect().left + scroller.clientWidth / 2);
   });
   await page.waitForTimeout(300);
-  await clickStripAt(page, 2);
+  await clickStripAt(page, 5); // on screen (2s is scrolled away): selected, its edges are for trimming
   const startScroll = await page.evaluate(() => document.getElementById('timeline-scroll').scrollLeft);
   const handle = page.locator('#timeline-video-pieces .timeline-video-piece').first().locator('.timeline-video-piece-handle.end');
   const hb = await handle.boundingBox();

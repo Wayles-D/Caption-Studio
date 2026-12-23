@@ -100,3 +100,29 @@ test('no cuts yet: Transitions says how to make one', async ({ page }) => {
   await showTool(page, 'Transitions');
   await expect(page.locator('#transitions-no-cuts')).toContainText('Split your video first');
 });
+
+test('the join buttons never stand in the way of trimming a part or selecting a short one', async ({ page }) => {
+  await setup(page);
+  const joins = page.locator('.timeline-cut-join');
+  const under = (sel, edge) => page.evaluate(([sel, edge]) => {
+    const r = document.querySelector(sel).getBoundingClientRect();
+    const x = edge === 'start' ? r.left + 4 : edge === 'end' ? r.right - 4 : r.left + r.width / 2;
+    return document.elementFromPoint(x, r.top + r.height / 2)?.className || '';
+  }, [sel, edge]);
+  // B selected: both its edges can be taken hold of, and its buttons are gone until it is let go.
+  await page.locator('.timeline-video-piece[data-segment-id="B"]').waitFor();
+  const strip = await page.locator('#timeline-filmstrip-track').boundingBox();
+  const length = await page.evaluate(() => window.__timelineClock.getTimelineDuration());
+  await page.mouse.click(strip.x + (5 / length) * strip.width, strip.y + strip.height / 2);
+  await expect(page.locator('.timeline-video-piece.selected')).toHaveAttribute('data-segment-id', 'B');
+  await expect(joins.locator('visible=true')).toHaveCount(0);
+  expect(await under('.timeline-video-piece[data-segment-id="B"]', 'start')).toContain('piece-handle start');
+  expect(await under('.timeline-video-piece[data-segment-id="B"]', 'end')).toContain('piece-handle end');
+  await page.keyboard.press('Escape');
+  await expect(joins.locator('visible=true')).toHaveCount(2);
+
+  // A fifth of a second between two cuts: its middle is the piece's to click.
+  await page.evaluate(() => window.__updateState({ videoEdits: { segments: [{ id: 'A', sourceIn: 0, sourceOut: 3 }, { id: 'B', sourceIn: 3, sourceOut: 3.2 }, { id: 'C', sourceIn: 3.2, sourceOut: 14 }] } }, { recordHistory: false }));
+  await expect(page.locator('.timeline-cut-join.is-tight')).toHaveCount(2);
+  expect(await under('.timeline-video-piece[data-segment-id="B"]', 'middle')).not.toContain('cut-join');
+});

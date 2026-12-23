@@ -30,7 +30,7 @@ function run(args) {
   });
 }
 
-/** Bright pixels in the caption's band (the lower part of the frame). */
+/** Lit pixels in the caption's band (the lower part of the frame), white or coloured: a red keyword is lit too. */
 async function captionInk(file, time) {
   const raw = path.join(work, `f-${path.basename(file)}-${Math.round(time * 1000)}.raw`);
   await run(['-y', '-ss', String(time), '-i', file, '-frames:v', '1', '-f', 'rawvideo', '-pix_fmt', 'rgb24', raw]);
@@ -39,7 +39,7 @@ async function captionInk(file, time) {
   for (let y = Math.round(HEIGHT * 0.6); y < HEIGHT; y++) {
     for (let x = 0; x < WIDTH; x++) {
       const i = (y * WIDTH + x) * 3;
-      if (buf[i] + buf[i + 1] + buf[i + 2] > 380) n++;
+      if (Math.max(buf[i], buf[i + 1], buf[i + 2]) > 130) n++;
     }
   }
   return n;

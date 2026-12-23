@@ -653,6 +653,12 @@ export function compositeGraphicsCaptionTrack(inputVideoPath, segments, outputPa
     // only during its own flashes (in this window's own time).
     const flashStages = [];
     let sourceLabel = pieces ? '[vedit]' : '[0:v]';
+    // A window of an uncut video: onto the frame grid here, where the pieces
+    // of a cut one are (videoJoinStages) — a phone's frames come unevenly.
+    if (renderWindow && !pieces) {
+      editStages.push(`[0:v]fps=${COMPOSITOR_FPS}[vgrid]`);
+      sourceLabel = '[vgrid]';
+    }
     const flashOffset = renderWindow ? renderWindow.start : 0;
     // ...and before that, its COLOUR (V2.9.27, videoAdjustFilter.js): the
     // preview's filter list puts Adjust first too.
@@ -672,9 +678,8 @@ export function compositeGraphicsCaptionTrack(inputVideoPath, segments, outputPa
       flashStages.push(`${sourceLabel}${focusFlashFfmpeg(mode, flashHeight, enable)}${label}`);
       sourceLabel = label;
     });
-    const flashed = flashStages.length > 0;
     const videoTransformChain = (duration && canvasWidth && canvasHeight)
-      ? buildVideoTransformFilterChain(videoTransform, duration, canvasWidth, canvasHeight, composition ? { ...composition, inputs: decorationInputs } : null, { absoluteFrom: renderWindow ? renderWindow.start : null, frameRate: frameRateValue(COMPOSITOR_FPS), sourceLabel: (pieces || flashed) ? sourceLabel : null })
+      ? buildVideoTransformFilterChain(videoTransform, duration, canvasWidth, canvasHeight, composition ? { ...composition, inputs: decorationInputs } : null, { absoluteFrom: renderWindow ? renderWindow.start : null, frameRate: frameRateValue(COMPOSITOR_FPS), sourceLabel: sourceLabel === '[0:v]' ? null : sourceLabel })
       : null;
     const baseVideoLabel = videoTransformChain ? videoTransformChain.outputLabel : sourceLabel;
 
@@ -837,12 +842,12 @@ export function compositeGraphicsCaptionTrack(inputVideoPath, segments, outputPa
       ...extraTrackStages,
       ...compositeStages,
       ...(audioMix ? audioMix.filterStages : []),
-      // A window comes out at exactly the fixed rate, frame for frame.
-      // eof_action=pass: an edited video's window ENDS where its last piece
-      // does, and at the end of its input fps drops a last frame whose
-      // length it cannot see — one frame short per chunk, the joined export
-      // drifting a frame each chunk. -frames:v caps the count either way.
-      ...(renderWindow ? [`[outv]fps=${COMPOSITOR_FPS}:eof_action=pass[outwin]`] : [])
+      // A window comes out frame for frame: every picture in it is on the
+      // frame grid already, so it is only counted in whole frames again. Not
+      // `fps=`: after a join that drops the last frame, one short per chunk,
+      // the joined export running ahead of its sound (V2.9.47). -frames:v
+      // caps the count, and `-r` tells the encoder the rate.
+      ...(renderWindow ? [`[outv]settb=1/(${COMPOSITOR_FPS})[outwin]`] : [])
     ].join(';');
 
     // The filter graph is written to a FILE and passed via
@@ -870,7 +875,7 @@ export function compositeGraphicsCaptionTrack(inputVideoPath, segments, outputPa
       ...inputArgs,
       '-filter_complex_script', filterScriptPath,
       '-map', renderWindow ? '[outwin]' : '[outv]',
-      ...(renderWindow ? ['-frames:v', String(renderWindow.frames), '-an'] : []),
+      ...(renderWindow ? ['-frames:v', String(renderWindow.frames), '-r', String(COMPOSITOR_FPS), '-an'] : []),
       // With an audio mix, the mixed stream replaces the source's own audio
       // map and must be encoded (it is raw filter output, so there is nothing
       // to copy). AAC 192k stereo is the safe, universally-playable choice for

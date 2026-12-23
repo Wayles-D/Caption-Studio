@@ -4097,6 +4097,11 @@ body.light-theme .timeline-audio-clip-label {
   outline: 2px solid var(--accent-color);
   outline-offset: 2px;
 }
+/* At the ends of a selected piece: out of the way of its trim handles. */
+.timeline-cut-join.is-aside { display: none; }
+/* Beside a piece too short to click between its buttons: only a mark. */
+.timeline-cut-join.is-tight { width: 8px; height: 8px; margin: -4px 0 0 -4px; border-radius: 2px; pointer-events: none; }
+.timeline-cut-join.is-tight svg { display: none; }
 @media (forced-colors: active) {
   .timeline-cut-join { border: 1px solid ButtonText; forced-color-adjust: auto; }
 }

@@ -10,7 +10,7 @@
  *     ones after it have moved up by the cut's length;
  *  3. the burned export is the edited length, with captions on it.
  *
- *   node backend/test_edited_fallback.js <video> [startAt=30]
+ *   node backend/test_edited_fallback.js [video] [startAt=0]  (without a video, testClip.js makes a clip)
  *   (run from the repo root or backend/ — the ASS is written to backend/subtitles)
  */
 import fs from 'fs';
@@ -19,6 +19,7 @@ import path from 'path';
 import { spawnSync } from 'child_process';
 import { fileURLToPath } from 'url';
 import ffmpegPath from 'ffmpeg-static';
+import { makeTestClip } from './testClip.js';
 import { prepareEditedFallback } from './utils/editedFallback.js';
 import { generateSubtitleFromTranscript, generateUnifiedShadowSubtitle } from './services/subtitleService.js';
 import { burnSubtitles } from './utils/ffmpeg.js';
@@ -27,17 +28,9 @@ import { getVideoInfo, frameRateValue } from './utils/graphicsCompositor.js';
 const here = path.dirname(fileURLToPath(import.meta.url));
 process.chdir(here); // burnSubtitles resolves the ASS and fonts relative to the backend folder
 const [, , src, startArg = '0'] = process.argv;
-if (!src || !fs.existsSync(src)) {
-  console.error('usage: node backend/test_edited_fallback.js <video> [startAt=0]');
-  process.exit(1);
-}
 const SECONDS = 20;
 const work = fs.mkdtempSync(path.join(os.tmpdir(), 'bhynd-fallback-'));
-const clip = path.join(work, 'clip.mp4');
-// Picture re-encoded at a constant 30fps and sound re-encoded (see
-// test_cut_export.js on why): frame-index checks need CFR, phone footage is VFR.
-const r = spawnSync(ffmpegPath, ['-y', '-v', 'error', '-ss', startArg, '-i', src, '-t', String(SECONDS), '-map', '0:v', '-map', '0:a', '-vf', 'fps=30', '-fps_mode', 'cfr', '-c:v', 'libx264', '-preset', 'veryfast', '-crf', '16', '-pix_fmt', 'yuv420p', '-c:a', 'aac', '-b:a', '160k', '-avoid_negative_ts', 'make_zero', clip]);
-if (r.status !== 0) { console.error(r.stderr.toString()); process.exit(1); }
+const clip = makeTestClip(work, { src, startAt: startArg, seconds: SECONDS });
 
 let failures = 0;
 const check = (ok, label) => { console.log(`${ok ? 'PASS' : 'FAIL'}  ${label}`); if (!ok) failures += 1; };
