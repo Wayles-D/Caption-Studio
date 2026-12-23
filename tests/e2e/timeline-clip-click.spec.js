@@ -33,7 +33,8 @@ const panel = (page) => page.locator('#desktop-side-panel').getAttribute('aria-l
 
 test('a click in the middle of an audio clip puts the playhead there, and opens Audio with that row in green', async ({ page }) => {
   await open(page);
-  const clip = page.locator('.timeline-audio-clip');
+  const clip = page.locator('.timeline-audio-clip:not(.timeline-video-sound-clip)'); // the music, not the video's own sound
+  await clip.scrollIntoViewIfNeeded();
   const b = await clip.boundingBox();
   await page.mouse.click(b.x + b.width * 0.6, b.y + b.height / 2);
   const t = await now(page);

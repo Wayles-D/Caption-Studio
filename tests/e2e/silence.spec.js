@@ -13,7 +13,7 @@ import { spawnSync } from 'child_process';
 import { showTool } from './helpers/dock.js';
 
 const APP_URL = 'http://localhost:5173/?splash=0';
-const API = 'http://localhost:5050';
+const API = process.env.VITE_API_URL || 'http://localhost:5050';
 const here = path.dirname(fileURLToPath(import.meta.url));
 const ROOT = path.join(here, '..', '..');
 const ID = '6f1c2d3e-4a5b-4c6d-8e7f-00000000b501';

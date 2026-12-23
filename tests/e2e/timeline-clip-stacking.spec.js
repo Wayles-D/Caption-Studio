@@ -157,6 +157,7 @@ test('sound effects at nearly the same instant are both reachable', async ({ pag
   for (const b of boxes) {
     const el = page.locator(`.timeline-sfx-clip[data-clip-id="${b.id}"]`);
     await expect(el).toBeVisible();
+    await el.scrollIntoViewIfNeeded();
     const bb = await el.boundingBox();
     const topMost = await page.evaluate(
       ({ x, y }) => document.elementFromPoint(x, y)?.closest('.timeline-sfx-clip')?.dataset.clipId,

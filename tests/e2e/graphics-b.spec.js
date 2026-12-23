@@ -64,6 +64,7 @@ test('the counter: a number that is not one is pointed out as it is typed, and f
   await seek(page, 1.4);
   const early = await countInGraphic(page, green);
   await seek(page, 4);
+  await expect.poll(() => countInGraphic(page, green), 'counted up, and drawn').not.toBe(early);
   const done = await countInGraphic(page, green);
   expect(done).toBeGreaterThan(50);
   // Different digits; the final number is never fewer pixels than "0".
@@ -89,6 +90,7 @@ test('the bar chart: rows checked as typed; on the video the bars grow', async (
   await seek(page, 1.35);
   const growing = await countInGraphic(page, blue);
   await seek(page, 4.2);
+  await expect.poll(() => countInGraphic(page, blue), 'grown, and drawn').toBeGreaterThan(300);
   const grown = await countInGraphic(page, blue);
   console.log('bar pixels growing / grown:', growing, grown);
   expect(grown).toBeGreaterThan(300);

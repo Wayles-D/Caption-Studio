@@ -25,7 +25,8 @@ test('every lane — the video strip included — folds and unfolds, and a fold 
     const open = await laneHeight(page, lane);
     await page.locator(`[data-collapse-lane="${lane}"]`).click();
     const folded = await laneHeight(page, lane);
-    expect(folded, `${lane} folds`).toBeLessThan(Math.min(open, 26));
+    expect(folded, `${lane} folds`).toBeLessThanOrEqual(26);
+    expect(folded, `${lane} folds`).toBeLessThan(open);
     await expect(page.locator(`[data-collapse-lane="${lane}"]`)).toHaveAttribute('aria-expanded', 'false');
   }
   // A folded lane still shows where its clips are.

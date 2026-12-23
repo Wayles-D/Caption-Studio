@@ -104,7 +104,11 @@ test('a per-word font actually renders once its face loads', async ({ page }) =>
   await setupTwoWordCaption(page);
   await selectWordZero(page);
 
-  const before = await canvasStats(page);
+  const pixels = () => page.evaluate(() => {
+    const c = document.getElementById('captions-canvas');
+    return Array.from(c.getContext('2d').getImageData(0, 0, c.width, c.height).data.filter((_, i) => i % 4 === 3));
+  });
+  const before = await pixels();
   await pickOption(page, '#word-font-select', 'Pacifico');
   // Deliberately does NOT touch the video: the point of the fix is that the
   // canvas redraws itself when the face finishes loading, with no playback.
@@ -115,13 +119,15 @@ test('a per-word font actually renders once its face loads', async ({ page }) =>
   await page.waitForFunction(() => document.fonts.check("400 40px 'Pacifico'"), null, { timeout: 15000 });
   // Then let the redraw this fix exists to trigger actually land.
   await page.waitForTimeout(600);
-  const after = await canvasStats(page);
+  const after = await pixels();
 
   expect(await page.evaluate(() => window.__appState.captionTransforms?.w0?.style?.fontFamily)).toBe('Pacifico');
-  // Pacifico is a script face — swapping into it must visibly change how many
-  // pixels the caption covers. An unloaded font silently falls back instead,
-  // which is what this guards against.
-  expect(Math.abs(after.drawn - before.drawn)).toBeGreaterThan(8);
+  // Pacifico is a script face — swapping into it must visibly change WHICH
+  // pixels the caption covers (how many can come out nearly the same). An
+  // unloaded font silently falls back instead, which is what this guards against.
+  const covered = before.filter((a) => a > 40).length;
+  const changed = before.filter((a, i) => (a > 40) !== (after[i] > 40)).length;
+  expect(changed, `of ${covered} covered`).toBeGreaterThan(8);
 });
 
 test('per-word italic and underline render, and only on that word', async ({ page }) => {

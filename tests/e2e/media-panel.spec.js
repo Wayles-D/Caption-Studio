@@ -70,7 +70,7 @@ test('import a picture and a sound; drag the picture onto the video, the sound o
 test('a video clip goes in as a b-roll scene at the playhead with its +', async ({ page }) => {
   test.setTimeout(150000);
   await setup(page);
-  await importFiles(page, ['C:/Users/User/OneDrive/Videos/Captures/VID_20260730_132313~2.mp4']);
+  await importFiles(page, ['public/demo-video.mp4']);
   await page.evaluate(() => window.__timelineClock.seekTimeline(6));
   const tile = page.locator('.media-tile[data-kind="video"]');
   await tile.hover();

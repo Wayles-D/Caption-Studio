@@ -19,6 +19,7 @@ const playhead = (page) => page.evaluate(() => document.getElementById('preview-
 
 /** The screen x of time t on the shared axis, and the vertical middle of a lane's track. */
 async function pointOn(page, laneTrack, t) {
+  await page.locator(laneTrack).scrollIntoViewIfNeeded(); // the lower lanes start below the fold
   const box = await page.locator(laneTrack).boundingBox();
   const duration = await page.evaluate(() => document.getElementById('preview-video').duration);
   return { x: box.x + (t / duration) * box.width, y: box.y + box.height / 2 };

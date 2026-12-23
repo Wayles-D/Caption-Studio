@@ -41,6 +41,8 @@ const recordSheet = (page) => page.evaluate(() => {
 });
 
 test('an export shows real, rising numbers and saves the server\'s file', async ({ page }) => {
+  let api = null;
+  page.on('request', (r) => { if (r.url().includes('/api/upload/')) api = new URL(r.url()).origin; });
   await uploadDemo(page);
   await recordSheet(page);
   const downloadP = page.waitForEvent('download', { timeout: 4 * 60 * 1000 });
@@ -72,10 +74,10 @@ test('an export shows real, rising numbers and saves the server\'s file', async 
   expect(log.some((e) => e.stage === 'download' && /MB/.test(e.count || ''))).toBe(true);
   expect(log.some((e) => ['frames', 'chunks', 'encode', 'join'].includes(e.stage) && e.count)).toBe(true);
 
-  // The saved file is the server's file.
+  // The saved file is the server's file (whichever port it runs on).
   const saved = await download.path();
   const path = await page.evaluate(() => window.__appState?.renderedVideoPath || null);
-  const served = await page.request.get(`http://localhost:5050${path || ''}`);
+  const served = await page.request.get(`${api}${path || ''}`);
   if (path) expect(fs.statSync(saved).size).toBe((await served.body()).length);
   expect(fs.statSync(saved).size).toBeGreaterThan(10000);
 

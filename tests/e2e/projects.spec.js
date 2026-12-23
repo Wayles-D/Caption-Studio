@@ -235,7 +235,7 @@ test('the one project saved before V2.8.0 moves into the library, edits and file
 
   await page.goto('/?splash=0');
   await expect(home(page)).toBeVisible();
-  expect(await cardNames(page)).toEqual(['My old video']);
+  await expect.poll(() => cardNames(page)).toEqual(['My old video']); // moved over as the page opens
   const [moved] = await cards(page);
   expect(await fileKeys(page)).toEqual([`${moved.id}|analysis:old-mask`]);
   expect(await db(page, 'return [...db.objectStoreNames].sort();')).toEqual(['docs', 'files', 'projects']);

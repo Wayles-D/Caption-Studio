@@ -14,7 +14,7 @@ import { spawnSync } from 'child_process';
 // phone video to cut 25 seconds from, for the 1080p choice — the demo video
 // is used otherwise.
 const APP_URL = 'http://localhost:5173/?splash=0';
-const API = 'http://localhost:5050';
+const API = process.env.VITE_API_URL || 'http://localhost:5050';
 const here = path.dirname(fileURLToPath(import.meta.url));
 const ROOT = path.join(here, '..', '..');
 const UPLOADS = path.join(ROOT, 'backend', 'uploads');
