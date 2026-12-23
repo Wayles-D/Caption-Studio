@@ -38,6 +38,7 @@ import { STYLE_KEYFRAME_PROPERTIES, TEXT_STYLE_KEYFRAME_PROPERTIES, KEYFRAME_INH
 import { resolveTransform3d, pivotFor, rotatedBounds, transform3dField } from './transform3d.js';
 import { evaluateMotions, motionsFromParams } from './motion/motion.js';
 import { normalizeSceneBackground, normalizeSceneTransition } from './scene.js';
+import { normalizeLayout } from './layout.js';
 import { fadeFactor, fadeSpans, normalizeFade } from './adjust.js';
 
 /** Where a text's fades (V2.9.27) animate it — the exporter samples there densely. */
@@ -208,6 +209,8 @@ export function normalizeTextElement(raw) {
     // ...and its way in and out over the video (Scenes, shared/scene.js) —
     // kept only once one is set, so older cards keep their exact shape.
     ...(kind === 'interlude' && raw.transition ? { transition: normalizeSceneTransition(raw.transition) } : {}),
+    // The place it puts the video in (V2.9.52, shared/layout.js), when it is a layout.
+    ...(kind === 'interlude' && normalizeLayout(raw.layout) ? { layout: normalizeLayout(raw.layout) } : {}),
     // Only an element made FROM a caption has these (see
     // textElementFromCaption); a typed element keeps its original shape.
     ...(normalizeTiming(raw.timing) ? { timing: normalizeTiming(raw.timing) } : {}),
@@ -461,7 +464,8 @@ export function isTextElementRenderable(el) {
  * been covered.
  */
 export function isVideoCoveredAt(elements, time) {
-  return getActiveTextElements(elements, time, 'interlude').length > 0;
+  // (A layout does not cover the video, it moves it: shared/layout.js.)
+  return getActiveTextElements(elements, time, 'interlude').some((el) => !el.layout);
 }
 
 export function orderForCompositing(active) {

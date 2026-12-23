@@ -1839,8 +1839,11 @@ export function updateCanvasTransformOverlay(box, phrase, mode) {
   if (multiRefs().length) {
     refreshMultiBox();
   } else if (selected && !drag) {
-    boxEl.hidden = false;
-    positionBoxElement();
+    // A selected text with nothing on screen right now (the playhead is
+    // elsewhere, or a layout without a headline) has no box to put handles on,
+    // though a caption is on screen: they used to stay where they last were.
+    boxEl.hidden = !!selectedTextElementId && !textElementBoxes.some((b) => b.id === selectedTextElementId);
+    if (!boxEl.hidden) positionBoxElement();
     updateScopeButtons();
   } else if (!drag) {
     boxEl.hidden = true;

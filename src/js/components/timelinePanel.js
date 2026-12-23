@@ -17,6 +17,7 @@
 import * as keyframeEngine from './keyframeEngine.js';
 import { deselectVideoTarget } from './videoTransform.js';
 import { undo, redo, getHistoryState, appState, updateState, getStyleParams, subscribe, captureDocument, commitAsOneUndo } from '../state.js';
+import { layoutType } from '../../../shared/layout.js';
 import { getCSSPreviewFromConfig } from '../../../shared/captionConfig.js';
 import { resolvePhraseParams } from '../../../shared/captionTransform.js';
 import { resolveTextElementParams } from '../../../shared/textElement.js';
@@ -2787,7 +2788,7 @@ function buildTextClip(element, duration, isSelected) {
   label.className = 'timeline-text-clip-label';
   // An interlude's text can be several lines; the lane shows it as one.
   label.textContent = String(element.text || '').replace(/\s+/g, ' ').trim()
-    || (element.kind === 'caption' ? 'Caption' : element.kind === 'interlude' ? 'Scene' : 'Text');
+    || (element.kind === 'caption' ? 'Caption' : element.layout ? layoutType(element.layout.type).label : element.kind === 'interlude' ? 'Scene' : 'Text');
   el.appendChild(label);
 
   attachClipPointerHandlers(el, element, 'text', 'move');

@@ -68,7 +68,7 @@ function SceneColorPicker({ triggerId, label, color, set }) {
 /**
  * The full-frame background — what replaces the picture.
  */
-export function SceneBackground({ element }) {
+export function SceneBackground({ element, hint = 'Fills the whole frame for this span. The video keeps playing — and you keep hearing it — underneath.' }) {
   const bg = normalizeSceneBackground(element.background);
   const [problem, setProblem] = useState(null);
   // What is being added: null, 'picture' or 'clip'.
@@ -111,7 +111,7 @@ export function SceneBackground({ element }) {
   return (
     <div className={CARD} id="scene-background-card">
       <span className={SECTION_TITLE}>Background</span>
-      <p className={HINT}>Fills the whole frame for this span. The video keeps playing — and you keep hearing it — underneath.</p>
+      <p className={HINT}>{hint}</p>
       <Choice idPrefix="scene-bg-type" label="Background" value={bg.type} columns={3}
         options={SCENE_BACKGROUND_TYPES.map((t) => ({ value: t.id, label: t.label }))} onChoose={choose} />
       <input id="scene-bg-file" type="file" accept={IMAGE_ACCEPT} className="hidden"

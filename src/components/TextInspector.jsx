@@ -18,6 +18,7 @@
  * syncTextElementsCanvas and backend/utils/graphicsFrameGenerator.js's
  * composite pass), so the two cannot disagree.
  */
+import { LayoutSettings } from './LayoutsPanel.jsx';
 import { createContext, useContext, useEffect, useRef, useState } from 'react';
 import { appState, subscribe } from '../js/state.js';
 import * as textElements from '../js/components/textElements.js';
@@ -817,7 +818,7 @@ Text you place and time yourself. A <b>caption</b> sits on the Captions lane and
           )}
           <div className={CARD}>
             <div className="flex items-center justify-between">
-              <span id="textel-kind-title" className={SECTION_TITLE}>{KIND_TITLE[selected.kind] || 'Text overlay'}</span>
+              <span id="textel-kind-title" className={SECTION_TITLE}>{selected.layout ? 'Layout' : KIND_TITLE[selected.kind] || 'Text overlay'}</span>
             </div>
 
             <label className="flex flex-col gap-1.5">
@@ -885,7 +886,7 @@ Text you place and time yourself. A <b>caption</b> sits on the Captions lane and
             </button>
           </div>
 
-          {selected.kind === 'interlude' && !selectedWord && <CardLooks element={selected} />}
+          {selected.kind === 'interlude' && !selected.layout && !selectedWord && <CardLooks element={selected} />}
 
           {/* 3D (V2.4.0) — the WHOLE element's place in space: always here
               while it is selected, including while one of its words is being
@@ -914,7 +915,7 @@ Text you place and time yourself. A <b>caption</b> sits on the Captions lane and
           {selected.kind === 'interlude' && (
             <>
               <SceneBackground element={selected} />
-              <SceneTransition element={selected} />
+              {selected.layout ? <LayoutSettings element={selected} /> : <SceneTransition element={selected} />}
               <InterludeSound element={selected} onAddSoundAt={onAddSoundAt} />
             </>
           )}

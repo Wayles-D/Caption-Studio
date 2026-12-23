@@ -322,8 +322,10 @@ function paintTextElement(ctx, element, currentTime, baseStyleParams, prepped) {
       createOffscreenCanvas: makeOffscreenCanvas,
       // The outgoing shot of a transition at a cut is drawn where the video sits.
       videoPlacementAt: outgoingPlacementAt,
+      layouts: drawnVideoTransform().layouts,
       videoCornerRadius: normalizeVideoStyle(appState.videoStyle).cornerRadius
-    }, (c) => paintTextElementText(c, element, currentTime, baseStyleParams, prepped));
+    // (A layout without a headline has no words to hold: no handles on the video.)
+    }, (c) => (element.layout && !element.text.trim() ? null : paintTextElementText(c, element, currentTime, baseStyleParams, prepped)));
   }
   return paintTextElementText(ctx, element, currentTime, baseStyleParams, prepped);
 }

@@ -9,6 +9,7 @@
  * from what exists, exactly as V1.3 stacked it.
  */
 import { appState, updateState } from '../state.js';
+import { layoutType } from '../../../shared/layout.js';
 import { resolveLayerStack, moveInLayerOrder, layerOrderOf, CAPTIONS_LAYER_ID } from '../../../shared/visualLayers.js';
 import { SHAPE_LABELS } from '../../../shared/shapeLayer.js';
 import * as imageLayers from './imageLayers.js';
@@ -96,5 +97,5 @@ export function describeLayerEntry(entry) {
   if (entry.type === 'motion') return { badge: 'MOT', label: entry.item.name || 'Motion' };
   if (entry.type === 'list') return { badge: 'LST', label: entry.item.name ? `List · ${entry.item.name}` : 'List' };
   const text = String(entry.item.text || '').replace(/\s+/g, ' ').trim();
-  return { badge: entry.item.kind === 'interlude' ? 'CIN' : entry.item.kind === 'caption' ? 'MAN' : 'TXT', label: text || TEXT_KIND_LABEL[entry.item.kind] || 'Text' };
+  return { badge: entry.item.kind === 'interlude' ? 'CIN' : entry.item.kind === 'caption' ? 'MAN' : 'TXT', label: text || (entry.item.layout && layoutType(entry.item.layout.type).label) || TEXT_KIND_LABEL[entry.item.kind] || 'Text' };
 }

@@ -49,6 +49,7 @@ import { projectPoint } from '../../shared/transform3d.js';
 import { scenePushSpans } from '../../shared/scene.js';
 import { cutZoomSpans } from '../../shared/cutEffects.js';
 import { cameraSampleTimes } from '../../shared/cameraMoves.js';
+import { layoutSampleTimes } from '../../shared/layout.js';
 import { fadeSpans, normalizeFade } from '../../shared/adjust.js';
 
 // Per real keyframe-to-keyframe segment, not per second of export duration —
@@ -93,7 +94,7 @@ function getSortedKeyframeTimes(videoTransform) {
   // Its fade in and out (V2.9.27) ramp the opacity over their own stretches.
   const end = videoTransform?.timelineEnd;
   const fadeEdges = end > 0 ? fadeSpans(0, end, normalizeFade(videoTransform?.fadeIn), normalizeFade(videoTransform?.fadeOut)).flatMap(([a, b]) => spanSamples(a, b)) : [];
-  return Array.from(new Set([...(videoTransform?.keyframes || []).map((k) => k.t), ...pushEdges, ...zoomEdges, ...cameraSampleTimes(videoTransform?.cameraZooms), ...fadeEdges])).sort((a, b) => a - b);
+  return Array.from(new Set([...(videoTransform?.keyframes || []).map((k) => k.t), ...pushEdges, ...zoomEdges, ...cameraSampleTimes(videoTransform?.cameraZooms), ...layoutSampleTimes(videoTransform?.layouts), ...fadeEdges])).sort((a, b) => a - b);
 }
 
 const PUSH_SAMPLE_STEP = 1 / 60;

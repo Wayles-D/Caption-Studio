@@ -164,7 +164,7 @@ export function splitClip(kind, id, time) {
   // Edge fades — an effect's, and since V2.9.27 a picture's, a shape's and a
   // text's: the left half keeps its fade in, the right its fade out.
   const edgeFades = true;
-  const left = spec.normalize({ ...JSON.parse(JSON.stringify(item)), end: time, ...(edgeFades ? { fadeOut: 0 } : {}), ...(item.burst ? { burst: { ...item.burst, out: 0 } } : {}) });
+  const left = spec.normalize({ ...JSON.parse(JSON.stringify(item)), end: time, ...(edgeFades ? { fadeOut: 0 } : {}), ...(item.burst ? { burst: { ...item.burst, out: 0 } } : {}), ...(item.layout ? { layout: { ...item.layout, out: 0 } } : {}) });
   // The right half's animation clock keeps running from where the original's
   // started (its timeOrigin): its entrance carries on where the original's
   // was at the cut — finished, usually — instead of playing again from the
@@ -173,7 +173,7 @@ export function splitClip(kind, id, time) {
   // An image's or shape's keyframes count from its start (V2.9.0): the later
   // half's are moved back by the cut, so each stays where it was on the timeline.
   const keyframes = kind === 'image' || kind === 'shape' || kind === 'graphic' || kind === 'effect' ? shiftForNewStart(item, time) : {};
-  const right = spec.normalize({ ...JSON.parse(JSON.stringify(item)), id: newId(spec.prefix), start: time, timeOrigin: origin, ...keyframes, ...(edgeFades ? { fadeIn: 0 } : {}) });
+  const right = spec.normalize({ ...JSON.parse(JSON.stringify(item)), id: newId(spec.prefix), start: time, timeOrigin: origin, ...keyframes, ...(edgeFades ? { fadeIn: 0 } : {}), ...(item.layout ? { layout: { ...item.layout, in: 0 } } : {}) });
   if (!left || !right) return null;
   const next = list.slice();
   next.splice(index, 1, left, right);

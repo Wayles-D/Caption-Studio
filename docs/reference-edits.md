@@ -18,18 +18,18 @@ clips (2), documentary stories (3), and motion design, ads and tutorials (7).
 | Captions, camera and cuts that belong together | Edit styles (V2.9.46) |
 | Full-screen word card between shots | Word cards (V2.9.48) |
 | Pictures thrown out round a word, or ringed about it | Picture burst (V2.9.51) |
+| Video shrinks to a rounded card; split screen; small in the corner | Layouts (V2.9.52) |
 
 ## Possible, but too many steps
 
 | Seen in the references | What it takes today |
 | --- | --- |
 | Word behind the speaker's head | Marking the person, then the word |
-| Video shrinks to a rounded card on a colour | Canvas, background and keyframes |
 | Curved words round the speaker | Placing and curving each text |
 
 ## Not possible yet
 
-Split screen; a news headline card with a line highlighted; a sticker outline round a person; motion
+A news headline card with a line highlighted; a sticker outline round a person; motion
 blur on fast moves; an animated cursor and app window; film grain, halftone and
 pixel looks.
 
@@ -42,7 +42,7 @@ work it saves:
 2. Word cards: one tap turns a sentence into a full-screen card. **Done, V2.9.48.**
 3. Picture burst: pick pictures, they fan out or ring round a word.
    **Done, V2.9.51.**
-4. Layouts: video as a card, and split screen, one tap each.
+4. Layouts: video as a card, and split screen, one tap each. **Done, V2.9.52.**
 5. Word behind the head without marking the person first.
 6. Headline card with a highlighted line; sticker outline.
 7. Motion blur, cursor and app window, grain and halftone.

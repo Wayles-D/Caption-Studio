@@ -26,6 +26,8 @@ import { effectUnit } from '../../../shared/objects/effects.js';
 import { getCacheKey } from './objectDetection.js';
 import { getMaskAt, getSegmentationFor, awaitSegmentations, segmentationPayloadFor } from './objectSegmentation.js';
 import { currentPlacement } from './objectOverlay.js';
+import { drawnVideoTransform } from './compositionView.js';
+import { clipToLayout } from '../../../shared/layout.js';
 import { getPlayheadTime } from './textElements.js';
 import { getTimelineDuration, getPicturePlayer, pictureSourceAt } from '../timelineClock.js';
 import { drawVideoAdjusted } from './videoAdjustDraw.js';
@@ -197,6 +199,8 @@ export function paintSubjectRun(canvas, entry, time) {
   drawMaskAlpha(sc, mask, alpha, placement, W, H, (w, h) => { const c = document.createElement('canvas'); c.width = w; c.height = h; return c; });
   sc.globalCompositeOperation = 'source-over';
   ctx.drawImage(scratch, 0, 0);
+  // Inside a layout's window, as the video is (shared/layout.js).
+  clipToLayout(ctx, drawnVideoTransform().layouts, time, W, H);
   return true;
 }
 

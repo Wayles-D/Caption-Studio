@@ -15,6 +15,7 @@
  *   - normalize on every write, not just on read.
  */
 import { appState, updateState, getStyleParams, captureDocument, commitAsOneUndo } from '../state.js';
+import { layoutsOf, layoutAt, normalizeLayout, LAYOUT_DURATION, LAYOUT_BACKGROUND } from '../../../shared/layout.js';
 import { resolveCaptionPhrases, normalizeCaptionEvent, mergeCaptionEvents } from '../../../shared/captionEvent.js';
 import { breakWordOutOfCaption } from './captionEvents.js';
 import { createSoundEvent } from '../../../shared/audioTimeline.js';
@@ -174,6 +175,44 @@ export function addInterlude({ start = getPlayheadTime(), text = 'THIS CHANGED\n
   writeTextElements([...getTextElements(), element]);
   selectTextElement(element.id);
   return element;
+}
+
+/**
+ * A layout (V2.9.52, shared/layout.js) starting at the playhead: the video
+ * moves into `type`'s place for a few seconds. With a layout already on
+ * screen there, that one changes instead, so trying them out one after the
+ * other never piles them up.
+ */
+export function putLayout(type, { start = getPlayheadTime() } = {}) {
+  const here = layoutAt(layoutsOf(getTextElements()), start);
+  if (here) { setLayout(here.id, { type }); selectTextElement(here.id); return getTextElement(here.id); }
+  const next = layoutsOf(getTextElements()).find((r) => r.start > start);
+  // Up to the next layout, unless that leaves only a flicker (then it runs into it).
+  const length = next && next.start - start >= 1 ? Math.min(LAYOUT_DURATION, next.start - start) : LAYOUT_DURATION;
+  const duration = getVideoDuration();
+  // At the very end of the video there is no room left: it goes just before it.
+  const from = duration > 0 ? Math.max(0, Math.min(clampToTimeline(start), duration - 1)) : clampToTimeline(start);
+  return addInterlude({
+    start: from,
+    end: duration > 0 ? Math.min(duration, from + length) : from + length,
+    text: type === 'headline' ? HEADLINE : '',
+    background: { type: 'color', color: LAYOUT_BACKGROUND },
+    layout: { type },
+    style: { activeWordColor: '#FFFFFF', inactiveWordColor: '#FFFFFF', customPosY: 14 }
+  });
+}
+
+const HEADLINE = 'YOUR HEADLINE';
+
+/** Changes a layout. Another type brings its own size, corners and crop; the way it moves stays. */
+export function setLayout(id, fields, { recordHistory = true } = {}) {
+  const element = getTextElement(id);
+  if (!element?.layout) return;
+  const changed = fields.type && fields.type !== element.layout.type;
+  const layout = normalizeLayout(changed ? { in: element.layout.in, out: element.layout.out, ...fields } : { ...element.layout, ...fields });
+  const text = changed && layout.type === 'headline' && !element.text.trim() ? HEADLINE
+    : changed && element.text === HEADLINE && layout.type !== 'headline' ? '' : element.text;
+  updateTextElement(id, { layout, ...(text !== element.text ? { text } : {}) }, { recordHistory });
 }
 
 /**

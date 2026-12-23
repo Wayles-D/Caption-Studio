@@ -34,6 +34,7 @@ import { wordMotionParams, wordMarkSpans, wordMotionOwn } from '../../shared/mot
 import { textCurveMotionSpans } from '../../shared/textCurve.js';
 import { paintScene, sceneMotionSpans, withScenePushes } from '../../shared/scene.js';
 import { prepareSceneFrames } from './sceneFrames.js';
+import { layoutsOf, clipToLayout } from '../../shared/layout.js';
 import { cutsWithEffects, cutEffectScenes, withCutZooms, withoutCutPushes } from '../../shared/cutEffects.js';
 import { captionBlendLayers, captionLayerParams } from '../../shared/wordBlend.js';
 import { keywordIconSpans } from '../../shared/motion/keywordIcons.js';
@@ -657,6 +658,7 @@ async function buildSubjectMatteSegments(entry, params, readers, tracks, canvasW
     const canvas = await frames.canvas(canvasWidth, canvasHeight);
     const ctx = canvas.getContext('2d');
     drawMaskAlpha(ctx, mask, alpha, place, canvasWidth, canvasHeight, offscreen);
+    clipToLayout(ctx, drawnTransform?.layouts, start, canvasWidth, canvasHeight);
     const file = path.join(outDir, `occ-${entry.relationId}-${Math.round(start * 1000)}.png`);
     frames.write(canvas, file);
     segments.push({ start, end, file });
@@ -808,6 +810,7 @@ async function buildRunSegments(entries, params, canvasWidth, canvasHeight, vide
 
   const boundaries = Array.from(cuts).sort((a, b) => a - b);
   const segments = [];
+  const layouts = layoutsOf(normalizeTextElementList(params.textElements));
 
   for (let i = 0; i < boundaries.length - 1; i++) {
     const start = boundaries[i];
@@ -931,6 +934,7 @@ async function buildRunSegments(entries, params, canvasWidth, canvasHeight, vide
           getVideoFrame: sceneFrames ? sceneFrames.getVideoFrame : null,
           createOffscreenCanvas: (w, h) => createCanvas(w, h),
           // The outgoing shot of a transition at a cut, where the video sits (V2.9.35).
+          layouts,
           videoPlacementAt: outgoingPlacementAt,
           videoCornerRadius: outgoingPlacementAt ? outgoingPlacementAt.cornerRadius : 0
         }, drawText);

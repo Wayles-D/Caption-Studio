@@ -26,6 +26,7 @@
 import { applyEasing } from './motion/easing.js';
 import { traceVideoQuad, videoTransformFor } from './objects/subject.js';
 import { videoToComposition } from './objects/coordinates.js';
+import { layoutsOf, layoutMotionSpans, normalizeLayout, paintLayout } from './layout.js';
 
 export const SCENE_BACKGROUND_TYPES = [
   { id: 'color', label: 'Colour' },
@@ -180,6 +181,8 @@ function sideWindows(element) {
  * screen. `shown` is how much of the scene is there: 0 gone → 1 all of it.
  */
 export function sceneTransitionAt(element, time) {
+  // A layout (shared/layout.js) moves in and out in its own way.
+  if (element?.layout) return null;
   if (!element || element.kind !== 'interlude' || !Number.isFinite(time)) return null;
   const { tr, inDur, outDur } = sideWindows(element);
   const start = Number(element.start);
@@ -203,6 +206,7 @@ export function sceneMotionSpans(element) {
   const end = Number(element.end);
   const spans = [];
   if (isMovingSceneBackground(element.background)) return [{ start, end }];
+  if (element.layout) return layoutMotionSpans(element);
   if (inDur > 0) spans.push({ start, end: start + inDur });
   if (outDur > 0) spans.push({ start: end - outDur, end });
   return spans;
@@ -227,7 +231,7 @@ const pushRecord = (el) => ({ kind: 'interlude', start: Number(el.start), end: N
  */
 export function scenePushesOf(elements) {
   return (elements || [])
-    .filter((el) => el?.kind === 'interlude' && el.enabled !== false)
+    .filter((el) => el?.kind === 'interlude' && el.enabled !== false && !el.layout)
     .filter((el) => {
       const tr = normalizeSceneTransition(el.transition);
       return PUSH_DIRECTIONS[tr.in.type] || PUSH_DIRECTIONS[tr.out.type];
@@ -266,11 +270,14 @@ export function scenePushSpans(pushes) {
 
 /**
  * The video transform the frame is really drawn with: the person's own, plus
- * the pushes of these scenes. Unchanged (the same object) when nothing pushes.
+ * the pushes of these scenes and the places their layouts put it in
+ * (shared/layout.js). Unchanged (the same object) when there are neither.
  */
 export function withScenePushes(videoTransform, elements) {
   const pushes = scenePushesOf(elements);
-  return pushes.length ? { ...(videoTransform || {}), scenePushes: pushes } : videoTransform;
+  const layouts = layoutsOf(elements);
+  if (!pushes.length && !layouts.length) return videoTransform;
+  return { ...(videoTransform || {}), ...(pushes.length ? { scenePushes: pushes } : {}), ...(layouts.length ? { layouts } : {}) };
 }
 
 /** The picture's slow move at `p` (0 → 1 across the scene): its scale and drift. */
@@ -658,7 +665,7 @@ function drawShards(ctx, source, raw, w, h) {
  * over the frame part-way in or out. The one sequence the preview and the
  * exporter both call. Returns what drawContent returns (the text's box).
  */
-export function paintScene(ctx, element, time, { canvasWidth, canvasHeight, getPicture = null, getVideoFrame = null, createOffscreenCanvas, videoPlacementAt = null, videoCornerRadius = 0 }, drawContent) {
+export function paintScene(ctx, element, time, { canvasWidth, canvasHeight, getPicture = null, getVideoFrame = null, createOffscreenCanvas, videoPlacementAt = null, videoCornerRadius = 0, layouts = null }, drawContent) {
   const span = Number(element.end) - Number(element.start);
   const progress = span > 0 ? clamp((time - Number(element.start)) / span, 0, 1) : 0;
   const state = sceneTransitionAt(element, time);
@@ -667,6 +674,12 @@ export function paintScene(ctx, element, time, { canvasWidth, canvasHeight, getP
   // Where the video sits now: an outgoing shot (a transition at a cut) is drawn there.
   const videoPlacement = videoPlacementAt ? videoPlacementAt(time) : null;
   const bgOptions = { getPicture, getVideoFrame: frameFor, progress, sceneTime: time - Number(element.start), createOffscreenCanvas, videoPlacement, videoCornerRadius };
+  if (normalizeLayout(element.layout)) {
+    // Its background with a window left in it, where the video shows.
+    const shown = paintLayout(ctx, element, layouts || layoutsOf([element]), time, { canvasWidth, canvasHeight, createOffscreenCanvas },
+      (c, w, h) => paintSceneBackground(c, element.background, w, h, bgOptions));
+    return shown ? drawContent(ctx) : null;
+  }
   if (!state || !createOffscreenCanvas) {
     paintSceneBackground(ctx, element.background, canvasWidth, canvasHeight, bgOptions);
     return drawContent(ctx);

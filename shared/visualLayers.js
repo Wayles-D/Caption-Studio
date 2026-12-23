@@ -56,10 +56,13 @@ const CAPTIONS_ENTRY = Object.freeze({ type: 'captions', id: CAPTIONS_LAYER_ID, 
  */
 export function defaultLayerOrder({ textElements = [], imageLayers = [], shapeLayers = [], graphicLayers = [], motionLayers = [], lists = [] } = {}) {
   const imagesAt = (placement) => imageLayers.filter((img) => (img.layer || 'under-captions') === placement).map(imageEntry);
-  const cards = textElements.filter((el) => el.kind === 'interlude')
+  // A layout (V2.9.52, shared/layout.js) is part of the picture: right above the video, under everything.
+  const layouts = textElements.filter((el) => el.kind === 'interlude' && el.layout);
+  const cards = textElements.filter((el) => el.kind === 'interlude' && !el.layout)
     .slice()
     .sort((a, b) => (a.start - b.start) || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
   return [
+    ...layouts.map(textEntry),
     ...imagesAt('under-captions'),
     CAPTIONS_ENTRY,
     ...textElements.filter((el) => el.kind === 'caption').map(textEntry),
@@ -89,9 +92,11 @@ export function resolveLayerStack({ layerOrder, textElements = [], imageLayers =
     const entry = byId.get(id);
     if (entry && !seen.has(id)) { ordered.push(entry); seen.add(id); }
   });
-  // Anything the stored order does not know yet goes on top, in default order.
-  defaults.forEach((entry) => { if (!seen.has(entry.id)) ordered.push(entry); });
-  return ordered;
+  // Anything the stored order does not know yet goes on top, in default order
+  // (a layout goes to the bottom, next to the video).
+  const unknown = defaults.filter((entry) => !seen.has(entry.id));
+  const isLayout = (entry) => entry.type === 'text' && !!entry.item.layout;
+  return [...unknown.filter(isLayout), ...ordered, ...unknown.filter((entry) => !isLayout(entry))];
 }
 
 /** The stored form of a stack: its ids, bottom to top. */

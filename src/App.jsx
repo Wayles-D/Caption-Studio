@@ -71,6 +71,7 @@ import { removeNode } from '../shared/motionStudio/edit.js';
 import * as graphicLayersApi from './js/components/graphicLayers.js';
 import * as motionLayersApi from './js/components/motionLayers.js';
 import { CanvasInspector } from './components/CanvasInspector.jsx';
+import { LayoutsPanel } from './components/LayoutsPanel.jsx';
 import { ColorGradePanel } from './components/colorGrade/ColorGradePanel.jsx';
 import { ObjectsInspector } from './components/ObjectsInspector.jsx';
 import { LayersPanel } from './components/LayerControls.jsx';
@@ -221,6 +222,12 @@ const MOBILE_TOOLS = [
     // background, and the video placed and styled inside it.
     key: 'canvas', label: 'Canvas', group: 'canvas', section: 'Scene', title: 'Canvas',
     icon: <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" className="w-5 h-5"><rect x="3" y="3" width="18" height="18" rx="2" /><rect x="7" y="7" width="10" height="10" rx="1.5" /></svg>
+  },
+  {
+    // V2.9.52 — the video as a card, half of a split screen, or small in the
+    // corner (LayoutsPanel.jsx, shared/layout.js).
+    key: 'layouts', label: 'Layout', group: 'layouts', section: 'Scene', title: 'Layouts',
+    icon: <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" className="w-5 h-5"><rect x="4" y="3" width="16" height="18" rx="2.5" /><path d="M4 12h16" /><circle cx="12" cy="6.8" r="1.3" /><path d="M9.5 12c0-1.6 1-2.4 2.5-2.4s2.5.8 2.5 2.4" /></svg>
   },
   {
     // V2.9.33 — colour grading (colorGrade/ColorGradePanel.jsx): looks,
@@ -683,7 +690,9 @@ export function App() {
       // layer controls and "Behind a subject" — were unreachable without
       // going hunting, while an image or a shape brought its panel up at
       // once. Same rule for all three now.
-      if (id && isDesktopRef.current && desktopSidePanelRef.current !== 'layers') setDesktopSidePanel('text-overlay');
+      // (A layout has a panel of its own; from it, its headline's style is one press away.)
+      const isLayout = !!(appState.textElements || []).find((el) => el.id === id)?.layout;
+      if (id && isDesktopRef.current && desktopSidePanelRef.current !== 'layers') setDesktopSidePanel(isLayout ? 'layouts' : 'text-overlay');
     });
   }, []);
 
@@ -1450,6 +1459,7 @@ export function App() {
       case 'graphic': return <div className="p-4"><GraphicInspector /></div>;
       case 'motionstudio': return <div className="p-4"><MotionInspector /></div>;
       case 'layers': return <div className="p-4"><LayersPanel /></div>;
+      case 'layouts': return <div className="p-4"><LayoutsPanel onStyleHeadline={() => (isDesktopRef.current ? setDesktopSidePanel : setMobileActivePanel)('text-overlay')} /></div>;
       case 'canvas': return <div className="p-4"><CanvasInspector /></div>;
       case 'colorgrade': return <div className="p-4"><ColorGradePanel onNotify={showToast} /></div>;
       case 'objects': return <div className="p-4"><ObjectsInspector /></div>;

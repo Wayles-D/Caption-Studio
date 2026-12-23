@@ -26,6 +26,7 @@ import { resolveTransform3d, homographyFor, pivotFor } from './transform3d.js';
 import { scenePushOffsetAt } from './scene.js';
 import { cutZoomScaleAt } from './cutEffects.js';
 import { cameraScaleAt } from './cameraMoves.js';
+import { layoutTransformAt } from './layout.js';
 import { ADJUST_FIELDS, fadeFactor, normalizeFade } from './adjust.js';
 
 export const VIDEO_TRANSFORM_DEFAULTS = {
@@ -62,7 +63,7 @@ export function resolveVideoTransformAtTime(videoTransform, currentTime, timelin
   ADJUST_FIELDS.forEach((f) => { adjust[f] = resolveAnimatableField(override, f, currentTime, override[f] ?? 0); });
   // A scene's push moves the video on top of its own position (shared/scene.js).
   const push = scenePushOffsetAt(override.scenePushes, currentTime);
-  return {
+  const placed = {
     offsetXPct: resolveAnimatableField(override, 'positionX', currentTime, override.offsetXPct ?? VIDEO_TRANSFORM_DEFAULTS.offsetXPct) + push.xPct,
     offsetYPct: resolveAnimatableField(override, 'positionY', currentTime, override.offsetYPct ?? VIDEO_TRANSFORM_DEFAULTS.offsetYPct) + push.yPct,
     // ...and a zoom punch at a cut (shared/cutEffects.js) and a camera move
@@ -72,6 +73,11 @@ export function resolveVideoTransformAtTime(videoTransform, currentTime, timelin
     opacity: resolveAnimatableField(override, 'opacity', currentTime, override.opacity ?? VIDEO_TRANSFORM_DEFAULTS.opacity) * fade,
     ...adjust
   };
+  // A layout (shared/layout.js) puts the whole picture, as just worked out,
+  // into its own smaller place.
+  const l = layoutTransformAt(override.layouts, currentTime);
+  if (!l) return placed;
+  return { ...placed, scale: placed.scale * l.scale, offsetXPct: placed.offsetXPct * l.scale + l.dx, offsetYPct: placed.offsetYPct * l.scale + l.dy };
 }
 
 /** Whether the video's colour is changed anywhere (a static value or a keyframed one). */
@@ -92,7 +98,7 @@ export function hasAnyVideoKeyframes(videoTransform) {
 /** Whether the video's transform is the plain identity (no static override, no keyframes) — used to skip the CSS transform entirely in preview for the common case. */
 export function isIdentityVideoTransform(videoTransform) {
   if (hasAnyVideoKeyframes(videoTransform)) return false;
-  if (videoTransform?.scenePushes?.length || videoTransform?.cutZooms?.length || videoTransform?.cameraZooms?.length) return false;
+  if (videoTransform?.scenePushes?.length || videoTransform?.cutZooms?.length || videoTransform?.cameraZooms?.length || videoTransform?.layouts?.length) return false;
   if (resolveTransform3d(videoTransform?.transform3d)) return false;
   const t = videoTransform || {};
   if (videoHasFade(t)) return false; // its colour has its own stage (videoHasAdjust)
