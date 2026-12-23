@@ -17,8 +17,9 @@ import { appState, updateState, getStyleParams } from '../js/state.js';
 import { fetchJson } from '../js/utils/apiRequest.js';
 import { applySemanticEvents } from '../js/components/audioTimeline.js';
 import { captureCaptionEventsFromPhrases } from '../js/components/captionEvents.js';
-import { applyCaptionTemplate } from '../js/components/captionTemplates.js';
+import { applyCaptionTemplate, applyEditStyle } from '../js/components/captionTemplates.js';
 import { getCaptionTemplate } from '../../shared/captionTemplates.js';
+import { getEditStyle } from '../../shared/editStyles.js';
 import { ensureServerHasProjectFiles } from '../js/projectPersistence.js';
 
 const API_BASE_URL = import.meta.env.VITE_API_URL || 'http://localhost:5000';
@@ -41,21 +42,23 @@ export function canGenerateCaptions(state = appState) {
 export const useCaptionGenerationStore = create((set, get) => ({
   /** 'idle' | 'working' | 'empty' (no speech found) | 'error' */
   status: 'idle',
-  /** The template being applied when they arrive, while working. */
-  templateId: null,
+  /** The name of the template or edit style they arrive in, while working. */
+  lookLabel: null,
   /** A plain sentence for the person, when status is 'error'. */
   error: null,
 
   /**
    * Makes the captions. `template` (an id from shared/captionTemplates.js) is
    * put on every caption once they exist; without one they come in the
-   * project's current caption style. Resolves to whether captions were made.
+   * project's current caption style. `style` (an id from shared/editStyles.js)
+   * puts a whole edit style on instead. Resolves to whether captions were made.
    */
-  async generate({ template = null } = {}) {
+  async generate({ template = null, style = null } = {}) {
     if (get().status === 'working') return false;
     const baseName = appState.baseName;
     if (!canGenerateCaptions()) return false;
-    set({ status: 'working', templateId: template, error: null });
+    const lookLabel = getEditStyle(style)?.label || getCaptionTemplate(template)?.label || null;
+    set({ status: 'working', lookLabel, error: null });
     try {
       // A reopened project: the server may have cleared its copy of the
       // video meanwhile. Puts it back first (projectPersistence.js).
@@ -66,10 +69,10 @@ export const useCaptionGenerationStore = create((set, get) => ({
         body: JSON.stringify({ baseName, styles: getStyleParams() })
       });
       // Another video was opened while this one was being transcribed.
-      if (appState.baseName !== baseName) { set({ status: 'idle', templateId: null }); return false; }
+      if (appState.baseName !== baseName) { set({ status: 'idle', lookLabel: null }); return false; }
       const words = data.words || [];
       if (!words.length) {
-        set({ status: 'empty', templateId: null });
+        set({ status: 'empty', lookLabel: null });
         toast("No speech was found in this video, so there are no captions to add. You can still add text from Overlay.");
         return false;
       }
@@ -81,13 +84,14 @@ export const useCaptionGenerationStore = create((set, get) => ({
       // The handoff from "grouped automatically" to "owned by the user" — see
       // shared/captionEvent.js. `force`: a brand new transcript.
       captureCaptionEventsFromPhrases(data.phrases || [], { force: true });
-      if (template) applyCaptionTemplate(template);
+      if (style) applyEditStyle(style);
+      else if (template) applyCaptionTemplate(template);
       // The SAME analysis pass that tagged the keywords reported what the
       // speech is doing; the editor's own mapping decides which sound, if
       // any, each moment gets (honours the Auto Sound Effects switch).
       const placed = applySemanticEvents(data.contentEvents || []);
-      set({ status: 'idle', templateId: null });
-      const look = template ? ` in the ${getCaptionTemplate(template)?.label || 'chosen'} style` : '';
+      set({ status: 'idle', lookLabel: null });
+      const look = lookLabel ? ` in the ${lookLabel} style` : '';
       toast(data.analysisError
         ? `Captions added${look}. Sound effects weren't placed — ${data.analysisError.message}`
         : placed.length > 0
@@ -96,11 +100,11 @@ export const useCaptionGenerationStore = create((set, get) => ({
       return true;
     } catch (err) {
       console.error('Caption generation failed:', err);
-      set({ status: 'error', templateId: null, error: friendlyError(err) });
+      set({ status: 'error', lookLabel: null, error: friendlyError(err) });
       return false;
     }
   },
 
   /** Clears an error or "no speech" note (the person dismissed it). */
-  reset() { set({ status: 'idle', templateId: null, error: null }); }
+  reset() { set({ status: 'idle', lookLabel: null, error: null }); }
 }));

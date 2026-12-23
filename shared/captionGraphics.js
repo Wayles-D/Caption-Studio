@@ -53,7 +53,7 @@ import {
   applyOpacityToColor,
   FONT_SIZE_ASS_SCALE
 } from './captionConfig.js';
-import { resolveFontFace } from './fontRegistry.js';
+import { isHeavyFont, resolveFontFace } from './fontRegistry.js';
 import { chunkRawText } from './rollingStack.js';
 import { motionsFromParams, motionsFromWordOverride, evaluateMotions, isIdentityDelta, combineMotionDeltas } from './motion/motion.js';
 import { applyMotionToCanvas } from './motion/canvas.js';
@@ -169,7 +169,7 @@ function toPx(cssLength, basisPx) {
  * font-handling rule of never leaning on a runtime's implicit substitution.
  */
 function needsSyntheticBold(fontFamilyDisplayName, fontWeightNum) {
-  if (!fontFamilyDisplayName || fontWeightNum < 600) return false;
+  if (!fontFamilyDisplayName || fontWeightNum < 600 || isHeavyFont(fontFamilyDisplayName)) return false;
   const bold = resolveFontFace(fontFamilyDisplayName, 'bold');
   const regular = resolveFontFace(fontFamilyDisplayName, 'regular');
   return bold.file === regular.file;
@@ -201,7 +201,9 @@ function setCanvasFont(ctx, font) {
 }
 
 function buildFontString({ fontFamily, fontWeight, italic, fontSizePx }) {
-  const weight = fontWeight || '400';
+  // A browser thickens a heavy font by itself when asked for bold; asked for
+  // its own weight, it doesn't (see isHeavyFont).
+  const weight = isHeavyFont(fontFamily) ? '400' : fontWeight || '400';
   const style = italic ? 'italic ' : '';
   return `${style}${weight} ${fontSizePx}px '${fontFamily}'`;
 }

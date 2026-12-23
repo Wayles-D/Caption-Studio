@@ -15,12 +15,32 @@
  */
 import { appState, updateState } from '../state.js';
 import { getCaptionTemplate } from '../../../shared/captionTemplates.js';
+import { getEditStyle } from '../../../shared/editStyles.js';
+import { normalizeCutEffects } from '../../../shared/cutEffects.js';
 import { captionRegroupFor } from './captionEvents.js';
 import { withoutOwnMotion, withoutMotionSounds, motionSoundEvents, byTime } from './autoMotion.js';
 
+/**
+ * Applying an EDIT STYLE (V2.9.46, shared/editStyles.js): its caption
+ * template, with the style's own settings over it, the camera, and what
+ * happens at every cut. A cut the creator dressed on its own keeps its own.
+ */
+export function applyEditStyle(id) {
+  const style = getEditStyle(id);
+  const base = style && getCaptionTemplate(style.template);
+  if (!base) return false;
+  return applyLook({ ...base, settings: { ...base.settings, ...style.settings } }, {
+    editStyle: style.id,
+    cutEffects: normalizeCutEffects({ all: style.cut, bySegment: normalizeCutEffects(appState.cutEffects)?.bySegment })
+  });
+}
+
 export function applyCaptionTemplate(id) {
   const template = getCaptionTemplate(id);
-  if (!template) return false;
+  return template ? applyLook(template, { editStyle: null }) : false;
+}
+
+function applyLook(template, extra) {
   const regroup = captionRegroupFor(template.settings.animationMode) || {};
   const sounds = template.sounds || { soundsWithMotion: false };
   const updates = {
@@ -28,6 +48,7 @@ export function applyCaptionTemplate(id) {
     ...sounds,
     ...regroup,
     captionTemplate: template.id,
+    ...extra,
     // Regrouped captions come with their transforms reconciled; either way
     // no caption keeps motion of its own.
     captionTransforms: withoutOwnMotion(regroup.captionTransforms || appState.captionTransforms)

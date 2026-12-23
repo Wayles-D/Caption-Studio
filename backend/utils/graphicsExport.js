@@ -52,6 +52,7 @@ function imageAssetsNeeded(params) {
 import { normalizeObjectEffectList } from '../../shared/objects/effects.js';
 import { migrateProjectDocument } from '../../shared/projectMigration.js';
 import { normalizeVideoEdits, snapEditsToFrames, isIdentityEdits, resolveSegments, sourceSpanToTimeline } from '../../shared/timelineMap.js';
+import { cameraZooms, withCameraMoves } from '../../shared/cameraMoves.js';
 import { focusFlashSpans } from '../../shared/motion/focusFlash.js';
 import { normalizeListList, listImageAssets } from '../../shared/listCards.js';
 import { scenePictureAssets, withScenePushes } from '../../shared/scene.js';
@@ -251,7 +252,7 @@ export async function prepareGraphicsRender(videoPath, words, styles, framesDir,
   // The same migration a project gets when it opens (shared/projectMigration.js):
   // caption edits keyed to their captions' ids, keyframes checked — so an old
   // payload, or damaged data, renders exactly as the editor shows it.
-  const params = migrateProjectDocument(styles || {}).doc;
+  let params = migrateProjectDocument(styles || {}).doc;
   if (!canGenerateGraphicsFrames(params)) {
     return recordFailure('unsupported-scope', `Preset/mode outside the graphics renderer's scope (captionMode='${params.captionMode}', preset='${params.preset || params.currentPreset}').`);
   }
@@ -315,6 +316,9 @@ export async function prepareGraphicsRender(videoPath, words, styles, framesDir,
     // The PICTURE's pieces (V2.9.24) — the same length on the timeline.
     const pictureSegments = exportPictureSegments(params, sourceDuration, frameRate);
     const duration = videoSegments ? videoSegments[videoSegments.length - 1].timelineEnd : sourceDuration;
+    // CAMERA MOVES (V2.9.46), once, on the transform everything below reads:
+    // the video, and the masks and tracked objects that move with it.
+    params = { ...params, videoTransform: withCameraMoves(params.videoTransform, cameraZooms(phrases, params, videoSegments, duration)) };
     // THE COMPOSITION (shared/composition.js): everything below renders at the
     // CANVAS's size, which is the source's own unless the project reshaped it.
     // The video is placed into it, with its decoration, by the compositor's

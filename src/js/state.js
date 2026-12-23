@@ -421,6 +421,8 @@ export function getStyleParams() {
     emphasisGrow: appState.emphasisGrow,
     hierarchyLeadAlign: appState.hierarchyLeadAlign,
     focusFlash: appState.focusFlash,
+    cameraMove: appState.cameraMove,
+    cameraStrength: appState.cameraStrength,
     keywordIcons: appState.keywordIcons,
     keywordIconPlace: appState.keywordIconPlace,
     hierarchyTrailAlign: appState.hierarchyTrailAlign,

@@ -101,6 +101,10 @@ export const STYLE_DEFAULTS = {
   // The video on each keyword (V2.8.3, shared/motion/focusFlash.js): 'none' |
   // 'mono' | 'dim' | 'blur', for a beat as the word is said.
   focusFlash: "none",
+  // The camera on what is said (V2.9.46, shared/cameraMoves.js): 'none' |
+  // 'punch' | 'settle' | 'drift', and how far it goes.
+  cameraMove: "none",
+  cameraStrength: "medium",
   // Icons that pop in on keywords (V2.8.5, shared/motion/keywordIcons.js):
   // 'off' | 'on', placed 'beside' or 'above' the word.
   keywordIcons: "off",
@@ -132,6 +136,8 @@ export const STYLE_DEFAULTS = {
   motionWhoosh: false,
   // The caption template last applied (shared/captionTemplates.js), or null.
   captionTemplate: null,
+  // The edit style last applied (shared/editStyles.js), or null.
+  editStyle: null,
   position: "bottom",
   marginV: 300,
   customPosX: 50,

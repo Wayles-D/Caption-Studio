@@ -17,6 +17,7 @@
  * card can apply to THAT caption alone ("This caption"), so an automatic
  * choice can be changed caption by caption.
  */
+import { CameraMoves } from './CameraMoves.jsx';
 import { useState, useSyncExternalStore } from 'react';
 import { useEditorStore } from '../store/editorStore.js';
 import { appState, updateState, subscribe } from '../js/state.js';
@@ -350,6 +351,8 @@ export function MotionPanel() {
             : 'The video, not the caption, goes black and white, darker or blurred for a beat as each keyword is said — at most every 1.5 seconds.'}
         </p>
       </div>
+      {/* The camera is the whole video's, not one word's or caption's. */}
+      {scope === 'all' && <CameraMoves />}
       <KeywordIconsOptions />
       <button type="button" id="motion-replay" className={SECONDARY_BTN} onClick={() => replayCaption(scope === 'this' ? selectedId : null)} disabled={!anything}>
         Replay caption

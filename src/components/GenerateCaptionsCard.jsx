@@ -16,7 +16,6 @@ import { useSyncExternalStore } from 'react';
 import { Icon } from './Icon.jsx';
 import { appState, subscribe } from '../js/state.js';
 import { useCaptionGenerationStore, canGenerateCaptions } from '../store/captionGenerationStore.js';
-import { getCaptionTemplate } from '../../shared/captionTemplates.js';
 import { CARD, SECTION_TITLE, HINT, PRIMARY_BTN, SECONDARY_BTN } from './LayerInspectorControls.jsx';
 
 const subscribeProject = (onChange) => {
@@ -32,10 +31,9 @@ export function useNeedsCaptions() {
 
 export function GenerateCaptionsCard({ inTemplates = false, framed = false }) {
   const needs = useNeedsCaptions();
-  const { status, templateId, error, generate, reset } = useCaptionGenerationStore();
+  const { status, lookLabel, error, generate, reset } = useCaptionGenerationStore();
   if (!needs) return null;
   const working = status === 'working';
-  const templateLabel = templateId ? getCaptionTemplate(templateId)?.label : null;
 
   const card = (
     <div className={CARD} id={inTemplates ? 'generate-captions-templates' : 'generate-captions'} data-generate-captions>
@@ -45,14 +43,14 @@ export function GenerateCaptionsCard({ inTemplates = false, framed = false }) {
       </span>
       <p className={HINT}>
         {inTemplates
-          ? 'Your video has no captions yet. Pick a template below to make them in that style, or start with plain captions.'
+          ? 'Your video has no captions yet. Pick a style or template below to make them in it, or start with plain captions.'
           : 'Your video has no captions yet. Make them from what is said, as plain captions or in a template.'}
       </p>
 
       {working ? (
         <p className="m-0 inline-flex items-center gap-2 text-[13px] font-semibold text-[var(--text-primary)]" role="status" aria-live="polite" id="generate-captions-status">
           <Icon name="loading" className="animate-spin text-[var(--accent-color)]" />
-          {templateLabel ? `Making your captions in ${templateLabel}…` : 'Making your captions…'}
+          {lookLabel ? `Making your captions in ${lookLabel}…` : 'Making your captions…'}
         </p>
       ) : (
         <div className="flex flex-col gap-2">

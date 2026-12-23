@@ -23,7 +23,8 @@ import { cssMatrix3d } from '../../../shared/transform3d.js';
 import { withScenePushes } from '../../../shared/scene.js';
 import { withCutZooms } from '../../../shared/cutEffects.js';
 import { getCutsWithEffects } from './cutEffects.js';
-import { getTimelineDuration } from '../timelineClock.js';
+import { cameraZooms, withCameraMoves } from '../../../shared/cameraMoves.js';
+import { getTimelineDuration, getSegments, isUncut } from '../timelineClock.js';
 
 function getVideo() {
   return document.getElementById('preview-video');
@@ -125,21 +126,24 @@ let lastVideoCss = '';
  */
 let lastFitAt = 0;
 
-let drawnCache = { videoTransform: null, textElements: null, cuts: null, value: null };
+let drawnCache = { key: [], value: null };
 
 /**
  * The video transform the frame is really drawn with: the stored one plus any
- * scene's push (shared/scene.js) and any zoom punch at a cut
- * (shared/cutEffects.js) — the same one the exporter uses. Editing the
+ * scene's push (shared/scene.js), any zoom punch at a cut
+ * (shared/cutEffects.js) and any camera move (shared/cameraMoves.js) — the same one the exporter uses. Editing the
  * video's own position still reads appState.videoTransform.
  */
 export function drawnVideoTransform() {
-  const { videoTransform, textElements } = appState;
+  const { videoTransform, textElements, phrases, cameraMove, cameraStrength } = appState;
   const cuts = getCutsWithEffects();
   // ...and the timeline's length, for the video's fade out (V2.9.27).
   const timelineEnd = getTimelineDuration();
-  if (drawnCache.videoTransform !== videoTransform || drawnCache.textElements !== textElements || drawnCache.cuts !== cuts || drawnCache.timelineEnd !== timelineEnd) {
-    drawnCache = { videoTransform, textElements, cuts, timelineEnd, value: { ...(withCutZooms(withScenePushes(videoTransform, textElements), cuts) || {}), timelineEnd } };
+  const segments = isUncut() ? null : getSegments();
+  const key = [videoTransform, textElements, cuts, timelineEnd, phrases, cameraMove, cameraStrength, segments];
+  if (key.some((v, i) => v !== drawnCache.key[i])) {
+    const moved = withCameraMoves(videoTransform, cameraZooms(phrases, { cameraMove, cameraStrength }, segments, timelineEnd || Infinity));
+    drawnCache = { key, value: { ...(withCutZooms(withScenePushes(moved, textElements), cuts) || {}), timelineEnd } };
   }
   return drawnCache.value;
 }

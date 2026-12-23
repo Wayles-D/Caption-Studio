@@ -13,9 +13,12 @@ import { getCSSPreviewFromConfig, CREATOR_PROFILES } from '../../shared/captionC
 import { loadLocalFontFace } from '../js/components/preview.js';
 import { canDrawCaptionFrame, drawCaptionFrame } from '../../shared/captionGraphics.js';
 import { CAPTION_TEMPLATES } from '../../shared/captionTemplates.js';
-import { applyCaptionTemplate } from '../js/components/captionTemplates.js';
+import { EDIT_STYLES } from '../../shared/editStyles.js';
+import { cameraScaleAt, cameraZooms } from '../../shared/cameraMoves.js';
+import { applyCaptionTemplate, applyEditStyle } from '../js/components/captionTemplates.js';
+import { CameraMoves } from './CameraMoves.jsx';
 import { getSourceTime, getTimelineTime, seekTimeline, timelineSpanAt } from '../js/timelineClock.js';
-import { registerThumb, prepareThumbCanvas, makeOffscreenCanvas, SAMPLE_SPAN } from './thumbLoop.js';
+import { registerThumb, prepareThumbCanvas, makeOffscreenCanvas, drawStandInVideo, SAMPLE_SPAN } from './thumbLoop.js';
 import { CARD, SECTION_TITLE, HINT } from './LayerInspectorControls.jsx';
 import { MotionSounds } from './MotionSounds.jsx';
 import { GenerateCaptionsCard, useNeedsCaptions } from './GenerateCaptionsCard.jsx';
@@ -26,6 +29,12 @@ import { useCaptionGenerationStore } from '../store/captionGenerationStore.js';
 const SAMPLE = [['to', 0.2], ['understand', 0.45], ['your', 0.85], ['value', 1.05]];
 const WORDS = SAMPLE.map(([word, start], wordIndex) => ({ word, text: word, start, end: start + 0.22, wordIndex, isKeyword: word === 'understand', sentenceStart: wordIndex === 0 }));
 const PHRASE = { start: 0.12, end: SAMPLE_SPAN.end, words: WORDS, breakAfterIndices: [] };
+
+/** An edit style as the template it makes (shared/editStyles.js), so its card is drawn the same way. */
+const STYLE_LOOKS = EDIT_STYLES.map((style) => {
+  const base = CAPTION_TEMPLATES.find((t) => t.id === style.template);
+  return { ...style, settings: { ...base.settings, ...style.settings } };
+});
 
 export function TemplateThumb({ template, height = 104 }) {
   const ref = useRef(null);
@@ -39,8 +48,20 @@ export function TemplateThumb({ template, height = 104 }) {
     if (template.settings.fontFamily) loadLocalFontFace(template.settings.fontFamily, 'regular');
     const keywordFont = template.settings.keywordFont || look?.keywordStyle?.fontFamily;
     if (keywordFont) loadLocalFontFace(keywordFont, look?.keywordStyle?.face || 'regular');
+    // A style's camera (V2.9.46), on a stand-in for the video.
+    const zooms = cameraZooms([PHRASE], template.settings);
     return registerThumb((t) => {
       const { ctx, cssW } = prepareThumbCanvas(canvas, 140, height);
+      if (zooms.length) {
+        const { width: w, height: h } = canvas;
+        const s = cameraScaleAt(zooms, t);
+        ctx.save();
+        ctx.translate(w / 2, h / 2);
+        ctx.scale(s, s);
+        ctx.translate(-w / 2, -h / 2);
+        drawStandInVideo(ctx, w, h);
+        ctx.restore();
+      }
       const base = getStyleParams();
       const params = {
         ...base, ...template.settings,
@@ -80,8 +101,24 @@ function replayCaption() {
   requestAnimationFrame(watch);
 }
 
+/** One look to pick, playing on a sample caption: a template's or an edit style's. */
+function LookCard({ look, on, disabled, onPick, ...data }) {
+  return (
+    <button
+      type="button" role="radio" aria-checked={on} {...data} onClick={onPick} disabled={disabled}
+      className={`flex flex-col gap-1 p-2.5 text-left rounded-[var(--radius-sm)] border cursor-pointer disabled:cursor-wait disabled:opacity-60 transition-colors duration-150 bg-[var(--bg-input)]
+        ${on ? 'border-[var(--accent-color)]' : 'border-[var(--border-color)] hover:border-[var(--border-color-hover)]'}`}
+    >
+      <TemplateThumb template={look} />
+      <span className={`text-[13px] font-semibold ${on ? 'text-[var(--accent-color)]' : 'text-[var(--text-primary)]'}`}>{look.label}</span>
+      <span className="text-[11px] leading-snug text-[var(--text-muted)]">{look.description}</span>
+    </button>
+  );
+}
+
 export function TemplatesPanel() {
   const current = useSyncExternalStore((onChange) => subscribe('captionTemplate', onChange), () => appState.captionTemplate || null);
+  const style = useSyncExternalStore((onChange) => subscribe('editStyle', onChange), () => appState.editStyle || null);
   // No captions yet (V2.9.36): a template click MAKES them, in that template.
   const needsCaptions = useNeedsCaptions();
   const generating = useCaptionGenerationStore((st) => st.status === 'working');
@@ -89,30 +126,34 @@ export function TemplatesPanel() {
     if (needsCaptions) { useCaptionGenerationStore.getState().generate({ template: id }); return; }
     if (applyCaptionTemplate(id)) replayCaption();
   };
+  const pickStyle = (id) => {
+    if (needsCaptions) { useCaptionGenerationStore.getState().generate({ style: id }); return; }
+    if (applyEditStyle(id)) replayCaption();
+  };
   return (
     <div className="flex flex-col gap-3">
       <GenerateCaptionsCard inTemplates />
+      {/* EDIT STYLES (V2.9.46): captions, camera and cuts together. */}
+      <div className={CARD} id="edit-styles">
+        <span className={SECTION_TITLE}>Edit styles</span>
+        <p className={HINT}>One click edits the whole video: captions, sounds, a camera that moves on what you say, and what happens at your cuts.</p>
+        <div className="grid grid-cols-2 gap-2" role="radiogroup" aria-label="Edit styles">
+          {STYLE_LOOKS.map((look) => (
+            <LookCard key={look.id} look={look} on={look.id === style} disabled={generating} onPick={() => pickStyle(look.id)} data-edit-style={look.id} />
+          ))}
+        </div>
+        {style && <p className={HINT} id="edit-style-applied">Applied to the whole video. Undo puts your previous look back.</p>}
+        {style && <CameraMoves />}
+      </div>
       <div className={CARD} id="templates-panel">
         <span className={SECTION_TITLE}>Caption templates</span>
         <p className={HINT}>One click styles every caption in your video — layout, type, motion, keyword marks and gentle sounds. Change anything afterwards in the other Captions tools.</p>
         <div className="grid grid-cols-2 gap-2" role="radiogroup" aria-label="Caption templates">
-          {CAPTION_TEMPLATES.map((template) => {
-            const on = template.id === current;
-            return (
-              <button
-                key={template.id} type="button" role="radio" aria-checked={on} data-template={template.id}
-                onClick={() => pick(template.id)} disabled={generating}
-                className={`flex flex-col gap-1 p-2.5 text-left rounded-[var(--radius-sm)] border cursor-pointer disabled:cursor-wait disabled:opacity-60 transition-colors duration-150 bg-[var(--bg-input)]
-                  ${on ? 'border-[var(--accent-color)]' : 'border-[var(--border-color)] hover:border-[var(--border-color-hover)]'}`}
-              >
-                <TemplateThumb template={template} />
-                <span className={`text-[13px] font-semibold ${on ? 'text-[var(--accent-color)]' : 'text-[var(--text-primary)]'}`}>{template.label}</span>
-                <span className="text-[11px] leading-snug text-[var(--text-muted)]">{template.description}</span>
-              </button>
-            );
-          })}
+          {CAPTION_TEMPLATES.map((template) => (
+            <LookCard key={template.id} look={template} on={!style && template.id === current} disabled={generating} onPick={() => pick(template.id)} data-template={template.id} />
+          ))}
         </div>
-        {current && <p className={HINT} id="template-applied">Applied to every caption. Undo puts your previous look back.</p>}
+        {current && !style && <p className={HINT} id="template-applied">Applied to every caption. Undo puts your previous look back.</p>}
         {/* Its sounds, changed right here (V2.7.2): on/off, the whoosh, which gentle sounds. */}
         {current && (
           <div className="flex flex-col gap-2 p-3 rounded-[var(--radius-sm)] border border-[var(--border-color)] bg-[var(--bg-input)]" id="template-sounds">

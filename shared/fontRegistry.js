@@ -114,6 +114,7 @@ export const FONT_REGISTRY = {
   },
   anton: {
     displayName: 'Anton',
+    heavy: true,
     category: FONT_CATEGORY.DISPLAY,
     faces: { regular: { file: 'Anton-Regular.ttf', familyName: 'Anton' } }
   },
@@ -124,6 +125,7 @@ export const FONT_REGISTRY = {
   },
   archivoBlack: {
     displayName: 'Archivo Black',
+    heavy: true,
     category: FONT_CATEGORY.DISPLAY,
     faces: { regular: { file: 'ArchivoBlack-Regular.ttf', familyName: 'Archivo Black' } }
   },
@@ -253,6 +255,15 @@ export function findFontByDisplayName(name) {
   if (!clean) return null;
   const key = Object.keys(FONT_REGISTRY).find((k) => FONT_REGISTRY[k].displayName.toLowerCase() === clean);
   return key ? { key, ...FONT_REGISTRY[key] } : null;
+}
+
+/**
+ * Whether a font's one weight is already as heavy as it gets (`heavy` above).
+ * Asked for bold, it is drawn as it is: thickened further, its letters close
+ * up and run together (V2.9.46).
+ */
+export function isHeavyFont(name) {
+  return !!findFontByDisplayName(name)?.heavy;
 }
 
 /**

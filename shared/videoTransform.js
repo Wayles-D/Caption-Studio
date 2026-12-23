@@ -25,6 +25,7 @@ import { resolveAnimatableField } from './keyframes.js';
 import { resolveTransform3d, homographyFor, pivotFor } from './transform3d.js';
 import { scenePushOffsetAt } from './scene.js';
 import { cutZoomScaleAt } from './cutEffects.js';
+import { cameraScaleAt } from './cameraMoves.js';
 import { ADJUST_FIELDS, fadeFactor, normalizeFade } from './adjust.js';
 
 export const VIDEO_TRANSFORM_DEFAULTS = {
@@ -64,8 +65,9 @@ export function resolveVideoTransformAtTime(videoTransform, currentTime, timelin
   return {
     offsetXPct: resolveAnimatableField(override, 'positionX', currentTime, override.offsetXPct ?? VIDEO_TRANSFORM_DEFAULTS.offsetXPct) + push.xPct,
     offsetYPct: resolveAnimatableField(override, 'positionY', currentTime, override.offsetYPct ?? VIDEO_TRANSFORM_DEFAULTS.offsetYPct) + push.yPct,
-    // ...and a zoom punch at a cut scales it (shared/cutEffects.js).
-    scale: resolveAnimatableField(override, 'scale', currentTime, override.scale ?? VIDEO_TRANSFORM_DEFAULTS.scale) * cutZoomScaleAt(override.cutZooms, currentTime),
+    // ...and a zoom punch at a cut (shared/cutEffects.js) and a camera move
+    // on what is said (shared/cameraMoves.js) scale it.
+    scale: resolveAnimatableField(override, 'scale', currentTime, override.scale ?? VIDEO_TRANSFORM_DEFAULTS.scale) * cutZoomScaleAt(override.cutZooms, currentTime) * cameraScaleAt(override.cameraZooms, currentTime),
     rotation: resolveAnimatableField(override, 'rotation', currentTime, override.rotation ?? VIDEO_TRANSFORM_DEFAULTS.rotation),
     opacity: resolveAnimatableField(override, 'opacity', currentTime, override.opacity ?? VIDEO_TRANSFORM_DEFAULTS.opacity) * fade,
     ...adjust
@@ -90,7 +92,7 @@ export function hasAnyVideoKeyframes(videoTransform) {
 /** Whether the video's transform is the plain identity (no static override, no keyframes) — used to skip the CSS transform entirely in preview for the common case. */
 export function isIdentityVideoTransform(videoTransform) {
   if (hasAnyVideoKeyframes(videoTransform)) return false;
-  if (videoTransform?.scenePushes?.length || videoTransform?.cutZooms?.length) return false;
+  if (videoTransform?.scenePushes?.length || videoTransform?.cutZooms?.length || videoTransform?.cameraZooms?.length) return false;
   if (resolveTransform3d(videoTransform?.transform3d)) return false;
   const t = videoTransform || {};
   if (videoHasFade(t)) return false; // its colour has its own stage (videoHasAdjust)
