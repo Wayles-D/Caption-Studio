@@ -241,9 +241,7 @@ function applyDefaultZoomOnce(duration) {
   defaultZoom = defaultZoomFor(duration);
   applyTimelineZoom(defaultZoom);
   // Start at the start, not wherever the centre anchor put the view.
-  programmaticScroll = true;
-  els.scroll.scrollLeft = 0;
-  requestAnimationFrame(() => { programmaticScroll = false; });
+  setScrollLeft(0);
 }
 // The lane-name column. Its width is responsive (168px on laptops, narrower
 // on tablets and phones — see --tl-gutter in style.css), so it is read from
@@ -293,16 +291,12 @@ function applyTimelineZoom(nextZoom, anchorClientX = null) {
 
   const afterTrackWidth = viewportTrack * clamped;
   const desired = (anchorFraction * afterTrackWidth) - (anchorX - scrollRect.left) + gutterPx();
-  els.scroll.scrollLeft = Math.max(0, desired);
+  // A deliberate scroll the follow must not mistake for the user taking over.
+  setScrollLeft(Math.max(0, desired));
 
   if (els.zoomLevel) els.zoomLevel.textContent = zoomLabel(clamped);
   if (els.zoomOutBtn) els.zoomOutBtn.disabled = clamped <= TIMELINE_ZOOM_MIN;
   if (els.zoomInBtn) els.zoomInBtn.disabled = clamped >= zoomMax();
-
-  // Zooming re-anchors on the pointer/centre, which is a deliberate scroll
-  // the follow must not mistake for the user taking over.
-  programmaticScroll = true;
-  requestAnimationFrame(() => { programmaticScroll = false; });
 
   // Clip geometry is percentage-based and therefore already correct, but the
   // STACKING packer measures laid-out boxes — two clips that overlapped at
@@ -349,20 +343,20 @@ const FOLLOW_ANCHOR_FRACTION = 0.62;
 // be looking at the playhead again.
 let autoFollow = true;
 
-// Our own scrollLeft writes fire 'scroll' exactly like a user's do, so they
-// are flagged rather than guessed at — without this the follow would read its
-// own movement as the user taking over and switch itself off on the first
-// frame.
-let programmaticScroll = false;
+// Our own scrollLeft writes fire 'scroll' exactly like a user's do, so where
+// we last put the viewport is remembered: a scroll that finds it there is
+// ours, one that finds it anywhere else is the user's. (Told apart by a flag
+// held for a frame, a user's scroll was missed whenever it fell in a frame the
+// follow also wrote in, which while following is nearly all of them, and the
+// timeline pulled itself back.)
+let ownScrollLeft = 0;
+
+const isOwnScroll = () => Math.abs(els.scroll.scrollLeft - ownScrollLeft) < 1.5;
 
 function setScrollLeft(value) {
-  if (Math.abs(value - els.scroll.scrollLeft) < 0.5) return;
-  programmaticScroll = true;
-  els.scroll.scrollLeft = value;
-  // Cleared on the next frame rather than synchronously: the scroll event is
-  // dispatched asynchronously, so clearing it here would let our own event
-  // arrive after the flag had already gone.
-  requestAnimationFrame(() => { programmaticScroll = false; });
+  if (Math.abs(value - els.scroll.scrollLeft) >= 0.5) els.scroll.scrollLeft = value;
+  // Read back: the browser rounds it and keeps it within the content.
+  ownScrollLeft = els.scroll.scrollLeft;
 }
 
 /**
@@ -403,12 +397,16 @@ function followPlayhead(contentX, force = false) {
   // is derived from the playhead's own position every frame, so the content
   // slides continuously instead of jumping in steps.
   if (viewportX < anchor) return;
+  // Scrolled by hand since the last frame, its event not in yet: leave it there.
+  if (!isOwnScroll()) { autoFollow = false; return; }
   setScrollLeft(Math.max(0, Math.min(maxScroll, contentX - anchor)));
 }
 
 /** Re-arms following and pulls the playhead into view — after play or a seek. */
 function resumeFollow() {
   autoFollow = true;
+  // Wherever it was scrolled to meanwhile is where following starts from.
+  if (els?.scroll) ownScrollLeft = els.scroll.scrollLeft;
   const video = getVideo();
   const duration = video ? getTimelineDuration() : 0;
   if (!els?.ruler || !(duration > 0)) return;
@@ -4306,7 +4304,7 @@ export function initTimelinePanel(container, options = {}) {
   defaultZoom = 1;
   defaultZoomAppliedFor = null;
   autoFollow = true;
-  programmaticScroll = false;
+  ownScrollLeft = els.scroll.scrollLeft;
   applyAdvancedState();
   applyTimelineZoom(1);
 
@@ -4327,7 +4325,7 @@ export function initTimelinePanel(container, options = {}) {
   // of the timeline is the failure mode this guards against. Pressing play
   // again, scrubbing or seeking re-arms it (see below).
   const onScroll = () => {
-    if (programmaticScroll) return;
+    if (isOwnScroll()) return;
     const video = getVideo();
     if (video && !video.paused && !video.ended) autoFollow = false;
   };

@@ -24,7 +24,16 @@ async function setup(page, size = { width: 1400, height: 900 }) {
   await expect(page.locator('#layouts-panel')).toBeVisible();
 }
 const layouts = (page) => page.evaluate(() => (window.__appState.textElements || []).filter((e) => e.layout));
-const seek = async (page, t) => { await page.evaluate((s) => window.__timelineClock.seekTimeline(s), t); await page.waitForTimeout(250); };
+// There, and drawn: a fixed wait measured the previous picture on a busy machine.
+const seek = async (page, t) => {
+  await page.evaluate((x) => window.__timelineClock.seekTimeline(x), t);
+  await page.waitForFunction((x) => {
+    const v = document.getElementById('preview-video');
+    return !v.seeking && v.readyState >= 2 && Math.abs(window.__timelineClock.getTimelineTime() - x) < 0.05;
+  }, t);
+  await page.evaluate(() => new Promise((r) => { let n = 6; const f = () => (n-- ? requestAnimationFrame(f) : r()); f(); }));
+  await page.waitForTimeout(100);
+};
 /** The picture's alpha at a place on the frame (0–1), and where the video's own box is, in % of the frame. */
 const at = (page, x, y) => page.evaluate(([fx, fy]) => {
   const c = document.getElementById('images-under-canvas');
@@ -60,7 +69,7 @@ test('one tap: the video goes into a card and back; another tap makes it a split
   expect((await videoBox(page)).w).toBeCloseTo(100, 1);
   await seek(page, el.end + 0.1);
   expect((await videoBox(page)).w).toBeCloseTo(100, 1);
-  expect(await at(page, 0.03, 0.03)).toBeNull();
+  await expect.poll(() => at(page, 0.03, 0.03)).toBeNull();
 
   // Another tap changes this one.
   await seek(page, el.start + 1);

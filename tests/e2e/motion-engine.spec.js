@@ -18,7 +18,16 @@ async function setup(page) {
   await page.waitForFunction(() => document.getElementById('preview-video')?.duration > 0);
   await page.evaluate(() => { document.getElementById('preview-video').pause(); window.__timelineClock.seekTimeline(1); });
 }
-const seek = async (page, t) => { await page.evaluate((x) => window.__timelineClock.seekTimeline(x), t); await page.waitForTimeout(300); };
+// There, and drawn: a fixed wait measured the previous picture on a busy machine.
+const seek = async (page, t) => {
+  await page.evaluate((x) => window.__timelineClock.seekTimeline(x), t);
+  await page.waitForFunction((x) => {
+    const v = document.getElementById('preview-video');
+    return !v.seeking && v.readyState >= 2 && Math.abs(window.__timelineClock.getTimelineTime() - x) < 0.05;
+  }, t);
+  await page.evaluate(() => new Promise((r) => { let n = 6; const f = () => (n-- ? requestAnimationFrame(f) : r()); f(); }));
+  await page.waitForTimeout(100);
+};
 const card = (page, group, preset) => page.locator(`[data-object-motion-group="${group}"] [data-motion-preset="${preset}"]`);
 
 /**
@@ -67,8 +76,10 @@ test('a graphic gets the motion gallery; an emphasis waits for its delay, a loop
   await page.locator('#gfx-emphasis-delay').fill('1.5');
   await expect.poll(() => page.evaluate(() => window.__appState.graphicLayers[0].motions[0].delay)).toBe(1.5);
   await seek(page, g.start + 3);
+  await expect.poll(() => drawnBox(page), { message: 'the graphic is drawn' }).not.toBeNull();
   const rest = await drawnBox(page);
   await seek(page, g.start + 1.5 + 0.1); // a first swing at its widest (1/8 of its 0.8 s)
+  await expect.poll(() => drawnBox(page), { message: 'the graphic is drawn' }).not.toBeNull();
   const stretched = await drawnBox(page);
   console.log('graphic width at rest', rest.w, 'during the rubber band', stretched.w);
   expect(Math.abs(stretched.w - rest.w), 'the emphasis changes its width').toBeGreaterThan(4);
