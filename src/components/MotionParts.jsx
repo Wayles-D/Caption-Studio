@@ -21,13 +21,13 @@
  */
 import { useState } from 'react';
 import * as motionLayers from '../js/components/motionLayers.js';
-import { startDrawingPath, stopDrawingPath } from '../js/components/motionOverlay.js';
+import { startDrawingPath, stopDrawingPath, startDrawingShape } from '../js/components/motionOverlay.js';
 import { seekTimeline } from '../js/timelineClock.js';
 import { appState } from '../js/state.js';
 import {
   findNode, valueAt, isAnimated, hasKeyAt, toggleKey, setValue, animatedProps, neighbourKey,
   addNode, removeNode, duplicateNode, moveNodeOrder, setParent, setNodeFields, subtreeIds, defaultSpec, stopFollowing,
-  ANIMATION_PRESETS, PRESET_GROUPS, CAMERA_PRESET_GROUP, applyAnimationPreset, TURN_INTO_OPTIONS, turnNodeInto, morphNodeInto, setTextAnim, textAnimLength, setRepeat, removeSoundMotion, setMotionBlur
+  ANIMATION_PRESETS, PRESET_GROUPS, CAMERA_PRESET_GROUP, applyAnimationPreset, TURN_INTO_OPTIONS, turnNodeInto, morphNodeInto, setShapeType, setTextAnim, textAnimLength, setRepeat, removeSoundMotion, setMotionBlur
 } from '../../shared/motionStudio/edit.js';
 import { REPEAT_DEFAULTS } from '../../shared/motionStudio/repeat.js';
 import { BLUR_AMOUNTS, BLUR_QUALITIES, MOTION_BLUR_DEFAULTS } from '../../shared/motionStudio/motionBlur.js';
@@ -40,6 +40,7 @@ import { evaluateProp } from '../../shared/motionStudio/props.js';
 import { DEFAULT_KEY_EASING } from '../../shared/motionStudio/props.js';
 import { Popover, PopoverTrigger, PopoverContent } from './ui/popover.jsx';
 import { Icon } from './Icon.jsx';
+import { IconPicker } from './IconPicker.jsx';
 import { RowActions } from './RowActions.jsx';
 import { EasingPicker } from './EasingPicker.jsx';
 import { MotionPicturePicker } from './motionStudio/MotionPicturePicker.jsx';
@@ -71,10 +72,12 @@ const SHAPE_OPTIONS = [
   { value: 'star', label: 'Star', icon: 'star' },
   { value: 'polygon', label: 'Hexagon', icon: 'hexagon' },
   { value: 'line', label: 'Line', icon: 'line' },
+  { value: 'icon', label: 'Icon', icon: 'icon' },
   { value: 'glyph', label: 'Letter', icon: 'text' }
 ];
 const ADD_OPTIONS = [
   ...SHAPE_OPTIONS.filter((o) => o.value !== 'glyph').map((o) => ({ ...o, kind: 'shape' })),
+  { value: 'draw', label: 'Draw', icon: 'draw-path', kind: 'draw' },
   { value: 'text', label: 'Text', icon: 'text', kind: 'text' },
   { value: 'media', label: 'The video', icon: 'video', kind: 'media' },
   { value: 'group', label: 'Group', icon: 'group', kind: 'group' },
@@ -233,6 +236,8 @@ function AddPartMenu({ layer, parentId }) {
   const [open, setOpen] = useState(false);
   const add = (opt) => {
     setOpen(false);
+    // Draw: the next drag on the video becomes the part.
+    if (opt.kind === 'draw') { startDrawingShape(layer.id, parentId || null); return; }
     let id = null;
     motionLayers.editMotionScene(layer.id, (scene) => {
       const r = addNode(scene, { kind: opt.kind, shapeType: opt.value, parent: parentId || null });
@@ -279,6 +284,13 @@ export function PartsCard({ layer }) {
         <span className={SECTION_TITLE}>Parts</span>
         <AddPartMenu layer={layer} parentId={pickedNode?.kind === 'group' ? pickedNode.id : null} />
       </div>
+      {appState.motionPathDrawing?.shape && (
+        <button type="button" id="motion-drawing-shape" aria-pressed="true"
+          className={`${SECONDARY_BTN} inline-flex items-center justify-center gap-1.5 border-[var(--accent-color)] text-[var(--accent-color)]`}
+          onClick={() => stopDrawingPath()}>
+          <Icon name="draw-path" size={14} /> Drawing: drag on the video (Esc stops)
+        </button>
+      )}
       {!rows.length && <p className={HINT}>No parts yet. Add a shape, some text or the video to start.</p>}
       {rows.length > 0 && (
         <ul className="flex flex-col gap-0.5 m-0 p-0 list-none" role="listbox" aria-label="Parts, front-most first">
@@ -450,13 +462,10 @@ export function PartCard({ layer, playhead }) {
             : null}
           <Choice idPrefix="motion-shape" label="Shape" columns={3} value={shapeType}
             options={SHAPE_OPTIONS.map((o) => ({ value: o.value, label: o.label }))}
-            onChoose={(type) => {
-              const size = Number(spec?.w) || Number(spec?.size) || 240;
-              set('shape', defaultSpec(type, size));
-            }} />
+            onChoose={(type) => edit((s) => setShapeType(s, id, type, t))} />
           <span className={`${GROUP_LABEL} mt-1`}>Morph into, from the playhead</span>
           <div className="flex flex-wrap gap-1.5" id="motion-morph-into">
-            {SHAPE_OPTIONS.filter((o) => o.value !== 'glyph' && o.value !== shapeType).map((o) => (
+            {SHAPE_OPTIONS.filter((o) => o.value !== 'glyph' && o.value !== 'icon' && o.value !== shapeType).map((o) => (
               <button key={o.value} type="button" data-morph-into={o.value}
                 className={`${SMALL_BTN} px-3 inline-flex items-center gap-1.5`}
                 onClick={() => edit((s) => morphNodeInto(s, id, o.value, t, { length: layer.end - layer.start }))}>
@@ -476,6 +485,15 @@ export function PartCard({ layer, playhead }) {
           {shapeType === 'star' && num('shape.points', 'Points', { min: 3, max: 24, digits: 0, noKey: true })}
           {shapeType === 'star' && num('shape.inner', 'Inner size', { unit: '%', scale: 100, min: 5, max: 100, digits: 0, noKey: true })}
           {shapeType === 'polygon' && num('shape.sides', 'Sides', { min: 3, max: 24, digits: 0, noKey: true })}
+          {shapeType === 'icon' && (
+            <>
+              <span className={`${GROUP_LABEL} mt-1`}>Which icon</span>
+              <IconPicker key={id} value={spec?.name} attr="data-motion-icon" searchId="motion-icon-search" gridId="motion-icon-grid"
+                onChoose={(name) => set('shape.name', name)} />
+              {num('shape.size', 'Icon size', { unit: 'px', min: 4, noKey: true })}
+              <p className={HINT}>An icon is drawn as an outline: change its colour and thickness under Outline. Drawn from and Drawn to make it draw itself on.</p>
+            </>
+          )}
           {shapeType === 'glyph' && (
             <>
               <TextRow id="motion-part-letter" label="Letter" required max={2} value={spec.char} onCommit={(v) => set('shape.char', v.trim().slice(0, 2))} />

@@ -20,7 +20,7 @@
  */
 import { evaluateProp, isKeyframed, DEFAULT_KEY_EASING } from './props.js';
 import { evaluateScene, invert, apply, EFFECT_DEFAULTS } from './scene.js';
-import { boundsOfD } from './paths.js';
+import { boundsOfD, absolutePath } from './paths.js';
 import { normalizeTextAnim, entryLength, textUnits, TEXT_ANIM_DEFAULTS, TEXT_ANIM_GAPS } from './textAnim.js';
 import { normalizeRepeat, REPEAT_DEFAULTS } from './repeat.js';
 import { soundKeyframes } from './soundMotion.js';
@@ -401,7 +401,7 @@ function uniqueName(scene, base) {
   return `${base} ${i}`;
 }
 
-const SHAPE_NAMES = { ellipse: 'Circle', rect: 'Square', star: 'Star', polygon: 'Hexagon', line: 'Line' };
+const SHAPE_NAMES = { ellipse: 'Circle', rect: 'Square', star: 'Star', polygon: 'Hexagon', line: 'Line', icon: 'Icon' };
 const KIND_NAMES = { group: 'Group', text: 'Text', media: 'Video', camera: 'Camera' };
 
 /** The shape a new part starts as. */
@@ -412,6 +412,8 @@ export function defaultSpec(type, size = 240) {
     case 'polygon': return { type: 'polygon', sides: 6, w: size, h: size };
     case 'line': return { type: 'line', x1: -size / 2, y1: 0, x2: size / 2, y2: 0 };
     case 'glyph': return { type: 'glyph', char: 'A', font: 'Poppins', size };
+    // An icon from the library (V2.9.66): drawn as an outline, like the icon pickers show it.
+    case 'icon': return { type: 'icon', name: 'Heart', size };
     default: return { type: 'ellipse', w: size, h: size };
   }
 }
@@ -421,8 +423,9 @@ export function defaultSpec(type, size = 240) {
  * 'group'. It goes on top of its siblings, in the middle of the screen (or of
  * its parent). Returns { scene, id }.
  */
-export function addNode(scene, { kind = 'shape', shapeType = 'ellipse', parent = null, colour = '#7C5CFF', name } = {}) {
-  const base = name || (kind === 'shape' ? SHAPE_NAMES[shapeType] || 'Shape' : KIND_NAMES[kind] || 'Part');
+export function addNode(scene, { kind = 'shape', shapeType = 'ellipse', parent = null, colour = '#7C5CFF', name, icon } = {}) {
+  const iconName = shapeType === 'icon' && icon ? String(icon) : null;
+  const base = name || (iconName ? iconName.replace(/([a-z0-9])([A-Z])/g, '$1 $2') : kind === 'shape' ? SHAPE_NAMES[shapeType] || 'Shape' : KIND_NAMES[kind] || 'Part');
   const id = uniqueId(scene, base);
   // A camera sits at the top level: it looks at the middle of the scene.
   if (kind === 'camera') parent = null;
@@ -431,7 +434,9 @@ export function addNode(scene, { kind = 'shape', shapeType = 'ellipse', parent =
   const node = { id, name: uniqueName(scene, base), kind, parent: parent && findNode(scene, parent) ? parent : null, transform: { ...TRANSFORM_DEFAULTS, ...atCentre } };
   if (kind === 'shape') {
     node.shape = defaultSpec(shapeType, size);
+    if (iconName) node.shape.name = iconName;
     if (shapeType === 'line') node.stroke = { ...GROUP_DEFAULTS.stroke, color: colour, width: 12 };
+    else if (shapeType === 'icon') node.stroke = { ...GROUP_DEFAULTS.stroke, color: colour, width: iconStroke(size) };
     else node.fill = { color: colour };
   } else if (kind === 'text') {
     node.text = { ...GROUP_DEFAULTS.text, content: 'Your words', size: Math.round(scene.width * 0.08) };
@@ -442,6 +447,30 @@ export function addNode(scene, { kind = 'shape', shapeType = 'ellipse', parent =
   }
   return { scene: { ...scene, nodes: flatten([...scene.nodes, node]) }, id };
 }
+
+/**
+ * A shape drawn by hand on the video (V2.9.66): `d` is in scene pixels. It
+ * becomes a visible outline part whose middle is where it was drawn, so it
+ * turns and grows round its own centre. Returns { scene, id }.
+ */
+export function addDrawnShape(scene, d, { colour = '#FFFFFF', width = 12, parent = null } = {}) {
+  const b = d && boundsOfD(d);
+  if (!b || !(b.w > 0 || b.h > 0)) return { scene, id: null };
+  const cx = b.x + b.w / 2; const cy = b.y + b.h / 2;
+  const id = uniqueId(scene, 'Drawing');
+  const node = {
+    id, name: uniqueName(scene, 'Drawing'), kind: 'shape', parent: null,
+    transform: { ...TRANSFORM_DEFAULTS, x: r1(cx), y: r1(cy) },
+    shape: { type: 'svg', d: absolutePath(d, 1, -cx, -cy) },
+    stroke: { ...GROUP_DEFAULTS.stroke, color: colour, width }
+  };
+  let next = { ...scene, nodes: flatten([...scene.nodes, node]) };
+  if (parent && findNode(scene, parent)) next = setParent(next, id, parent, 0);
+  return { scene: next, id };
+}
+
+/** An icon's outline width for its size: the library's own 2 in 24. */
+export const iconStroke = (size) => Math.max(2, Math.round((Number(size) || 240) / 12));
 
 /** Removes a part and everything under it; anything that pointed at them lets go. */
 export function removeNode(scene, id) {
@@ -927,6 +956,7 @@ export const TURN_INTO_OPTIONS = [
   { value: 'shape:star', label: 'Star' },
   { value: 'shape:polygon', label: 'Hexagon' },
   { value: 'shape:line', label: 'Line' },
+  { value: 'shape:icon', label: 'Icon' },
   { value: 'text', label: 'Text' },
   { value: 'media', label: 'The video' }
 ];
@@ -937,7 +967,7 @@ export function partSize(node, t = 0) {
   if (node.kind === 'shape') {
     const spec = valueAt(node, 'shape', t);
     if (spec?.type === 'line') return { w: Math.hypot(spec.x2 - spec.x1, spec.y2 - spec.y1), h: 0 };
-    if (spec?.type === 'glyph') return { w: Number(spec.size) || 0, h: Number(spec.size) || 0 };
+    if (spec?.type === 'glyph' || spec?.type === 'icon') return { w: Number(spec.size) || 0, h: Number(spec.size) || 0 };
     if (Number(spec?.w) > 0) return { w: Number(spec.w), h: Number(spec.h) || Number(spec.w) };
     return { w: 240, h: 240 };
   }
@@ -952,7 +982,8 @@ export function partSize(node, t = 0) {
 
 /** The part's main colour at t (a shape's fill or outline, the words' colour), or null. */
 function partColour(node, t) {
-  const c = node.kind === 'shape' ? (valueAt(node, 'fill.color', t) || valueAt(node, 'stroke.color', t))
+  // An outline-only part (an icon, a line) has no fill of its own: its colour is its outline's.
+  const c = node.kind === 'shape' ? (node.fill ? valueAt(node, 'fill.color', t) : valueAt(node, 'stroke.color', t))
     : node.kind === 'text' ? valueAt(node, 'text.color', t) : null;
   return typeof c === 'string' && /^#[0-9a-f]{6}$/i.test(c) ? c.toUpperCase() : null;
 }
@@ -979,6 +1010,10 @@ export function turnNodeInto(scene, id, target, t = 0) {
       if (shapeType === 'line') {
         out.shape = defaultSpec('line', big);
         out.stroke = { ...GROUP_DEFAULTS.stroke, color: colour, width: Math.max(4, Math.round(big * 0.05)) };
+      } else if (shapeType === 'icon') {
+        // An outline icon the size of the part's footprint.
+        out.shape = defaultSpec('icon', big);
+        out.stroke = { ...GROUP_DEFAULTS.stroke, color: colour, width: iconStroke(big) };
       } else {
         const sized = defaultSpec(shapeType, big);
         // A round or pointed shape keeps the part's footprint; a long text becomes a band, not a needle.
@@ -988,7 +1023,9 @@ export function turnNodeInto(scene, id, target, t = 0) {
           if (old.kind === 'text') { out.shape.w = side; out.shape.h = side; }
         }
         out.fill = { color: colour };
-        if (old.stroke && old.kind === 'shape') out.stroke = old.stroke;
+        // An outline it had as well as a fill stays; an icon's or a line's outline was its whole look, so it goes.
+        const wasOutline = ['icon', 'line'].includes(valueAt(old, 'shape', t)?.type);
+        if (old.stroke && old.kind === 'shape' && !wasOutline) out.stroke = old.stroke;
       }
       if (old.mask) out.mask = true;
     } else {
@@ -1011,6 +1048,30 @@ export function turnNodeInto(scene, id, target, t = 0) {
   // Only a shape can be a matte: parts seen through this one let go when it stops being one.
   if (kind !== 'shape') next = { ...next, nodes: next.nodes.map((nd) => (nd.matte === id ? (({ matte, ...rest }) => rest)(nd) : nd)) };
   return next;
+}
+
+/**
+ * The Shape card's "Shape" choice: makes a shape part a different shape,
+ * keeping its size. Going to or from an outline-only shape (an icon or a
+ * line) swaps fill for outline the way turnNodeInto does, so it never ends
+ * up invisible.
+ */
+export function setShapeType(scene, id, type, t = 0) {
+  const node = findNode(scene, id);
+  if (!node || node.kind !== 'shape') return scene;
+  const from = valueAt(node, 'shape', t)?.type;
+  if (from === type) return scene;
+  const outlineOnly = (k) => k === 'icon' || k === 'line';
+  if (outlineOnly(type) || outlineOnly(from)) {
+    if (type === 'glyph') {
+      const next = turnNodeInto(scene, id, 'shape:ellipse', t);
+      const { w, h } = partSize(findNode(next, id), t);
+      return setValue(next, id, 'shape', defaultSpec('glyph', Math.round(Math.max(w, h)) || 240), t);
+    }
+    return turnNodeInto(scene, id, `shape:${type}`, t);
+  }
+  const spec = valueAt(node, 'shape', t);
+  return setValue(scene, id, 'shape', defaultSpec(type, Number(spec?.w) || Number(spec?.size) || 240), t);
 }
 
 /**

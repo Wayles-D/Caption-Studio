@@ -43,6 +43,8 @@ SCENE CODE (builds the parts, run once when you press Run)
     code: { "transform.y": "value + sin(time * 4) * 40" }   property code, as above
   Shapes:  circle(size)  ellipse(w, h)  rect(w, h, corner)  star(points, size, inner)
            polygon(sides, size)  line(x1, y1, x2, y2)  path("M0,0 L100,0 …")  letter("A", size, font)
+           icon("Heart", size)  an icon from the library (Lucide names: "Rocket", "MousePointer2", "Clock" …), drawn as an
+           outline: give it stroke: { color, width } (width about size / 12), not a fill.
   Text:    text({ text: "Hello", size: 96, weight: 700, font: "Poppins", align: "center", color: "#FFFFFF" })
   Video:   video({ x: width / 2, y: height / 2, w: width, h: height }) shows the video, playing.
   Camera:  camera({ x, y, z, rotateX, rotateY, rotation, perspective }) — one per motion, never drawn: it looks at

@@ -262,7 +262,7 @@ console.log('  effects (blur, shadow, glow), blend modes and one-click animation
   // A part seen through this shape lets go when it stops being a shape.
   const withMatte = { ...asStar, nodes: [...asStar.nodes, { id: 'seen', name: 'Seen', kind: 'media', parent: null, matte: id, transform: {}, media: { source: 'video' } }] };
   ok(!findNode(turnNodeInto(withMatte, id, 'text', 0), 'seen').matte, 'a matte that stops being a shape is let go');
-  ok(TURN_INTO_OPTIONS.length === 7, 'seven things to turn into');
+  ok(TURN_INTO_OPTIONS.length === 8, 'eight things to turn into (Icon added in V2.9.66)');
   // Morph into, in one click.
   const morphed = morphNodeInto(asStar, id, 'polygon', 1, { duration: 0.6, length: 5 });
   const keys = findNode(morphed, id).shape.k;

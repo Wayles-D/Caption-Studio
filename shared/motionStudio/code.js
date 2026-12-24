@@ -233,6 +233,7 @@ function star(points, size, inner) { return { type: 'star', points: points || 5,
 function polygon(sides, size) { return { type: 'polygon', sides: sides || 6, w: size || 200, h: size || 200 }; }
 function line(x1, y1, x2, y2) { return { type: 'line', x1: x1, y1: y1, x2: x2, y2: y2 }; }
 function path(d) { return { type: 'svg', d: String(d) }; }
+function icon(name, size) { return { type: 'icon', name: String(name || 'Heart'), size: size || 200 }; }
 function letter(char, size, font) { return { type: 'glyph', char: String(char).charAt(0), size: size || 200, font: font || 'Poppins' }; }
 var __bg = null;
 function background(color, opacity) { __bg = { color: color === undefined ? '#000000' : color, opacity: opacity === undefined ? 1 : opacity }; }

@@ -23,6 +23,7 @@
  */
 import { useEffect, useRef, useState } from 'react';
 import { BasicCard } from './BasicCard.jsx';
+import { AnimateThis } from './AnimateThis.jsx';
 import { wordBasicTarget } from '../js/components/basicTransform.js';
 import { appState, subscribe } from '../js/state.js';
 import {
@@ -40,8 +41,9 @@ import { bigWordBehind } from '../js/components/bigWordBehind.js';
 import { occlusionForLayer } from '../js/components/occlusion.js';
 import { useFollowStore } from '../store/followStore.js';
 import { BehindSubjectControl } from './LayerControls.jsx';
-import { KEYWORD_ICON_SET, suggestKeywordIcon, searchIcons } from '../../shared/motion/keywordIcons.js';
+import { suggestKeywordIcon } from '../../shared/motion/keywordIcons.js';
 import { KeywordIconGlyph } from './KeywordIconGlyph.jsx';
+import { IconPicker } from './IconPicker.jsx';
 import { useEditorStore } from '../store/editorStore.js';
 import { isTranscriptWordHidden, setTranscriptWordHidden, getWordActionState, runWordActionFor } from '../js/components/transcriptEditorState.js';
 import { listFontOptions } from '../../shared/fontRegistry.js';
@@ -99,16 +101,6 @@ function WordActions({ wordIndex }) {
 function KeywordIconPicker({ text, value, onChoose, isKeyword }) {
   const iconsOn = useEditorStore((s) => s.keywordIcons) === 'on';
   const suggested = suggestKeywordIcon(text);
-  const [query, setQuery] = useState('');
-  const found = searchIcons(query);
-  const chip = (id, label, glyph) => (
-    <button
-      key={id} type="button" data-word-icon={id} aria-pressed={value === id} title={label}
-      onClick={() => onChoose(id)}
-      className={`h-9 rounded-[var(--radius-sm)] border flex items-center justify-center gap-1.5 cursor-pointer text-[11.5px] font-bold transition-colors
-        ${value === id ? 'border-[var(--accent-color)] bg-[var(--bg-card-hover)] text-[var(--text-primary)]' : 'border-[var(--border-color)] bg-transparent text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-card-hover)]'}`}
-    >{glyph}</button>
-  );
   return (
     <div className={CARD} id="word-icon-card">
       <span className={SECTION_TITLE}>Icon</span>
@@ -116,24 +108,13 @@ function KeywordIconPicker({ text, value, onChoose, isKeyword }) {
         Pick one and it pops in beside this word as it is said.
         {' '}Auto {isKeyword && iconsOn ? (suggested ? 'uses the one its meaning suggests' : 'finds no clear icon for this word') : 'works on keywords while Keyword icons is on (Captions › Motion)'}.
       </p>
-      <div className="grid grid-cols-2 gap-1.5">
-        {chip('auto', 'Auto', <>Auto{suggested && <KeywordIconGlyph name={suggested} size={15} />}</>)}
-        {chip('none', 'None', 'None')}
-      </div>
-      {/* Any icon in the library, by name (V2.9.15). */}
-      <input
-        type="search" id="word-icon-search" value={query} onChange={(e) => setQuery(e.target.value)}
-        placeholder="Search 1,500 icons" aria-label="Search icons"
-        className="h-9 px-3 rounded-[var(--radius-sm)] border border-[var(--border-color)] bg-[var(--bg-input)] text-[13px] text-[var(--text-primary)] placeholder:text-[var(--text-muted)] outline-none focus:border-[var(--border-color-hover)]"
+      <IconPicker
+        value={value} onChoose={onChoose} attr="data-word-icon" searchId="word-icon-search"
+        extras={[
+          { id: 'auto', label: 'Auto', content: <>Auto{suggested && <KeywordIconGlyph name={suggested} size={15} />}</> },
+          { id: 'none', label: 'None', content: 'None' }
+        ]}
       />
-      {query.trim() && !found.length && <p className={HINT}>No icon called that. Try a simpler word.</p>}
-      <div className="grid grid-cols-6 gap-1.5" role="group" aria-label="Icons">
-        {(query.trim() ? found.map((name) => [name, name.replace(/([a-z0-9])([A-Z])/g, '$1 $2')]) : KEYWORD_ICON_SET)
-          .map(([name, label]) => chip(name, label, <KeywordIconGlyph name={name} />))}
-        {/* A chosen icon that is not among those shown stays visible, selected. */}
-        {value && value !== 'auto' && value !== 'none' && !query.trim() && !KEYWORD_ICON_SET.some(([n]) => n === value)
-          && chip(value, value, <KeywordIconGlyph name={value} />)}
-      </div>
     </div>
   );
 }
@@ -490,6 +471,9 @@ export function WordInspector() {
           <PictureBurstMaker key={wordIndex} wordIndex={wordIndex} text={text} />
 
           <BigBehindButton wordIndex={wordIndex} text={text} />
+
+          {/* ANIMATE THIS (V2.9.66): the word as a Motion Studio part. */}
+          <AnimateThis inline target={{ type: 'word', wordIndex }} what={`“${text}”`} />
 
           {/* HIDE: off the video, still in the transcript, still in the
               caption's timing — every word around it keeps its moment. */}

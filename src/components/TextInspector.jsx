@@ -34,6 +34,7 @@ import { previewTextElement } from '../js/hoverPreview.js';
 import { LayerOrderControls } from './LayerControls.jsx';
 import { Transform3DCard } from './Transform3DCard.jsx';
 import { BasicCard } from './BasicCard.jsx';
+import { AnimateThis } from './AnimateThis.jsx';
 import { textBasicTarget, textFadesTarget } from '../js/components/basicTransform.js';
 import { FadesCard } from './FadesCard.jsx';
 import { CurveCard } from './CurveCard.jsx';
@@ -637,6 +638,8 @@ function TextElementStyle({ element }) {
       {/* --- Basic (V2.9.24): where the text sits, its size, turn and opacity —
           the same card every object has. Dragging it on the video writes the
           same numbers. --- */}
+      {/* "Animate this" (V2.9.66) — not for a scene, which is the whole frame. */}
+      {element.kind !== 'interlude' && <AnimateThis target={{ type: 'text', id: element.id }} what="this text" />}
       <BasicCard target={textBasicTarget(element.id)} idPrefix="textel"
         hint="Drag it on the video to move it. Opacity fades the whole text — its letters, outline, box and shadow together.">
         <StyleSelect

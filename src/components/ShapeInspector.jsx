@@ -7,6 +7,7 @@
  * src/js/components/shapeLayers.js.
  */
 import { BasicCard } from './BasicCard.jsx';
+import { AnimateThis } from './AnimateThis.jsx';
 import { shapeBasicTarget, layerFadesTarget } from '../js/components/basicTransform.js';
 import { FadesCard } from './FadesCard.jsx';
 import { useEffect, useState } from 'react';
@@ -14,8 +15,7 @@ import { appState, subscribe } from '../js/state.js';
 import * as shapeLayers from '../js/components/shapeLayers.js';
 import { duplicateObject } from '../js/components/objectClipboard.js';
 import { SHAPE_KINDS, SHAPE_LABELS, ROUNDABLE_KINDS, shapeOutlineSvg } from '../../shared/shapeLayer.js';
-import { KEYWORD_ICON_SET } from '../../shared/motion/keywordIcons.js';
-import { KeywordIconGlyph } from './KeywordIconGlyph.jsx';
+import { IconPicker } from './IconPicker.jsx';
 import { importImageAsset } from '../js/components/imageLayers.js';
 import { IMAGE_ACCEPT } from '../../shared/imageFormats.js';
 import { isAnnotationKind, DRAW_DIRECTIONS, DRAW_DIRECTION_LABELS, LINE_STYLES, LINE_STYLE_LABELS } from '../../shared/annotationStrokes.js';
@@ -146,15 +146,7 @@ function FillChoice({ shape, openField, setOpenField }) {
       {kind === 'icon' && (
         <>
           <ColorRow id="shape-icon-color" label="Icon colour" value={fill.iconColor} openField={openField} setOpenField={setOpenField} apply={(hex, o) => setFill({ iconColor: hex }, o)} />
-          <div className="grid grid-cols-6 gap-1.5" role="group" aria-label="Icon" id="shape-icon-grid">
-            {KEYWORD_ICON_SET.map(([name, label]) => (
-              <button key={name} type="button" title={label} data-shape-icon={name} aria-pressed={fill.icon === name}
-                onClick={() => setFill({ kind: 'icon', icon: name })}
-                className={`h-9 rounded-[var(--radius-sm)] border grid place-items-center cursor-pointer ${fill.icon === name ? 'border-[var(--accent-color)] text-[var(--text-primary)] bg-[var(--bg-card-hover)]' : 'border-[var(--border-color)] text-[var(--text-secondary)] hover:text-[var(--text-primary)]'}`}>
-                <KeywordIconGlyph name={name} />
-              </button>
-            ))}
-          </div>
+          <IconPicker value={fill.icon} onChoose={(name) => setFill({ kind: 'icon', icon: name })} attr="data-shape-icon" searchId="shape-icon-search" gridId="shape-icon-grid" />
         </>
       )}
     </div>
@@ -201,6 +193,7 @@ function ShapeEditor({ shape }) {
       </div>
 
       <LayerOrderControls id={id} idPrefix="shape" />
+      <AnimateThis target={{ type: 'shape', id }} what="this shape" />
 
       {/* The ONE Basic card every object has (V2.9.24); a shape adds its width and height. */}
       <BasicCard target={shapeBasicTarget(id, { kind: shape.kind })} idPrefix="shape"

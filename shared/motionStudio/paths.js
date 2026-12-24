@@ -12,6 +12,7 @@
  *   { type: 'line', x1, y1, x2, y2 }          an open path (for motion paths, strokes)
  *   { type: 'svg', d }                        any SVG path
  *   { type: 'glyph', char, font, size }       a letter's own outline (./glyphs.js)
+ *   { type: 'icon', name, size }              a library icon, drawn as lines (V2.9.66)
  *
  * Curves are written as cubic béziers, so every spec is a path flubber can
  * morph and svg-path-properties can measure.
@@ -19,6 +20,7 @@
 // flubber ships ES modules to the bundler (named exports only) and CommonJS
 // to Node (one default object): the namespace import reads both.
 import * as flubberModule from 'flubber';
+import { keywordIconPaths } from '../motion/keywordIcons.js';
 
 const flubber = flubberModule.interpolate ? flubberModule : flubberModule.default;
 
@@ -81,6 +83,7 @@ export function pathData(spec, sources = {}) {
       const d = sources.glyph?.(spec.char, spec.font, num(spec.size, 100))?.d;
       return d || ellipseD(num(spec.size, 100) * 0.16, num(spec.size, 100) * 0.16);
     }
+    case 'icon': return iconD(String(spec.name || ''), num(spec.size, 200));
     default: return '';
   }
 }
@@ -88,7 +91,7 @@ export function pathData(spec, sources = {}) {
 const num = (v, fallback) => (Number.isFinite(Number(v)) ? Number(v) : fallback);
 
 /** Whether a spec's path is closed (a fillable area) rather than a line. */
-export const isClosedSpec = (spec) => spec?.type !== 'line' && !(spec?.type === 'svg' && !/z\s*$/i.test(spec.d || ''));
+export const isClosedSpec = (spec) => spec?.type !== 'line' && spec?.type !== 'icon' && !(spec?.type === 'svg' && !/z\s*$/i.test(spec.d || ''));
 
 /** The w × h box of a spec, for its size and for rolling (its radius). */
 export function specSize(spec, sources = {}) {
@@ -99,6 +102,7 @@ export function specSize(spec, sources = {}) {
     return g ? { w: g.w, h: g.h } : { w: num(spec.size, 100) * 0.16, h: num(spec.size, 100) * 0.16 };
   }
   if (spec.type === 'svg') return boundsOfD(spec.d);
+  if (spec.type === 'icon') return { w: num(spec.size, 200), h: num(spec.size, 200) };
   return { w: num(spec.w, 100), h: num(spec.h, num(spec.w, 100)) };
 }
 
@@ -114,10 +118,112 @@ export function boundsOfD(d) {
   return { w: x1 - x0, h: y1 - y0, x: x0, y: y0 };
 }
 
+// --- Any SVG path as absolute lines and cubics (V2.9.66) ----------------------------
+
+/**
+ * SVG path data rewritten with absolute coordinates, lines and cubic béziers
+ * only (M, L, C, Z), every point scaled by `k` and moved by (dx, dy): what
+ * bounds, measuring, trimming and morphing all read. Relative commands,
+ * H/V, S/Q/T curves and arcs are all turned into those.
+ */
+export function absolutePath(d, k = 1, dx = 0, dy = 0) {
+  const tokens = String(d || '').match(/[a-df-z]|-?(?:\d*\.\d+|\d+\.?)(?:e[-+]?\d+)?/gi) || [];
+  const out = [];
+  const P = (x, y) => `${n(x * k + dx)},${n(y * k + dy)}`;
+  let i = 0; let cmd = ''; let x = 0; let y = 0; let sx = 0; let sy = 0;
+  let cx = null; let cy = null; let qx = null; let qy = null; // last cubic / quadratic control (for S and T)
+  const num = () => Number(tokens[i++]);
+  const more = () => i < tokens.length && !/^[a-z]$/i.test(tokens[i]);
+  while (i < tokens.length) {
+    if (/^[a-z]$/i.test(tokens[i])) cmd = tokens[i++];
+    else if (!cmd) { i += 1; continue; }
+    const rel = cmd === cmd.toLowerCase(); const C = cmd.toUpperCase();
+    const bx = rel ? x : 0; const by = rel ? y : 0;
+    if (C === 'Z') { out.push('Z'); x = sx; y = sy; cx = cy = qx = qy = null; continue; }
+    if (!more()) { cmd = ''; continue; } // a command with nothing after it
+    switch (C) {
+      case 'M': x = bx + num(); y = by + num(); sx = x; sy = y; out.push(`M${P(x, y)}`); cmd = rel ? 'l' : 'L'; cx = cy = qx = qy = null; break;
+      case 'L': x = bx + num(); y = by + num(); out.push(`L${P(x, y)}`); cx = cy = qx = qy = null; break;
+      case 'H': x = bx + num(); out.push(`L${P(x, y)}`); cx = cy = qx = qy = null; break;
+      case 'V': y = (rel ? y : 0) + num(); out.push(`L${P(x, y)}`); cx = cy = qx = qy = null; break;
+      case 'C': {
+        const x1 = bx + num(); const y1 = by + num(); const x2 = bx + num(); const y2 = by + num(); x = bx + num(); y = by + num();
+        out.push(`C${P(x1, y1)} ${P(x2, y2)} ${P(x, y)}`); cx = x2; cy = y2; qx = qy = null; break;
+      }
+      case 'S': {
+        const x1 = cx === null ? x : 2 * x - cx; const y1 = cy === null ? y : 2 * y - cy;
+        const x2 = bx + num(); const y2 = by + num(); x = bx + num(); y = by + num();
+        out.push(`C${P(x1, y1)} ${P(x2, y2)} ${P(x, y)}`); cx = x2; cy = y2; qx = qy = null; break;
+      }
+      case 'Q': case 'T': {
+        let x1; let y1;
+        if (C === 'Q') { x1 = bx + num(); y1 = by + num(); } else { x1 = qx === null ? x : 2 * x - qx; y1 = qy === null ? y : 2 * y - qy; }
+        const ex = bx + num(); const ey = by + num();
+        out.push(`C${P(x + (2 / 3) * (x1 - x), y + (2 / 3) * (y1 - y))} ${P(ex + (2 / 3) * (x1 - ex), ey + (2 / 3) * (y1 - ey))} ${P(ex, ey)}`);
+        x = ex; y = ey; qx = x1; qy = y1; cx = cy = null; break;
+      }
+      case 'A': {
+        const rx = Math.abs(num()); const ry = Math.abs(num()); const rot = num(); const large = num(); const sweep = num();
+        const ex = bx + num(); const ey = by + num();
+        arcToCubics(x, y, rx, ry, rot, large, sweep, ex, ey).forEach(([a, b, c, e, f, g]) => out.push(`C${P(a, b)} ${P(c, e)} ${P(f, g)}`));
+        x = ex; y = ey; cx = cy = qx = qy = null; break;
+      }
+      default: i += 1;
+    }
+  }
+  return out.join('');
+}
+
+/** An SVG arc as cubic béziers (the SVG spec's centre parameterisation, at most 90° each). */
+function arcToCubics(x1, y1, rx, ry, angle, large, sweep, x2, y2) {
+  if (!rx || !ry || (x1 === x2 && y1 === y2)) return [[x1, y1, x2, y2, x2, y2]];
+  const phi = (angle * Math.PI) / 180; const cos = Math.cos(phi); const sin = Math.sin(phi);
+  const dx = (x1 - x2) / 2; const dy = (y1 - y2) / 2;
+  const x1p = cos * dx + sin * dy; const y1p = -sin * dx + cos * dy;
+  const lambda = (x1p * x1p) / (rx * rx) + (y1p * y1p) / (ry * ry);
+  if (lambda > 1) { rx *= Math.sqrt(lambda); ry *= Math.sqrt(lambda); }
+  const sign = large === sweep ? -1 : 1;
+  const sq = Math.max(0, (rx * rx * ry * ry - rx * rx * y1p * y1p - ry * ry * x1p * x1p) / (rx * rx * y1p * y1p + ry * ry * x1p * x1p));
+  const coef = sign * Math.sqrt(sq);
+  const cxp = (coef * rx * y1p) / ry; const cyp = (-coef * ry * x1p) / rx;
+  const cx = cos * cxp - sin * cyp + (x1 + x2) / 2; const cy = sin * cxp + cos * cyp + (y1 + y2) / 2;
+  const ang = (ux, uy, vx, vy) => { const a = Math.atan2(ux * vy - uy * vx, ux * vx + uy * vy); return a; };
+  const t1 = ang(1, 0, (x1p - cxp) / rx, (y1p - cyp) / ry);
+  let dt = ang((x1p - cxp) / rx, (y1p - cyp) / ry, (-x1p - cxp) / rx, (-y1p - cyp) / ry);
+  if (!sweep && dt > 0) dt -= 2 * Math.PI; else if (sweep && dt < 0) dt += 2 * Math.PI;
+  const segs = Math.max(1, Math.ceil(Math.abs(dt) / (Math.PI / 2)));
+  const step = dt / segs; const kk = (4 / 3) * Math.tan(step / 4);
+  const point = (t) => [cx + rx * Math.cos(t) * cos - ry * Math.sin(t) * sin, cy + rx * Math.cos(t) * sin + ry * Math.sin(t) * cos];
+  const deriv = (t) => [-rx * Math.sin(t) * cos - ry * Math.cos(t) * sin, -rx * Math.sin(t) * sin + ry * Math.cos(t) * cos];
+  const out = [];
+  for (let s = 0; s < segs; s += 1) {
+    const a = t1 + s * step; const b = a + step;
+    const [ax, ay] = point(a); const [bx2, by2] = point(b); const [dax, day] = deriv(a); const [dbx, dby] = deriv(b);
+    out.push([ax + kk * dax, ay + kk * day, bx2 - kk * dbx, by2 - kk * dby, bx2, by2]);
+  }
+  return out;
+}
+
+const ICON_PATHS = new Map();
+/** A library icon (../motion/keywordIcons.js, Lucide's, drawn on a 24-unit grid) as one path, `size` across, centred. */
+function iconD(name, size) {
+  const key = `${name}|${size}`;
+  if (!ICON_PATHS.has(key)) {
+    const k = size / 24;
+    const d = keywordIconPaths(name).map((p) => absolutePath(p, k, -12 * k, -12 * k)).join('');
+    if (ICON_PATHS.size > 300) ICON_PATHS.clear();
+    ICON_PATHS.set(key, d);
+  }
+  return ICON_PATHS.get(key);
+}
+
 // --- Morphing ----------------------------------------------------------------------
 
 const MORPHS = new Map();
 const subpaths = (d) => String(d).match(/[Mm][^Mm]*/g) || [];
+
+/** A path's separate outlines, each with absolute commands only (V2.9.66). */
+export const outlinesOf = (d) => subpaths(absolutePath(d));
 
 /**
  * A morph between two paths at `t` (0..1; easing may overshoot a little, so

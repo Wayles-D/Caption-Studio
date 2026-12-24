@@ -46,7 +46,8 @@ export function interpolateValue(a, b, p, morph) {
   if (typeof a === 'number' && typeof b === 'number') return a + (b - a) * p;
   if (typeof a === 'string' && typeof b === 'string' && HEX.test(a) && HEX.test(b)) return mixColours(a, b, Math.max(0, Math.min(1, p)));
   if (isSpec(a) && isSpec(b)) {
-    if (a.type === b.type && a.type !== 'svg' && a.type !== 'glyph') return blendObject(a, b, p);
+    // Two icons of different names morph; the same icon only changes size.
+    if (a.type === b.type && a.type !== 'svg' && a.type !== 'glyph' && (a.type !== 'icon' || a.name === b.name)) return blendObject(a, b, p);
     return morph ? morph(a, b, p) : (p < 0.5 ? a : b);
   }
   if (a && b && typeof a === 'object' && typeof b === 'object' && !Array.isArray(a)) return blendObject(a, b, p);

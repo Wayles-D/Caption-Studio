@@ -20,7 +20,6 @@ import {
   CONNECTOR_STYLES, CARD_SHAPES, MAX_LIST_ITEMS, textColourFor
 } from '../../shared/listCards.js';
 import { SHAPE_LABELS, ROUNDABLE_KINDS } from '../../shared/shapeLayer.js';
-import { KEYWORD_ICON_SET } from '../../shared/motion/keywordIcons.js';
 import { listSoundsByCategory, getSoundDefinition } from '../../shared/soundRegistry.js';
 import { previewSound } from '../js/components/audioEngine.js';
 import * as listApi from '../js/components/listCards.js';
@@ -31,6 +30,7 @@ import { ToggleSwitch } from './ToggleSwitch.jsx';
 import { ConfirmDialog } from './ui/ConfirmDialog.jsx';
 import { ShapeGlyph } from './ShapeInspector.jsx';
 import { KeywordIconGlyph } from './KeywordIconGlyph.jsx';
+import { IconPicker } from './IconPicker.jsx';
 import { Popover, PopoverTrigger, PopoverContent } from './ui/popover.jsx';
 import { usePlayheadTime } from '../lib/usePlayheadTime.js';
 import { listAtTime, hasListKeyframes, cardAtTime, hasCardKeyframes } from '../../shared/listCards.js';
@@ -243,15 +243,8 @@ function CardRow({ list, item, index }) {
             <button type="button" className={CHIP} data-list-icon={index}>{item.icon ? <span className="inline-flex items-center gap-1"><KeywordIconGlyph name={item.icon} size={14} />Icon</span> : 'Icon'}</button>
           </PopoverTrigger>
           <PopoverContent align="start" className="w-[260px] p-2">
-            <div className="grid grid-cols-6 gap-1.5" role="group" aria-label="Icon">
-              {KEYWORD_ICON_SET.map(([name, label]) => (
-                <button key={name} type="button" title={label} data-list-icon-choice={name}
-                  onClick={() => { listApi.setListItemIcon(list.id, item.id, name); setIconsOpen(false); }}
-                  className="h-9 rounded-[var(--radius-sm)] border border-[var(--border-color)] grid place-items-center cursor-pointer text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-card-hover)]">
-                  <KeywordIconGlyph name={name} />
-                </button>
-              ))}
-            </div>
+            <IconPicker value={item.icon || ''} attr="data-list-icon-choice"
+              onChoose={(name) => { listApi.setListItemIcon(list.id, item.id, name); setIconsOpen(false); }} />
           </PopoverContent>
         </Popover>
         {(item.imageAssetId || item.icon) && <button type="button" className={CHIP} data-list-fill-clear={index} onClick={() => listApi.clearListItemFill(list.id, item.id)}>Colour only</button>}

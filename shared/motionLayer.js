@@ -13,7 +13,7 @@
  * One draw for the preview and the export: drawMotionLayer(ctx, layer, …).
  * The scene's clock is the layer's own: 0 at the layer's start.
  */
-import { normalizeScene, sceneMotionSpans, drawMotionScene, fullStopToBall, shapeReveal } from './motionStudio/index.js';
+import { normalizeScene, sceneMotionSpans, drawMotionScene, fullStopToBall, shapeReveal, appWindowClicks } from './motionStudio/index.js';
 import { MAX_SCRIPT_LENGTH } from './motionStudio/code.js';
 
 export const DEFAULT_MOTION_DURATION = 5;
@@ -69,8 +69,30 @@ export const MOTION_RECIPES = {
       backdrop: colour(p.backdrop, d.backdrop)
     }),
     build: (p, { width, height }) => shapeReveal({ ...p, width, height })
+  },
+  clicks: {
+    label: 'Pointer clicks in a window',
+    description: 'An app window pops in and a mouse pointer clicks item after item; each lights up as it is clicked.',
+    duration: 5,
+    usesGlyphs: false,
+    defaults: { title: 'Styles', items: 'Bold, Glow, Pop, Neon', accent: '#7C5CFF', windowColor: '#1C1F26' },
+    fields: [
+      { key: 'title', label: 'Window title', type: 'text' },
+      { key: 'items', label: 'Items, with a comma between each (up to 5)', type: 'text' },
+      { key: 'accent', label: 'Clicked item colour', type: 'colour' },
+      { key: 'windowColor', label: 'Window colour', type: 'colour' }
+    ],
+    normalize: (p, d) => ({
+      title: text(p.title, d.title, 40),
+      items: text(p.items, d.items, 160),
+      accent: colour(p.accent, d.accent),
+      windowColor: colour(p.windowColor, d.windowColor)
+    }),
+    build: (p, { width, height }) => appWindowClicks({ ...p, items: itemList(p.items), width, height })
   }
 };
+// A comma-separated list as up to five labels.
+function itemList(v) { return String(v || '').split(',').map((s) => s.trim().slice(0, 24)).filter(Boolean).slice(0, 5); }
 export const MOTION_RECIPE_IDS = Object.keys(MOTION_RECIPES);
 
 const finite = (v, fallback) => (Number.isFinite(Number(v)) ? Number(v) : fallback);

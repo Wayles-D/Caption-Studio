@@ -12,6 +12,6 @@ export { normalizeTextAnim, textUnits, unitStates, unitDelays, entryLength, text
 export { evaluateProp, keys, isKeyframed, normalizeKeys, DEFAULT_KEY_EASING } from './props.js';
 export { pathData, morphPath, specSize, boundsOfD } from './paths.js';
 export { createGlyphSource } from './glyphs.js';
-export { fullStopToBall, shapeReveal } from './recipes.js';
+export { fullStopToBall, shapeReveal, appWindowClicks } from './recipes.js';
 export { loadMotionCode, motionCodeReady, onMotionCodeReady, runExpression, checkExpression, runSceneScript, codeProblem, onCodeProblems } from './code.js';
 export { MOTION_CODE_API, SCRIPT_EXAMPLES, EXPRESSION_EXAMPLES } from './codeApi.js';

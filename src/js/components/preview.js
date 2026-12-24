@@ -1475,3 +1475,22 @@ function formatTime(seconds) {
   const secs = Math.floor(seconds % 60);
   return `${mins}:${secs.toString().padStart(2, '0')}`;
 }
+
+/**
+ * "ANIMATE THIS" (V2.9.66): paints one layer, exactly as the preview draws it
+ * at `time`, alone on a fresh canvas of width × height (the motion scene's
+ * size, the same shape as the video frame). type: 'text' | 'shape' |
+ * 'graphic' | 'image'. Returns the canvas, or null when it cannot be drawn.
+ */
+export function paintLayerAlone(type, item, time, width, height) {
+  const rect = getCanvasContentRect();
+  if (!item || !rect || rect.width <= 0) return null;
+  const canvas = makeOffscreenCanvas(width, height);
+  const prepped = { ctx: canvas.getContext('2d'), targetW: width, targetH: height, cssPixelWidth: rect.width };
+  if (type === 'text') paintTextElement(prepped.ctx, item, time, getStyleParams(), prepped);
+  else if (type === 'shape') paintShapeLayer(prepped.ctx, item, time, prepped);
+  else if (type === 'graphic') paintGraphicLayer(prepped.ctx, item, time, prepped);
+  else if (type === 'image') paintImageLayer(prepped.ctx, item, time, prepped);
+  else return null;
+  return canvas;
+}

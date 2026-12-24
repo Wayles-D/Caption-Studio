@@ -27,12 +27,12 @@ import { importImageAsset } from '../js/components/imageLayers.js';
 import { IMAGE_ACCEPT } from '../../shared/imageFormats.js';
 import { NEUTRAL_TONE } from '../../shared/glass.js';
 import { GlassCard } from './GlassCard.jsx';
-import { KEYWORD_ICON_SET } from '../../shared/motion/keywordIcons.js';
 import { registerThumb, prepareThumbCanvas, makeOffscreenCanvas } from './thumbLoop.js';
 import { BasicCard } from './BasicCard.jsx';
+import { AnimateThis } from './AnimateThis.jsx';
 import { FadesCard } from './FadesCard.jsx';
 import { LayerOrderControls } from './LayerControls.jsx';
-import { KeywordIconGlyph } from './KeywordIconGlyph.jsx';
+import { IconPicker } from './IconPicker.jsx';
 import { CARD, SECTION_TITLE, HINT, SECONDARY_BTN, SMALL_BTN, GROUP_LABEL, ColorRow, TimeField, GestureSlider, Slider as SharedSlider } from './LayerInspectorControls.jsx';
 import { ObjectMotionGallery } from './ObjectMotionGallery.jsx';
 
@@ -245,19 +245,10 @@ function GraphicEditor({ graphic }) {
         {GRAPHIC_ICON_KINDS.includes(graphic.kind) && (
           <>
             <span className={GROUP_LABEL}>Icon</span>
-            <div className="grid grid-cols-6 gap-1.5" role="group" aria-label="Icon" id="graphic-icon-grid">
-              {graphic.kind === 'tag' && (
-                <button type="button" title="No icon" aria-pressed={!graphic.content.icon} onClick={() => setContent({ icon: '' })}
-                  className={`h-ctl rounded-[var(--radius-sm)] border text-[12px] font-semibold cursor-pointer ${!graphic.content.icon ? 'border-[var(--accent-color)] text-[var(--text-primary)] bg-[var(--bg-card-hover)]' : 'border-[var(--border-color)] text-[var(--text-secondary)] hover:text-[var(--text-primary)]'}`}>None</button>
-              )}
-              {KEYWORD_ICON_SET.map(([name, label]) => (
-                <button key={name} type="button" title={label} data-graphic-icon={name} aria-pressed={graphic.content.icon === name}
-                  onClick={() => setContent({ icon: name })}
-                  className={`h-9 rounded-[var(--radius-sm)] border grid place-items-center cursor-pointer ${graphic.content.icon === name ? 'border-[var(--accent-color)] text-[var(--text-primary)] bg-[var(--bg-card-hover)]' : 'border-[var(--border-color)] text-[var(--text-secondary)] hover:text-[var(--text-primary)]'}`}>
-                  <KeywordIconGlyph name={name} />
-                </button>
-              ))}
-            </div>
+            <IconPicker
+              value={graphic.content.icon || (graphic.kind === 'tag' ? 'no-icon' : '')} attr="data-graphic-icon" searchId="graphic-icon-search" gridId="graphic-icon-grid"
+              onChoose={(name) => setContent({ icon: name === 'no-icon' ? '' : name })}
+              extras={graphic.kind === 'tag' ? [{ id: 'no-icon', label: 'No icon', content: 'None' }] : []} />
           </>
         )}
       </div>
@@ -302,6 +293,7 @@ function GraphicEditor({ graphic }) {
         onSet={(motionKind, fields, opts) => graphicLayers.setGraphicLayerMotion(id, motionKind, fields, opts)} />
 
       <LayerOrderControls id={id} idPrefix="graphic" />
+      <AnimateThis target={{ type: 'graphic', id }} what="this graphic" />
       <BasicCard target={graphicBasicTarget(id)} idPrefix="gfx"
         hint="Drag it on the video to move it; the corners resize it and the top handle turns it." />
       <FadesCard target={layerFadesTarget('graphic', id)} idPrefix="gfx" />

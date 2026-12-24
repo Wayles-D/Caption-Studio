@@ -22,7 +22,7 @@ import { blurMoments, blurNeeded, blurSteps, BLUR_FRAME } from './motionBlur.js'
 import { planeHomography, affineOf, depthOf } from './space3d.js';
 import { projectPoint, projectCanvasRegion } from '../transform3d.js';
 import { evaluateProp } from './props.js';
-import { boundsOfD } from './paths.js';
+import { boundsOfD, outlinesOf } from './paths.js';
 import { textUnits, unitStates } from './textAnim.js';
 
 /** Draws `scene` at scene time `time` onto `ctx` (a width × height canvas). */
@@ -471,6 +471,18 @@ function drawBackground(ctx, bg, x, y, w, h, time, sources) {
   ctx.restore();
 }
 
+// A path's outlines for trimming, each with its length and Path2D (cached).
+const TRIM_PIECES = new Map();
+function trimPieces(d) {
+  let pieces = TRIM_PIECES.get(d);
+  if (!pieces) {
+    pieces = outlinesOf(d).map((sub) => ({ path: new Path2D(sub), length: pathLength(sub) })).filter((p) => p.length > 0);
+    if (TRIM_PIECES.size > 200) TRIM_PIECES.clear();
+    TRIM_PIECES.set(d, pieces);
+  }
+  return pieces;
+}
+
 function drawShape(ctx, r, time, sources) {
   const path = new Path2D(r.d);
   const { fill, stroke } = r;
@@ -501,6 +513,29 @@ function drawShape(ctx, r, time, sources) {
     ctx.lineCap = stroke.cap || 'round';
     ctx.lineJoin = 'round';
     // Trim paths: only the stretch [start, end] of its length is drawn (offset slides it).
+    // A path of several outlines (an icon, a letter, a drawing) is trimmed
+    // along all of them in turn (V2.9.66): a dash restarts at each outline,
+    // so each is drawn with its own share of the stretch.
+    if ((start > 0 || end < 1) && trimPieces(r.d).length > 1) {
+      const pieces = trimPieces(r.d);
+      const total = pieces.reduce((sum, p) => sum + p.length, 0);
+      const offset = ((stroke.trimOffset || 0) % 1) * total;
+      const windows = [[start * total + offset, end * total + offset]];
+      windows.push([windows[0][0] - total, windows[0][1] - total], [windows[0][0] + total, windows[0][1] + total]);
+      let at = 0;
+      pieces.forEach((p) => {
+        windows.forEach(([w0, w1]) => {
+          const lo = Math.max(w0, at); const hi = Math.min(w1, at + p.length);
+          if (hi - lo <= 0.01) return;
+          ctx.setLineDash([hi - lo, p.length * 2 + 1]);
+          ctx.lineDashOffset = -(lo - at);
+          ctx.stroke(p.path);
+        });
+        at += p.length;
+      });
+      ctx.setLineDash([]);
+      return;
+    }
     if (start > 0 || end < 1) {
       const length = pathLength(r.d);
       const offset = ((stroke.trimOffset || 0) % 1) * length;

@@ -16,9 +16,9 @@
 import { appState, updateState, subscribe, captureDocument, commitAsOneUndo } from '../state.js';
 import { getCanvasContentRect } from '../utils/canvasGeometry.js';
 import { motionLayerScene, isMotionLayerActive } from '../../../shared/motionLayer.js';
-import { findNode, nodeFrame, screenDeltaToLocal, valueAt, setValue, pathFromPoints, followDrawnPath } from '../../../shared/motionStudio/edit.js';
+import { findNode, nodeFrame, screenDeltaToLocal, valueAt, setValue, pathFromPoints, followDrawnPath, addDrawnShape } from '../../../shared/motionStudio/edit.js';
 import { evaluateScene } from '../../../shared/motionStudio/scene.js';
-import { getMotionLayer, motionGlyphs, editMotionScene } from './motionLayers.js';
+import { getMotionLayer, motionGlyphs, editMotionScene, selectMotionNode } from './motionLayers.js';
 import { getPlayheadTime } from './textElements.js';
 
 const SVG_NS = 'http://www.w3.org/2000/svg';
@@ -57,6 +57,8 @@ function ensureRoot() {
 /** The selected motion layer and part, if both are picked and the layer is a hand-editable scene. */
 function picked() {
   const layer = getMotionLayer(appState.selectedMotionLayerId);
+  // Drawing a new shape (V2.9.66) needs only the motion, not a picked part.
+  if (appState.motionPathDrawing?.shape && layer?.scene && appState.motionPathDrawing.layerId === layer.id) return { layer, nodeId: null };
   const nodeId = appState.selectedMotionNodeId;
   if (!layer?.scene || !nodeId || !findNode(layer.scene, nodeId)) return null;
   return { layer, nodeId };
@@ -100,7 +102,7 @@ export function syncMotionOverlay(time = lastTime) {
   const sources = { glyph: motionGlyphs.glyph, duration: p.layer.end - p.layer.start };
 
   if (appState.motionPathDrawing) {
-    hint.textContent = 'Drag on the video to draw the path. Press Esc to stop.';
+    hint.textContent = appState.motionPathDrawing.shape ? 'Drag on the video to draw the shape. Press Esc to stop.' : 'Drag on the video to draw the path. Press Esc to stop.';
     hint.hidden = false;
     const catcher = el('rect', { x: 0, y: 0, width: '100%', height: '100%', class: 'cs-motion-draw-area' });
     catcher.addEventListener('pointerdown', (e) => startDraw(e, p, scene, map));
@@ -207,6 +209,12 @@ export function startDrawingPath(layerId, nodeId) {
   syncMotionOverlay();
 }
 
+/** Drawing a new shape on the video (V2.9.66): the next drag becomes an outline part. */
+export function startDrawingShape(layerId, parent = null) {
+  updateState({ motionPathDrawing: { layerId, nodeId: null, shape: true, parent } }, { recordHistory: false });
+  syncMotionOverlay();
+}
+
 export function stopDrawingPath() {
   drawing = null;
   updateState({ motionPathDrawing: null }, { recordHistory: false });
@@ -228,6 +236,14 @@ function startDraw(e, p, scene, map) {
     window.removeEventListener('pointercancel', up);
     const d = pathFromPoints(drawing.points, Math.max(2, 3 / map.s));
     drawing = null;
+    if (d && appState.motionPathDrawing?.shape) {
+      // A drawn shape: a new outline part, picked so it can be styled and animated.
+      let made = null;
+      editMotionScene(p.layer.id, (s) => { const r = addDrawnShape(s, d, { parent: appState.motionPathDrawing.parent }); made = r.id; return r.scene; });
+      stopDrawingPath();
+      if (made) selectMotionNode(made);
+      return;
+    }
     if (d) {
       const layer = getMotionLayer(p.layer.id);
       const t = Math.max(0, getPlayheadTime() - layer.start);
