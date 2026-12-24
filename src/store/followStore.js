@@ -4,9 +4,10 @@
  * something other than a click there (a clip stretched on the timeline
  * extends the follow on its own; see tamSegmentation.js).
  *
- *   picking — { layerId } while waiting for the person to be clicked (or a box
- *             drawn) on the video;
- *   job     — { layerId, kind: 'follow'|'extend', label, done, total,
+ *   picking — { layerId, why } while waiting for the person to be clicked (or a
+ *             box drawn) on the video; `why` it had to be asked, if the app
+ *             looked first: 'none' or 'several' (shared/objects/follow.js);
+ *   job     — { layerId, kind: 'find'|'follow'|'extend', label, done, total,
  *             secondsLeft } while frames are being processed;
  *   problem — { layerId, message } — plain words when it went wrong.
  *

@@ -5,22 +5,19 @@
  *   1. the word is lifted out of its caption as its own text (wordToOverlay),
  *      kept up for the rest of its sentence — at least MIN_SECONDS;
  *   2. it is made big: a tall condensed face, capitals, high in the frame;
- *   3. it goes behind the person — the one already followed for an earlier
- *      word (their follow is grown to cover this one too, no click needed),
- *      or, the first time, the video becomes a picker: click the person.
+ *   3. it goes behind whoever is talking, with nobody marked (V2.9.54):
+ *      tamSegmentation.js's putBehindSpeaker finds them. Only when it cannot
+ *      tell who that is does the video become a picker.
  *
  * Built entirely on what exists: the lifted word (textElements.js), the
  * follow and the picker (tamSegmentation.js), the subject as a layer
  * (shared/objects/occlusion.js). ONE undo puts everything back: every write
  * after the lift folds into its history step.
  */
-import { appState, updateState } from '../state.js';
-import { wordToOverlay, updateTextElement, getTextElement } from './textElements.js';
-import { getOcclusions } from './occlusion.js';
-import { extendFollow, startPickingBehind } from './tamSegmentation.js';
-import { createOcclusion } from '../../../shared/objects/occlusion.js';
+import { appState } from '../state.js';
+import { wordToOverlay, updateTextElement } from './textElements.js';
+import { putBehindSpeaker } from './tamSegmentation.js';
 import { timelineSpanAt } from '../timelineClock.js';
-import { useFollowStore } from '../../store/followStore.js';
 import { PHONE_FRAME_CSS_WIDTH } from '../../../shared/captionGraphics.js';
 import { loadLocalFontFace } from './preview.js';
 
@@ -63,18 +60,13 @@ export const BIG_BEHIND_STYLE = {
   keywordMark: 'none'
 };
 
-/** The person a word was last put behind, if they are still in the project. */
-export function lastBehindPerson() {
-  const relations = getOcclusions().filter((r) => r.mode === 'behind' && r.trackKey && appState.objectTracks?.[r.trackKey]);
-  return relations.length ? relations[relations.length - 1].trackKey : null;
-}
-
 /**
  * Lifts word `wordIndex`, makes it big, and puts it behind the person.
  * Resolves to { ok, id, picking } — `picking`: waiting for the person to be
- * clicked — or { ok: false, reason }.
+ * clicked; `notBehind`: why it is not behind anyone (its panel says so) — or
+ * { ok: false, reason } when there is no such word.
  */
-export async function bigWordBehind(wordIndex, { onProgress = null } = {}) {
+export async function bigWordBehind(wordIndex) {
   // The sentence it belongs to, on the timeline: how long the title stays up.
   const phrase = (appState.phrases || []).find((p) => (p.words || []).some((w) => w.wordIndex === wordIndex));
   const sentence = phrase ? timelineSpanAt(phrase.start, phrase.end) : null;
@@ -83,31 +75,7 @@ export async function bigWordBehind(wordIndex, { onProgress = null } = {}) {
   if (!lifted) return { ok: false, reason: 'no-word' };
   const end = Math.max(lifted.end, sentence?.end ?? 0, lifted.start + MIN_SECONDS);
   updateTextElement(lifted.id, { end, style: { ...lifted.style, ...BIG_BEHIND_STYLE, fontSize: await bigWordSize(lifted.text) } }, { recordHistory: false });
-  const element = getTextElement(lifted.id);
-
-  const trackKey = lastBehindPerson();
-  if (!trackKey) {
-    startPickingBehind(element.id);
-    return { ok: true, id: element.id, picking: true };
-  }
-  // Someone is already followed: follow them over this word's time too —
-  // shown, with Cancel, on the word's own panel (the follow store's job).
-  const store = useFollowStore.getState();
-  const label = appState.objectTracks[trackKey]?.label || 'Person';
-  store.setJob({ layerId: element.id, kind: 'follow', label, done: 0, total: 0, secondsLeft: null });
-  let grown;
-  try {
-    grown = await extendFollow(trackKey, element.start, element.end, {
-      onProgress: (prog) => { store.setJob({ layerId: element.id, kind: 'follow', label, ...prog }); onProgress?.(prog); }
-    });
-  } finally {
-    store.setJob(null);
-  }
-  if (!grown) {
-    startPickingBehind(element.id);
-    return { ok: true, id: element.id, picking: true };
-  }
-  const relation = createOcclusion({ trackKey, layerIds: [element.id], mode: 'behind', label: appState.objectTracks[trackKey]?.label || 'Person', start: element.start, end: element.end });
-  if (relation) updateState({ occlusions: [...getOcclusions(), { ...relation, followsLayer: true }] }, { recordHistory: false });
-  return { ok: true, id: element.id, picking: false };
+  // Folded into the lift's own Undo step.
+  const { picking = false, reason } = await putBehindSpeaker(lifted.id, { recordHistory: false });
+  return { ok: true, id: lifted.id, picking, ...(reason ? { notBehind: reason } : {}) };
 }

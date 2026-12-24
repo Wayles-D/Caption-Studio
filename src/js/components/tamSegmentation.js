@@ -45,11 +45,15 @@ import { buildTrack, trackCacheKey, DEFAULT_TRACK_CONFIG } from '../../../shared
 import { MANUAL_CLASS } from '../../../shared/objects/templateMatch.js';
 import { buildSegmentation, gridFor, maskLevel } from '../../../shared/objects/segmentation.js';
 import { getSegmentationConfig, storeSegmentationResult, getMaskAt, loadMaskRows } from './objectSegmentation.js';
-import { getCacheKey, getDetectionSource, getSelectedObject, setObjectsMode, detectCurrentFrame } from './objectDetection.js';
-import { setLayerBehind, getOcclusions, updateOcclusion } from './occlusion.js';
+import { getCacheKey, getDetectionSource, getSelectedObject, setObjectsMode, detectCurrentFrame, detectFrame } from './objectDetection.js';
+import { visibleDetections } from '../../../shared/objects/detections.js';
+import {
+  footageRanges, followedRanges, missingRanges, followTimes, followGaps, nearestIn, joinRanges, speakerIn
+} from '../../../shared/objects/follow.js';
+import { setLayerBehind, addOcclusion, occlusionForLayer, getOcclusions, updateOcclusion, lastBehindPerson } from './occlusion.js';
 import { getLayerStack } from './layerStack.js';
 import { useFollowStore } from '../../store/followStore.js';
-import { getTimelineTime, sourceTimeAt, pictureSourceAt } from '../timelineClock.js';
+import { getTimelineTime, sourceTimeAt, pictureSourceAt, isPictureBlankAt, getPictureSegments } from '../timelineClock.js';
 import { isModelGpuOff, rememberModelGpuOff } from '../objects/gpuPreference.js';
 
 /** The encoder's input square (tamWorker.js resizes every frame to this). */
@@ -270,28 +274,19 @@ function exclusive(job) {
 }
 
 /**
- * Runs the model outward from the frame `box` describes: forward to `end`,
- * then — prompted afresh at the same frame — backward to `start`. Returns the
+ * Runs the model outward from the frame `box` describes: forward to the end
+ * of `ranges` (shared/objects/follow.js), then — prompted afresh at the same
+ * frame — backward to their start, stepping over what is between them. Returns the
  * rows it produced (time → {keyframe, mask, sample}), or null when cancelled.
  * The model's memory has no sense of direction, so a reversed feed propagates
  * just as well — the box can be drawn at any moment, not only the first.
  */
-async function runSpan(video, { box, point = null, start, end, boxTime, fps, grid, margin, matteGrid = null, onFrame }) {
+async function runSpan(video, { box, point = null, ranges, boxTime, fps, grid, margin, matteGrid = null, onFrame }) {
   const scratch = document.createElement('canvas');
   const matteCanvas = matteGrid ? document.createElement('canvas') : null;
   scratch.width = INPUT;
   scratch.height = INPUT;
-  const clampEnd = Math.min(end, video.duration);
-  const at = Math.max(start, Math.min(boxTime, clampEnd));
-  const forwardTimes = [];
-  for (let t = at; t <= clampEnd + 1e-6; t += 1 / fps) forwardTimes.push(round4(t));
-  // The span's own last and first moments are always frames: a grid that
-  // stops short of them left the layer's final (or first) instant with no
-  // mask, so it jumped in front right at the end.
-  if (clampEnd - forwardTimes[forwardTimes.length - 1] > 1e-3) forwardTimes.push(round4(clampEnd));
-  const backwardTimes = [];
-  for (let t = at; t >= start - 1e-6; t -= 1 / fps) backwardTimes.push(round4(t));
-  if (backwardTimes[backwardTimes.length - 1] - start > 1e-3) backwardTimes.push(round4(start));
+  const { forward: forwardTimes, backward: backwardTimes } = followTimes(ranges, boxTime, fps);
   const total = forwardTimes.length + Math.max(0, backwardTimes.length - 1);
 
   const rows = new Map();
@@ -403,6 +398,9 @@ async function storeRows(rows, { detection, cacheKey, grid, segConfig, fps, t0, 
     detection,
     config: DEFAULT_TRACK_CONFIG,
     samples,
+    // Footage stepped over (cut out of the video, or between two layers) is
+    // a gap: no mask there, rather than a blend of the two sides of it.
+    gaps: followGaps(samples.map((s) => s.time), fps),
     ends: {},
     source: { detectionCacheKey: cacheKey, engine: 'edgetam' }
   });
@@ -437,21 +435,24 @@ async function storeRows(rows, { detection, cacheKey, grid, segConfig, fps, t0, 
  * @param {number} opts.end     Seconds. Where following stops.
  * @param {number} [opts.boxTime=start] Seconds — the frame the box actually describes.
  * @param {number} [opts.fps=FOLLOW_FPS] Sampling rate across the span.
+ * @param {Array} [opts.ranges]  The stretches to follow, where they are not all of start–end.
  * @param {string} [opts.label='Subject']
  * @param {function} [opts.onProgress] ({done, total, secondsLeft})
  * @returns {Promise<{trackKey, track, record}|null>} null when cancelled or nothing was found.
  */
-export function tamSegmentSpan({ box, point = null, alternatives = [], start, end, boxTime = start, fps = FOLLOW_FPS, label = 'Subject', onProgress = null }) {
+export function tamSegmentSpan({ box, point = null, alternatives = [], start, end, ranges = [{ start, end }], boxTime = ranges[0]?.start, fps = FOLLOW_FPS, label = 'Subject', onProgress = null }) {
   if (running) return running;
   const source = getDetectionSource();
   const cacheKey = getCacheKey();
-  if (!document.getElementById('preview-video') || !source || !cacheKey || !box || !(end > start)) return Promise.resolve(null);
+  if (!document.getElementById('preview-video') || !source || !cacheKey || !box || !ranges.length) return Promise.resolve(null);
   return exclusive(async (video) => {
     const t0 = performance.now();
     // One grid for the whole record, shaped by the object at its start —
     // exactly how the still-image engine chooses it.
     const segConfig = getSegmentationConfig();
-    const at = Math.max(start, Math.min(boxTime, Math.min(end, video.duration)));
+    const within = insideVideo(ranges, video);
+    if (!within.length) return null;
+    const at = nearestIn(within, boxTime);
     // WHICH object the click meant: of the boxes under it (the picked one
     // first), the first whose mask on this very frame covers the clicked
     // pixel. A curtain rail's thin box can contain a click on a head; its
@@ -459,7 +460,7 @@ export function tamSegmentSpan({ box, point = null, alternatives = [], start, en
     const chosen = point ? await pickUnderPoint(video, { box, label }, alternatives, point, at, segConfig.margin) : { box, label };
     const grid = gridFor(chosen.box, source.width, source.height, segConfig.gridLongSide);
     const matteGrid = matteGridFor(grid, chosen.box, segConfig.margin, video);
-    const rows = await runSpan(video, { box: chosen.box, point, start, end, boxTime: at, fps, grid, margin: segConfig.margin, matteGrid, onFrame: onProgress });
+    const rows = await runSpan(video, { box: chosen.box, point, ranges: within, boxTime: at, fps, grid, margin: segConfig.margin, matteGrid, onFrame: onProgress });
     if (!rows) return null;
     const detection = { id: `tam_${Date.now().toString(36)}`, class: MANUAL_CLASS, label: chosen.label, time: at };
     return storeRows(rows, { detection, cacheKey, grid: matteGrid, segConfig, fps, t0, matte: { model: 'vitmatte-small', tamGrid: grid } });
@@ -506,12 +507,19 @@ async function pickUnderPoint(video, picked, alternatives, point, at, margin) {
   return best && best.fit > 0.3 ? best.candidate : picked;
 }
 
+/** Ranges cut to the video's own length. */
+const insideVideo = (ranges, video) => joinRanges(ranges.map((r) => ({ start: Math.max(0, r.start), end: Math.min(r.end, video.duration) })));
+
+/** The footage a layer shows over a TIMELINE span — what a follow behind it covers. */
+const footageOf = (span) => footageRanges(getPictureSegments(), span.start, span.end);
+
 /**
- * Grows an existing follow to cover [start, end] — processing ONLY the
- * seconds it does not have yet, each new stretch prompted with the mask at
- * the nearest edge it does have. The track keeps its identity (same
- * detection id → same trackKey), so every relationship pointing at it just
- * keeps working; its record is replaced by the merged one.
+ * Grows an existing follow to cover a layer on screen from `start` to `end`
+ * (TIMELINE seconds) — processing ONLY the footage it does not have yet, each
+ * new stretch prompted with the mask at the nearest frame it does have; what
+ * lies between is stepped over. The track keeps its identity (same detection
+ * id → same trackKey), so every relationship pointing at it just keeps
+ * working; its record is replaced by the merged one.
  * @returns {Promise<{trackKey, track, record}|'covered'|null>}
  */
 export function extendFollow(trackKey, start, end, { onProgress = null } = {}) {
@@ -523,45 +531,37 @@ export function extendFollow(trackKey, start, end, { onProgress = null } = {}) {
       return null;
     }
     const { record, track, rows: existing } = loaded;
-    if (!existing.length) { console.warn('[Occlusion] Cannot extend: no frames stored'); return null; }
-    const first = existing[0].keyframe.time;
-    const last = existing[existing.length - 1].keyframe.time;
-    const needsBefore = start < first - COVER_SLACK;
-    const needsAfter = end > last + COVER_SLACK;
-    if (!needsBefore && !needsAfter) return 'covered';
+    if (!existing.some(isSeen)) { console.warn('[Occlusion] Cannot extend: no frames stored'); return null; }
+    const missing = missingRanges(insideVideo(footageOf({ start, end }), video), followedRanges(track), COVER_SLACK);
+    if (!missing.length) return 'covered';
 
     const t0 = performance.now();
     const fps = record.config.engineFps || FOLLOW_FPS;
     const segConfig = getSegmentationConfig();
-    const seenNear = (fromStart) => (fromStart ? existing : [...existing].reverse()).find(isSeen);
-    const legs = [];
-    if (needsBefore) legs.push({ row: seenNear(true), from: Math.max(0, start), to: first });
-    if (needsAfter) legs.push({ row: seenNear(false), from: last, to: Math.min(end, video.duration) });
-    const frames = legs.reduce((n, l) => n + Math.ceil((l.to - l.from) * fps) + 1, 0);
+    const frames = missing.reduce((n, r) => n + Math.ceil((r.end - r.start) * fps) + 1, 0);
     let doneBefore = 0;
 
     const merged = new Map(existing.map((r) => [round4(r.keyframe.time), r]));
-    for (const leg of legs) {
-      if (!leg.row) continue;
-      const edge = leg.from === last ? last : first;
+    for (const range of missing) {
+      const away = (t) => Math.max(range.start - t, t - range.end);
+      const from = [...merged.values()].filter(isSeen).reduce((a, b) => (away(b.keyframe.time) < away(a.keyframe.time) ? b : a));
       const rows = await runSpan(video, {
-        box: leg.row.sample.box,
-        boxTime: edge,
-        start: leg.from,
-        end: leg.to,
+        box: from.sample.box,
+        boxTime: from.keyframe.time,
+        ranges: [range],
         fps,
         // A matted follow (V2.9.3) grows matted: EdgeTAM on its own grid, the
         // fine edge on the stored one. An older follow grows as it was made.
         grid: record.config.matte?.tamGrid || record.grid,
         matteGrid: record.config.matte ? record.grid : null,
         margin: segConfig.margin,
-        onFrame: ({ done, secondsLeft }) => onProgress?.({ done: doneBefore + done, total: frames, secondsLeft })
+        onFrame: ({ done, secondsLeft }) => onProgress?.({ done: Math.min(frames, doneBefore + done), total: frames, secondsLeft })
       });
       if (!rows) return null;
       let added = 0;
       rows.forEach((row, t) => { if (!merged.has(t)) { merged.set(t, row); added += 1; } });
-      console.info('[Occlusion] Extended', leg.from.toFixed(2), '→', leg.to.toFixed(2), ':', added, 'new frames');
-      doneBefore += rows.size;
+      console.info('[Occlusion] Extended', range.start.toFixed(2), '→', range.end.toFixed(2), ':', added, 'new frames');
+      doneBefore += added;
     }
     const detection = { id: track.sourceObjectId, class: track.class, label: track.label, time: track.startTime };
     return storeRows(merged, { detection, cacheKey: track.source?.detectionCacheKey || getCacheKey(), grid: record.grid, segConfig, fps, t0, matte: record.config.matte || null });
@@ -615,10 +615,14 @@ export function describeFollowProblem(reason) {
  * layer is on screen, then put the layer behind it.
  * Resolves to { ok: true, trackKey, relation } — or { ok: false, reason }.
  */
-export async function followSelectionBehindLayer(layerId, { fps = FOLLOW_FPS, onProgress = null } = {}) {
+export async function followSelectionBehindLayer(layerId, options = {}) {
   if (running) return { ok: false, reason: 'busy' };
   const selection = followableSelection();
   if (!selection) return { ok: false, reason: 'no-selection' };
+  return followBehindLayer(layerId, selection, options);
+}
+
+async function followBehindLayer(layerId, selection, { fps = FOLLOW_FPS, onProgress = null, recordHistory = true } = {}) {
   const span = layerSpan(layerId);
   if (!span) return { ok: false, reason: 'no-layer' };
   const store = useFollowStore.getState();
@@ -630,8 +634,7 @@ export async function followSelectionBehindLayer(layerId, { fps = FOLLOW_FPS, on
       point: selection.point,
       alternatives: selection.alternatives,
       boxTime: selection.time,
-      start: span.start,
-      end: span.end,
+      ranges: footageOf(span),
       fps,
       label: selection.label,
       onProgress: (p) => {
@@ -644,13 +647,105 @@ export async function followSelectionBehindLayer(layerId, { fps = FOLLOW_FPS, on
       if (reason !== 'cancelled') store.setProblem({ layerId, message: describeFollowProblem(reason) });
       return { ok: false, reason };
     }
-    const relation = setLayerBehind(layerId, result.trackKey);
-    // Exactly the layer's span (the job's frames land on its own grid).
-    if (relation) updateOcclusion(relation.id, { start: span.start, end: span.end, followsLayer: true }, { recordHistory: false });
-    return { ok: true, trackKey: result.trackKey, relation };
+    return { ok: true, trackKey: result.trackKey, relation: linkBehind(layerId, result.trackKey, span, recordHistory) };
   } finally {
     store.setJob(null);
   }
+}
+
+/**
+ * The layer behind the person, for exactly the layer's span (a job's frames
+ * land on its own grid) — in a relationship of its OWN: joined to another
+ * layer behind the same person, the two would share one span.
+ */
+function linkBehind(layerId, trackKey, span, recordHistory) {
+  const before = !!occlusionForLayer(layerId);
+  if (before) setLayerBehind(layerId, null, 'behind', { recordHistory });
+  const relation = addOcclusion({ trackKey, layerIds: [layerId], start: span.start, end: span.end }, { recordHistory: recordHistory && !before });
+  return relation ? updateOcclusion(relation.id, { start: span.start, end: span.end, followsLayer: true }, { recordHistory: false }) : null;
+}
+
+// --- Behind the speaker, nobody marked (V2.9.54) --------------------------------------
+
+/** Where in the layer's time to look for the speaker: its middle, then nearer its ends. */
+const LOOK_AT = [0.5, 0.15, 0.85];
+
+/** Who is talking while the layer is up: { selection } to follow from — or { reason } it has to be asked. */
+async function findSpeaker(span) {
+  for (const share of LOOK_AT) {
+    const t = span.start + (span.end - span.start) * share;
+    if (isPictureBlankAt(t)) continue;
+    const frame = await detectFrame(pictureSourceAt(t));
+    if (cancelled) return { reason: 'cancelled' };
+    const { person, reason } = speakerIn(visibleDetections(frame));
+    if (person) return { selection: { box: person.box, time: frame.time, label: person.label, point: null, alternatives: [] } };
+    // Two people on screen is a question for the user, not for another frame.
+    if (reason === 'several') return { reason };
+  }
+  return { reason: 'none' };
+}
+
+/** How much of the footage under `span` the followed person was really seen in. */
+function shareSeen(trackKey, span) {
+  const ranges = footageOf(span);
+  const samples = (appState.objectTracks?.[trackKey]?.samples || []).filter((s) => ranges.some((r) => s.time >= r.start - 1e-3 && s.time <= r.end + 1e-3));
+  return samples.length ? samples.filter((s) => s.state === 'tracked').length / samples.length : 0;
+}
+
+/**
+ * Puts a layer behind whoever is talking, with nobody marked: the person
+ * already followed for an earlier layer when they are in this one's footage
+ * too, else the one person who plainly fills the picture. Only when neither
+ * is clear does the video become a picker.
+ * Resolves to { ok, picking } — or { ok: false, reason }.
+ */
+export async function putBehindSpeaker(layerId, { recordHistory = true } = {}) {
+  if (running || useFollowStore.getState().job) {
+    useFollowStore.getState().setProblem({ layerId, message: describeFollowProblem('busy') });
+    return { ok: false, reason: 'busy' };
+  }
+  const span = layerSpan(layerId);
+  if (!span) return { ok: false, reason: 'no-layer' };
+  cancelPicking();
+  const store = useFollowStore.getState();
+  store.setProblem(null);
+  cancelled = false;
+
+  const known = lastBehindPerson();
+  if (known) {
+    const label = appState.objectTracks[known]?.label || 'Person';
+    store.setJob({ layerId, kind: 'follow', label, done: 0, total: 0, secondsLeft: null });
+    try {
+      const grown = await extendFollow(known, span.start, span.end, { onProgress: (p) => store.setJob({ layerId, kind: 'follow', label, ...p }) });
+      if (grown && shareSeen(known, span) >= 0.5) {
+        linkBehind(layerId, known, span, recordHistory);
+        return { ok: true, picking: false };
+      }
+    } catch (err) {
+      console.warn('[Occlusion] Following the same person on failed:', err);
+    } finally {
+      store.setJob(null);
+    }
+    if (cancelled) return { ok: false, reason: 'cancelled' };
+  }
+
+  store.setJob({ layerId, kind: 'find', label: '', done: 0, total: 0, secondsLeft: null });
+  let found;
+  try {
+    found = await findSpeaker(span);
+  } catch (err) {
+    console.warn('[Occlusion] Looking for the speaker failed:', err);
+    found = { reason: 'none' };
+  } finally {
+    store.setJob(null);
+  }
+  if (found.reason === 'cancelled') return { ok: false, reason: 'cancelled' };
+  if (!found.selection) {
+    startPickingBehind(layerId, { why: found.reason });
+    return { ok: true, picking: true };
+  }
+  const result = await followBehindLayer(layerId, found.selection, { recordHistory });
+  return { ...result, picking: false };
 }
 
 /**
@@ -678,8 +773,7 @@ export async function refineEffectEdge(effectId, { fps = FOLLOW_FPS } = {}) {
       point: selection.point,
       alternatives: selection.alternatives,
       boxTime: selection.time,
-      start: effect.start,
-      end: effect.end,
+      ranges: footageOf(effect),
       fps,
       label: selection.label,
       onProgress: (p) => store.setJob({ layerId: effectId, kind: 'refine', label: selection.label, ...p })
@@ -715,7 +809,7 @@ let pickStop = null;
  * picked, follows it over this layer's time and puts the layer behind it. No
  * Objects panel, no whole-video track or segment step.
  */
-export function startPickingBehind(layerId) {
+export function startPickingBehind(layerId, { why = null } = {}) {
   cancelPicking();
   const store = useFollowStore.getState();
   store.setProblem(null);
@@ -735,7 +829,7 @@ export function startPickingBehind(layerId) {
     : Promise.resolve();
   setObjectsMode(true);
   seekIn.then(() => detectCurrentFrame()).catch(() => {});
-  store.setPicking({ layerId });
+  store.setPicking({ layerId, why });
   const off = subscribe('selectedObject', () => {
     const now = getSelectedObject();
     if (!now || now.detectionId === before) return;
@@ -783,7 +877,7 @@ async function reconcile() {
     }
     const track = appState.objectTracks?.[relation.trackKey];
     if (track?.source?.engine !== 'edgetam') continue;
-    if (span.start >= track.startTime - COVER_SLACK && span.end <= track.endTime + COVER_SLACK) continue;
+    if (!missingRanges(footageOf(span), followedRanges(track), COVER_SLACK).length) continue;
     const attempt = relation.trackKey + '|' + span.start.toFixed(2) + '|' + span.end.toFixed(2);
     if (attempted.has(attempt)) continue;
     attempted.add(attempt);
@@ -812,5 +906,6 @@ let following = false;
 export function initFollowAlongLayers() {
   if (following) return;
   following = true;
-  ['textElements', 'imageLayers', 'shapeLayers', 'lists', 'occlusions'].forEach((key) => subscribe(key, scheduleReconcile));
+  // An edit to the video changes which footage a layer is over, as moving the layer does.
+  ['textElements', 'imageLayers', 'shapeLayers', 'lists', 'occlusions', 'videoEdits', 'pictureEdits'].forEach((key) => subscribe(key, scheduleReconcile));
 }

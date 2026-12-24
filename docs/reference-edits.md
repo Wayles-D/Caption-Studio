@@ -24,7 +24,7 @@ clips (2), documentary stories (3), and motion design, ads and tutorials (7).
 
 | Seen in the references | What it takes today |
 | --- | --- |
-| Word behind the speaker's head | Marking the person, then the word |
+| Word behind the speaker's head | One tap on the word (V2.9.54); it asks who only when several people are in the shot |
 | Curved words round the speaker | Placing and curving each text |
 
 ## Not possible yet
@@ -43,7 +43,7 @@ work it saves:
 3. Picture burst: pick pictures, they fan out or ring round a word.
    **Done, V2.9.51.**
 4. Layouts: video as a card, and split screen, one tap each. **Done, V2.9.52.**
-5. Word behind the head without marking the person first.
+5. Word behind the head without marking the person first. **Done, V2.9.54.**
 6. Headline card with a highlighted line; sticker outline.
 7. Motion blur, cursor and app window, grain and halftone.
 

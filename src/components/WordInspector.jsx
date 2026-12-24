@@ -36,7 +36,10 @@ import { wordToOverlay } from '../js/components/textElements.js';
 import { pickGraphicFor } from '../js/components/graphicLayers.js';
 import { WordCardButton } from './WordCards.jsx';
 import { PictureBurstMaker } from './PictureBurst.jsx';
-import { bigWordBehind, lastBehindPerson } from '../js/components/bigWordBehind.js';
+import { bigWordBehind } from '../js/components/bigWordBehind.js';
+import { occlusionForLayer } from '../js/components/occlusion.js';
+import { useFollowStore } from '../store/followStore.js';
+import { BehindSubjectControl } from './LayerControls.jsx';
 import { KEYWORD_ICON_SET, suggestKeywordIcon, searchIcons } from '../../shared/motion/keywordIcons.js';
 import { KeywordIconGlyph } from './KeywordIconGlyph.jsx';
 import { useEditorStore } from '../store/editorStore.js';
@@ -136,10 +139,9 @@ function KeywordIconPicker({ text, value, onChoose, isKeyword }) {
 }
 
 function BigBehindButton({ wordIndex, text }) {
-  // Only a failure is said here: once the word is lifted out it is selected,
-  // and ITS panel shows the picker or the follow's progress (with Cancel).
+  // Only a failure is said here: once the word is lifted out, this panel turns
+  // to it and shows the picker or the follow's progress (with Cancel).
   const [problem, setProblem] = useState(null);
-  const known = !!lastBehindPerson();
   const run = async () => {
     setProblem(null);
     const result = await bigWordBehind(wordIndex);
@@ -149,7 +151,7 @@ function BigBehindButton({ wordIndex, text }) {
     <div className="flex flex-col gap-1.5" id="word-big-behind-card">
       <p className={HINT}>
         Make <b>{text}</b> huge and stand it <b>behind you</b> for the rest of the sentence.
-        {known ? ' It goes behind the same person as before.' : ' The first time, you click the person once.'}
+        {' '}The app finds you. If more than one person is in the shot, you tap who.
       </p>
       <button type="button" id="word-big-behind" className={ACTION_BTN} onClick={run}>
         Big “{text}” behind you
@@ -387,7 +389,20 @@ export function WordInspector() {
 
   const [openColorField, setOpenColorField] = useState(null);
   const target = getSelectedWordStyleTarget();
+  // A word just made big and sent behind someone is its own text now, not a
+  // word of a caption: this panel stays with it (progress, Cancel, who).
+  const busyId = useFollowStore((s) => (s.job || s.picking || s.problem)?.layerId);
+  const textId = appState.selectedTextElementId;
+  const liftedId = (appState.textElements || []).some((e) => e.id === busyId) ? busyId
+    : textId && occlusionForLayer(textId) ? textId : null;
 
+  if (!target && liftedId) {
+    return (
+      <div className={CARD} id="word-lifted-behind">
+        <BehindSubjectControl id={liftedId} idPrefix="word-lifted" />
+      </div>
+    );
+  }
   if (!target) {
     return (
       <div className={CARD}>

@@ -65,16 +65,17 @@ export function LayerOrderControls({ id, idPrefix = 'layer' }) {
  * painting, and no trip to the Objects panel.
  *
  * WHERE, NOT EVERYWHERE: the effect lives exactly as long as this layer is
- * on screen. "Put behind someone…" turns the video into a picker; click the
- * person (or drag a box round them) and they are followed over THIS layer's
- * time only — never the whole video. Stretch or move the layer later and the
+ * on screen. "Put behind the person" finds who is talking by itself (V2.9.54);
+ * "Choose who…" turns the video into a picker: click the person (or drag a box
+ * round them). They are followed over THIS layer's time only — never the
+ * whole video. Stretch or move the layer later and the
  * effect follows it, processing only the new seconds (tamSegmentation.js).
  * Unticking "Follows this clip" gives the effect its own From/To instead.
  *
  * Progress lives in useFollowStore, so it shows wherever this panel is open,
  * including for an extension the timeline started.
  */
-function BehindSubjectControl({ id, idPrefix }) {
+export function BehindSubjectControl({ id, idPrefix }) {
   const picking = useFollowStore((s) => s.picking);
   const job = useFollowStore((s) => s.job);
   const problem = useFollowStore((s) => s.problem);
@@ -101,7 +102,7 @@ function BehindSubjectControl({ id, idPrefix }) {
       <div className={wrap} id={`${idPrefix}-behind-busy`}>
         {title}
         <p className={HINT} id={`${idPrefix}-behind-progress`} role="status">
-          {myJob.kind === 'extend'
+          {myJob.kind === 'find' ? 'Looking for the person…' : myJob.kind === 'extend'
             ? `Covering the new part of the clip behind ${myJob.label}… ${counts}${left}`
             : `Following ${myJob.label}… ${counts}${left}`}
         </p>
@@ -117,7 +118,8 @@ function BehindSubjectControl({ id, idPrefix }) {
       <div className={wrap} id={`${idPrefix}-behind-picking`}>
         {title}
         <p className="text-[12.5px] leading-snug text-[var(--text-primary)] m-0">
-          Click the person on the video — or drag a box around them.
+          {picking.why === 'several' ? 'There is more than one person here. ' : picking.why === 'none' ? 'No one was spotted here. ' : ''}
+          Click the person on the video, or drag a box around them.
         </p>
         <p className={HINT}>
           This goes behind them for its whole time on screen{spanText ? ` (${spanText})` : ''}. Only that part of the video is processed.
@@ -174,11 +176,14 @@ function BehindSubjectControl({ id, idPrefix }) {
         </>
       ) : (
         <>
-          <button type="button" id={`${idPrefix}-behind-pick`} className={PRIMARY_BTN} onClick={() => tamSeg.startPickingBehind(id)}>
-            Put behind someone…
+          <button type="button" id={`${idPrefix}-behind-auto`} className={PRIMARY_BTN} onClick={() => tamSeg.putBehindSpeaker(id)}>
+            Put behind the person
+          </button>
+          <button type="button" id={`${idPrefix}-behind-pick`} className={SECONDARY_BTN} onClick={() => tamSeg.startPickingBehind(id)}>
+            Choose who…
           </button>
           <p className={HINT} id={`${idPrefix}-behind-none`}>
-            Then click the person on the video. Only this clip’s time{spanText ? ` (${spanText})` : ''} is processed — never the whole video.
+            Whoever fills the picture is found for you. Only this clip’s time{spanText ? ` (${spanText})` : ''} is processed — never the whole video.
           </p>
         </>
       )}

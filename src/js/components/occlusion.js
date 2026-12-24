@@ -68,14 +68,14 @@ export function isOcclusionLinked(relation) {
 // --- Editing -------------------------------------------------------------------------
 
 /** A new relationship: this layer goes behind this subject, for the subject's own stretch. */
-export function addOcclusion({ trackKey, layerIds, mode = 'behind', label = '', start, end }) {
+export function addOcclusion({ trackKey, layerIds, mode = 'behind', label = '', start, end }, { recordHistory = true } = {}) {
   const track = getOcclusionTrack({ trackKey });
   if (!track || !layerIds?.length) return null;
   const from = Number.isFinite(start) ? start : track.startTime;
   const to = Number.isFinite(end) ? end : Math.max(from + MIN_OCCLUSION_DURATION, track.endTime);
   const relation = createOcclusion({ trackKey, layerIds, mode, label: label || track.label || 'Object', start: from, end: to });
   if (!relation) return null;
-  updateState({ occlusions: [...getOcclusions(), relation] }, { recordHistory: true });
+  updateState({ occlusions: [...getOcclusions(), relation] }, { recordHistory });
   return relation;
 }
 
@@ -89,10 +89,10 @@ export function updateOcclusion(id, patch, { recordHistory = true } = {}) {
   return next[idx];
 }
 
-export function removeOcclusion(id) {
+export function removeOcclusion(id, { recordHistory = true } = {}) {
   const list = getOcclusions();
   if (!list.some((r) => r.id === id)) return;
-  updateState({ occlusions: list.filter((r) => r.id !== id) }, { recordHistory: true });
+  updateState({ occlusions: list.filter((r) => r.id !== id) }, { recordHistory });
 }
 
 /** The relationship covering `layerId`, if any (a layer belongs behind at most one subject at a time). */
@@ -105,23 +105,29 @@ export function occlusionForLayer(layerId) {
  * one control does. Reuses an existing relationship for that subject rather
  * than making a second one.
  */
-export function setLayerBehind(layerId, trackKey, mode = 'behind') {
+export function setLayerBehind(layerId, trackKey, mode = 'behind', { recordHistory = true } = {}) {
   const existing = occlusionForLayer(layerId);
   if (existing) {
     const rest = existing.layerIds.filter((id) => id !== layerId);
     if (!trackKey) {
-      if (rest.length) updateOcclusion(existing.id, { layerIds: rest });
-      else removeOcclusion(existing.id);
+      if (rest.length) updateOcclusion(existing.id, { layerIds: rest }, { recordHistory });
+      else removeOcclusion(existing.id, { recordHistory });
       return null;
     }
-    if (existing.trackKey === trackKey) return updateOcclusion(existing.id, { mode });
-    if (rest.length) updateOcclusion(existing.id, { layerIds: rest });
-    else removeOcclusion(existing.id);
+    if (existing.trackKey === trackKey) return updateOcclusion(existing.id, { mode }, { recordHistory });
+    if (rest.length) updateOcclusion(existing.id, { layerIds: rest }, { recordHistory });
+    else removeOcclusion(existing.id, { recordHistory });
   }
   if (!trackKey) return null;
   const sameSubject = getOcclusions().find((r) => r.trackKey === trackKey && r.mode === mode);
-  if (sameSubject) return updateOcclusion(sameSubject.id, { layerIds: [...sameSubject.layerIds, layerId] });
-  return addOcclusion({ trackKey, layerIds: [layerId], mode });
+  if (sameSubject) return updateOcclusion(sameSubject.id, { layerIds: [...sameSubject.layerIds, layerId] }, { recordHistory });
+  return addOcclusion({ trackKey, layerIds: [layerId], mode }, { recordHistory });
+}
+
+/** The person a layer was last put behind, if they are still in the project. */
+export function lastBehindPerson() {
+  const relations = getOcclusions().filter((r) => r.mode === 'behind' && r.trackKey && appState.objectTracks?.[r.trackKey]);
+  return relations.length ? relations[relations.length - 1].trackKey : null;
 }
 
 export function describeOcclusion(relation) {

@@ -395,7 +395,7 @@ test('a big word goes behind the person already followed: no click, the follow g
   expect(trackKey).not.toBeNull();
   const barId = await addBar(page);
   await page.evaluate(([id, key]) => window.__occlusion.setLayerBehind(id, key), [barId, trackKey]);
-  expect(await page.evaluate(() => window.__bigWordBehind.lastBehindPerson())).toBe(trackKey);
+  expect(await page.evaluate(() => window.__occlusion.lastBehindPerson())).toBe(trackKey);
 
   // A caption whose keyword is said AFTER the followed stretch.
   await page.evaluate((t0) => {
@@ -404,7 +404,7 @@ test('a big word goes behind the person already followed: no click, the follow g
     window.__updateState({ words, phrases }, { recordHistory: false });
     window.__captionEvents.captureCaptionEventsFromPhrases(phrases, { force: true });
   }, T0);
-  expect(await page.evaluate((t) => window.__tamSegmentation.tamMaskAt(window.__bigWordBehind.lastBehindPerson(), t), T0 + 1.8), 'no mask there yet').toBeNull();
+  expect(await page.evaluate((t) => window.__tamSegmentation.tamMaskAt(window.__occlusion.lastBehindPerson(), t), T0 + 1.8), 'no mask there yet').toBeNull();
 
   const result = await page.evaluate(() => window.__bigWordBehind.bigWordBehind(2));
   console.log('big word:', JSON.stringify(result));
