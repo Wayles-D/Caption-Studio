@@ -1,7 +1,7 @@
 /** The free sound library's rules (shared/freeSounds.js) and the file relay (controllers/freeSoundController.js). */
 import assert from 'assert';
 import { freeSoundSearchUrl, readFreeSounds, isFreeSoundFile, soundWords, fitFreeSound } from '../shared/freeSounds.js';
-import { serveFreeSound } from './controllers/freeSoundController.js';
+import { serveFreeSound, searchFreeSound } from './controllers/freeSoundController.js';
 
 const url = new URL(freeSoundSearchUrl('  camera & shutter '));
 assert.strictEqual(url.searchParams.get('q'), 'camera & shutter');
@@ -44,4 +44,24 @@ assert.deepStrictEqual([refused.status, refused.asked], [400, 0], 'Another host 
 assert.strictEqual((await call(good, () => new Response('<html>', { headers: { 'content-type': 'text/html' } }))).status, 502);
 assert.strictEqual((await call(good, () => new Response(null, { status: 302, headers: { location: 'http://127.0.0.1/' } }))).status, 502, 'A redirect is not followed');
 assert.strictEqual((await call(good, () => new Response(new Uint8Array(13 * 1024 * 1024), mp3))).status, 502, 'Too large is refused');
+// Searching with the server's key: signed in once, asked once, never leaking the key.
+{
+  const find = async (q, ask) => { const out = { status: 200 }; await searchFreeSound({ query: { q }, ip: 's' }, { status(s) { out.status = s; return this; }, json(b) { out.body = b; return this; } }, null, ask); return out; };
+  delete process.env.OPENVERSE_CLIENT_ID;
+  assert.deepStrictEqual((await find('rain', () => assert.fail('not asked'))).body, { noKey: true });
+  process.env.OPENVERSE_CLIENT_ID = 'an-id'; process.env.OPENVERSE_CLIENT_SECRET = 'a-secret';
+  const seen = [];
+  const ask = async (address, opts) => {
+    seen.push(new URL(address).pathname);
+    if (address.includes('/token/')) { assert.ok(opts.body.includes('grant_type=client_credentials')); return Response.json({ access_token: 'tok', expires_in: 36000 }); }
+    assert.strictEqual(opts.headers.Authorization, 'Bearer tok');
+    assert.ok(!address.includes('a-secret'));
+    return Response.json({ results: [row()] });
+  };
+  assert.strictEqual((await find('Rain ', ask)).body.sounds[0].name, 'Camera Shutter');
+  await find('rain', ask); await find('wind', ask);
+  assert.deepStrictEqual(seen, ['/v1/auth_tokens/token/', '/v1/audio/', '/v1/audio/'], 'One sign-in; the same search is asked once');
+  assert.strictEqual((await find('snow', async () => new Response('', { status: 429 }))).status, 429);
+  assert.strictEqual((await find('hail', async () => { throw new Error('down'); })).status, 502);
+}
 console.log('✓ Free sounds: no-credit licences only, safe hosts only, silence skipped, level matched');

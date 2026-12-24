@@ -1,12 +1,15 @@
 /**
- * Hands the page one file from the free sound library (shared/freeSounds.js).
- * The page searches the library itself; the sound files sit on hosts a web
- * page may not read from, so they come through here.
+ * The free sound library (shared/freeSounds.js) for the page: searches it
+ * with the server's own key, and hands over the files, which sit on a host a
+ * web page may not read from.
  *
- * Fetches only from the library's own file hosts, follows no redirects, and
+ * The key is free: register at api.openverse.org/v1/#tag/auth, open the link
+ * they email, and set OPENVERSE_CLIENT_ID and OPENVERSE_CLIENT_SECRET.
+ *
+ * Fetches files only from the library's own file hosts, follows no redirects, and
  * caps size, time and requests per visitor.
  */
-import { isFreeSoundFile } from '../../shared/freeSounds.js';
+import { isFreeSoundFile, freeSoundSearchUrl, readFreeSounds } from '../../shared/freeSounds.js';
 
 const MAX_BYTES = 12 * 1024 * 1024;
 const TIMEOUT_MS = 15000;
@@ -23,6 +26,58 @@ function rateLimited(ip) {
   return list.length > RATE_MAX;
 }
 
+// ── Searching ───────────────────────────────────────────────────────────────
+const TOKEN_URL = 'https://api.openverse.org/v1/auth_tokens/token/';
+const KEEP_MS = 24 * 60 * 60 * 1000;
+const KEEP_MAX = 2000;
+let token = null; // { value, until }
+const answers = new Map(); // query -> { sounds, until }
+
+async function openverseToken(id, secret, ask) {
+  if (token && token.until > Date.now()) return token.value;
+  const response = await ask(TOKEN_URL, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+    body: new URLSearchParams({ grant_type: 'client_credentials', client_id: id, client_secret: secret }).toString(),
+    signal: AbortSignal.timeout(TIMEOUT_MS)
+  });
+  if (!response.ok) throw new Error(`sign-in refused (HTTP ${response.status})`);
+  const { access_token: value, expires_in: seconds } = await response.json();
+  if (!value) throw new Error('sign-in gave no token');
+  token = { value, until: Date.now() + Math.max(60, (Number(seconds) || 3600) - 300) * 1000 };
+  return value;
+}
+
+/** { sounds } for ?q=, or { noKey: true } when this server has no key: the page then asks Openverse itself. */
+export async function searchFreeSound(req, res, _next, ask = fetch) {
+  const id = process.env.OPENVERSE_CLIENT_ID;
+  const secret = process.env.OPENVERSE_CLIENT_SECRET;
+  if (!id || !secret) return res.json({ noKey: true });
+  const query = typeof req.query.q === 'string' ? req.query.q.trim().toLowerCase().slice(0, 100) : '';
+  if (!query) return res.json({ sounds: [] });
+  const known = answers.get(query);
+  if (known && known.until > Date.now()) return res.json({ sounds: known.sounds });
+  if (rateLimited(req.ip || 'unknown')) return res.status(429).json({ message: 'Too many searches at once. Wait a moment and try again.' });
+  try {
+    const search = async () => ask(freeSoundSearchUrl(query), {
+      headers: { Authorization: `Bearer ${await openverseToken(id, secret, ask)}` },
+      signal: AbortSignal.timeout(TIMEOUT_MS)
+    });
+    let response = await search();
+    if (response.status === 401) { token = null; response = await search(); } // it expired early
+    if (response.status === 429) return res.status(429).json({ message: 'The free library has had all the searches it allows for now. Try again later.' });
+    if (!response.ok) throw new Error(`HTTP ${response.status}`);
+    const sounds = readFreeSounds(await response.json());
+    if (answers.size >= KEEP_MAX) answers.delete(answers.keys().next().value);
+    answers.set(query, { sounds, until: Date.now() + KEEP_MS });
+    return res.json({ sounds });
+  } catch (err) {
+    console.warn(`[FreeSounds] Search failed: ${err.message}`);
+    return res.status(502).json({ message: 'The free library is not answering right now. Try again in a moment.' });
+  }
+}
+
+// ── The files ───────────────────────────────────────────────────────────────
 export async function serveFreeSound(req, res, _next, fetchFile = fetch) {
   const address = typeof req.query.url === 'string' ? req.query.url : '';
   if (!isFreeSoundFile(address)) return res.status(400).json({ message: 'That sound is not from the free library.' });

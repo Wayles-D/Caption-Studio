@@ -20,16 +20,24 @@ export async function searchFreeSounds(query, { signal } = {}) {
   const key = query.trim().toLowerCase();
   if (!key) return [];
   if (answers.has(key)) return answers.get(key);
-  let response;
-  try {
-    response = await fetch(freeSoundSearchUrl(key), { signal });
-  } catch (err) {
-    if (err.name === 'AbortError') throw err;
-    throw new Error('The free library could not be reached. Check your connection and try again.');
-  }
-  if (response.status === 429) throw new Error('The free library allows only so many searches. Wait a little and try again.');
-  if (!response.ok) throw new Error('The free library is not answering right now. Try again in a moment.');
-  const sounds = readFreeSounds(await response.json());
+  const ask = async (url) => {
+    try {
+      return await fetch(url, { signal });
+    } catch (err) {
+      if (err.name === 'AbortError') throw err;
+      throw new Error('The free library could not be reached. Check your connection and try again.');
+    }
+  };
+  let sounds;
+  const ours = await ask(`${API_BASE_URL}/api/sounds/search?q=${encodeURIComponent(key)}`);
+  const answer = await ours.json().catch(() => ({}));
+  if (answer.sounds) sounds = answer.sounds;
+  else if (answer.noKey) {
+    const response = await ask(freeSoundSearchUrl(key));
+    if (response.status === 429) throw new Error('The free library allows only a few searches a day, and today’s are used up. BHYND’s own sounds are still here.');
+    if (!response.ok) throw new Error('The free library is not answering right now. Try again in a moment.');
+    sounds = readFreeSounds(await response.json());
+  } else throw new Error(answer.message || 'The free library is not answering right now. Try again in a moment.');
   answers.set(key, sounds);
   return sounds;
 }

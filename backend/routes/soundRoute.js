@@ -1,7 +1,14 @@
 import { Router } from 'express';
-import { serveFreeSound } from '../controllers/freeSoundController.js';
+import { serveFreeSound, searchFreeSound } from '../controllers/freeSoundController.js';
 
 const router = Router();
+
+/**
+ * @route   GET /api/sounds/search?q=
+ * @desc    Searches the free library with the server's key (V2.9.56)
+ * @access  Public (rate limited, answers kept for a day)
+ */
+router.get('/search', (req, res, next) => searchFreeSound(req, res, next));
 
 /**
  * @route   GET /api/sounds/file?url=

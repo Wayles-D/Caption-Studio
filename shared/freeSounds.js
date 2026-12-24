@@ -1,7 +1,13 @@
 /**
  * THE FREE SOUND LIBRARY (V2.9.56): the rules for searching Openverse
- * (api.openverse.org), an open catalogue of freely licensed media that lists
- * Freesound's and Wikimedia Commons' recordings.
+ * (api.openverse.org), an open catalogue of freely licensed media. Only its
+ * Freesound recordings are searched: its other audio is music, and millions
+ * of clips of people pronouncing words.
+ *
+ * Openverse allows a few searches a day without a key and many with a free
+ * one, so the server searches with BHYND's key when it has one
+ * (backend/controllers/freeSoundController.js), remembering the answers; the
+ * page asks Openverse itself only when it does not.
  *
  * Only PUBLIC DOMAIN sounds (CC0 and the public domain mark) are ever shown:
  * they may go in a paid video with no credit. "Free" sounds under the other
@@ -16,13 +22,14 @@ export const FREE_SOUND_LICENSES = ['cc0', 'pdm'];
 /** Longer than this is a recording or music, not a sound effect. */
 export const FREE_SOUND_MAX_SECONDS = 15;
 /** Where the files themselves live. The server fetches from nowhere else. */
-export const FREE_SOUND_FILE_HOSTS = ['cdn.freesound.org', 'upload.wikimedia.org'];
+export const FREE_SOUND_FILE_HOSTS = ['cdn.freesound.org'];
 
 export function freeSoundSearchUrl(query, page = 1) {
   const params = new URLSearchParams({
     q: String(query || '').trim().slice(0, 100),
     license: FREE_SOUND_LICENSES.join(','),
-    category: 'sound_effect',
+    source: 'freesound',
+    length: 'shortest',
     page_size: '20',
     page: String(Math.max(1, Math.floor(page) || 1))
   });

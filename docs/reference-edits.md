@@ -2,8 +2,8 @@
 
 From 16 finished edits collected as inspiration (December 2026), looked at frame
 by frame. Their sound was not reviewed. A 17th, sent later, is about sound: it
-recommends Epidemic Sound, which is free to search but needs a paid plan to use. Four kinds: talking-head reels (4), podcast
-clips (2), documentary stories (3), and motion design, ads and tutorials (7).
+recommends Epidemic Sound, which is free to search but needs a paid plan to use.
+Four kinds: talking-head reels (4), podcast clips (2), documentary stories (3), and motion design, ads and tutorials (7).
 
 ## Already easy
 

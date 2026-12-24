@@ -17,6 +17,7 @@ async function open(page, answer = () => ({ results: [row('s1', 'Camera_Shutter.
     const body = answer(q.get('q'));
     return route.fulfill(typeof body === 'number' ? { status: body, json: {} } : { json: body });
   });
+  await page.route('**/api/sounds/search?**', (route) => route.fulfill({ json: { noKey: true }, headers: { 'access-control-allow-origin': '*' } }));
   await page.route('**/api/sounds/file?**', (route) => route.fulfill({ body: TICK, contentType: 'audio/wav', headers: { 'access-control-allow-origin': '*' } }));
   await page.goto(APP_URL);
   await page.getByText('Try Demo Video').click();
@@ -72,7 +73,7 @@ test('hearing one places nothing; the words said are offered; problems are said 
   await expect(page.locator('#free-sound-none')).toBeVisible();
   await page.locator('#free-sound-search').fill('busy');
   await page.locator('#free-sound-search').press('Enter');
-  await expect(page.locator('#free-sound-problem')).toContainText('only so many searches');
+  await expect(page.locator('#free-sound-problem')).toContainText('only a few searches a day');
 });
 
 test('an automatic sound with nothing like it in BHYND: one press searches for it and swaps it in', async ({ page }) => {
