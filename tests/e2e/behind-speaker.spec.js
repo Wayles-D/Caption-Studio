@@ -145,8 +145,7 @@ test('from the word’s own panel on a phone: it stays with the word, and asks t
   await button.click();
   await expect(page.locator('#word-lifted-behind-picking:visible')).toContainText('more than one person', { timeout: 60000 });
   // Tapping a person is all that is left to do.
-  const people = await page.evaluate(() => window.__objects.getDetectionsAt(document.getElementById('preview-video').currentTime)?.detections.length);
-  expect(people).toBeGreaterThan(1);
+  await page.waitForFunction(() => window.__objects.getDetectionsAt(document.getElementById('preview-video').currentTime)?.detections.length > 1, null, { timeout: 60000 });
   await page.evaluate(() => {
     const d = window.__objects.getDetectionsAt(document.getElementById('preview-video').currentTime).detections.find((x) => x.class === 'person');
     window.__objects.selectObject(d);

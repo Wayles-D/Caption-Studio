@@ -105,7 +105,7 @@ test('the photo card shows its picture; the logo outro goes back to its first le
   await page.waitForFunction(() => !!window.__appState.graphicLayers[0].picture?.assetId);
   await expect(page.locator('#graphic-picture-choose')).toHaveText('Replace picture');
   await seek(page, 3);
-  expect(await countInGraphic(page, [220, 30, 30])).toBeGreaterThan(300);
+  await expect.poll(() => countInGraphic(page, [220, 30, 30])).toBeGreaterThan(300);
   expect(await countInGraphic(page, [30, 60, 220])).toBeGreaterThan(300);
 
   await page.evaluate(() => window.__graphicLayers.selectGraphicLayer(null));

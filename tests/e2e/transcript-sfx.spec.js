@@ -110,9 +110,28 @@ test('first play: effects play even when the sound files are slow to arrive', as
   expect(started.every((s) => !s.paused)).toBe(true);
 });
 
+test('a stall in the same moment as the play silences it: nothing queued starts afterwards', async ({ page }) => {
+  await recordSources(page);
+  await load(page);
+  await page.evaluate((ids) => { [2.5, 3.0].forEach((t, i) => window.__audioTimeline.addSoundEvent(ids[i], t)); }, SOUND_IDS);
+  await page.locator('#timeline-play-btn').click();
+  await page.waitForFunction(() => window.__sources.length === 2, null, { timeout: 5000 });
+  await page.evaluate(() => {
+    const v = document.getElementById('preview-video');
+    window.__sources = [];
+    v.dispatchEvent(new Event('playing'));
+    v.dispatchEvent(new Event('waiting'));
+  });
+  await page.waitForTimeout(400);
+  expect(await page.evaluate(() => window.__sources.length)).toBe(0);
+});
+
 test('a stall while sounds are loading stays silent, then playback resumes them in place', async ({ page }) => {
   await recordSources(page);
-  await page.route('**/sounds/**', async (route) => { await new Promise((r) => setTimeout(r, 600)); await route.continue(); });
+  // Held back until the stall, however long the page takes to get there.
+  let release;
+  const stalled = new Promise((r) => { release = r; });
+  await page.route('**/sounds/**', async (route) => { await stalled; await route.continue(); });
   await load(page);
   await page.evaluate((ids) => { [2.5, 3.0].forEach((t, i) => window.__audioTimeline.addSoundEvent(ids[i], t)); }, SOUND_IDS);
   await page.evaluate(() => { document.getElementById('preview-video').currentTime = 0; });
@@ -120,6 +139,8 @@ test('a stall while sounds are loading stays silent, then playback resumes them 
   // The browser reports a stall: the picture is frozen, though not paused.
   await page.waitForTimeout(150);
   await page.evaluate(() => document.getElementById('preview-video').dispatchEvent(new Event('waiting')));
+  expect(await page.evaluate(() => window.__sources.length), 'still loading at the stall').toBe(0);
+  release();
   await page.waitForTimeout(1000); // the sounds arrive meanwhile
   expect(await page.evaluate(() => window.__sources.length)).toBe(0);
   await page.evaluate(() => document.getElementById('preview-video').dispatchEvent(new Event('playing')));

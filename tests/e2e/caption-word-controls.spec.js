@@ -263,8 +263,8 @@ test('"Big … behind you" lifts the word out huge for its sentence and asks for
   });
   expect(share, 'the word spans most of the frame, inside it').toBeGreaterThan(0.78);
   expect(share).toBeLessThan(0.92);
-  // Nobody followed yet: the word is selected, and its own panel is the picker.
-  await expect(page.locator('#textel-behind-picking')).toBeVisible();
+  // Nobody in this video to find (it looks first): the word is selected, and its own panel is the picker.
+  await expect(page.locator('#textel-behind-picking')).toBeVisible({ timeout: 60000 });
 
   await page.keyboard.press('Escape');
   await page.locator('body').click({ position: { x: 5, y: 5 } });

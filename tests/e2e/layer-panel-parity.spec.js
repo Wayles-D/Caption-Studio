@@ -25,8 +25,9 @@ test('a text overlay, an image and a shape each open their own panel with the sa
   await page.waitForTimeout(500);
   await page.locator('.timeline-text-clip').first().click();
   await expect(page.locator('#textel-order')).toHaveCount(1);
-  await expect(page.locator('#textel-behind-pick')).toBeVisible(); // nothing set up yet: the one button...
-  await expect(page.locator('#textel-behind-none')).toContainText('click the person'); // ...so it says what to do
+  await expect(page.locator('#textel-behind-auto')).toBeVisible(); // nothing set up yet: the one button...
+  await expect(page.locator('#textel-behind-pick')).toBeVisible();
+  await expect(page.locator('#textel-behind-none')).toContainText('found for you'); // ...so it says what happens
   await expect(page.locator('#textel-to-back')).toBeVisible();
 
   // SHAPE — the same controls, the same ids but for its own prefix.

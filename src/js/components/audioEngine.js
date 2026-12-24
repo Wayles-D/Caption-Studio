@@ -47,7 +47,7 @@ const bufferCache = new Map();
 /** Every currently-scheduled source, so a reschedule can tear all of them down. */
 let activeSources = [];
 let started = false;
-let rescheduleQueued = false;
+let rescheduleQueued = 0; // the frame it is due in
 
 /**
  * Which reschedule is current. Every reschedule() takes a new number, and a
@@ -551,6 +551,9 @@ export function applyVideoAudio() {
  * check and play over a frozen picture. `playing` reschedules afterwards.
  */
 function halt() {
+  // One already asked for would start the sounds again a frame from now.
+  cancelAnimationFrame(rescheduleQueued);
+  rescheduleQueued = 0;
   scheduleGeneration++;
   stopAll();
 }
@@ -562,9 +565,8 @@ function halt() {
  */
 function queueReschedule() {
   if (rescheduleQueued) return;
-  rescheduleQueued = true;
-  requestAnimationFrame(() => {
-    rescheduleQueued = false;
+  rescheduleQueued = requestAnimationFrame(() => {
+    rescheduleQueued = 0;
     reschedule();
   });
 }
