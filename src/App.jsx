@@ -35,6 +35,7 @@ import { useAuthStore } from './store/authStore.js';
 import { useListSelectionStore } from './store/listSelectionStore.js';
 import { PwaPrompts } from './components/PwaPrompts.jsx';
 import { applyCaptionTemplate } from './js/components/captionTemplates.js';
+import { applyUserStyle } from './js/components/userStyles.js';
 import * as captionEventsApi from './js/components/captionEvents.js';
 import { Toolbar } from './components/Toolbar.jsx';
 import { SidebarInspector } from './components/SidebarInspector.jsx';
@@ -933,7 +934,9 @@ export function App() {
     startIntent.current = null;
     if (!intent) return;
     if (intent.template) applyCaptionTemplate(intent.template);
-    const tool = intent.template ? 'caption-templates' : intent.tool;
+    // One of your own styles (V2.9.59): the new video opens dressed in it.
+    if (intent.myStyle) applyUserStyle(intent.myStyle);
+    const tool = intent.template || intent.myStyle ? 'caption-templates' : intent.tool;
     if (!tool) return;
     if (isDesktopRef.current) setDesktopSidePanel(tool);
     else setMobileActivePanel(tool);

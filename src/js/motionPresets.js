@@ -7,74 +7,92 @@
  * (shared/motion/motion.js), copied onto the object when it is applied. So it
  * exports exactly as it previews, and deleting one never changes a project.
  *
- * Kept in localStorage as a small JSON list. Everything read is normalized,
- * and storage may be blocked or full: saving then says so (`stored: false`)
- * and the motion lasts until the page closes.
+ * Kept (V2.9.59) in the device library with your styles and colour looks
+ * (deviceLibrary.js). Motions saved before then, in this browser's small
+ * localStorage, are moved there the first time the list is read, and the old
+ * copy is removed only once every one of them has been kept. Everything read
+ * is normalized; storage that refuses is said (`stored: false`), and the
+ * motion lasts until the page closes.
  */
 import { normalizeMotionList } from '../../shared/motion/motion.js';
+import { deviceCollection } from './deviceLibrary.js';
 
-const KEY = 'bhynd.motionPresets.v1';
+/** Where motions were kept before V2.9.59. */
+export const OLD_MOTION_PRESETS_KEY = 'bhynd.motionPresets.v1';
 export const MOTION_PRESET_NAME_MAX = 40;
-const listeners = new Set();
-let cache = null;
 
 export const cleanPresetName = (name) => String(name ?? '').replace(/\s+/g, ' ').trim().slice(0, MOTION_PRESET_NAME_MAX).trim();
 const sameName = (a, b) => a.toLowerCase() === b.toLowerCase();
 
-/** Whatever was stored, as a safe list: named, with an id and at least one known motion. */
+/** One stored motion made safe: named, with an id and at least one known motion; else null. */
+export function readMotionPreset(p) {
+  const name = cleanPresetName(p?.name);
+  const motions = normalizeMotionList(p?.motions);
+  if (!name || typeof p.id !== 'string' || !p.id || !motions.length) return null;
+  return { id: p.id, name, motions, created: Number(p.created) || 0 };
+}
+
+/** Whatever was stored, as a safe list: damaged, unknown and repeated entries dropped. */
 export function readMotionPresets(raw) {
   const seen = new Set();
   return (Array.isArray(raw) ? raw : []).flatMap((p) => {
-    const name = cleanPresetName(p?.name);
-    const motions = normalizeMotionList(p?.motions);
-    if (!name || typeof p.id !== 'string' || !p.id || seen.has(p.id) || !motions.length) return [];
-    seen.add(p.id);
-    return [{ id: p.id, name, motions }];
+    const read = readMotionPreset(p);
+    if (!read || seen.has(read.id)) return [];
+    seen.add(read.id);
+    return [read];
   });
+}
+
+const motions = deviceCollection('motion', readMotionPreset);
+
+/** Moves motions saved before V2.9.59 into the device library, once. */
+async function moveOldMotions() {
+  let raw = null;
+  try { raw = localStorage.getItem(OLD_MOTION_PRESETS_KEY); } catch { return; }
+  if (!raw) return;
+  let old = [];
+  try { old = readMotionPresets(JSON.parse(raw)); } catch { old = []; }
+  const have = motions.list();
+  let all = true;
+  for (const [i, p] of old.entries()) {
+    // Already there (moved on an earlier visit that was interrupted), or a name in use: kept as it is.
+    if (have.some((h) => h.id === p.id || sameName(h.name, p.name))) continue;
+    if (!(await motions.put({ ...p, created: Date.now() + i }))) all = false;
+  }
+  if (all) {
+    try { localStorage.removeItem(OLD_MOTION_PRESETS_KEY); } catch { /* moved; the old copy just stays */ }
+  }
+}
+
+let moved = null;
+/** Read from the device (and the old motions moved), for screens and tests. */
+export function motionPresetsReady() {
+  if (!moved) moved = motions.ready().then(moveOldMotions).catch(() => {});
+  return moved;
 }
 
 export function listMotionPresets() {
-  if (!cache) {
-    try { cache = readMotionPresets(JSON.parse(localStorage.getItem(KEY) || '[]')); } catch { cache = []; }
-  }
-  return cache;
+  motionPresetsReady();
+  return motions.list();
 }
 
-function write(list) {
-  cache = list;
-  let stored = true;
-  try { localStorage.setItem(KEY, JSON.stringify(list)); } catch { stored = false; }
-  listeners.forEach((fn) => fn());
-  return stored;
-}
-
-export function subscribeMotionPresets(fn) {
-  listeners.add(fn);
-  return () => listeners.delete(fn);
-}
-
-// Another tab saved or deleted one: read it again, so neither tab undoes the other.
-if (typeof window !== 'undefined') {
-  window.addEventListener('storage', (e) => {
-    if (e.key !== KEY && e.key !== null) return;
-    cache = null;
-    listeners.forEach((fn) => fn());
-  });
-}
+export const subscribeMotionPresets = (fn) => motions.subscribe(fn);
 
 export const findMotionPreset = (name) => listMotionPresets().find((p) => sameName(p.name, cleanPresetName(name))) || null;
 
-/** Saves a move list; a name already in use replaces that one. Null when there is no name or no motion. */
-export function saveMotionPreset(name, motions) {
+/**
+ * Saves a move list; a name already in use replaces that one. Resolves to
+ * { preset, stored }, or null when there is no name or no motion.
+ */
+export async function saveMotionPreset(name, list) {
   const clean = cleanPresetName(name);
-  const list = normalizeMotionList(motions);
-  if (!clean || !list.length) return null;
+  const moves = normalizeMotionList(list);
+  if (!clean || !moves.length) return null;
   const old = findMotionPreset(clean);
-  const preset = { id: old?.id || `mot_${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`, name: clean, motions: list };
-  const all = listMotionPresets();
-  return { preset, stored: write(old ? all.map((p) => (p.id === old.id ? preset : p)) : [...all, preset]) };
+  const preset = { id: old?.id || `mot_${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`, name: clean, motions: moves, created: old?.created || Date.now() };
+  return { preset, stored: await motions.put(preset) };
 }
 
 export function deleteMotionPreset(id) {
-  write(listMotionPresets().filter((p) => p.id !== id));
+  return motions.remove(id);
 }

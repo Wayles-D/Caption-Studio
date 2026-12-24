@@ -10,6 +10,8 @@ import { normalizeMotionList } from '../../shared/motion/motion.js';
 import { listMotionPresets, subscribeMotionPresets, saveMotionPreset, deleteMotionPreset, findMotionPreset, MOTION_PRESET_NAME_MAX } from '../js/motionPresets.js';
 import { ObjectMotionThumb } from './ObjectMotionThumb.jsx';
 import { GROUP_LABEL, HINT, SMALL_BTN } from './LayerInspectorControls.jsx';
+import { RowActions } from './RowActions.jsx';
+import { ConfirmDialog } from './ui/ConfirmDialog.jsx';
 
 const describe = (motions) => motions.map((m) => getMotionPreset(m.preset)?.label || m.preset).join(' · ');
 const keyOf = (motions) => JSON.stringify(normalizeMotionList(motions));
@@ -18,15 +20,22 @@ export function MotionPresets({ object, type, idPrefix, onApply }) {
   const presets = useSyncExternalStore(subscribeMotionPresets, listMotionPresets);
   const [name, setName] = useState('');
   const [note, setNote] = useState('');
+  const [asking, setAsking] = useState(null);
   const current = keyOf(object.motions);
   const hasMotion = current !== '[]';
   const replaces = findMotionPreset(name);
 
-  const save = () => {
-    const saved = saveMotionPreset(name, object.motions);
+  const save = async () => {
+    const saved = await saveMotionPreset(name, object.motions);
     if (!saved) return;
     setName('');
     setNote(saved.stored ? `Saved "${saved.preset.name}".` : 'This browser is not letting the app store anything, so it lasts only until you close the page.');
+  };
+  const confirmDelete = async () => {
+    const p = asking;
+    setAsking(null);
+    await deleteMotionPreset(p.id);
+    setNote(`Deleted "${p.name}". Objects already using it keep their motion.`);
   };
 
   return (
@@ -51,11 +60,12 @@ export function MotionPresets({ object, type, idPrefix, onApply }) {
                   <span className={`block w-full truncate text-[12.5px] font-semibold ${on ? 'text-[var(--accent-color)]' : 'text-[var(--text-primary)]'}`}>{p.name}</span>
                   <span className="block w-full truncate text-[11px] text-[var(--text-muted)]" title={describe(p.motions)}>{describe(p.motions)}</span>
                 </button>
-                <button
-                  type="button" aria-label={`Delete motion ${p.name}`} title="Delete"
-                  onClick={() => { deleteMotionPreset(p.id); setNote(''); }}
-                  className="absolute top-2.5 right-2.5 w-7 h-7 grid place-items-center rounded-full border-0 bg-black/55 text-white text-[15px] leading-none cursor-pointer hover:bg-black/80"
-                >×</button>
+                <span className="absolute top-0 right-0">
+                  <RowActions onPicture label={`More actions for ${p.name}`} items={[
+                    { label: 'Use this motion', icon: 'check', disabled: on, onSelect: () => onApply(p.motions) },
+                    { label: 'Delete', icon: 'trash', danger: true, onSelect: () => setAsking(p) }
+                  ]} />
+                </span>
               </div>
             );
           })}
@@ -78,6 +88,12 @@ export function MotionPresets({ object, type, idPrefix, onApply }) {
         <p className={HINT}>{presets.length ? 'Click one to use it, or pick motions below to make another.' : 'Pick motions below, then save them here to reuse on anything, in any project.'}</p>
       )}
       <p role="status" className={note ? HINT : 'sr-only'}>{note}</p>
+      <ConfirmDialog
+        open={!!asking} id={`${idPrefix}-motion-delete-dialog`} danger
+        title="Delete this motion?"
+        message={asking ? `"${asking.name}" will be removed from this device. Objects that already use it keep their motion.` : ''}
+        confirmLabel="Delete" onConfirm={confirmDelete} onCancel={() => setAsking(null)}
+      />
     </div>
   );
 }

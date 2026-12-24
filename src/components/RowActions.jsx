@@ -21,7 +21,12 @@ import { Icon } from './Icon.jsx';
 const ITEM = 'w-full flex items-center gap-2 h-9 px-2.5 rounded-[var(--radius-sm)] text-left text-[13px] border-0 bg-transparent cursor-pointer outline-none'
   + ' hover:bg-[var(--bg-input)] focus-visible:bg-[var(--bg-input)] disabled:opacity-45 disabled:cursor-not-allowed';
 
-export function RowActions({ label = 'More actions', items = [], id }) {
+/**
+ * `onPicture` (V2.9.59): the button sits on a card's moving picture, so it
+ * wears its own dark circle (readable on any picture, in every colour mode)
+ * inside the same 44px touch area.
+ */
+export function RowActions({ label = 'More actions', items = [], id, onPicture = false }) {
   const [open, setOpen] = useState(false);
   const listRef = useRef(null);
   const shown = items.filter((it) => it && !it.hidden);
@@ -45,10 +50,14 @@ export function RowActions({ label = 'More actions', items = [], id }) {
           // React bubbles events through portals and up to the row: the row's own
           // Enter / Space (pick this row) must not swallow the menu's.
           onKeyDown={(e) => e.stopPropagation()}
-          className="inline-flex items-center justify-center w-11 h-11 -my-2 shrink-0 rounded-[var(--radius-sm)] border-0 bg-transparent cursor-pointer
-            text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-input)] focus-visible:outline focus-visible:outline-2 focus-visible:outline-[var(--accent-color)]"
+          className={onPicture
+            ? 'group/kebab inline-flex items-center justify-center w-11 h-11 shrink-0 rounded-full border-0 bg-transparent cursor-pointer focus-visible:outline focus-visible:outline-2 focus-visible:outline-[var(--accent-color)]'
+            : `inline-flex items-center justify-center w-11 h-11 -my-2 shrink-0 rounded-[var(--radius-sm)] border-0 bg-transparent cursor-pointer
+            text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-input)] focus-visible:outline focus-visible:outline-2 focus-visible:outline-[var(--accent-color)]`}
         >
-          <Icon name="more" size={16} />
+          {onPicture
+            ? <span className="w-7 h-7 grid place-items-center rounded-full bg-black/60 text-white group-hover/kebab:bg-black/80"><Icon name="more" size={15} /></span>
+            : <Icon name="more" size={16} />}
         </button>
       </PopoverTrigger>
       <PopoverContent

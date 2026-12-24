@@ -76,7 +76,15 @@ test('a motion saved from a shape is reused on a graphic, in one Undo, and survi
   await page.waitForFunction(() => window.__appState?.graphicLayers?.length === 1);
   await page.evaluate(() => window.__updateState({ selectedGraphicLayerId: window.__appState.graphicLayers[0].id }));
   await expect(mine).toBeVisible();
-  await page.getByRole('button', { name: 'Delete motion House style' }).click();
+  // Deleting asks first, in the app's own dialog (V2.9.59).
+  await page.getByRole('button', { name: 'More actions for House style' }).click();
+  await page.getByRole('menuitem', { name: 'Delete' }).click();
+  await expect(page.locator('#gfx-motion-delete-dialog')).toBeVisible();
+  await page.locator('#gfx-motion-delete-dialog-cancel').click();
+  await expect(mine).toBeVisible();
+  await page.getByRole('button', { name: 'More actions for House style' }).click();
+  await page.getByRole('menuitem', { name: 'Delete' }).click();
+  await page.locator('#gfx-motion-delete-dialog-confirm').click();
   await expect(mine).toHaveCount(0);
   expect(await motionsOf(page, 'graphicLayers'), 'deleting it leaves the object alone').toEqual(before);
   expect(errors).toEqual([]);

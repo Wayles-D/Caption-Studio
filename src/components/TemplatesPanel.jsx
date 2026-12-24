@@ -23,6 +23,10 @@ import { CARD, SECTION_TITLE, HINT } from './LayerInspectorControls.jsx';
 import { MotionSounds } from './MotionSounds.jsx';
 import { GenerateCaptionsCard, useNeedsCaptions } from './GenerateCaptionsCard.jsx';
 import { useCaptionGenerationStore } from '../store/captionGenerationStore.js';
+import { YourStyles, UserStyleCard, useUserStyles, useMyStyle } from './YourStyles.jsx';
+import { FavouriteStar, FavouritesRow } from './FavouriteStar.jsx';
+import { useFavouriteIds } from '../store/favouritesStore.js';
+import { applyUserStyle, getUserStyle, appliedMessage } from '../js/components/userStyles.js';
 
 // The sample: the small words, the keyword, the small words after — said in
 // turn, so the hierarchy forms as the keyword lands.
@@ -101,18 +105,25 @@ function replayCaption() {
   requestAnimationFrame(watch);
 }
 
-/** One look to pick, playing on a sample caption: a template's or an edit style's. */
-function LookCard({ look, on, disabled, onPick, ...data }) {
+/**
+ * One look to pick, playing on a sample caption: a template's, an edit
+ * style's or one of yours. `corner` (V2.9.59): its star and menu, laid over
+ * the picture beside the card's button rather than inside it.
+ */
+function LookCard({ look, on, disabled, onPick, corner = null, ...data }) {
   return (
-    <button
-      type="button" role="radio" aria-checked={on} {...data} onClick={onPick} disabled={disabled}
-      className={`flex flex-col gap-1 p-2.5 text-left rounded-[var(--radius-sm)] border cursor-pointer disabled:cursor-wait disabled:opacity-60 transition-colors duration-150 bg-[var(--bg-input)]
-        ${on ? 'border-[var(--accent-color)]' : 'border-[var(--border-color)] hover:border-[var(--border-color-hover)]'}`}
-    >
-      <TemplateThumb template={look} />
-      <span className={`text-[13px] font-semibold ${on ? 'text-[var(--accent-color)]' : 'text-[var(--text-primary)]'}`}>{look.label}</span>
-      <span className="text-[11px] leading-snug text-[var(--text-muted)]">{look.description}</span>
-    </button>
+    <div className="relative">
+      <button
+        type="button" role="radio" aria-checked={on} {...data} onClick={onPick} disabled={disabled}
+        className={`w-full h-full flex flex-col gap-1 p-2.5 text-left rounded-[var(--radius-sm)] border cursor-pointer disabled:cursor-wait disabled:opacity-60 transition-colors duration-150 bg-[var(--bg-input)]
+          ${on ? 'border-[var(--accent-color)]' : 'border-[var(--border-color)] hover:border-[var(--border-color-hover)]'}`}
+      >
+        <TemplateThumb template={look} />
+        <span className={`text-[13px] font-semibold ${on ? 'text-[var(--accent-color)]' : 'text-[var(--text-primary)]'}`}>{look.label}</span>
+        <span className="text-[11px] leading-snug text-[var(--text-muted)]">{look.description}</span>
+      </button>
+      {corner}
+    </div>
   );
 }
 
@@ -130,16 +141,48 @@ export function TemplatesPanel() {
     if (needsCaptions) { useCaptionGenerationStore.getState().generate({ style: id }); return; }
     if (applyEditStyle(id)) replayCaption();
   };
+  // One of your own (V2.9.59): its settings first, then the captions are made in it.
+  const mine = useMyStyle();
+  const myStyles = useUserStyles();
+  const pickMine = (id) => {
+    const style = getUserStyle(id);
+    const result = applyUserStyle(id);
+    window.dispatchEvent(new CustomEvent('bhynd:toast', { detail: appliedMessage(style, result) }));
+    if (!result) return;
+    if (needsCaptions) useCaptionGenerationStore.getState().generate();
+    else replayCaption();
+  };
+  // FAVOURITES (V2.9.59): the starred looks of every kind, first.
+  const favTemplates = useFavouriteIds('template');
+  const favStyles = useFavouriteIds('edit-style');
+  const favMine = useFavouriteIds('my-style');
+  const starred = [
+    ...favMine.map((id) => myStyles.find((s) => s.id === id)).filter(Boolean).map((s) => (
+      <UserStyleCard key={`m:${s.id}`} style={s} LookCard={LookCard} on={s.id === mine} disabled={generating} onPick={() => pickMine(s.id)} menu={false} data-my-style={undefined} data-favourite-card={`my-style:${s.id}`} />
+    )),
+    ...favStyles.map((id) => STYLE_LOOKS.find((l) => l.id === id)).filter(Boolean).map((look) => (
+      <LookCard key={`s:${look.id}`} look={look} on={!mine && look.id === style} disabled={generating} onPick={() => pickStyle(look.id)} corner={<FavouriteStar kind="edit-style" id={look.id} name={look.label} />} data-favourite-card={`edit-style:${look.id}`} />
+    )),
+    ...favTemplates.map((id) => CAPTION_TEMPLATES.find((t) => t.id === id)).filter(Boolean).map((t) => (
+      <LookCard key={`t:${t.id}`} look={t} on={!mine && !style && t.id === current} disabled={generating} onPick={() => pick(t.id)} corner={<FavouriteStar kind="template" id={t.id} name={t.label} />} data-favourite-card={`template:${t.id}`} />
+    ))
+  ];
   return (
     <div className="flex flex-col gap-3">
       <GenerateCaptionsCard inTemplates />
+      {starred.length > 0 && (
+        <div className={CARD} id="templates-favourites">
+          <FavouritesRow count={starred.length}>{starred}</FavouritesRow>
+        </div>
+      )}
+      <YourStyles LookCard={LookCard} disabled={generating} onPick={pickMine} />
       {/* EDIT STYLES (V2.9.46): captions, camera and cuts together. */}
       <div className={CARD} id="edit-styles">
         <span className={SECTION_TITLE}>Edit styles</span>
         <p className={HINT}>One click edits the whole video: captions, sounds, a camera that moves on what you say, and what happens at your cuts.</p>
         <div className="grid grid-cols-2 gap-2" role="radiogroup" aria-label="Edit styles">
           {STYLE_LOOKS.map((look) => (
-            <LookCard key={look.id} look={look} on={look.id === style} disabled={generating} onPick={() => pickStyle(look.id)} data-edit-style={look.id} />
+            <LookCard key={look.id} look={look} on={!mine && look.id === style} disabled={generating} onPick={() => pickStyle(look.id)} data-edit-style={look.id} corner={<FavouriteStar kind="edit-style" id={look.id} name={look.label} />} />
           ))}
         </div>
         {style && <p className={HINT} id="edit-style-applied">Applied to the whole video. Undo puts your previous look back.</p>}
@@ -150,7 +193,7 @@ export function TemplatesPanel() {
         <p className={HINT}>One click styles every caption in your video — layout, type, motion, keyword marks and gentle sounds. Change anything afterwards in the other Captions tools.</p>
         <div className="grid grid-cols-2 gap-2" role="radiogroup" aria-label="Caption templates">
           {CAPTION_TEMPLATES.map((template) => (
-            <LookCard key={template.id} look={template} on={!style && template.id === current} disabled={generating} onPick={() => pick(template.id)} data-template={template.id} />
+            <LookCard key={template.id} look={template} on={!mine && !style && template.id === current} disabled={generating} onPick={() => pick(template.id)} data-template={template.id} corner={<FavouriteStar kind="template" id={template.id} name={template.label} />} />
           ))}
         </div>
         {current && !style && <p className={HINT} id="template-applied">Applied to every caption. Undo puts your previous look back.</p>}

@@ -138,6 +138,8 @@ export const STYLE_DEFAULTS = {
   captionTemplate: null,
   // The edit style last applied (shared/editStyles.js), or null.
   editStyle: null,
+  // One of the person's own styles last applied (V2.9.59, shared/userStyles.js), or null.
+  myStyle: null,
   position: "bottom",
   marginV: 300,
   customPosX: 50,

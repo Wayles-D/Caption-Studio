@@ -18,6 +18,8 @@ import { resolveVideoTransformAtTime } from '../../shared/videoTransform.js';
 import { paintScene } from '../../shared/scene.js';
 import { registerThumb, prepareThumbCanvas, makeOffscreenCanvas, drawStandInVideo, drawStandInFigure } from './thumbLoop.js';
 import { SubjectFlashSettings } from './SubjectFlashSettings.jsx';
+import { FavouriteStar, FavouritesRow } from './FavouriteStar.jsx';
+import { useFavouriteIds } from '../store/favouritesStore.js';
 import { CARD, SECTION_TITLE, HINT, GROUP_LABEL, SECONDARY_BTN, GestureSlider, choiceChip } from './LayerInspectorControls.jsx';
 
 // The card's loop: the first angle, a cut here, then the second.
@@ -121,20 +123,26 @@ export function CutEffectsCard({ segmentId = null }) {
   const range = cutDurationRange(effect.type);
   // Moving to a choice with another length range starts at that kind's own length.
   const choose = (type) => write(cutDurationRange(type) === range ? { type } : { type, duration: cutDurationRange(type).default });
-  const choice = (fx) => {
+  // FAVOURITES (V2.9.59): starred effects and transitions, first.
+  const starred = useFavouriteIds('cut').map((id) => [...CUT_EFFECTS, ...CUT_TRANSITIONS].find((fx) => fx.id === id)).filter((fx) => fx && fx.id !== 'none');
+  const choice = (fx, fav = false) => {
     const on = effect.type === fx.id;
+    const data = fav ? { 'data-favourite-cut': fx.id } : { 'data-cut-effect': `${segmentId ? 'this' : 'every'}:${fx.id}` };
     return (
+      <div className="relative" key={fx.id}>
       <label
-        key={fx.id} data-cut-effect={`${segmentId ? 'this' : 'every'}:${fx.id}`}
-        className={`flex flex-col gap-1 p-2.5 rounded-[var(--radius-sm)] border cursor-pointer transition-colors duration-150
+        {...data}
+        className={`flex flex-col gap-1 p-2.5 h-full rounded-[var(--radius-sm)] border cursor-pointer transition-colors duration-150
           bg-[var(--bg-input)] focus-within:outline-2 focus-within:outline-[var(--accent-color)]
           ${on ? 'border-[var(--accent-color)]' : 'border-[var(--border-color)] hover:border-[var(--border-color-hover)]'}`}
       >
-        <input type="radio" name={idPrefix} value={fx.id} className="sr-only" checked={on} onChange={() => choose(fx.id)} />
+        <input type="radio" name={fav ? `${idPrefix}-fav` : idPrefix} value={fx.id} className="sr-only" checked={on} onChange={() => choose(fx.id)} />
         <CutEffectThumb type={fx.id} />
         <span className={`text-[13px] font-semibold ${on ? 'text-[var(--accent-color)]' : 'text-[var(--text-primary)]'}`}>{fx.label}</span>
         <span className="text-[11px] leading-snug text-[var(--text-muted)]">{fx.description}</span>
       </label>
+      {fx.id !== 'none' && <FavouriteStar kind="cut" id={fx.id} name={fx.label} />}
+      </div>
     );
   };
   return (
@@ -145,14 +153,17 @@ export function CutEffectsCard({ segmentId = null }) {
           ? 'What happens to your video where this part starts. It keeps this choice even when every cut changes.'
           : `What happens to your video wherever it was cut${cutCount ? ` (${cutCount} cut${cutCount === 1 ? '' : 's'} now)` : ', including cuts you make later'}.`}
       </p>
+      <FavouritesRow id={`${idPrefix}-favourites`} count={starred.length}>
+        {starred.map((fx) => choice(fx, true))}
+      </FavouritesRow>
       <span className={GROUP_LABEL}>Effects</span>
       <div className="grid grid-cols-2 gap-2" role="radiogroup" aria-label={`${segmentId ? 'At this cut' : 'At every cut'}: effects`}>
-        {CUT_EFFECTS.map(choice)}
+        {CUT_EFFECTS.map((fx) => choice(fx))}
       </div>
       <span className={`${GROUP_LABEL} mt-1`}>Transitions</span>
       <p className={HINT}>Both shots show: the last one leaves and the next one is underneath. It starts at the cut, so your words keep their timing.</p>
       <div className="grid grid-cols-2 gap-2" role="radiogroup" aria-label={`${segmentId ? 'At this cut' : 'At every cut'}: transitions`} id={`${idPrefix}-transitions`}>
-        {CUT_TRANSITIONS.map(choice)}
+        {CUT_TRANSITIONS.map((fx) => choice(fx))}
       </div>
       {effect.type !== 'none' && (
         <GestureSlider

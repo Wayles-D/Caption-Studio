@@ -31,6 +31,8 @@ import { CurveEditor } from './CurveEditor.jsx';
 import { RowActions } from '../RowActions.jsx';
 import { ConfirmDialog } from '../ui/ConfirmDialog.jsx';
 import { Icon } from '../Icon.jsx';
+import { FavouriteStar, FavouritesRow } from '../FavouriteStar.jsx';
+import { useFavourites, useFavouriteIds } from '../../store/favouritesStore.js';
 
 const LIGHT_FIELDS = ['exposure', 'contrast', 'highlights', 'shadows', 'whites', 'blacks'];
 const COLOUR_FIELDS = ['temperature', 'tint', 'saturation', 'vibrance'];
@@ -209,11 +211,12 @@ function GradeHeader({ grade, sample, myLooks, onNotify }) {
 
 // ── Looks ────────────────────────────────────────────────────────────────
 
-function LookTile({ id, label, picture, on, onPick }) {
+function LookTile({ id, label, picture, on, onPick, star = null }) {
   return (
+    <div className="relative min-w-0">
     <button
       type="button" role="radio" aria-checked={on} id={id} onClick={onPick}
-      className="group flex flex-col gap-1.5 p-0 border-0 bg-transparent cursor-pointer text-left min-w-0 outline-none"
+      className="group w-full flex flex-col gap-1.5 p-0 border-0 bg-transparent cursor-pointer text-left min-w-0 outline-none"
     >
       <span
         className={`relative block w-full aspect-video rounded-[var(--radius-sm)] overflow-hidden bg-[var(--bg-input)] transition-shadow duration-150
@@ -231,6 +234,8 @@ function LookTile({ id, label, picture, on, onPick }) {
       </span>
       <span className={`text-[11px] leading-tight truncate ${on ? 'font-semibold text-[var(--text-primary)]' : 'text-[var(--text-secondary)]'}`}>{label}</span>
     </button>
+    {star && <FavouriteStar kind="look" id={star} name={label} className="absolute -top-1.5 -left-1.5" />}
+    </div>
   );
 }
 
@@ -241,16 +246,28 @@ function LooksCard({ grade, sample, myLooks, onAskDelete }) {
     ...Object.fromEntries(GRADE_LOOKS.map((l) => [l.id, lookPicture(sample, l.grade)])),
     ...Object.fromEntries(myLooks.map((l) => [l.id, lookPicture(sample, l.grade)]))
   }), [sample, myLooks]);
+  // FAVOURITES (V2.9.59): starred looks, built-in and your own, first.
+  const starred = useFavouriteIds('look').map((id) => {
+    const builtIn = GRADE_LOOKS.find((l) => l.id === id);
+    if (builtIn) return { id, label: builtIn.label, grade: builtIn.grade };
+    const mine = myLooks.find((l) => l.id === id);
+    return mine ? { id, label: mine.name, grade: mine.grade } : null;
+  }).filter(Boolean);
   return (
     <div className={CARD} id="color-grade-looks">
       <div className="flex items-baseline justify-between gap-2">
         <span className={SECTION_TITLE}>Looks</span>
         <span className="text-[11px] text-[var(--text-muted)]">Your frame, in each look</span>
       </div>
+      <FavouritesRow id="color-look-favourites" count={starred.length} columns="grid-cols-3 gap-y-3">
+        {starred.map((l) => (
+          <LookTile key={l.id} id={`color-look-fav-${l.id}`} label={l.label} picture={pictures[l.id]} star={l.id} on={grade?.look === l.id && !neutralNoLut} onPick={() => applyLook(l.grade, l.id)} />
+        ))}
+      </FavouritesRow>
       <div className="grid grid-cols-3 gap-x-2 gap-y-3" role="radiogroup" aria-label="Looks">
         <LookTile id="color-look-none" label="As shot" picture={pictures.asShot} on={neutralNoLut} onPick={() => applyLook(null, null)} />
         {GRADE_LOOKS.map((l) => (
-          <LookTile key={l.id} id={`color-look-${l.id}`} label={l.label} picture={pictures[l.id]} on={grade?.look === l.id && !neutralNoLut} onPick={() => applyLook(l.grade, l.id)} />
+          <LookTile key={l.id} id={`color-look-${l.id}`} label={l.label} picture={pictures[l.id]} star={l.id} on={grade?.look === l.id && !neutralNoLut} onPick={() => applyLook(l.grade, l.id)} />
         ))}
       </div>
       {myLooks.length > 0 && (
@@ -266,6 +283,7 @@ function LooksCard({ grade, sample, myLooks, onAskDelete }) {
                     </span>
                     <span className={`truncate text-[12px] ${on ? 'font-semibold text-[var(--text-primary)]' : 'text-[var(--text-secondary)]'}`}>{l.name}</span>
                   </button>
+                  <FavouriteStar kind="look" id={l.id} name={l.name} className="relative shrink-0" />
                   <RowActions label={`More actions for ${l.name}`} items={[
                     { label: 'Use this look', icon: 'check', onSelect: () => applyLook(l.grade, l.id) },
                     { label: 'Download as .cube', icon: 'download', onSelect: () => downloadCube(l.grade, l.name) },
@@ -658,6 +676,7 @@ export function ColorGradePanel({ onNotify }) {
       onNotify?.(`Deleted ${item.name}. Videos already using it keep their colour.`);
     } else {
       await removeLook(item.id);
+      useFavourites.getState().forget('look', item.id);
       onNotify?.(`Deleted "${item.name}" from your looks.`);
     }
   };

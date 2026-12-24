@@ -31,13 +31,14 @@ export function applyEditStyle(id) {
   if (!base) return false;
   return applyLook({ ...base, settings: { ...base.settings, ...style.settings } }, {
     editStyle: style.id,
+    myStyle: null,
     cutEffects: normalizeCutEffects({ all: style.cut, bySegment: normalizeCutEffects(appState.cutEffects)?.bySegment })
   });
 }
 
 export function applyCaptionTemplate(id) {
   const template = getCaptionTemplate(id);
-  return template ? applyLook(template, { editStyle: null }) : false;
+  return template ? applyLook(template, { editStyle: null, myStyle: null }) : false;
 }
 
 function applyLook(template, extra) {

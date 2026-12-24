@@ -18,6 +18,8 @@ import { ObjectMotionThumb } from './ObjectMotionThumb.jsx';
 import { MotionPresets } from './MotionPresets.jsx';
 import { EasingPicker } from './EasingPicker.jsx';
 import { CARD, SECTION_TITLE, HINT, GROUP_LABEL, titleCase } from './LayerInspectorControls.jsx';
+import { FavouriteStar, FavouritesRow } from './FavouriteStar.jsx';
+import { useFavouriteIds } from '../store/favouritesStore.js';
 
 // A loop's natural speed (seconds per cycle) — chosen per preset, since a
 // shake wants to be fast and a float slow.
@@ -61,46 +63,63 @@ const GROUPS = [
 const NOUN = { image: 'picture', shape: 'shape', graphic: 'graphic' };
 const labelOf = (id) => (id === 'none' ? 'None' : getMotionPreset(id)?.label || titleCase(id));
 
+const currentOf = (object, group) => (object.motions || []).find((m) => m.kind === group.kind) || null;
+
+/**
+ * Puts `preset` in its group's slot. Switching preset keeps a chosen
+ * duration and easing — except a loop's or an emphasis' length, which belongs
+ * to the preset.
+ */
+function chooseIn(group, object, onSet, preset) {
+  const current = currentOf(object, group);
+  if (preset === (current?.preset || 'none')) return;
+  if (preset === 'none') { onSet(group.kind, { preset: 'none' }); return; }
+  const keep = current
+    ? { easing: current.easing, ...(group.kind === 'entrance' || group.kind === 'exit' ? { duration: current.duration } : {}), ...(current.delay != null ? { delay: current.delay } : {}) }
+    : {};
+  onSet(group.kind, { ...group.defaults(preset), ...keep, preset });
+}
+
+/** One motion to pick, playing on the object, with its star (V2.9.59). */
+function MotionCard({ group, preset, object, type, name, on, onChoose, label = labelOf(preset), data = {} }) {
+  const motion = preset === 'none' ? null : { ...group.defaults(preset), ...(group.kind === 'emphasis' ? { delay: 0.5 } : {}), preset, kind: group.kind };
+  return (
+    <div className="relative">
+      <label
+        {...data}
+        className={`flex flex-col gap-1 p-2 h-full rounded-[var(--radius-sm)] border cursor-pointer transition-colors duration-150
+          bg-[var(--bg-input)] focus-within:outline-2 focus-within:outline-[var(--accent-color)]
+          ${on ? 'border-[var(--accent-color)]' : 'border-[var(--border-color)] hover:border-[var(--border-color-hover)]'}`}
+      >
+        <input type="radio" name={name} value={preset} className="sr-only" checked={on} onChange={onChoose} />
+        <ObjectMotionThumb object={object} type={type} motion={motion} cardKey={`${group.kind}:${preset}`} />
+        <span className={`text-[12.5px] font-semibold ${on ? 'text-[var(--accent-color)]' : 'text-[var(--text-primary)]'}`}>{label}</span>
+      </label>
+      {preset !== 'none' && <FavouriteStar kind="motion" id={`${group.kind}:${preset}`} name={`${group.title}: ${labelOf(preset)}`} />}
+    </div>
+  );
+}
+
 function MotionGroup({ group, object, type, idPrefix, onSet, Slider }) {
-  const current = (object.motions || []).find((m) => m.kind === group.kind) || null;
+  const current = currentOf(object, group);
   const chosen = current?.preset || 'none';
   // Open from the start when the chosen card would otherwise be hidden.
   const [all, setAll] = useState(() => group.presets.indexOf(chosen) >= FIRST);
   // A saved motion (V2.9.45) can choose a card past the first ones: it is shown too.
   const shown = all ? group.presets : group.presets.filter((p, i) => i < FIRST || p === chosen);
-  // Switching preset keeps a chosen duration and easing — except a loop's or
-  // an emphasis' length, which belongs to the preset.
-  const choose = (preset) => {
-    if (preset === chosen) return;
-    if (preset === 'none') { onSet(group.kind, { preset: 'none' }); return; }
-    const keep = current
-      ? { easing: current.easing, ...(group.kind === 'entrance' || group.kind === 'exit' ? { duration: current.duration } : {}), ...(current.delay != null ? { delay: current.delay } : {}) }
-      : {};
-    onSet(group.kind, { ...group.defaults(preset), ...keep, preset });
-  };
+  const choose = (preset) => chooseIn(group, object, onSet, preset);
   const span = Math.max(0.5, (object.end ?? 0) - (object.start ?? 0));
 
   return (
     <div className="flex flex-col gap-2" data-object-motion-group={group.kind}>
       <span className={GROUP_LABEL}>{group.title}</span>
       <div className="grid grid-cols-2 gap-2" role="radiogroup" aria-label={`${group.title} motion`}>
-        {shown.map((preset) => {
-          const on = preset === chosen;
-          const motion = preset === 'none' ? null : { ...group.defaults(preset), ...(group.kind === 'emphasis' ? { delay: 0.5 } : {}), preset, kind: group.kind };
-          return (
-            <label
-              key={preset}
-              data-motion-preset={preset}
-              className={`flex flex-col gap-1 p-2 rounded-[var(--radius-sm)] border cursor-pointer transition-colors duration-150
-                bg-[var(--bg-input)] focus-within:outline-2 focus-within:outline-[var(--accent-color)]
-                ${on ? 'border-[var(--accent-color)]' : 'border-[var(--border-color)] hover:border-[var(--border-color-hover)]'}`}
-            >
-              <input type="radio" name={`${idPrefix}-motion-${group.kind}`} value={preset} className="sr-only" checked={on} onChange={() => choose(preset)} />
-              <ObjectMotionThumb object={object} type={type} motion={motion} cardKey={`${group.kind}:${preset}`} />
-              <span className={`text-[12.5px] font-semibold ${on ? 'text-[var(--accent-color)]' : 'text-[var(--text-primary)]'}`}>{labelOf(preset)}</span>
-            </label>
-          );
-        })}
+        {shown.map((preset) => (
+          <MotionCard
+            key={preset} group={group} preset={preset} object={object} type={type} on={preset === chosen}
+            name={`${idPrefix}-motion-${group.kind}`} onChoose={() => choose(preset)} data={{ 'data-motion-preset': preset }}
+          />
+        ))}
       </div>
       {group.presets.length > FIRST && (
         <button
@@ -142,10 +161,26 @@ function MotionGroup({ group, object, type, idPrefix, onSet, Slider }) {
  * @param {Function} props.Slider - the panel's own slider (one Undo per drag)
  */
 export function ObjectMotionGallery({ object, type, idPrefix, onSet, onApply, Slider }) {
+  // FAVOURITES (V2.9.59): starred motions of every kind, first; each still goes in its own slot.
+  const starred = useFavouriteIds('motion').map((key) => {
+    const [kind, preset] = key.split(':');
+    const group = GROUPS.find((g) => g.kind === kind);
+    return group && group.presets.includes(preset) ? { group, preset } : null;
+  }).filter(Boolean);
   return (
     <div className={CARD} id={`${idPrefix}-motion`}>
       <span className={SECTION_TITLE}>Motion</span>
       <p className={HINT}>Each card plays on your {NOUN[type] || 'object'}. Pick how it arrives, a moment of emphasis, how it leaves and how it moves while it is on screen.</p>
+      <FavouritesRow id={`${idPrefix}-motion-favourites`} count={starred.length}>
+        {starred.map(({ group, preset }) => (
+          <MotionCard
+            key={`${group.kind}:${preset}`} group={group} preset={preset} object={object} type={type}
+            on={currentOf(object, group)?.preset === preset} name={`${idPrefix}-motion-fav-${group.kind}`}
+            label={`${group.title}: ${labelOf(preset)}`} onChoose={() => chooseIn(group, object, onSet, preset)}
+            data={{ 'data-favourite-motion': `${group.kind}:${preset}` }}
+          />
+        ))}
+      </FavouritesRow>
       <MotionPresets key={object.id} object={object} type={type} idPrefix={idPrefix} onApply={onApply} />
       {GROUPS.map((group) => (
         <MotionGroup key={group.kind} group={group} object={object} type={type} idPrefix={idPrefix} onSet={onSet} Slider={Slider} />

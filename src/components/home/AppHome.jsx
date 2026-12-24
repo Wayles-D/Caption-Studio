@@ -30,6 +30,8 @@ import { updateState } from '../../js/state.js';
 import { CAPTION_TEMPLATES } from '../../../shared/captionTemplates.js';
 import { BrandMark, LiveMark } from '../BrandMark.jsx';
 import { TemplateThumb } from '../TemplatesPanel.jsx';
+import { useUserStyles } from '../YourStyles.jsx';
+import { styleAsLook } from '../../../shared/userStyles.js';
 import { ProjectCollection, SortMenu, LayoutSwitch, sortProjects, useProjectActions } from './ProjectLibrary.jsx';
 import { APP_VERSION } from '../../appVersion.js';
 import { useUpdateStore } from '../../store/updateStore.js';
@@ -325,7 +327,25 @@ const WIDE = '(min-width: 768px)';
 const subscribeWide = (cb) => { const m = window.matchMedia(WIDE); m.addEventListener('change', cb); return () => m.removeEventListener('change', cb); };
 const useWide = () => useSyncExternalStore(subscribeWide, () => window.matchMedia(WIDE).matches, () => true);
 
+/** One look on the home's Templates page: it plays, and starts a new video in it. */
+function HomeLookTile({ look, onUse, data }) {
+  return (
+    <button type="button" {...data} onClick={onUse}
+      className="group flex flex-col gap-3 p-2.5 pb-3.5 rounded-2xl border border-[var(--border-color)] bg-[var(--bg-card)] text-left cursor-pointer transition-[border-color,transform] duration-200 hover:border-[var(--border-color-hover)] hover:-translate-y-0.5">
+      <TemplateThumb template={look} height={150} />
+      <span className="flex flex-col gap-1 px-1">
+        <span className="flex items-center justify-between gap-2 text-[14px] font-semibold text-[var(--text-primary)]">
+          <span className="truncate">{look.label}</span>
+          <span className="inline-flex items-center gap-0.5 shrink-0 text-[12px] font-medium text-[var(--text-secondary)] opacity-0 group-hover:opacity-100 group-focus-visible:opacity-100 transition-opacity">Use with a video<LucideIcon name="chevron-right" size={14} /></span>
+        </span>
+        <span className="text-[12.5px] leading-snug text-[var(--text-secondary)]">{look.description}</span>
+      </span>
+    </button>
+  );
+}
+
 export function AppHome({ ready, onNewProject, onFileDropped, onOpen, onDemo }) {
+  const myStyles = useUserStyles();
   const projects = useProjectsStore((s) => s.projects);
   const loaded = useProjectsStore((s) => s.loaded);
   const sort = useWorkspaceStore((s) => s.homeSort) || 'recent';
@@ -412,26 +432,27 @@ export function AppHome({ ready, onNewProject, onFileDropped, onOpen, onDemo }) 
     </section>
   );
 
+  const lookGrid = (looks, intentOf, data) => (
+    <div className="grid gap-4" style={{ gridTemplateColumns: 'repeat(auto-fill, minmax(min(100%, 240px), 1fr))' }}>
+      {looks.map((t) => <HomeLookTile key={t.id} look={t} onUse={() => onNewProject(intentOf(t))} data={{ [data]: t.id }} />)}
+    </div>
+  );
   const templatesView = (
-    <section aria-label="Caption templates">
-      <SectionHeader title="Caption templates" />
-      <p className="m-0 -mt-2 mb-5 text-[13px] text-[var(--text-secondary)] max-w-[560px]">Pick a look, then choose a video. It is applied to every caption the moment your captions are ready, and you can change anything after.</p>
-      <div className="grid gap-4" style={{ gridTemplateColumns: 'repeat(auto-fill, minmax(min(100%, 240px), 1fr))' }}>
-        {CAPTION_TEMPLATES.map((t) => (
-          <button key={t.id} type="button" data-home-template={t.id} onClick={() => onNewProject({ template: t.id })}
-            className="group flex flex-col gap-3 p-2.5 pb-3.5 rounded-2xl border border-[var(--border-color)] bg-[var(--bg-card)] text-left cursor-pointer transition-[border-color,transform] duration-200 hover:border-[var(--border-color-hover)] hover:-translate-y-0.5">
-            <TemplateThumb template={t} height={150} />
-            <span className="flex flex-col gap-1 px-1">
-              <span className="flex items-center justify-between gap-2 text-[14px] font-semibold text-[var(--text-primary)]">
-                {t.label}
-                <span className="text-[12px] font-medium text-[var(--text-secondary)] opacity-0 group-hover:opacity-100 transition-opacity">Use with a video →</span>
-              </span>
-              <span className="text-[12.5px] leading-snug text-[var(--text-secondary)]">{t.description}</span>
-            </span>
-          </button>
-        ))}
-      </div>
-    </section>
+    <>
+      {/* YOUR STYLES (V2.9.59): start a new video in one of your own looks. */}
+      {myStyles.length > 0 && (
+        <section aria-label="Your styles" className="mb-10" id="home-my-styles">
+          <SectionHeader title="Your styles" />
+          <p className="m-0 -mt-2 mb-5 text-[13px] text-[var(--text-secondary)] max-w-[560px]">Your own looks. Pick one, then choose a video: it opens already dressed in it.</p>
+          {lookGrid(myStyles.map(styleAsLook), (t) => ({ myStyle: t.id }), 'data-home-my-style')}
+        </section>
+      )}
+      <section aria-label="Caption templates">
+        <SectionHeader title="Caption templates" />
+        <p className="m-0 -mt-2 mb-5 text-[13px] text-[var(--text-secondary)] max-w-[560px]">Pick a look, then choose a video. It is applied to every caption the moment your captions are ready, and you can change anything after.</p>
+        {lookGrid(CAPTION_TEMPLATES, (t) => ({ template: t.id }), 'data-home-template')}
+      </section>
+    </>
   );
 
   const NAV = [['home', 'Home', Icon.home], ['projects', 'Projects', Icon.projects], ['templates', 'Templates', Icon.templates]];
