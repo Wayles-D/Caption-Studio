@@ -21,6 +21,7 @@
  */
 import { volumeAt, volumeExpression, hasVolumeKeyframes, shiftAudioKeyframesForNewStart } from './audioKeyframes.js';
 import { normalizeKeyframeList } from './keyframes.js';
+import { toneField, clipHasTone } from './soundTone.js';
 
 export const VIDEO_SOUND_MAX_VOLUME = 2;
 export const VIDEO_SOUND_MAX_FADE = 5;
@@ -45,6 +46,7 @@ export function normalizeVideoSoundClip(raw) {
     end: Math.max(0, finite(c.end, 0)),
     volume: clamp(finite(c.volume, 1), 0, VIDEO_SOUND_MAX_VOLUME),
     ...(keyframes && keyframes.length ? { keyframes } : {}),
+    ...toneField(c.tone),
     fadeIn: clamp(finite(c.fadeIn, 0), 0, VIDEO_SOUND_MAX_FADE),
     fadeOut: clamp(finite(c.fadeOut, 0), 0, VIDEO_SOUND_MAX_FADE),
     muted: c.muted === true
@@ -77,7 +79,7 @@ export function normalizeVideoSound(raw, duration) {
   return out;
 }
 
-const isDefaultClip = (c) => !c.muted && Math.abs(c.volume - 1) < 1e-6 && !hasVolumeKeyframes(c) && !(c.fadeIn > 0) && !(c.fadeOut > 0);
+const isDefaultClip = (c) => !c.muted && Math.abs(c.volume - 1) < 1e-6 && !hasVolumeKeyframes(c) && !(c.fadeIn > 0) && !(c.fadeOut > 0) && !clipHasTone(c);
 
 /** Whether the clips change nothing (every part at full level, no fades, none silenced). */
 export function isDefaultVideoSound(clips) {

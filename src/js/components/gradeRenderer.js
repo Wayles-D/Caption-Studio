@@ -189,6 +189,25 @@ function shownPlayer() {
   return getVisiblePlayer() || document.getElementById('preview-video');
 }
 
+/**
+ * The frame UPRIGHT. A phone video is stored sideways with a note to turn it
+ * (rotation metadata). <video> and a 2D canvas's drawImage always follow the
+ * note; a WebGL upload of the video does not on some browsers and graphics
+ * cards (hardware-decoded Chrome/Edge on Windows), which showed a phone video
+ * on its side as soon as a colour look was on (24/12/2026). So the frame is
+ * drawn into a 2D canvas first, which is upright everywhere, and that is
+ * uploaded: one extra copy on the graphics card.
+ */
+let upright = null;
+function uprightFrame(video, w, h) {
+  if (!upright) upright = document.createElement('canvas');
+  if (upright.width !== w) upright.width = w;
+  if (upright.height !== h) upright.height = h;
+  const ctx = upright.getContext('2d', { alpha: false });
+  ctx.drawImage(video, 0, 0, w, h);
+  return upright;
+}
+
 /** Draws `video`'s current frame graded into the canvas (once per frame). */
 function render(video) {
   if (!setup() || !video || !(video.videoWidth > 0) || video.readyState < 2) return false;
@@ -202,7 +221,7 @@ function render(video) {
   gl.bindTexture(gl.TEXTURE_2D, videoTex);
   gl.pixelStorei(gl.UNPACK_ALIGNMENT, 4);
   try {
-    gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, video);
+    gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, uprightFrame(video, w, h));
   } catch {
     return false;
   }

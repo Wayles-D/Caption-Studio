@@ -29,6 +29,7 @@
 import { getSoundDefinition, isKnownSoundId, FALLBACK_SOUND_ID, isUserSoundId, userSoundAssetId, registerUserSound } from './soundRegistry.js';
 import { normalizeVideoSoundClip, isDefaultVideoSound } from './videoSound.js';
 import { normalizeKeyframeList } from './keyframes.js';
+import { toneField } from './soundTone.js';
 
 // V2.9.0: a clip's volume keyframes (shared/audioKeyframes.js), times from its start — absent when it has none.
 function volumeKeyframesField(raw) {
@@ -140,6 +141,7 @@ export function normalizeSoundEvent(raw) {
     startTime: Math.max(0, finiteOr(raw.startTime, 0)),
     volume: clamp(finiteOr(raw.volume, getSoundDefinition(soundId).defaultVolume), 0, MAX_VOLUME),
     ...volumeKeyframesField(raw.keyframes),
+    ...toneField(raw.tone),
     fadeIn: Math.max(0, finiteOr(raw.fadeIn, 0)),
     fadeOut: Math.max(0, finiteOr(raw.fadeOut, 0)),
     playbackRate: clamp(finiteOr(raw.playbackRate, 1), MIN_PLAYBACK_RATE, MAX_PLAYBACK_RATE),
@@ -248,6 +250,7 @@ export function normalizeAudioTrack(raw) {
     trimEnd,
     volume: clamp(finiteOr(raw.volume, 0.5), 0, MAX_VOLUME),
     ...volumeKeyframesField(raw.keyframes),
+    ...toneField(raw.tone),
     fadeIn: Math.max(0, finiteOr(raw.fadeIn, 0)),
     fadeOut: Math.max(0, finiteOr(raw.fadeOut, 0)),
     loop: raw.loop === true,

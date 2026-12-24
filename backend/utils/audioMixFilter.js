@@ -27,6 +27,30 @@
  * ducking everything.
  */
 import { volumeExpression } from '../../shared/audioKeyframes.js';
+import { clipHasTone, clipToneSamples, sampleTone, toneAt, toneStages, NEUTRAL_TONE } from '../../shared/soundTone.js';
+import { videoSoundClipAt } from '../../shared/videoSound.js';
+
+/**
+ * A clip's tone (V2.9.61, shared/soundTone.js) on its own clock: the same
+ * filters and settings the preview plays it through. `length` = how long the
+ * clip runs (its keyframes beyond it change nothing).
+ */
+function clipToneStage(clip, length, name) {
+  if (!clipHasTone(clip)) return [];
+  const span = Number.isFinite(length) && length > 0 ? length : Math.max(1, ...(clip.keyframes || []).map((k) => k.t));
+  return toneStages(clipToneSamples(clip, span), name);
+}
+
+/** The video's own sound: each part's tone, laid over the timeline (`t` = timeline seconds). */
+function videoToneStage(clips, duration) {
+  if (!clips.some(clipHasTone)) return [];
+  const toneOf = (t) => {
+    const part = videoSoundClipAt(clips, t);
+    return part ? toneAt(part, t - part.start) : NEUTRAL_TONE;
+  };
+  const marks = clips.flatMap((c) => [c.start, c.end - 1e-4, ...(c.keyframes || []).map((k) => c.start + k.t)]);
+  return toneStages(sampleTone(toneOf, duration, marks), 'tv');
+}
 import fs from 'fs';
 import path from 'path';
 import { fileURLToPath } from 'url';
@@ -165,7 +189,7 @@ export function buildAudioMixGraph(audioTimeline, { duration, hasSourceAudio, fi
     // level curve over the timeline — each part's volume, keyframes and
     // fades, silence where a part is muted. `t` counts from the timeline's 0.
     const clips = normalizeVideoSound(video.clips, duration);
-    if (!isDefaultVideoSound(clips)) sourceChain.push('asetpts=PTS-STARTPTS', ...curveStages(videoSoundExpression(clips)));
+    if (!isDefaultVideoSound(clips)) sourceChain.push('asetpts=PTS-STARTPTS', ...curveStages(videoSoundExpression(clips)), ...videoToneStage(clips, duration));
     sourceChain.push(AFORMAT);
     filterStages.push(`${sourceLabel}${sourceChain.join(',')}[asrc]`);
     mixLabels.push('[asrc]');
@@ -202,6 +226,7 @@ export function buildAudioMixGraph(audioTimeline, { duration, hasSourceAudio, fi
       chain.push(`afade=t=out:st=${Math.max(0, event.duration - event.fadeOut).toFixed(3)}:d=${event.fadeOut.toFixed(3)}`);
     }
     chain.push(...volumeStage(event));
+    chain.push(...clipToneStage(event, event.duration, `ts${i}`));
     chain.push(AFORMAT);
     const delay = delayStage(event.startTime);
     if (delay) chain.push(delay);
@@ -252,6 +277,7 @@ export function buildAudioMixGraph(audioTimeline, { duration, hasSourceAudio, fi
       chain.push(`afade=t=out:st=${Math.max(0, clipDuration - track.fadeOut).toFixed(3)}:d=${track.fadeOut.toFixed(3)}`);
     }
     chain.push(...volumeStage(track));
+    chain.push(...clipToneStage(track, track.loop ? Math.max(0, duration - track.startTime) : clipDuration, `ta${i}`));
     chain.push(AFORMAT);
     const delay = delayStage(track.startTime);
     if (delay) chain.push(delay);

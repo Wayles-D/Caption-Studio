@@ -105,7 +105,7 @@ export function addSoundEvent(soundId, startTime = getPlayheadTime(), overrides 
  * only internal bookkeeping) leaves the flag alone, so merely re-writing a
  * clip doesn't make it un-regenerable.
  */
-const PROMOTING_FIELDS = ['startTime', 'soundId', 'volume', 'fadeIn', 'fadeOut', 'playbackRate', 'duration', 'enabled'];
+const PROMOTING_FIELDS = ['startTime', 'soundId', 'volume', 'tone', 'fadeIn', 'fadeOut', 'playbackRate', 'duration', 'enabled'];
 
 const AUTOMATIC_SOURCES = ['ai', 'motion', 'list', 'cut-flash'];
 

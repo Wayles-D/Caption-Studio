@@ -23,6 +23,7 @@ import {
 import { storedGrade, subscribeGrade, editGrade, writeGrade, applyLook, resetGrade, gradeKeyTimes } from '../../js/components/gradeEdit.js';
 import { usePlayheadTime } from '../../lib/usePlayheadTime.js';
 import { ColorTimeCard } from './ColorTimeCard.jsx';
+import { DreamFlashbackCard } from '../DreamFlashbackCard.jsx';
 import { WaveformScope, Vectorscope } from './Scopes.jsx';
 import { sampleFrame, setGradeBypass } from '../../js/components/gradeRenderer.js';
 import { useGradeLibrary } from '../../store/gradeLibraryStore.js';
@@ -703,7 +704,8 @@ export function ColorGradePanel({ onNotify }) {
   const [asking, setAsking] = useState(null);
   // With colour keyframes, what the controls show changes as the playhead moves (V2.9.60).
   const keyed = useSyncExternalStore(subscribeGrade, () => gradeKeyTimes().length > 0);
-  usePlayheadTime(keyed);
+  // Five times a second is plenty for the sample picture and scopes (every frame made playback stutter).
+  usePlayheadTime(keyed, 0.2);
   // The library is on the device (IndexedDB): read it the first time the panel opens.
   useEffect(() => { load(); }, [load]);
 
@@ -725,6 +727,7 @@ export function ColorGradePanel({ onNotify }) {
       <GradeHeader grade={grade} sample={sample} myLooks={myLooks} onNotify={onNotify} />
       <ColorTimeCard onNotify={onNotify} />
       <LooksCard grade={grade} sample={sample} myLooks={myLooks} onAskDelete={setAsking} />
+      <DreamFlashbackCard idPrefix="color" onNotify={onNotify} />
       <GradeTabs g={g} sample={sample} luts={luts} onNotify={onNotify} onAskDelete={setAsking} />
       <KeepCard grade={grade} myLooks={myLooks} onNotify={onNotify} />
       <ConfirmDialog

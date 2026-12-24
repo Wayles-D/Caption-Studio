@@ -963,9 +963,13 @@ body.light-theme .phone-frame.is-playing {
   transition: background-color 150ms, transform 150ms;
 }
 
-.timeline-play-btn:hover {
-  background: var(--accent-hover);
-  transform: scale(1.08);
+/* Only where there is a real pointer: a phone keeps :hover after a tap, and
+   the grown button was cut off by the playback bar on iPhone (24/12/2026). */
+@media (hover: hover) and (pointer: fine) {
+  .timeline-play-btn:hover {
+    background: var(--accent-hover);
+    transform: scale(1.08);
+  }
 }
 
 .timeline-history-btn {
@@ -4188,16 +4192,16 @@ body.light-theme .timeline-audio-clip-label {
 }
 
 /* DELETE (V2.8.7): the timeline's Delete button — what the Delete key does,
-   for phones, which have none. An icon and its word in a pill; red once
-   there is something to delete, greyed out until then. */
+   for phones, which have none. The bin icon alone in a circle (the word went
+   on 24/12/2026: the red bin says it); red once there is something to
+   delete, greyed out until then. Its name stays for screen readers. */
 .timeline-history-btn.timeline-delete-btn {
-  width: auto;
-  padding: 0 10px 0 8px;
-  gap: 5px;
+  width: var(--spacing-ctl);
+  min-width: var(--spacing-ctl);
+  padding: 0;
+  justify-content: center;
   border: 1px solid var(--border-color);
   border-radius: 999px;
-  font-size: 12px;
-  font-weight: 600;
   --delete-colour: #FF6B6B;
 }
 body.light-theme .timeline-history-btn.timeline-delete-btn { --delete-colour: #C62828; }
@@ -4483,7 +4487,15 @@ body.light-theme { --auth-error: #C62828; }
 }
 .editor-playback-row .timeline-header-row--playback::-webkit-scrollbar { display: none; }
 .editor-playback-row .timeline-header-row--playback > * { flex-shrink: 0; }
-.editor-playback-row .timeline-header-row--playback > .timeline-play-btn { position: sticky; left: 0; z-index: 1; }
+.editor-playback-row .timeline-header-row--playback > .timeline-play-btn { position: sticky; left: 2px; z-index: 1; }
+/* The phone's bar scrolls sideways, which also cuts off anything outside it:
+   room round the buttons for their shadow, and the play button one step
+   smaller there, so it is never chopped at the top, bottom or left. */
+.editor-playback-row .timeline-header-row--playback { padding: 3px 2px; }
+.editor-playback-row .timeline-header-row--playback > .timeline-play-btn {
+  width: var(--spacing-ctl-sm);
+  height: var(--spacing-ctl-sm);
+}
 .timeline-scroll-hint {
   position: absolute;
   top: 0;

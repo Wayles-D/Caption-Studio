@@ -16,6 +16,7 @@
  */
 import { evaluatePropertyAtTime, upsertKeyframeEntry, getPropertyTrack, shiftKeyframeTimes, DEFAULT_KEYFRAME_EASING } from './keyframes.js';
 import { applyEasing, easingFfmpegExpression } from './motion/easing.js';
+import { routeToneEdit, soundKeyframeValues } from './soundTone.js';
 
 export const hasVolumeKeyframes = (clip) => getPropertyTrack(clip?.keyframes, 'volume').length > 0;
 
@@ -27,7 +28,8 @@ export function volumeAt(clip, localT) {
 
 /** ◆ — a keyframe at `localT` holding the level heard there now. */
 export function keyframeVolumeNow(clip, localT) {
-  return upsertKeyframeEntry(clip.keyframes, localT, { volume: volumeAt(clip, localT) });
+  // A sound with a tone (V2.9.61) keeps it at the new keyframe too.
+  return upsertKeyframeEntry(clip.keyframes, localT, soundKeyframeValues(clip, localT, volumeAt(clip, localT)));
 }
 
 /**
@@ -36,6 +38,10 @@ export function keyframeVolumeNow(clip, localT) {
  * simply changes the level (the ◆ switches animation on).
  */
 export function routeVolumeEdit(before, next, localT) {
+  return routeToneEdit(before, routeLevelEdit(before, next, localT), localT);
+}
+
+function routeLevelEdit(before, next, localT) {
   if (!hasVolumeKeyframes(before) || !next || next.volume === before.volume) return next;
   return { ...next, volume: before.volume, keyframes: upsertKeyframeEntry(before.keyframes, localT, { volume: next.volume }) };
 }

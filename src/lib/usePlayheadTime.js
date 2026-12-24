@@ -32,9 +32,22 @@ function subscribe(cb) {
   };
 }
 const noSubscribe = () => () => {};
+const zero = () => 0;
 // Rounded, so a still playhead is one value (useSyncExternalStore compares snapshots).
-const snapshot = () => Math.round(getTimelineTime() * 100) / 100;
+// A coarser `step` re-renders less often WHILE PLAYING (a heavy panel: 0.2 = five times a
+// second); paused, every seek is exact.
+const snapshots = new Map();
+const playing = () => { const v = document.getElementById('preview-video'); return !!v && !v.paused && !v.ended; };
+const snapshotFor = (step) => {
+  if (!snapshots.has(step)) {
+    snapshots.set(step, () => {
+      const t = getTimelineTime();
+      return step > 0.01 && playing() ? Math.round(t / step) * step : Math.round(t * 100) / 100;
+    });
+  }
+  return snapshots.get(step);
+};
 
-export function usePlayheadTime(enabled = true) {
-  return useSyncExternalStore(enabled ? subscribe : noSubscribe, enabled ? snapshot : () => 0);
+export function usePlayheadTime(enabled = true, step = 0.01) {
+  return useSyncExternalStore(enabled ? subscribe : noSubscribe, enabled ? snapshotFor(step) : zero);
 }

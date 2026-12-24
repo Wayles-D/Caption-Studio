@@ -45,6 +45,8 @@ import { useSoundPicking, retrySoundPicks } from '../js/components/autoFreeSound
 import { useSoundSourceDefault } from '../store/soundSourceDefaultStore.js';
 import { freeSoundsInMedia, freeSoundName, putFreeSoundOn } from '../js/components/freeSounds.js';
 import { baseSoundOf } from '../js/components/autoSoundSource.js';
+import { ToneCard } from './ToneCard.jsx';
+import { DreamFlashbackCard } from './DreamFlashbackCard.jsx';
 
 const clock = (t) => `${Math.floor(t / 60)}:${String(Math.floor(t % 60)).padStart(2, '0')}`;
 
@@ -80,6 +82,7 @@ function VideoSoundPart({ partId }) {
             format={(v) => `${v.toFixed(1)}s`} write={(fadeIn, o) => write({ fadeIn }, o)} />
           <GestureSlider id="video-sound-fade-out" label="Fade out" value={part.fadeOut} min={0} max={VIDEO_SOUND_MAX_FADE} step={0.1}
             format={(v) => `${v.toFixed(1)}s`} write={(fadeOut, o) => write({ fadeOut }, o)} />
+          <ToneCard clip={part} start={part.start} update={videoSound.updateVideoSoundClip} idPrefix="video-sound" />
         </>
       )}
       <p className={HINT}>S splits this part at the playhead. The timeline's Keyframe button keyframes its level. Shift+Delete cuts this stretch out, picture and voice.</p>
@@ -340,6 +343,8 @@ function SoundEventRow({ event, isSelected, isPicked, onTogglePicked, onApplyVol
         ><ApplyAllIcon /></button>
       </div>
 
+      {isSelected && <ToneCard clip={event} start={event.startTime} update={audio.updateSoundEvent} idPrefix="sfx" />}
+
       {/* Provenance, shown only when there is something to say: which spoken
           moment this effect came from. An automatically-placed effect the user
           has edited still shows it — it is information about where the effect
@@ -474,6 +479,8 @@ function AudioTrackRow({ track, isSelected }) {
           onClick={(e) => { e.stopPropagation(); audio.applyAudioTrackVolumeToAll(track.id); }}
         ><ApplyAllIcon /></button>
       </div>
+
+      {isSelected && <ToneCard clip={track} start={track.startTime} update={audio.updateAudioTrack} idPrefix="track" />}
 
       {/* Numeric trim, alongside the timeline's own drag handles. Typing an
           exact in/out point is the thing a drag genuinely cannot do. */}
@@ -624,6 +631,9 @@ export function AudioInspector({ onNotify }) {
         )}
         <VideoSoundPart partId={selectedVideoSoundId} />
       </div>
+
+      {/* Picture and sound together (V2.9.61). */}
+      <DreamFlashbackCard idPrefix="audio" onNotify={onNotify} />
 
       {/* --- Where every automatic sound comes from (V2.9.58: its own card,
           as it reaches templates, lists and flashes too) --- */}

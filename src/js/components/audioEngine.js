@@ -35,6 +35,53 @@ import { soundingListSpans } from '../../../shared/listCards.js';
 import { getTimelineTime, isCrossingCut, isBlankAt, getTimelineRate } from '../timelineClock.js';
 import { videoSoundGainAt } from '../../../shared/videoSound.js';
 import { getVideoSound } from './videoSound.js';
+import { clipHasTone, clipToneSamples, toneFilterParams, toneAt, isNeutralTone, TONE_FILTER } from '../../../shared/soundTone.js';
+import { videoSoundClipAt } from '../../../shared/videoSound.js';
+
+// ── A sound's tone (V2.9.61, shared/soundTone.js) ─────────────────────────
+// Four filters in a row — the same four, at the same settings, the export
+// uses. Web Audio's low/high-pass Q is in dB: Butterworth's 0.7071 is -3.01 dB.
+const BUTTERWORTH_Q_DB = 20 * Math.log10(TONE_FILTER.butterworthQ);
+
+/** The four filters, chained: { input, output, set(params, at, ramp) }. */
+function createToneChain(context) {
+  const hp = context.createBiquadFilter();
+  hp.type = 'highpass'; hp.Q.value = BUTTERWORTH_Q_DB;
+  const lp = context.createBiquadFilter();
+  lp.type = 'lowpass'; lp.Q.value = BUTTERWORTH_Q_DB;
+  const ls = context.createBiquadFilter();
+  ls.type = 'lowshelf'; ls.frequency.value = TONE_FILTER.bassHz;
+  const hs = context.createBiquadFilter();
+  hs.type = 'highshelf'; hs.frequency.value = TONE_FILTER.trebleHz;
+  hp.connect(lp); lp.connect(ls); ls.connect(hs);
+  const nyquist = context.sampleRate / 2;
+  const set = (p, at, how = 'set') => {
+    const pairs = [[hp.frequency, p.highpass], [lp.frequency, Math.min(nyquist, p.lowpass)], [ls.gain, p.bassDb], [hs.gain, p.trebleDb]];
+    pairs.forEach(([param, v]) => {
+      if (how === 'ramp') param.linearRampToValueAtTime(v, at);
+      else if (how === 'follow') param.setTargetAtTime(v, at, 0.015);
+      else param.setValueAtTime(v, at);
+    });
+  };
+  return { input: hp, output: hs, set };
+}
+
+/**
+ * A clip's tone, scheduled: from `startAt` (context time; the clip began at
+ * `when`, its seconds run `rate` times faster than the context's) along its
+ * samples. null when it is as recorded throughout.
+ */
+function scheduleTone(context, clip, duration, when, startAt, rate) {
+  if (!clipHasTone(clip)) return null;
+  const chain = createToneChain(context);
+  const localNow = Math.max(0, (startAt - when) * rate);
+  chain.set(toneFilterParams(toneAt(clip, localNow)), startAt);
+  clipToneSamples(clip, duration).forEach((s) => {
+    const at = when + s.t / rate;
+    if (at > startAt) chain.set(toneFilterParams(s.tone), at, 'ramp');
+  });
+  return chain;
+}
 
 // Where sound assets are fetched from. Local (`/sounds`) by default; point
 // VITE_SOUNDS_BASE_URL at object storage/a CDN to serve them from elsewhere
@@ -224,6 +271,11 @@ function scheduleBuffer(buffer, when, offset, playDuration, opts) {
     gain.gain.linearRampToValueAtTime(0.0001, endAt);
   }
 
+  // Its tone (V2.9.61) sits between the source and the level.
+  const tone = opts.tone ? opts.tone(context, startAt) : null;
+  const into = tone ? tone.input : gain;
+  if (tone) tone.output.connect(gain);
+
   if (opts.envelope?.length) {
     const level = context.createGain();
     const pts = opts.envelope;
@@ -236,16 +288,16 @@ function scheduleBuffer(buffer, when, offset, playDuration, opts) {
     // …then along the rest of it.
     pts.forEach((p) => { if (p.at > startAt) level.gain.linearRampToValueAtTime(p.v, p.at); });
     source.connect(level);
-    level.connect(gain);
+    level.connect(into);
   } else {
-    source.connect(gain);
+    source.connect(into);
   }
   gain.connect(context.destination);
 
   const remaining = playDuration == null ? null : playDuration - elapsed;
   if (remaining != null && remaining <= 0) return;
 
-  const entry = { source, gain };
+  const entry = { source, gain, toned: !!tone };
   source.onended = () => {
     try { gain.disconnect(); } catch { /* already torn down */ }
     activeSources = activeSources.filter((s) => s !== entry);
@@ -344,6 +396,7 @@ function reschedule() {
       // A keyframed level follows its curve (clip seconds -> context time).
       const envelope = hasVolumeKeyframes(event) ? volumeEnvelope(event, clipDuration).map((pt) => ({ at: when + pt.t / rate, v: pt.v })) : null;
       scheduleBuffer(buffer, when, offset, playDuration, {
+        tone: (ctx, startAt) => scheduleTone(ctx, event, clipDuration, when, startAt, rate),
         envelope,
         volume: envelope ? 1 : event.volume,
         fadeIn: event.fadeIn,
@@ -376,6 +429,7 @@ function reschedule() {
       const elapsed = Math.max(0, context.currentTime - when) * rate;
       const envelope = hasVolumeKeyframes(track) ? volumeEnvelope(track, clipDuration).map((pt) => ({ at: when + pt.t / rate, v: pt.v })) : null;
       scheduleBuffer(buffer, when, track.trimStart + elapsed, playDuration, {
+        tone: (ctx, startAt) => scheduleTone(ctx, track, clipDuration, when, startAt, rate),
         envelope,
         volume: envelope ? 1 : track.volume,
         fadeIn: track.fadeIn,
@@ -416,6 +470,7 @@ function reschedule() {
 //   #preview-video          -> fade -+
 //   #preview-video-standby  -> fade -+-> level -> speakers
 let videoGainNode = null; // the level
+let videoTone = null; // its tone (V2.9.61): level -> tone -> speakers
 const videoRoutes = new WeakMap(); // element -> { source, fade }
 let videoSourceFailed = false;
 
@@ -427,7 +482,9 @@ function routeVideo(element) {
   try {
     if (!videoGainNode) {
       videoGainNode = context.createGain();
-      videoGainNode.connect(context.destination);
+      videoTone = createToneChain(context);
+      videoGainNode.connect(videoTone.input);
+      videoTone.output.connect(context.destination);
     }
     const source = context.createMediaElementSource(element);
     const fade = context.createGain();
@@ -517,9 +574,39 @@ export function videoOutputLevel() {
   return videoRoutes.has(video) && videoGainNode ? videoGainNode.gain.value : video.volume;
 }
 
+/** How many sounds playing now go through a tone, for the browser tests. */
+export function playingTonedSounds() {
+  return activeSources.filter((s) => s.toned).length;
+}
+
+/** The tone of the video's own sound at the playhead (its part's), or null when as recorded. */
+function videoToneNow() {
+  const sound = videoSoundClips();
+  if (sound.plain) return null;
+  const t = getTimelineTime();
+  const part = videoSoundClipAt(sound.clips, t);
+  if (!part || !clipHasTone(part)) return null;
+  const tone = toneAt(part, t - part.start);
+  return isNeutralTone(tone) ? null : tone;
+}
+
+/** The video's tone now, for the browser tests: the filters' settings, or null when it plays as recorded. */
+let videoToneParams = null;
+export function videoToneLevel() {
+  return videoTone && videoRoutes.has(getVideo()) ? videoToneParams : null;
+}
+
 export function applyVideoAudio() {
   const video = getVideo();
   if (!video) return;
+  // A tone needs the Web Audio route (like a boost); only on a running context,
+  // so routing never silences the video.
+  const tone = videoToneNow();
+  if (tone && !videoRoutes.has(video) && ctx?.state === 'running') routeVideo(video);
+  if (videoTone && ctx) {
+    videoToneParams = toneFilterParams(tone);
+    videoTone.set(videoToneParams, ctx.currentTime, 'follow');
+  }
 
   // Inside a deleted piece left as a gap (V2.5.0) the video is silent — its
   // picture is black, its sound was deleted with it.

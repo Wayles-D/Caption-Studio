@@ -72,7 +72,8 @@ export const STYLE_KEYFRAME_PROPERTIES = ['fontFamily', 'fontWeight', 'textCase'
  */
 export const LAYER_NUMBER_KEYFRAME_PROPERTIES = ['width', 'height', 'borderWidth', 'cornerRadius', 'shadowBlur', 'shadowOpacity', 'pictureZoom', 'picturePanX', 'picturePanY', 'pictureRotation'];
 // A sound's or a track's level (shared/audioKeyframes.js).
-export const AUDIO_NUMBER_KEYFRAME_PROPERTIES = ['volume'];
+// Its tone (V2.9.61, shared/soundTone.js) eases the same way.
+export const AUDIO_NUMBER_KEYFRAME_PROPERTIES = ['volume', 'muffle', 'thin', 'bass', 'treble'];
 // An object effect's look (shared/objects/effectKeyframes.js, V2.9.1).
 export const EFFECT_NUMBER_KEYFRAME_PROPERTIES = ['thickness', 'intensity', 'radius', 'strength', 'feather', 'padding'];
 /**
@@ -161,7 +162,7 @@ export const DEFAULT_KEYFRAME_EASING = 'ease-out';
 // so a click that lands a frame or two off an existing keyframe still
 // updates it in place instead of creating a visually-indistinguishable
 // duplicate entry.
-const TIME_EPSILON_SECONDS = 0.03;
+export const TIME_EPSILON_SECONDS = 0.03;
 
 /**
  * Canonical property name <-> per-target-kind field name, used by the write
