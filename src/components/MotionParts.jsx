@@ -27,8 +27,12 @@ import { appState } from '../js/state.js';
 import {
   findNode, valueAt, isAnimated, hasKeyAt, toggleKey, setValue, animatedProps, neighbourKey,
   addNode, removeNode, duplicateNode, moveNodeOrder, setParent, setNodeFields, subtreeIds, defaultSpec, stopFollowing,
-  ANIMATION_PRESETS, PRESET_GROUPS, applyAnimationPreset, TURN_INTO_OPTIONS, turnNodeInto, morphNodeInto, setTextAnim, textAnimLength
+  ANIMATION_PRESETS, PRESET_GROUPS, applyAnimationPreset, TURN_INTO_OPTIONS, turnNodeInto, morphNodeInto, setTextAnim, textAnimLength, setRepeat, removeSoundMotion
 } from '../../shared/motionStudio/edit.js';
+import { REPEAT_DEFAULTS } from '../../shared/motionStudio/repeat.js';
+import { SOUND_TARGETS } from '../../shared/motionStudio/soundMotion.js';
+import { makeMoveWithSound, soundSourceLabel } from '../js/components/soundMotion.js';
+import { useSoundMotionChoice } from '../store/soundMotionStore.js';
 import { isClosedSpec } from '../../shared/motionStudio/paths.js';
 import { BLEND_MODES, BACKGROUND_DEFAULTS } from '../../shared/motionStudio/scene.js';
 import { evaluateProp } from '../../shared/motionStudio/props.js';
@@ -39,7 +43,7 @@ import { RowActions } from './RowActions.jsx';
 import { EasingPicker } from './EasingPicker.jsx';
 import { MotionPicturePicker } from './motionStudio/MotionPicturePicker.jsx';
 import { motionPictureId, motionPictureSource } from '../../shared/motionLayer.js';
-import { CARD, SECTION_TITLE, HINT, GROUP_LABEL, INPUT, SELECT, SECONDARY_BTN, SMALL_BTN, ColorRow, Choice, Toggle, GestureSlider } from './LayerInspectorControls.jsx';
+import { CARD, SECTION_TITLE, HINT, GROUP_LABEL, INPUT, SELECT, SECONDARY_BTN, SMALL_BTN, SLIDER, VALUE_BADGE, ColorRow, Choice, Toggle, GestureSlider } from './LayerInspectorControls.jsx';
 
 // --- Labels --------------------------------------------------------------------------------
 
@@ -498,6 +502,10 @@ export function PartCard({ layer, playhead }) {
 
       {node.kind === 'text' && <TextAnimCard node={node} t={t} length={layer.end - layer.start} edit={edit} />}
 
+      <RepeatCard node={node} edit={edit} />
+
+      <SoundMotionCard layer={layer} node={node} t={t} edit={edit} />
+
       {node.kind === 'media' && (
         <div className={CARD} id="motion-part-video">
           <span className={SECTION_TITLE}>Shows</span>
@@ -563,6 +571,119 @@ export function PartCard({ layer, playhead }) {
  * opacity. Code and AI can animate both.
  */
 /** Morph into a letter or number: typed, checked as it is typed, then one press. */
+// --- Copies of a part (V2.9.63) ---------------------------------------------------------------
+
+/**
+ * A part drawn as copies (shared/motionStudio/repeat.js): how many, in a
+ * line, a circle or a grid, each turned, sized and faded a step more, and
+ * each able to wait behind the one before for a trail. One Undo a change.
+ */
+function RepeatCard({ node, edit }) {
+  const rep = node.repeat;
+  const change = (patch) => edit((s) => setRepeat(s, node.id, patch));
+  const field = (key, label, o = {}) => {
+    const scale = o.scale ?? 1;
+    return (
+      <NumberField id={`motion-repeat-${key}`} label={label} unit={o.unit || ''} min={o.min ?? -10000} max={o.max ?? 10000} digits={o.digits ?? 0}
+        value={rep[key] * scale} onCommit={(v) => change({ [key]: v / scale })} />
+    );
+  };
+  return (
+    <div className={CARD} id="motion-part-repeat">
+      <span className={SECTION_TITLE}>Copies</span>
+      <Toggle id="motion-repeat" label="Show copies of it" on={!!rep} onChange={(on) => change(on ? { ...REPEAT_DEFAULTS } : null)} />
+      {rep && (
+        <>
+          {field('count', 'How many, it included', { min: 2, max: 40 })}
+          <Choice idPrefix="motion-repeat-layout" label="Laid out" columns={3} value={rep.layout}
+            options={[{ value: 'line', label: 'In a line' }, { value: 'circle', label: 'In a circle' }, { value: 'grid', label: 'In a grid' }]}
+            onChoose={(v) => change({ layout: v })} />
+          {rep.layout === 'circle' ? (
+            <>
+              {field('radius', 'Circle size', { unit: 'px', min: 0 })}
+              <Toggle id="motion-repeat-orient" label="Each copy faces out" on={rep.orient} onChange={(on) => change({ orient: on })} />
+            </>
+          ) : (
+            <>
+              {rep.layout === 'grid' && field('columns', 'Copies per row', { min: 1, max: 40 })}
+              {field('x', 'Step across', { unit: 'px' })}
+              {field('y', rep.layout === 'grid' ? 'Step down' : 'Step up and down', { unit: 'px' })}
+            </>
+          )}
+          {field('rotate', 'Each copy turns', { unit: '°', min: -360, max: 360 })}
+          {field('scale', "Each copy's size", { unit: '%', scale: 100, min: 5, max: 300 })}
+          {field('fade', "Last copy's opacity", { unit: '%', scale: 100, min: 0, max: 100 })}
+          {field('delay', 'Each copy waits', { unit: 's', min: 0, max: 10, digits: 2 })}
+          <p className={HINT}>Copies do everything the part does. Make each copy wait a little and a moving part leaves a trail.</p>
+        </>
+      )}
+    </div>
+  );
+}
+
+// --- Moves with the sound (V2.9.63) ------------------------------------------------------------
+
+function PlainSlider({ id, label, value, min, max, step, format, onChange }) {
+  return (
+    <div className="flex flex-col gap-1.5">
+      <label htmlFor={id} className={GROUP_LABEL}>{label}</label>
+      <div className="flex items-center gap-2">
+        <input id={id} type="range" min={min} max={max} step={step} className={SLIDER} value={value} onChange={(e) => onChange(Number(e.target.value))} />
+        <span className={VALUE_BADGE}>{format(value)}</span>
+      </div>
+    </div>
+  );
+}
+
+/**
+ * Makes one of the part's values pulse on the beats or follow how loud the
+ * sound is (shared/motionStudio/soundMotion.js): it writes keyframes, so the
+ * keys can be changed afterwards; pressing again replaces them; Take it off
+ * puts the value back.
+ */
+function SoundMotionCard({ layer, node, t, edit }) {
+  const choice = useSoundMotionChoice();
+  const [state, setState] = useState({ busy: false, message: null, problem: false });
+  const source = soundSourceLabel();
+  const moving = SOUND_TARGETS.filter((x) => Number.isFinite(node.soundBase?.[x.path]));
+  const go = async () => {
+    setState({ busy: true, message: 'Listening to the sound…', problem: false });
+    const r = await makeMoveWithSound(layer.id, node.id, choice.path, { mode: choice.mode, amount: choice.amount, settle: choice.settle, smooth: choice.smooth, t });
+    setState(r.problem
+      ? { busy: false, message: r.problem, problem: true }
+      : { busy: false, message: choice.mode === 'beats' ? `Done: it moves on ${r.found} beat${r.found === 1 ? '' : 's'}.` : 'Done: it follows how loud the sound is.', problem: false });
+  };
+  return (
+    <div className={CARD} id="motion-part-sound">
+      <span className={SECTION_TITLE}>Moves with the sound</span>
+      <p className={HINT} id="motion-sound-source">{source ? `Listens to: ${source}. Change that in Rhythm.` : 'There is no sound to follow yet.'}</p>
+      <Choice idPrefix="motion-sound-what" label="What moves" columns={3} value={choice.path}
+        options={SOUND_TARGETS.map((x) => ({ value: x.path, label: x.label }))} onChoose={choice.setPath} />
+      <Choice idPrefix="motion-sound-mode" label="Moves with" columns={2} value={choice.mode}
+        options={[{ value: 'beats', label: 'The beats' }, { value: 'loudness', label: 'How loud it is' }]} onChoose={choice.setMode} />
+      <PlainSlider id="motion-sound-amount" label="How strong" value={Math.round(choice.amount * 100)} min={0} max={100} step={5} format={(v) => `${v}%`} onChange={(v) => choice.setAmount(v / 100)} />
+      {choice.mode === 'beats'
+        ? <PlainSlider id="motion-sound-settle" label="Settles back in" value={choice.settle} min={0.05} max={1} step={0.05} format={(v) => `${v.toFixed(2)} s`} onChange={choice.setSettle} />
+        : <PlainSlider id="motion-sound-smooth" label="Smooth" value={Math.round(choice.smooth * 100)} min={0} max={100} step={5} format={(v) => `${v}%`} onChange={(v) => choice.setSmooth(v / 100)} />}
+      <button type="button" id="motion-sound-go" className={`${SECONDARY_BTN} inline-flex items-center justify-center gap-1.5`} disabled={state.busy || !source} onClick={go}>
+        <Icon name={state.busy ? 'loading' : 'sound'} size={14} className={state.busy ? 'animate-spin' : ''} /> {state.busy ? 'Listening…' : 'Move it with the sound'}
+      </button>
+      {state.message && <p id="motion-sound-status" role="status" className={state.problem ? 'text-[12px] text-[var(--error)] m-0' : HINT}>{state.message}</p>}
+      {moving.length > 0 && (
+        <ul className="flex flex-col gap-1.5 m-0 p-0 list-none" aria-label="Moving with the sound">
+          {moving.map((x) => (
+            <li key={x.path} className="flex items-center justify-between gap-2">
+              <span className="text-[12px] text-[var(--text-primary)]">{x.label} moves with the sound</span>
+              <button type="button" id={`motion-sound-off-${x.path.replace('.', '-')}`} className={`${SMALL_BTN} px-3`} onClick={() => edit((s) => removeSoundMotion(s, node.id, x.path))}>Take it off</button>
+            </li>
+          ))}
+        </ul>
+      )}
+      <p className={HINT}>It writes keyframes, so you can change any of them on the Keys timeline. Pressing again replaces them.</p>
+    </div>
+  );
+}
+
 // --- Letters and words coming in and going out (V2.9.62) ------------------------------------
 
 const TEXT_ANIM_STYLE_OPTIONS = [

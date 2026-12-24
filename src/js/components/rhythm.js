@@ -75,13 +75,30 @@ export function getTimelineBeats() {
   if (!map || map.status !== 'ok') return [];
   const source = resolveRhythmSource();
   const duration = getVideo()?.duration || appState.videoDuration || 0;
-  const t = source.track;
-  const placement = t
-    ? { kind: 'track', startTime: t.startTime, trimStart: t.trimStart, trimEnd: t.trimEnd, loop: !!t.loop, duration: getAudioTrackDuration(t) }
-    : { kind: 'video' };
+  const placement = placementOf(source);
   const sig = `${source.key}|${JSON.stringify(placement)}|${duration}`;
   if (projectionCache.sig !== sig) projectionCache = { sig, beats: projectBeatMap(map, placement, duration) };
   return projectionCache.beats;
+}
+
+/** Where a rhythm source's audio plays on the timeline (rhythmGrid.js projectBeatMap's placement). */
+function placementOf(source) {
+  const t = source?.track;
+  return t
+    ? { kind: 'track', startTime: t.startTime, trimStart: t.trimStart, trimEnd: t.trimEnd, loop: !!t.loop, duration: getAudioTrackDuration(t) }
+    : { kind: 'video' };
+}
+
+/**
+ * Any points in the rhythm source's own time ([{ time, ... }], e.g. its
+ * loudness) put on the timeline exactly as its beats are: shifted, trimmed and
+ * looped with the track (V2.9.63, motion that follows the sound).
+ */
+export function projectSourcePoints(points, sourceDuration) {
+  const source = resolveRhythmSource();
+  if (!source) return [];
+  const duration = getVideo()?.duration || appState.videoDuration || 0;
+  return projectBeatMap({ beats: points, duration: sourceDuration }, placementOf(source), duration);
 }
 
 // Timeline-time queries, for consumers that don't want to handle the beat list.
@@ -144,7 +161,8 @@ function getWorker() {
 }
 
 /** Mono PCM at the analysis rate, decoded by the browser (OfflineAudioContext needs no user gesture). */
-async function decodeMono(url) {
+/** The audio at `url` as one channel at the analysis rate (also used by motion that follows the sound). */
+export async function decodeMono(url) {
   const res = await fetch(url);
   if (!res.ok) throw new Error(`could not load the audio (HTTP ${res.status})`);
   const data = await res.arrayBuffer();

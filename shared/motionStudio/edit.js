@@ -22,6 +22,8 @@ import { evaluateProp, isKeyframed, DEFAULT_KEY_EASING } from './props.js';
 import { evaluateScene, invert, apply, EFFECT_DEFAULTS } from './scene.js';
 import { boundsOfD } from './paths.js';
 import { normalizeTextAnim, entryLength, textUnits, TEXT_ANIM_DEFAULTS, TEXT_ANIM_GAPS } from './textAnim.js';
+import { normalizeRepeat, REPEAT_DEFAULTS } from './repeat.js';
+import { soundKeyframes } from './soundMotion.js';
 
 /** Two key times closer than this are the same key (a frame at 120 fps). */
 export const KEY_TOLERANCE = 1 / 120;
@@ -225,6 +227,51 @@ export function setTextAnim(scene, id, which, patch) {
     const clean = normalizeTextAnim(next);
     const out = { ...nd };
     if (clean) out.textAnim = clean; else delete out.textAnim;
+    return out;
+  });
+}
+
+/**
+ * Copies of a part (V2.9.63, ./repeat.js): `patch` changes its setting
+ * (made from the defaults when it has none), null takes the copies away.
+ */
+export function setRepeat(scene, id, patch) {
+  return updateNode(scene, id, (nd) => {
+    const out = { ...nd };
+    const clean = patch === null ? null : normalizeRepeat({ ...(nd.repeat || REPEAT_DEFAULTS), ...patch });
+    if (clean) out.repeat = clean; else delete out.repeat;
+    return out;
+  });
+}
+
+/**
+ * Makes a property move with the sound (V2.9.63, ./soundMotion.js): its
+ * keyframes become `curve` (from beatPulse or loudnessCurve), from the value
+ * it had (`t` = the playhead) up `amount` of the way. That value is kept
+ * (soundBase), so making it again, or taking it off, starts from it and not
+ * from the middle of a pulse.
+ */
+export function applySoundMotion(scene, id, path, curve, amount, t) {
+  return updateNode(scene, id, (nd) => {
+    const base = Number.isFinite(nd.soundBase?.[path]) ? nd.soundBase[path] : Number(valueAt(nd, path, t)) || (path === 'transform.scale' || path === 'transform.opacity' ? 1 : 0);
+    const keyed = soundKeyframes(path, base, amount, curve);
+    if (!keyed) return nd;
+    const [group, field] = path.split('.');
+    const groupNow = nd[group] || (group === 'effects' ? { ...EFFECT_DEFAULTS } : {});
+    return { ...nd, [group]: { ...groupNow, [field]: keyed }, soundBase: { ...(nd.soundBase || {}), [path]: base } };
+  });
+}
+
+/** Stops a property moving with the sound: back to the value it had before, no keyframes. */
+export function removeSoundMotion(scene, id, path) {
+  return updateNode(scene, id, (nd) => {
+    if (!Number.isFinite(nd.soundBase?.[path])) return nd;
+    const [group, field] = path.split('.');
+    const soundBase = { ...nd.soundBase };
+    const base = soundBase[path];
+    delete soundBase[path];
+    const out = { ...nd, [group]: { ...(nd[group] || {}), [field]: base } };
+    if (Object.keys(soundBase).length) out.soundBase = soundBase; else delete out.soundBase;
     return out;
   });
 }

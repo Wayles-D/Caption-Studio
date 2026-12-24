@@ -12,7 +12,8 @@
  * The scene is authored in its own pixel size (scene.width × scene.height)
  * and fitted onto the canvas, so it looks the same at any resolution.
  */
-import { evaluateScene, pathLength, EFFECT_DEFAULTS } from './scene.js';
+import { evaluateScene, pathLength, EFFECT_DEFAULTS, multiply, invert, IDENTITY } from './scene.js';
+import { copyTransform } from './repeat.js';
 import { evaluateProp } from './props.js';
 import { boundsOfD } from './paths.js';
 import { textUnits, unitStates } from './textAnim.js';
@@ -27,7 +28,10 @@ export function drawMotionScene(ctx, scene, { width, height, time, sources = {} 
   if (scene.background) drawBackground(ctx, scene.background, base[4], base[5], scene.width * k, scene.height * k, time, sources);
   if (!scene.nodes.length) { ctx.restore(); return; }
   const { resolved, roots } = evaluateScene(scene, time, sources);
-  roots.forEach((id) => drawNode(ctx, resolved, id, base, time, sources));
+  // Copies that wait behind a part (./repeat.js) see the scene at an earlier moment.
+  const moments = new Map([[time, resolved]]);
+  const env = { alpha: 1, copying: new Set(), at: (t) => { if (!moments.has(t)) moments.set(t, evaluateScene(scene, t, sources).resolved); return moments.get(t); } };
+  roots.forEach((id) => drawNode(ctx, resolved, id, base, time, sources, env));
   ctx.restore();
 }
 
@@ -39,9 +43,10 @@ function setMatrix(ctx, base, m) {
   );
 }
 
-function drawNode(ctx, resolved, id, base, time, sources) {
+function drawNode(ctx, resolved, id, base, time, sources, env) {
   const r = resolved.get(id);
   if (!r) return;
+  if (r.node.repeat && !env.copying.has(id)) { drawCopies(ctx, resolved, id, base, time, sources, env); return; }
   const drawsChildren = r.visible || r.helperParent;
   if (!drawsChildren) return;
   ctx.save();
@@ -56,7 +61,7 @@ function drawNode(ctx, resolved, id, base, time, sources) {
   const styled = applyLook(ctx, r, base);
   if (r.visible && r.opacity > 0) {
     setMatrix(ctx, base, r.world);
-    ctx.globalAlpha = r.opacity;
+    ctx.globalAlpha = r.opacity * env.alpha;
     const paint = () => {
       if (r.node.kind === 'shape' && r.d) drawShape(ctx, r, time, sources);
       else if (r.node.kind === 'text' && r.text) drawText(ctx, r.text, r.textAnim, time);
@@ -78,8 +83,35 @@ function drawNode(ctx, resolved, id, base, time, sources) {
     setMatrix(ctx, base, r.world);
     ctx.clip(new Path2D(r.d));
   }
-  r.children.forEach((child) => drawNode(ctx, resolved, child, base, time, sources));
+  r.children.forEach((child) => drawNode(ctx, resolved, child, base, time, sources, env));
   ctx.restore();
+}
+
+const translation = (x, y) => [1, 0, 0, 1, x, y];
+const turnAndSize = (deg, k) => { const a = (deg * Math.PI) / 180; return [Math.cos(a) * k, Math.sin(a) * k, -Math.sin(a) * k, Math.cos(a) * k, 0, 0]; };
+
+/**
+ * A part with copies (./repeat.js): the last copy first, the part itself on
+ * top. Each copy is the whole part (its parts inside too) at its own moment
+ * (a copy that waits sees the scene that much earlier), moved in its
+ * parent's space and turned and sized about its own middle.
+ */
+function drawCopies(ctx, resolved, id, base, time, sources, env) {
+  const rep = resolved.get(id).node.repeat;
+  const copying = new Set(env.copying).add(id);
+  for (let i = rep.count - 1; i >= 0; i -= 1) {
+    const c = copyTransform(rep, i);
+    const at = c.wait > 0 ? Math.round((time - c.wait) * 1e6) / 1e6 : time;
+    const moment = at === time ? resolved : env.at(at);
+    const r = moment.get(id);
+    // A part shrunk to nothing shows nothing (and has no middle to turn about).
+    if (!r || Math.abs(r.world[0] * r.world[3] - r.world[1] * r.world[2]) < 1e-9) continue;
+    const parentWorld = r.node.parent && moment.get(r.node.parent) ? moment.get(r.node.parent).world : IDENTITY;
+    // In the parent's space: moved; about the part's own middle: turned and sized.
+    const moved = multiply(multiply(parentWorld, translation(c.dx, c.dy)), invert(parentWorld));
+    const spun = multiply(multiply(r.world, turnAndSize(c.rotation, c.scale)), invert(r.world));
+    drawNode(ctx, moment, id, multiply(base, multiply(moved, spun)), at, sources, { ...env, alpha: env.alpha * c.opacity, copying });
+  }
 }
 
 /** How big one scene pixel is on the canvas, for this node (effects are sized on screen). */

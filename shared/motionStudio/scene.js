@@ -26,6 +26,10 @@
  *     text:   { content, font, size, weight, color, align }      text nodes
  *     textAnim: { in, out }             text nodes: letters or words coming in and going out
  *                                       one after another (./textAnim.js, V2.9.62)
+ *     repeat: { count, layout, … }      drawn as copies in a line, circle or grid, each
+ *                                       able to wait behind the last (./repeat.js, V2.9.63)
+ *     soundBase: { 'transform.scale': 1 }   the value a property moves from when it was
+ *                                       made to move with the sound (V2.9.63)
  *     media:  { source, w, h, fit }     media nodes: 'video' (the video, playing) or 'image:<assetId>'
  *     follow: { target, progress, orient }   ride along node `target`'s path (progress 0..1)
  *     code:   { 'transform.y': 'value + sin(time * 4) * 40' }   code run on a property every
@@ -44,6 +48,7 @@ import { evaluateProp, normalizeKeys, isKeyframed } from './props.js';
 import { pathData, morphPath, specSize } from './paths.js';
 import { runExpression, MAX_EXPRESSION_LENGTH } from './code.js';
 import { normalizeTextAnim, textUnits, textAnimSpans } from './textAnim.js';
+import { normalizeRepeat, repeatTail } from './repeat.js';
 
 /** The properties code can drive: a group's field ('transform.x', 'fill.color') or the whole shape. */
 export const CODE_PROPERTIES = [
@@ -92,6 +97,14 @@ const cleanGroup = (raw, defaults) => {
   return out;
 };
 
+/** Where sound-driven properties move from: known properties, numbers only. */
+function cleanSoundBase(raw) {
+  if (!raw || typeof raw !== 'object') return null;
+  const out = {};
+  Object.entries(raw).forEach(([path, v]) => { if (CODE_PATH.test(path) && Number.isFinite(v)) out[path] = v; });
+  return Object.keys(out).length ? out : null;
+}
+
 /** A complete, safe scene: unknown kinds dropped, parents that do not exist cleared, cycles broken. */
 export function normalizeScene(raw) {
   const width = Math.max(16, Number(raw?.width) || 1080);
@@ -122,6 +135,8 @@ export function normalizeScene(raw) {
       ...(typeof nd.matte === 'string' && nd.matte ? { matte: nd.matte } : {}),
       ...(nd.text ? { text: cleanGroup(nd.text, { content: '', font: 'Poppins', size: 64, weight: 700, color: '#FFFFFF', align: 'center' }) } : {}),
       ...(nd.kind === 'text' && normalizeTextAnim(nd.textAnim) ? { textAnim: normalizeTextAnim(nd.textAnim) } : {}),
+      ...(normalizeRepeat(nd.repeat) ? { repeat: normalizeRepeat(nd.repeat) } : {}),
+      ...(cleanSoundBase(nd.soundBase) ? { soundBase: cleanSoundBase(nd.soundBase) } : {}),
       ...(nd.media ? { media: cleanGroup(nd.media, { source: 'video', fit: 'cover' }) } : {}),
       ...(nd.follow?.target ? { follow: cleanGroup(nd.follow, { progress: 0, orient: false }) } : {}),
       ...(nd.roll ? { roll: nd.roll === true ? true : { radius: Number(nd.roll.radius) || undefined } } : {}),
@@ -333,5 +348,7 @@ export function sceneMotionSpans(scene) {
     if (nd.code) spans.push({ start: nd.in ?? 0, end: nd.out ?? Infinity });
     if (nd.textAnim) spans.push(...textAnimSpans(nd.textAnim, mostUnits(nd)));
   });
-  return spans;
+  // Copies that wait behind the part move on after it stops: sample that long after too.
+  const tail = Math.max(0, ...scene.nodes.map((nd) => repeatTail(nd.repeat)));
+  return tail > 0 ? spans.map((s) => ({ ...s, end: s.end + tail })) : spans;
 }
