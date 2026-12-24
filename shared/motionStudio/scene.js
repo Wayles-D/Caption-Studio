@@ -24,6 +24,8 @@
  *     matte:  id                        seen only inside node `id`'s shape (a track matte:
  *                                       clipped by it without moving with it)
  *     text:   { content, font, size, weight, color, align }      text nodes
+ *     textAnim: { in, out }             text nodes: letters or words coming in and going out
+ *                                       one after another (./textAnim.js, V2.9.62)
  *     media:  { source, w, h, fit }     media nodes: 'video' (the video, playing) or 'image:<assetId>'
  *     follow: { target, progress, orient }   ride along node `target`'s path (progress 0..1)
  *     code:   { 'transform.y': 'value + sin(time * 4) * 40' }   code run on a property every
@@ -41,6 +43,7 @@ import { svgPathProperties } from 'svg-path-properties';
 import { evaluateProp, normalizeKeys, isKeyframed } from './props.js';
 import { pathData, morphPath, specSize } from './paths.js';
 import { runExpression, MAX_EXPRESSION_LENGTH } from './code.js';
+import { normalizeTextAnim, textUnits, textAnimSpans } from './textAnim.js';
 
 /** The properties code can drive: a group's field ('transform.x', 'fill.color') or the whole shape. */
 export const CODE_PROPERTIES = [
@@ -118,6 +121,7 @@ export function normalizeScene(raw) {
       ...(nd.mask ? { mask: true } : {}),
       ...(typeof nd.matte === 'string' && nd.matte ? { matte: nd.matte } : {}),
       ...(nd.text ? { text: cleanGroup(nd.text, { content: '', font: 'Poppins', size: 64, weight: 700, color: '#FFFFFF', align: 'center' }) } : {}),
+      ...(nd.kind === 'text' && normalizeTextAnim(nd.textAnim) ? { textAnim: normalizeTextAnim(nd.textAnim) } : {}),
       ...(nd.media ? { media: cleanGroup(nd.media, { source: 'video', fit: 'cover' }) } : {}),
       ...(nd.follow?.target ? { follow: cleanGroup(nd.follow, { progress: 0, orient: false }) } : {}),
       ...(nd.roll ? { roll: nd.roll === true ? true : { radius: Number(nd.roll.radius) || undefined } } : {}),
@@ -285,6 +289,7 @@ export function evaluateScene(scene, t, sources = {}) {
       fill: groupAt(nd, 'fill'),
       stroke: groupAt(nd, 'stroke'),
       text: groupAt(nd, 'text'),
+      textAnim: nd.textAnim || null,
       media: groupAt(nd, 'media'),
       effects: groupAt(nd, 'effects'),
       children: []
@@ -296,6 +301,13 @@ export function evaluateScene(scene, t, sources = {}) {
   scene.nodes.forEach((nd) => resolve(nd));
   scene.nodes.forEach((nd) => { if (nd.parent && resolved.has(nd.parent)) resolved.get(nd.parent).children.push(nd.id); });
   return { resolved, roots: scene.nodes.filter((nd) => !nd.parent || !resolved.has(nd.parent)).map((nd) => nd.id) };
+}
+
+/** The most pieces a text part has at any keyframe (letters or words, whichever is more). */
+function mostUnits(nd) {
+  const c = nd.text?.content;
+  const values = c && typeof c === 'object' && Array.isArray(c.k) ? c.k.map((k) => k.v) : [c];
+  return Math.max(0, ...values.map((v) => textUnits(v, 'letter').length));
 }
 
 /** When a node's travel is measured from: its first keyframe, else its in-point, else 0. */
@@ -319,6 +331,7 @@ export function sceneMotionSpans(scene) {
     visit(nd.transform); visit(nd.shape); visit(nd.fill); visit(nd.stroke); visit(nd.text); visit(nd.follow); visit(nd.effects);
     if (nd.media?.source === 'video') spans.push({ start: nd.in ?? 0, end: nd.out ?? Infinity, video: true });
     if (nd.code) spans.push({ start: nd.in ?? 0, end: nd.out ?? Infinity });
+    if (nd.textAnim) spans.push(...textAnimSpans(nd.textAnim, mostUnits(nd)));
   });
   return spans;
 }

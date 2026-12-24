@@ -27,7 +27,7 @@ import { appState } from '../js/state.js';
 import {
   findNode, valueAt, isAnimated, hasKeyAt, toggleKey, setValue, animatedProps, neighbourKey,
   addNode, removeNode, duplicateNode, moveNodeOrder, setParent, setNodeFields, subtreeIds, defaultSpec, stopFollowing,
-  ANIMATION_PRESETS, PRESET_GROUPS, applyAnimationPreset, TURN_INTO_OPTIONS, turnNodeInto, morphNodeInto
+  ANIMATION_PRESETS, PRESET_GROUPS, applyAnimationPreset, TURN_INTO_OPTIONS, turnNodeInto, morphNodeInto, setTextAnim, textAnimLength
 } from '../../shared/motionStudio/edit.js';
 import { isClosedSpec } from '../../shared/motionStudio/paths.js';
 import { BLEND_MODES, BACKGROUND_DEFAULTS } from '../../shared/motionStudio/scene.js';
@@ -496,6 +496,8 @@ export function PartCard({ layer, playhead }) {
         </div>
       )}
 
+      {node.kind === 'text' && <TextAnimCard node={node} t={t} length={layer.end - layer.start} edit={edit} />}
+
       {node.kind === 'media' && (
         <div className={CARD} id="motion-part-video">
           <span className={SECTION_TITLE}>Shows</span>
@@ -561,6 +563,89 @@ export function PartCard({ layer, playhead }) {
  * opacity. Code and AI can animate both.
  */
 /** Morph into a letter or number: typed, checked as it is typed, then one press. */
+// --- Letters and words coming in and going out (V2.9.62) ------------------------------------
+
+const TEXT_ANIM_STYLE_OPTIONS = [
+  { value: 'fade', label: 'Fade' }, { value: 'rise', label: 'Rise' }, { value: 'drop', label: 'Drop' }, { value: 'slide', label: 'Slide' },
+  { value: 'pop', label: 'Pop' }, { value: 'spin', label: 'Spin' }, { value: 'blur', label: 'Blur' }, { value: 'type', label: 'Type on' }
+];
+const TEXT_ANIM_ORDER_OPTIONS = [
+  { value: 'start', label: 'First to last' }, { value: 'end', label: 'Last to first' }, { value: 'middle', label: 'From the middle out' },
+  { value: 'edges', label: 'From the edges in' }, { value: 'random', label: 'Random' }
+];
+
+/**
+ * A text part's letters or words coming in and going out one after another,
+ * from one setting (./textAnim.js): which pieces, then for coming in and for
+ * going out, how each piece moves, which goes first, when it starts and how
+ * quick it is. Every change is one Undo.
+ */
+function TextAnimCard({ node, t, length, edit }) {
+  const anim = node.textAnim || {};
+  const by = anim.in?.by || anim.out?.by || 'letter';
+  const content = String(valueAt(node, 'text.content', t) ?? '');
+  const change = (which, patch) => edit((s) => setTextAnim(s, node.id, which, patch));
+  const turnOn = (which) => {
+    if (which === 'in') return change('in', { start: Math.round(t * 100) / 100 });
+    // Going out ends with the motion, after coming in when there is one.
+    const probe = setTextAnim({ nodes: [node] }, node.id, 'out', {}).nodes[0];
+    const takes = textAnimLength(probe, 'out', content);
+    const after = anim.in ? anim.in.start + textAnimLength(node, 'in', content) : 0;
+    return change('out', { start: Math.round(Math.max(after, length - takes - 0.1, 0) * 100) / 100 });
+  };
+  const section = (which, title) => {
+    const entry = anim[which];
+    const p = `motion-text-anim-${which}`;
+    return (
+      <div className="flex flex-col gap-2.5" id={p}>
+        <Toggle id={p} label={title} on={!!entry} onChange={(on) => (on ? turnOn(which) : change(which, null))} />
+        {entry && (
+          <>
+            <Choice idPrefix={`${p}-style`} label={`How each piece ${which === 'in' ? 'comes in' : 'goes out'}`} columns={4} value={entry.style}
+              options={TEXT_ANIM_STYLE_OPTIONS} onChoose={(v) => change(which, { style: v })} />
+            <SelectRow id={`${p}-order`} label="Goes first" value={entry.order} options={TEXT_ANIM_ORDER_OPTIONS} onChange={(v) => change(which, { order: v })} />
+            {entry.order === 'random' && (
+              <button type="button" id={`${p}-shuffle`} className={`${SMALL_BTN} inline-flex items-center justify-center gap-1.5 px-3 self-start`}
+                onClick={() => change(which, { seed: entry.seed + 1 })}>
+                <Icon name="shuffle" size={14} /> Shuffle again
+              </button>
+            )}
+            <div className="flex items-end gap-2">
+              <div className="flex-1">
+                <NumberField id={`${p}-start`} label="Starts at" unit="s" min={0} max={Math.max(0, Math.round(length * 100) / 100)} digits={2}
+                  value={entry.start} onCommit={(v) => change(which, { start: v })} />
+              </div>
+              <button type="button" id={`${p}-here`} className={`${SMALL_BTN} px-3 shrink-0`} onClick={() => change(which, { start: Math.round(t * 100) / 100 })}>Playhead</button>
+            </div>
+            {entry.style !== 'type' && (
+              <NumberField id={`${p}-each`} label="Each piece takes" unit="s" min={0.02} max={10} digits={2} value={entry.each} onCommit={(v) => change(which, { each: v })} />
+            )}
+            <NumberField id={`${p}-gap`} label="Next one starts after" unit="s" min={0} max={5} digits={2} value={entry.gap} onCommit={(v) => change(which, { gap: v })} />
+            <p className={HINT} id={`${p}-summary`}>{summaryOf(entry, textAnimLength(node, which, content))}</p>
+          </>
+        )}
+      </div>
+    );
+  };
+  return (
+    <div className={CARD} id="motion-part-text-anim">
+      <span className={SECTION_TITLE}>Letters and words</span>
+      <p className={HINT}>Bring the words in and take them out a piece at a time, with no keyframes to set.</p>
+      <Choice idPrefix="motion-text-anim-by" label="Pieces" columns={2} value={by}
+        options={[{ value: 'letter', label: 'Letter by letter' }, { value: 'word', label: 'Word by word' }]}
+        onChoose={(v) => { ['in', 'out'].forEach((w) => { if (anim[w]) change(w, { by: v }); }); if (!anim.in && !anim.out) change('in', { by: v, start: Math.round(t * 100) / 100 }); }} />
+      {section('in', 'Coming in')}
+      <div className="h-px bg-[var(--border-color)]" />
+      {section('out', 'Going out')}
+    </div>
+  );
+}
+
+const seconds = (v) => `${Math.round(v * 100) / 100} s`;
+function summaryOf(entry, takes) {
+  return `From ${seconds(entry.start)} to ${seconds(entry.start + takes)}.`;
+}
+
 function MorphToLetter({ onMorph }) {
   const [char, setChar] = useState('');
   const [error, setError] = useState('');

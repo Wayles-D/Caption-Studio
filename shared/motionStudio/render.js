@@ -15,6 +15,7 @@
 import { evaluateScene, pathLength, EFFECT_DEFAULTS } from './scene.js';
 import { evaluateProp } from './props.js';
 import { boundsOfD } from './paths.js';
+import { textUnits, unitStates } from './textAnim.js';
 
 /** Draws `scene` at scene time `time` onto `ctx` (a width × height canvas). */
 export function drawMotionScene(ctx, scene, { width, height, time, sources = {} }) {
@@ -58,7 +59,7 @@ function drawNode(ctx, resolved, id, base, time, sources) {
     ctx.globalAlpha = r.opacity;
     const paint = () => {
       if (r.node.kind === 'shape' && r.d) drawShape(ctx, r, time, sources);
-      else if (r.node.kind === 'text' && r.text) drawText(ctx, r.text);
+      else if (r.node.kind === 'text' && r.text) drawText(ctx, r.text, r.textAnim, time);
       else if (r.node.kind === 'media' && r.media) drawMedia(ctx, r.media, time, sources);
     };
     // A glow is a soft copy behind it, in its colour, before the shadow pass.
@@ -215,17 +216,59 @@ function gradientFor(ctx, g, b) {
   return grad;
 }
 
-function drawText(ctx, text) {
+function drawText(ctx, text, anim, time) {
   if (!text.content) return;
-  ctx.font = `${text.weight || 700} ${Math.max(1, text.size || 64)}px "${text.font || 'Poppins'}", "Poppins", sans-serif`;
+  const content = String(text.content);
+  const size = Math.max(1, text.size || 64);
+  ctx.font = `${text.weight || 700} ${size}px "${text.font || 'Poppins'}", "Poppins", sans-serif`;
   ctx.textAlign = text.align || 'center';
   ctx.textBaseline = 'alphabetic';
-  if (text.stroke && text.strokeWidth > 0) {
-    ctx.lineWidth = text.strokeWidth; ctx.strokeStyle = text.stroke; ctx.lineJoin = 'round';
-    ctx.strokeText(String(text.content), 0, 0);
-  }
+  const outline = text.stroke && text.strokeWidth > 0;
+  if (outline) { ctx.lineWidth = text.strokeWidth; ctx.strokeStyle = text.stroke; ctx.lineJoin = 'round'; }
   ctx.fillStyle = text.color || '#FFFFFF';
-  ctx.fillText(String(text.content), 0, 0);
+  // Letters or words coming in / going out one by one (./textAnim.js): each piece on its own.
+  const entry = anim ? (anim.out && time >= anim.out.start ? anim.out : anim.in || anim.out) : null;
+  const units = entry ? textUnits(content, entry.by) : [];
+  const states = entry ? unitStates(anim, units.length, time) : null;
+  if (!states) {
+    if (outline) ctx.strokeText(content, 0, 0);
+    ctx.fillText(content, 0, 0);
+    return;
+  }
+  drawPieces(ctx, content, units, states, size, outline);
+}
+
+/**
+ * The pieces of a line of text, each where it sits in the whole line (what
+ * comes before it is measured, so spacing matches the line drawn whole),
+ * moved, turned, grown and faded about its own middle.
+ */
+function drawPieces(ctx, content, units, states, size, outline) {
+  const full = ctx.measureText(content).width;
+  const align = ctx.textAlign;
+  const left = align === 'left' || align === 'start' ? 0 : align === 'right' || align === 'end' ? -full : -full / 2;
+  const middleY = -size * 0.35;
+  const alpha = ctx.globalAlpha;
+  const filter = ctx.filter && ctx.filter !== 'none' ? ctx.filter : '';
+  const m = ctx.getTransform ? ctx.getTransform() : null;
+  const onScreen = m ? Math.hypot(m.a, m.b) : 1;
+  ctx.textAlign = 'left';
+  units.forEach((u, i) => {
+    const s = states[i];
+    if (!(s.alpha > 0.001) || !(s.scale > 0.001)) return;
+    const x = left + ctx.measureText(content.slice(0, u.index)).width;
+    const w = ctx.measureText(u.text).width;
+    ctx.save();
+    ctx.globalAlpha = alpha * Math.min(1, s.alpha);
+    if (s.blur > 0.001) ctx.filter = `${filter} blur(${(s.blur * size * onScreen).toFixed(2)}px)`.trim();
+    ctx.translate(x + w / 2 + s.dx * size, middleY + s.dy * size);
+    if (s.rotation) ctx.rotate((s.rotation * Math.PI) / 180);
+    if (s.scale !== 1) ctx.scale(s.scale, s.scale);
+    if (outline) ctx.strokeText(u.text, -w / 2, -middleY);
+    ctx.fillText(u.text, -w / 2, -middleY);
+    ctx.restore();
+  });
+  ctx.textAlign = align;
 }
 
 function drawMedia(ctx, media, time, sources) {

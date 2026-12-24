@@ -21,6 +21,7 @@
 import { evaluateProp, isKeyframed, DEFAULT_KEY_EASING } from './props.js';
 import { evaluateScene, invert, apply, EFFECT_DEFAULTS } from './scene.js';
 import { boundsOfD } from './paths.js';
+import { normalizeTextAnim, entryLength, textUnits, TEXT_ANIM_DEFAULTS, TEXT_ANIM_GAPS } from './textAnim.js';
 
 /** Two key times closer than this are the same key (a frame at 120 fps). */
 export const KEY_TOLERANCE = 1 / 120;
@@ -200,6 +201,40 @@ export function moveKeysAt(scene, id, from, to) {
 }
 
 /** Plain (non-animated) fields: name, visible, mask, matte, roll, in/out, follow target / orient. */
+/**
+ * A text part's letters or words coming in or going out (V2.9.62,
+ * ./textAnim.js): `which` is 'in' or 'out'; `patch` changes that entry
+ * (made from the defaults when it has none), or null takes it off. Choosing
+ * letters or words sets both entries, with the gap that suits them.
+ */
+export function setTextAnim(scene, id, which, patch) {
+  return updateNode(scene, id, (nd) => {
+    if (nd.kind !== 'text') return nd;
+    const current = nd.textAnim || {};
+    const next = { ...current };
+    if (patch === null) delete next[which];
+    else {
+      const other = current[which === 'in' ? 'out' : 'in'];
+      const base = current[which] || { ...TEXT_ANIM_DEFAULTS, ...(which === 'out' ? { style: 'fade' } : {}), by: other?.by || TEXT_ANIM_DEFAULTS.by };
+      next[which] = { ...base, ...patch };
+      if (patch.by && patch.by !== base.by) {
+        next[which].gap = patch.gap ?? TEXT_ANIM_GAPS[patch.by];
+        if (other) next[which === 'in' ? 'out' : 'in'] = { ...other, by: patch.by, gap: TEXT_ANIM_GAPS[patch.by] };
+      }
+    }
+    const clean = normalizeTextAnim(next);
+    const out = { ...nd };
+    if (clean) out.textAnim = clean; else delete out.textAnim;
+    return out;
+  });
+}
+
+/** Seconds a text part's coming in (or going out) takes, for its words now. */
+export function textAnimLength(node, which, content) {
+  const entry = node?.textAnim?.[which];
+  return entry ? entryLength(entry, textUnits(content ?? '', entry.by).length) : 0;
+}
+
 export function setNodeFields(scene, id, patch) {
   return updateNode(scene, id, (nd) => {
     const next = { ...nd };
