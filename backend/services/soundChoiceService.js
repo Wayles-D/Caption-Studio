@@ -16,12 +16,15 @@ import { pickRequestMoment, MAX_PICK_MOMENTS } from '../../shared/soundSource.js
 import { shortlistSounds, describeSound } from '../../shared/soundMatch.js';
 import { findFreeSounds } from '../controllers/freeSoundController.js';
 import { askAnalysisModel } from './keywordAnalysisService.js';
+import { isKnownSoundId, getSoundDefinition } from '../../shared/soundRegistry.js';
 
 /** Sounds offered per moment, from each library. */
 const OFFER = { free: { free: 6, bhynd: 0 }, both: { free: 3, bhynd: 3 } };
 /** Longer than this is rarely an accent; kept only when nothing shorter was found. */
 const ACCENT_MAX_SECONDS = 6;
 const LIST_BEAT_MAX_SECONDS = 1.5;
+/** A stand-in for one of BHYND's own sounds (V2.9.58) plays again and again: short, or cut short. */
+const KIND_MAX_SECONDS = 2;
 /** Searches at once: the free library is a public service. */
 const SEARCHES_AT_ONCE = 4;
 
@@ -49,11 +52,19 @@ Choose the ONE sound a viewer would find right for that line.
 - Judge by what the line MEANS and what each sound IS, not by shared words. "Time is money" can take a cash sound; "in the meantime" cannot take a clock.
 - A sound must work UNDER speech: when two fit, take the drier, cleaner one. No music, speech, ambience or a long scene.
 - A recording of a real thing happening (a gun, an animal, a vehicle, an alarm, a person) only when the line is about that thing. Asked for "a cinematic hit" on a line about something else, a gunshot is "none", not "exact".
+- A moment called "SOUND FOR EVERY ..." stands in for one of BHYND's own sounds (described there) wherever BHYND plays it: on caption words as they appear, as list cards land, at a flash between shots. It plays many times under speech, so take the one closest to that description: short, clean and dry. A "suits" answer is fine when it has the same character.
 - A moment called "LIST BEATS" is one sound played on every item of every list in the video: it must be very short, light and dry, like a click or a tick.
 - "fit": "exact" when the sound is the thing the line is about, "suits" when it is a good accent for it, "none" when none of them is right. "none" is a good answer: a wrong sound is worse than none.
 - Copy the id exactly. For "none", give the closest id anyway.
 Respond with ONLY JSON: {"choices":[{"moment":<int>,"sound":"<id>","fit":"exact|suits|none"}]}`
 };
+
+/** BHYND's own options for a stand-in: the sound it stands in for, then the closest to what was asked. */
+function kindOptions(m, count) {
+  const own = isKnownSoundId(m.soundId) ? [getSoundDefinition(m.soundId)] : [];
+  const close = shortlistSounds({ soundWanted: m.wanted, soundCategory: null, words: [] }, count + 1).filter((s) => s.id !== m.soundId);
+  return [...own, ...close].slice(0, count).map((s) => ({ id: s.id, soundId: s.id, text: describeSound(s) }));
+}
 
 const seconds = (s) => (Number.isFinite(s) ? (s < 1 ? `${s.toFixed(2)}s` : `${s.toFixed(1)}s`) : 'length unknown');
 
@@ -143,12 +154,13 @@ export async function chooseFromSource(source, rawMoments, { search = findFreeSo
       if (err.code === 'no_key' || err.code === 'rate_limited') noKey = noKey || err;
       else console.warn(`[SoundChoice] Free search for "${m.wanted}" failed: ${err.message}`);
     }
-    const free = freeOptions(found, offer.free, m.list ? LIST_BEAT_MAX_SECONDS : ACCENT_MAX_SECONDS)
+    const free = freeOptions(found, offer.free, m.list ? LIST_BEAT_MAX_SECONDS : m.kind ? KIND_MAX_SECONDS : ACCENT_MAX_SECONDS)
       .map((s, i) => ({ id: `free-${i + 1}`, sound: s, text: `free-${i + 1} | ${s.name}, ${seconds(s.seconds)}: a free recording${s.tags?.length ? `; tagged ${s.tags.join(', ')}` : ''}` }));
-    const bhynd = offer.bhynd && !m.list
-      ? shortlistSounds({ soundWanted: m.wanted, soundCategory: m.category || null, words: m.spoken.split(' ').filter(Boolean).slice(0, m.run ? 6 : 1).map((word) => ({ word })) }, offer.bhynd)
-        .map((s) => ({ id: s.id, soundId: s.id, text: describeSound(s) }))
-      : [];
+    const bhynd = !offer.bhynd || m.list ? []
+      // With both, a stand-in may simply be the BHYND sound it stands in for, or one close to it.
+      : m.kind ? kindOptions(m, offer.bhynd)
+      : shortlistSounds({ soundWanted: m.wanted, soundCategory: m.category || null, words: m.spoken.split(' ').filter(Boolean).slice(0, m.run ? 6 : 1).map((word) => ({ word })) }, offer.bhynd)
+        .map((s) => ({ id: s.id, soundId: s.id, text: describeSound(s) }));
     return [...bhynd, ...free];
   });
   // The free library cannot be searched at all: with it alone, say so, rather
@@ -160,7 +172,9 @@ export async function chooseFromSource(source, rawMoments, { search = findFreeSo
   const picks = new Map(moments.map((m) => [m.key, { key: m.key, kind: 'none' }]));
   if (open.length) {
     const text = open.map(({ m, options }, i) => [
-      m.list
+      m.kind
+        ? `${i}. SOUND FOR EVERY "${m.type}": ${m.line || m.wanted} (asked for: ${m.wanted})`
+        : m.list
         ? `${i}. LIST BEATS: every item of the lists in this video, such as "${m.line}" (asked for: ${m.wanted})`
         : `${i}. "${m.line}" (${m.type.replace(/_/g, ' ') || 'accent'}; asked for: ${m.wanted || 'an accent'})`,
       ...options.map((o) => `   ${o.text}`)

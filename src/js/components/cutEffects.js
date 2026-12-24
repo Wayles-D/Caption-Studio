@@ -6,7 +6,7 @@
  * project fields, with the same functions.
  */
 import { appState, updateState, subscribe } from '../state.js';
-import { createSoundEvent } from '../../../shared/audioTimeline.js';
+import { autoSoundEvent, onAutoSoundRefresh } from './autoSoundSource.js';
 import { getPictureSegments, getSegments, isUncut, isPictureLinked, getSourceDuration } from '../timelineClock.js';
 import { cutsWithEffects, cutEffectScenes, normalizeCutEffects, normalizeCutEffect, cutEffectFor, cutFlashSounds, cutSoundCrossfades } from '../../../shared/cutEffects.js';
 import { normalizeTextElementList } from '../../../shared/textElement.js';
@@ -109,7 +109,7 @@ function writeCutEffects(cutEffects, { recordHistory = true } = {}) {
  * is. A sound the creator changed (volume, trim) keeps the change. Null when
  * nothing would change.
  */
-function flashSoundsFor(cutEffects) {
+function flashSoundsFor(cutEffects, { force = false } = {}) {
   const segments = isUncut() && isPictureLinked() ? null : getPictureSegments();
   const wanted = segments ? cutFlashSounds(cutsWithEffects(segments, cutEffects, getSourceDuration() || Infinity)) : [];
   const all = appState.soundEvents || [];
@@ -117,11 +117,13 @@ function flashSoundsFor(cutEffects) {
   if (!wanted.length && !had.size) return null;
   const placed = wanted.map((w) => {
     const old = had.get(w.eventKey);
-    if (old && old.soundId === w.soundId) {
+    // The same sound as last time (V2.9.58: or its free stand-in, as "Sounds
+    // from" still says), or one the creator changed by hand: kept, moved with its cut.
+    if (old && (old.userModified || (!force && (old.basedOn || old.soundId) === w.soundId))) {
       return old.startTime === w.startTime && (old.userModified || old.duration === w.duration) ? old : { ...old, startTime: w.startTime, ...(old.userModified ? {} : { duration: w.duration }) };
     }
-    return createSoundEvent(w.soundId, w.startTime, { source: 'cut-flash', eventKey: w.eventKey, duration: w.duration });
-  });
+    return autoSoundEvent(w.soundId, w.startTime, { source: 'cut-flash', eventKey: w.eventKey, duration: w.duration });
+  }).filter(Boolean);
   const next = [...all.filter((e) => e.source !== 'cut-flash'), ...placed].sort((a, b) => a.startTime - b.startTime);
   const same = next.length === all.length && next.every((e, i) => e === all[i]);
   return same ? null : next;
@@ -133,6 +135,12 @@ function flashSoundsFor(cutEffects) {
   const sounds = flashSoundsFor(appState.cutEffects);
   if (sounds) updateState({ soundEvents: sounds }, { recordHistory: false });
 }));
+
+// "Sounds from" changed, or a free stand-in arrived: each flash's sound is made again.
+onAutoSoundRefresh(() => {
+  const sounds = flashSoundsFor(appState.cutEffects, { force: true });
+  if (sounds) updateState({ soundEvents: sounds }, { recordHistory: false });
+});
 
 /** This piece's cut follows every cut's choice again. */
 export function clearOwnCutEffect(segmentId) {

@@ -132,6 +132,10 @@ export function restoreProjectSnapshot(snapshot) {
   const allowed = new Set([...UNDO_TRACKED_KEYS, ...PROJECT_SESSION_KEYS, 'uploadedFile']);
   const updates = {};
   Object.entries(doc).forEach(([k, v]) => { if (allowed.has(k) && v !== undefined) updates[k] = v; });
+  // A project from before V2.9.57 had BHYND's sounds, whatever new projects
+  // start with now (V2.9.58), and nothing chosen from the free library.
+  if (updates.soundSource === undefined) updates.soundSource = 'bhynd';
+  if (updates.soundPicks === undefined) updates.soundPicks = {};
   updateState({ ...updates, isLoaded: true, isProcessing: false }, { recordHistory: false });
   historyStack.length = 0;
   redoStack.length = 0;

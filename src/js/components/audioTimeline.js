@@ -39,8 +39,9 @@ import {
 } from '../../../shared/soundProfiles.js';
 import { selectDirectedMoments, resolveDirectedPlacement, resolveRunDurations } from '../../../shared/sfxDirection.js';
 import { getSoundDefinition, isKnownSoundId } from '../../../shared/soundRegistry.js';
-import { soundSourceOf, isSoundSource, momentPickKey, LIST_BEAT_KEY, LIST_BEAT_WANTED } from '../../../shared/soundSource.js';
+import { soundSourceOf, isSoundSource, momentPickKey, isKindPickKey, LIST_BEAT_KEY, LIST_BEAT_WANTED } from '../../../shared/soundSource.js';
 import { countSyllables, syllableTimes } from '../../../shared/syllables.js';
+import { defaultSoundSource } from '../../store/soundSourceDefaultStore.js';
 import { getTimelineTime, getTimelineDuration, timelineTimeAt, timelineSpanAt } from '../timelineClock.js';
 import { routeVolumeEdit, shiftAudioKeyframesForNewStart } from '../../../shared/audioKeyframes.js';
 
@@ -106,6 +107,8 @@ export function addSoundEvent(soundId, startTime = getPlayheadTime(), overrides 
  */
 const PROMOTING_FIELDS = ['startTime', 'soundId', 'volume', 'fadeIn', 'fadeOut', 'playbackRate', 'duration', 'enabled'];
 
+const AUTOMATIC_SOURCES = ['ai', 'motion', 'list', 'cut-flash'];
+
 export function updateSoundEvent(id, patch, { recordHistory = true } = {}) {
   const events = getSoundEvents();
   const idx = events.findIndex((e) => e.id === id);
@@ -118,7 +121,9 @@ export function updateSoundEvent(id, patch, { recordHistory = true } = {}) {
   const edited = {
     ...current,
     ...patch,
-    userModified: current.userModified || ((current.source === 'ai' || current.source === 'motion') && touchesValue)
+    // Any automatic effect changed by hand is the creator's from then on
+    // (V2.9.58: list and flash sounds too), kept when its kind is placed again.
+    userModified: current.userModified || (AUTOMATIC_SOURCES.includes(current.source) && touchesValue)
   };
   // Keyframed volume (V2.9.0): a new level becomes a keyframe at the playhead.
   next[idx] = normalizeSoundEvent('keyframes' in patch ? edited : routeVolumeEdit(current, edited, getTimelineTime() - current.startTime));
@@ -739,8 +744,9 @@ function pruneSoundPicks(stored) {
   const all = appState.soundPicks || {};
   if (!Object.keys(all).length) return;
   const keep = new Set([LIST_BEAT_KEY, ...stored.map(momentPickKey).filter(Boolean)]);
+  // A stand-in for one of BHYND's sounds (V2.9.58) belongs to the project, not to an analysis.
   const next = Object.fromEntries(Object.entries(all).map(([source, picks]) => [
-    source, Object.fromEntries(Object.entries(picks || {}).filter(([key]) => keep.has(key)))
+    source, Object.fromEntries(Object.entries(picks || {}).filter(([key]) => keep.has(key) || isKindPickKey(key)))
   ]));
   updateState({ soundPicks: next }, { recordHistory: false });
 }
@@ -751,20 +757,52 @@ let soundPickRequester = null;
 export function setSoundPickRequester(fn) {
   soundPickRequester = typeof fn === 'function' ? fn : null;
 }
+/** Asks for free (or mixed) choices for `moments` (autoSoundSource.js asks for its stand-ins here). */
+export function requestSoundPicks(source, moments) {
+  if (moments?.length) soundPickRequester?.(source, moments);
+}
+
+// EVERY AUTOMATIC SOUND (V2.9.58, autoSoundSource.js): the motion, list and
+// flash sounds each place themselves again when the source or a stand-in
+// changes. Registered by their own modules, so this one imports none of them.
+const autoSoundRefreshers = new Set();
+export function onAutoSoundRefresh(fn) {
+  autoSoundRefreshers.add(fn);
+  return () => autoSoundRefreshers.delete(fn);
+}
+/** Every automatic motion, list and flash sound placed again with the current source and picks (no Undo step of its own). */
+export function refreshAutoSounds() {
+  autoSoundRefreshers.forEach((fn) => {
+    try {
+      fn();
+    } catch (err) {
+      console.warn('[AutoSounds] Could not place again:', err);
+    }
+  });
+}
 
 /** Keeps picks that came back for `source`, then places them when that is still the source. */
 export function storeSoundPicks(source, picks) {
   const all = appState.soundPicks || {};
   updateState({ soundPicks: { ...all, [source]: { ...(all[source] || {}), ...picks } } }, { recordHistory: false });
-  if (appState.autoSoundEffects && soundSourceOf(appState.soundSource) === source) {
-    // Not its own Undo step: it finishes the change that asked for it.
-    regenerateAutoSoundEffects({ recordHistory: false });
-  }
+  if (soundSourceOf(appState.soundSource) !== source) return;
+  // Not its own Undo step: it finishes the change that asked for it.
+  const keys = Object.keys(picks);
+  if (appState.autoSoundEffects && keys.some((k) => !isKindPickKey(k))) regenerateAutoSoundEffects({ recordHistory: false });
+  if (keys.some(isKindPickKey)) refreshAutoSounds();
 }
 
 /** Re-derives the automatic effects from the already-stored analysis — no model call. Used when the profile or a per-event-type mapping changes. */
 export function regenerateAutoSoundEffects({ recordHistory = true } = {}) {
   return applySemanticEvents(appState.semanticEvents, { force: true, recordHistory });
+}
+
+/**
+ * A NEW PROJECT (V2.9.58): its automatic sounds come from where this device's
+ * default says, and nothing has been chosen from the free library for it yet.
+ */
+export function startNewProjectSounds() {
+  updateState({ soundSource: defaultSoundSource(), soundPicks: {} }, { recordHistory: false });
 }
 
 /** Where automatic sounds come from (V2.9.57): 'bhynd', 'free' or 'both'. */
@@ -774,6 +812,8 @@ export function setSoundSource(source) {
   asOneUndo(() => {
     updateState({ soundSource: source }, { recordHistory: true });
     if (appState.autoSoundEffects) regenerateAutoSoundEffects();
+    // Templates', edit styles', lists' and flashes' sounds too (V2.9.58).
+    refreshAutoSounds();
   });
 }
 

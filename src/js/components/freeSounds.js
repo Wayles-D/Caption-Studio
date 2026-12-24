@@ -10,6 +10,7 @@ import { registerUserSound, userSoundId } from '../../../shared/soundRegistry.js
 import { audioUrlFor, importMediaFiles, setMediaRole } from './mediaLibrary.js';
 import { decodeSound, previewUrl } from './audioEngine.js';
 import { getTimelineTime, timelineTimeAt } from '../timelineClock.js';
+import { setSoundEventSound, updateSoundEvent } from './audioTimeline.js';
 
 const API_BASE_URL = import.meta.env.VITE_API_URL || 'http://localhost:5000';
 const fileUrl = (sound) => `${API_BASE_URL}/api/sounds/file?url=${encodeURIComponent(sound.file)}`;
@@ -83,4 +84,24 @@ export function wordsToSearch(word = null, time = getTimelineTime()) {
   const said = (appState.words || []).map((w) => ({ w, at: word ? w.start - word.start : (timelineTimeAt(w.start) ?? Infinity) - time }));
   const near = said.filter(({ at }) => at > -3 && at < 4).map(({ w }) => w);
   return soundWords(word ? [word, ...near] : near);
+}
+
+/** The free sounds already in this project's Media (V2.9.58): what an effect can switch to without searching. */
+export const freeSoundsInMedia = (library = appState.mediaLibrary) => (library || []).filter((i) => i?.kind === 'audio' && i.freeSoundId && i.assetId);
+/** A free sound's name as it is shown: its title, without the file's ending. */
+export const freeSoundName = (item) => String(item?.name || 'Sound').replace(/\.(mp3|ogg|wav|flac|m4a|aac)$/i, '');
+
+/**
+ * Effect `clipId` plays free sound `item` (from Media) from now on: levelled
+ * and its silent start skipped, as when it was first brought in. One Undo.
+ */
+export async function putFreeSoundOn(clipId, item) {
+  const url = await audioUrlFor(item);
+  if (!url) throw new Error(`"${item.name}" is not saved on this device any more. Find it again in the Free library.`);
+  const name = freeSoundName(item);
+  registerUserSound({ assetId: item.assetId, name, duration: item.duration, url });
+  const soundId = userSoundId(item.assetId);
+  setSoundEventSound(clipId, soundId);
+  updateSoundEvent(clipId, { ...(await fitOf(url)), duration: null, userSound: { name, duration: item.duration ?? null } }, { recordHistory: false });
+  return soundId;
 }

@@ -21,7 +21,7 @@ import { useEditorStore } from '../store/editorStore.js';
 import * as audio from '../js/components/audioTimeline.js';
 import { previewSound, previewAudioTrack } from '../js/components/audioEngine.js';
 import { promptForAudioFile } from '../js/components/audioImport.js';
-import { listSoundSections, getSoundDefinition, isUserSoundId } from '../../shared/soundRegistry.js';
+import { listSoundSections, getSoundDefinition, isUserSoundId, userSoundId } from '../../shared/soundRegistry.js';
 import {
   listSoundProfiles,
   SEMANTIC_EVENT_TYPES,
@@ -40,8 +40,11 @@ import * as videoSound from '../js/components/videoSound.js';
 import { VIDEO_SOUND_MAX_FADE } from '../../shared/videoSound.js';
 import { GestureSlider, PRIMARY_BTN, SECONDARY_BTN, ICON_BTN, SELECT_INLINE } from './LayerInspectorControls.jsx';
 import { Tabs, TabsList, TabsTrigger } from './ui/tabs.jsx';
-import { SOUND_SOURCES, soundSourceOf } from '../../shared/soundSource.js';
+import { SOUND_SOURCES, soundSourceOf, kindWording } from '../../shared/soundSource.js';
 import { useSoundPicking, retrySoundPicks } from '../js/components/autoFreeSounds.js';
+import { useSoundSourceDefault } from '../store/soundSourceDefaultStore.js';
+import { freeSoundsInMedia, freeSoundName, putFreeSoundOn } from '../js/components/freeSounds.js';
+import { baseSoundOf } from '../js/components/autoSoundSource.js';
 
 const clock = (t) => `${Math.floor(t / 60)}:${String(Math.floor(t % 60)).padStart(2, '0')}`;
 
@@ -207,6 +210,9 @@ function VolumeSlider({ clip, get, update, start = clip.startTime }) {
   );
 }
 
+/** What placed an automatic effect that is not from what is said (V2.9.58). */
+const AUTO_SOURCE_LABELS = { motion: 'Sounds with motion', list: 'List cards', 'cut-flash': 'Subject flash' };
+
 function SoundEventRow({ event, isSelected, isPicked, onTogglePicked, onApplyVolume, pickedCount }) {
   const definition = getSoundDefinition(event.soundId);
   // The moment this clip came from, for the provenance line below. Looked up
@@ -222,6 +228,25 @@ function SoundEventRow({ event, isSelected, isPicked, onTogglePicked, onApplyVol
   const rowRef = useScrollIntoViewWhen(isSelected);
   const soundSource = useAudioStore((s) => soundSourceOf(s.soundSource));
   const fromFreeLibrary = isUserSoundId(event.soundId) && soundSource !== 'bhynd';
+  // The free sounds already in Media (V2.9.58): any effect can switch to one.
+  const library = useEditorStore((s) => s.mediaLibrary);
+  const freeSounds = freeSoundsInMedia(library);
+  const freeItem = (soundId) => freeSounds.find((i) => userSoundId(i.assetId) === soundId);
+  const isFree = !!freeItem(event.soundId);
+  // What "Try a free one" searches for: what the moment asked for, else the
+  // BHYND sound this effect is (or stands in for), else its own name.
+  const base = baseSoundOf(event);
+  const freeQuery = (event.source === 'ai' && moment?.soundWanted) || (base ? kindWording(getSoundDefinition(base)) : '') || definition.label;
+  const standsIn = event.basedOn && event.soundId !== event.basedOn && !event.userModified;
+  const findFree = (e) => {
+    e.stopPropagation();
+    window.dispatchEvent(new CustomEvent('bhynd:find-free-sound', { detail: { clipId: event.id, query: freeQuery } }));
+  };
+  const chooseSound = (soundId) => {
+    const item = freeItem(soundId);
+    if (!item) return audio.setSoundEventSound(event.id, soundId);
+    putFreeSoundOn(event.id, item).catch((err) => window.dispatchEvent(new CustomEvent('bhynd:toast', { detail: err.message })));
+  };
   return (
     <div
       ref={rowRef}
@@ -258,10 +283,16 @@ function SoundEventRow({ event, isSelected, isPicked, onTogglePicked, onApplyVol
           aria-label="Sound"
           value={event.soundId}
           onClick={(e) => e.stopPropagation()}
-          onChange={(e) => audio.setSoundEventSound(event.id, e.target.value)}
+          onChange={(e) => chooseSound(e.target.value)}
         >
           {/* One of your own sounds (V2.9.28): listed first, by its own name. */}
-          {isUserSoundId(event.soundId) && <option value={event.soundId}>{getSoundDefinition(event.soundId).label} (yours)</option>}
+          {isUserSoundId(event.soundId) && !isFree && <option value={event.soundId}>{getSoundDefinition(event.soundId).label} (yours)</option>}
+          {/* The free sounds in Media (V2.9.58), before BHYND's. */}
+          {freeSounds.length > 0 && (
+            <optgroup label="Free sounds">
+              {freeSounds.map((i) => <option key={i.assetId} value={userSoundId(i.assetId)}>{freeSoundName(i)}</option>)}
+            </optgroup>
+          )}
           <SoundOptions />
         </select>
       </div>
@@ -336,6 +367,19 @@ function SoundEventRow({ event, isSelected, isPicked, onTogglePicked, onApplyVol
           >{fromFreeLibrary ? 'Try another free one' : moment.nothingFits && soundSource === 'bhynd' ? 'Find a free one' : 'Try a free one'}</button>
         </span>
       )}
+      {/* Every other effect (V2.9.58): where it came from, and the same way to
+          a free recording, whatever placed it. */}
+      {!(event.source === 'ai' && !event.userModified && moment?.soundWanted) && (
+        <span className="text-[12px] text-[var(--text-muted)]" data-sfx-origin={event.id}>
+          {AUTO_SOURCE_LABELS[event.source] ? `Auto · ${AUTO_SOURCE_LABELS[event.source]}. ` : ''}
+          {standsIn && base ? `A free recording, in place of BHYND's “${getSoundDefinition(base).label}”. ` : ''}
+          <button
+            type="button" data-sfx-find-free={event.id}
+            className="p-0 border-0 bg-transparent text-[12px] font-semibold text-[var(--accent-color)] underline cursor-pointer"
+            onClick={findFree}
+          >{isFree || standsIn ? 'Try another free one' : 'Try a free one'}</button>
+        </span>
+      )}
     </div>
   );
 }
@@ -344,19 +388,35 @@ function SoundEventRow({ event, isSelected, isPicked, onTogglePicked, onApplyVol
  * Where the automatic sounds come from (V2.9.57, shared/soundSource.js), and
  * how the free library's choosing is going.
  */
-function SoundSourceChoice({ source, active }) {
+function SoundSourceChoice({ source }) {
   const picking = useSoundPicking();
   const hint = SOUND_SOURCES.find((s) => s.id === source)?.hint;
-  const mine = active && source !== 'bhynd' && picking.source === source;
+  const mine = source !== 'bhynd' && picking.source === source;
+  // This device's choice for new projects (V2.9.58).
+  const startsWith = useSoundSourceDefault((s) => soundSourceOf(s.source));
+  const setStartsWith = useSoundSourceDefault((s) => s.setSource);
+  const labelOf = (id) => SOUND_SOURCES.find((s) => s.id === id)?.label || id;
   return (
-    <div className="flex flex-col gap-1.5" id="auto-sound-source">
-      <span className="text-[12px] font-medium text-[var(--text-secondary)]" id="auto-sound-source-label">Sounds from</span>
+    <div className={CARD} id="auto-sound-source">
+      <span className={SECTION_TITLE} id="auto-sound-source-label">Sounds from</span>
+      <p className={HINT}>Where every sound BHYND adds for you comes from: from what is said, caption templates, edit styles, list cards and flashes. You can still change any one of them below.</p>
       <Tabs value={source} onValueChange={audio.setSoundSource}>
         <TabsList className="grid-cols-3" aria-labelledby="auto-sound-source-label">
           {SOUND_SOURCES.map((s) => <TabsTrigger key={s.id} value={s.id} id={`auto-sound-source-${s.id}`}>{s.label}</TabsTrigger>)}
         </TabsList>
       </Tabs>
-      <span className="text-[11px] text-[var(--text-muted)]">{hint}</span>
+      <span className="text-[12px] text-[var(--text-muted)]">{hint}</span>
+      {startsWith === source
+        ? <span className="text-[12px] text-[var(--text-muted)]" id="auto-sound-source-default">New projects start with this too.</span>
+        : (
+          <span className="text-[12px] text-[var(--text-muted)]" id="auto-sound-source-default">
+            New projects start with {labelOf(startsWith)}.{' '}
+            <button
+              type="button" id="auto-sound-source-make-default" onClick={() => setStartsWith(source)}
+              className="p-0 border-0 bg-transparent text-[12px] font-semibold text-[var(--accent-color)] underline cursor-pointer"
+            >Use {labelOf(source)} for new projects</button>
+          </span>
+        )}
       {mine && picking.state === 'working' && (
         <span className="text-[12px] text-[var(--text-secondary)] flex items-center gap-1.5" role="status" id="auto-sound-source-progress">
           <Icon name="loading" size={12} className="animate-spin" />
@@ -565,6 +625,10 @@ export function AudioInspector({ onNotify }) {
         <VideoSoundPart partId={selectedVideoSoundId} />
       </div>
 
+      {/* --- Where every automatic sound comes from (V2.9.58: its own card,
+          as it reaches templates, lists and flashes too) --- */}
+      <SoundSourceChoice source={soundSource} />
+
       {/* --- Automatic sound effects --- */}
       <div className={CARD}>
         <div className="flex items-center justify-between">
@@ -588,8 +652,6 @@ export function AudioInspector({ onNotify }) {
             {listSoundProfiles().map((p) => <option key={p.id} value={p.id}>{p.label}</option>)}
           </select>
         </label>
-
-        <SoundSourceChoice source={soundSource} active={autoSoundEffects} />
 
 
         {/* How much emphasis. This moves a confidence THRESHOLD, not a count —

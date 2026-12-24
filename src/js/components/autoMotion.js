@@ -16,15 +16,19 @@
  * tagged source 'motion': re-running or clearing auto-motion replaces them,
  * unless the creator has edited one (then it is theirs); sounds the creator
  * placed are never touched.
+ *
+ * EVERY AUTOMATIC SOUND (V2.9.58): each is made through autoSoundSource.js,
+ * so it is BHYND's sound or its free stand-in as "Sounds from" says, and is
+ * placed again when that changes. One the creator edited keeps its word: a
+ * new template places nothing on top of it.
  */
 import { appState, updateState } from '../state.js';
 import { captionOverrideKey, getWordTransformKey } from '../../../shared/captionTransform.js';
 import { WORD_MOTION_FIELDS } from '../../../shared/motion/wordMotion.js';
 import { planAutoMotion, AUTO_MOTION_FIELDS } from '../../../shared/motion/autoMotion.js';
 import { planMotionSounds, MOTION_SOUND_LEVEL } from '../../../shared/motion/motionSounds.js';
-import { createSoundEvent } from '../../../shared/audioTimeline.js';
-import { getSoundDefinition } from '../../../shared/soundRegistry.js';
 import { timelineTimeAt } from '../timelineClock.js';
+import { autoSoundEvent, onAutoSoundRefresh } from './autoSoundSource.js';
 
 /** The sound effects without the motion sounds auto-motion placed (an edited one stays). */
 export const withoutMotionSounds = (events) => (events || []).filter((e) => e.source !== 'motion' || e.userModified);
@@ -37,12 +41,18 @@ export function motionSoundEvents(phrases, motions, chosen = appState.gentleSoun
   return planMotionSounds(phrases, motions, chosen, { whoosh }).map(({ soundId, sourceTime, eventKey }) => {
     const at = timelineTimeAt(sourceTime);
     if (at == null) return null;
-    return createSoundEvent(soundId, at, {
-      source: 'motion',
-      eventKey,
-      volume: getSoundDefinition(soundId).defaultVolume * MOTION_SOUND_LEVEL
-    });
+    return autoSoundEvent(soundId, at, { source: 'motion', eventKey, level: MOTION_SOUND_LEVEL });
   }).filter(Boolean);
+}
+
+/**
+ * The project's sound effects with these motion sounds in place of the last
+ * ones: an edited one stays, and no new one lands on its moment.
+ */
+export function withMotionSounds(events, phrases, motions, chosen, whoosh) {
+  const kept = withoutMotionSounds(events);
+  const taken = new Set(kept.filter((e) => e.source === 'motion').map((e) => e.eventKey).filter(Boolean));
+  return byTime([...kept, ...motionSoundEvents(phrases, motions, chosen, whoosh).filter((e) => !taken.has(e.eventKey))]);
 }
 
 export const byTime = (events) => events.slice().sort((a, b) => a.startTime - b.startTime);
@@ -67,7 +77,7 @@ export function applyAutoMotion(energy = 'balanced') {
   });
   const updates = { captionTransforms: map, autoMotionEnergy: energy };
   if (appState.soundsWithMotion !== false) {
-    updates.soundEvents = byTime([...withoutMotionSounds(appState.soundEvents), ...motionSoundEvents(phrases, plan)]);
+    updates.soundEvents = withMotionSounds(appState.soundEvents, phrases, plan, appState.gentleSounds, !!appState.motionWhoosh);
   }
   updateState(updates);
   return phrases.length;
@@ -115,19 +125,30 @@ function autoMotionInUse() {
  * sounds are placed again from the captions' current motion — or removed,
  * when off or when no caption has auto-motion. One Undo, with the setting.
  */
-export function setMotionSounds(patch) {
-  const next = { ...appState, ...patch };
+export function setMotionSounds(patch, { recordHistory = true } = {}) {
+  // Read field by field: appState is a Proxy, and spreading it gives nothing
+  // (which used to drop the whoosh whenever the gentle set changed).
+  const has = (k) => Object.prototype.hasOwnProperty.call(patch, k);
+  const next = {
+    soundsWithMotion: has('soundsWithMotion') ? patch.soundsWithMotion : appState.soundsWithMotion,
+    gentleSounds: has('gentleSounds') ? patch.gentleSounds : appState.gentleSounds,
+    motionWhoosh: has('motionWhoosh') ? patch.motionWhoosh : appState.motionWhoosh
+  };
   const updates = { ...patch };
   const kept = withoutMotionSounds(appState.soundEvents);
   if (next.soundsWithMotion !== false && autoMotionInUse()) {
     const phrases = (appState.phrases || []).filter((p) => p.captionEventId);
     const motions = phrases.map((p) => captionMotion(p.captionEventId));
-    updates.soundEvents = byTime([...kept, ...motionSoundEvents(phrases, motions, next.gentleSounds, !!next.motionWhoosh)]);
+    updates.soundEvents = withMotionSounds(appState.soundEvents, phrases, motions, next.gentleSounds, !!next.motionWhoosh);
   } else if (kept.length !== (appState.soundEvents || []).length) {
     updates.soundEvents = kept;
   }
-  updateState(updates);
+  if (Object.keys(updates).length) updateState(updates, { recordHistory });
 }
+
+// "Sounds from" changed, or a free stand-in arrived: the motion sounds are
+// placed again, where Sounds with motion and a template or auto motion say.
+onAutoSoundRefresh(() => setMotionSounds({}, { recordHistory: false }));
 
 /** How many motion sounds are on the timeline. */
 export function motionSoundCount() {

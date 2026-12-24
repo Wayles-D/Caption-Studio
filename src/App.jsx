@@ -20,7 +20,7 @@ import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from 'rea
 import { appState, updateState, subscribe, DEFAULT_DEMO_VIDEO_URL, getStyleParams } from './js/state.js';
 import { fetchJson, describeFetchError } from './js/utils/apiRequest.js';
 import { collectEditedWords } from './js/components/transcriptEditorState.js';
-import { applySemanticEvents } from './js/components/audioTimeline.js';
+import { applySemanticEvents, startNewProjectSounds } from './js/components/audioTimeline.js';
 import * as audioTimelineApi from './js/components/audioTimeline.js';
 // Automatic sounds from the free library (V2.9.57): asks for them whenever placing needs them.
 import './js/components/autoFreeSounds.js';
@@ -1157,6 +1157,8 @@ export function App() {
     }
     // A new video: the previous one's proxy is no longer wanted.
     cancelProxyWait();
+    // Its automatic sounds start from this device's default (V2.9.58).
+    startNewProjectSounds();
     useCaptionGenerationStore.getState().reset();
     setPreviewNotice(null);
     setHomeOpen(false);
@@ -1247,6 +1249,7 @@ export function App() {
     }, { recordHistory: false });
 
     cancelProxyWait();
+    startNewProjectSounds();
     setPreviewNotice(null);
     startProjectWithVideo('demo', null, { name: 'Demo video', demo: true }).then(projectCreated);
     setVideoSrc(DEFAULT_DEMO_VIDEO_URL);

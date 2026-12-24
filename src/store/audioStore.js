@@ -17,6 +17,7 @@
  */
 import { create } from 'zustand';
 import { DEFAULT_SOUND_PROFILE_ID } from '../../shared/soundProfiles.js';
+import { defaultSoundSource } from './soundSourceDefaultStore.js';
 
 export const AUDIO_DEFAULTS = {
   // Short punctuating effects — see shared/audioTimeline.js's createSoundEvent.
@@ -58,8 +59,9 @@ export const AUDIO_DEFAULTS = {
   sfxSensitivity: 0.5,
 
   // Where automatic sounds come from (V2.9.57, shared/soundSource.js):
-  // 'bhynd', 'free' (the free library alone) or 'both'.
-  soundSource: 'bhynd',
+  // 'bhynd', 'free' (the free library alone) or 'both'. A new project starts
+  // with this device's default (V2.9.58, soundSourceDefaultStore.js).
+  soundSource: defaultSoundSource(),
   // The free and the mixed choice for each placed moment, per source, so
   // switching back and forth never asks twice. Saved, not undoable: like the
   // analysis, it is a result, not an edit.

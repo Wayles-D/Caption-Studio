@@ -157,6 +157,9 @@ export function normalizeSoundEvent(raw) {
     eventType: typeof raw.eventType === 'string' ? raw.eventType : null,
     eventKey: typeof raw.eventKey === 'string' && raw.eventKey ? raw.eventKey : null,
     userModified: raw.userModified === true,
+    // The BHYND sound an automatic effect was placed for (V2.9.58): itself, or
+    // the one its free recording stands in for, so it can follow "Sounds from".
+    ...(typeof raw.basedOn === 'string' && raw.basedOn && !isUserSoundId(raw.basedOn) && isKnownSoundId(raw.basedOn) ? { basedOn: raw.basedOn } : {}),
     attachedTo: raw.attachedTo && typeof raw.attachedTo === 'object' ? raw.attachedTo : null,
     ...(userSound ? { userSound } : {})
   };

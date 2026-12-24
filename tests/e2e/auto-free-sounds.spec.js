@@ -67,7 +67,7 @@ test('the free library alone: its sounds where they fit, silence where nothing d
   expect(bhynd.every((e) => !e.s.startsWith('user:'))).toBe(true);
 
   await page.locator('#auto-sound-source-free').click();
-  await expect(page.locator('#auto-sound-source')).toContainText('A moment nothing there fits stays silent.');
+  await expect(page.locator('#auto-sound-source')).toContainText('Where nothing there fits, there is no sound.');
   await expect.poll(async () => (await placed(page)).length, { timeout: 15000 }).toBe(3);
 
   // One request, with what each moment needs and nothing more.

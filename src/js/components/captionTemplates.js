@@ -18,7 +18,7 @@ import { getCaptionTemplate } from '../../../shared/captionTemplates.js';
 import { getEditStyle } from '../../../shared/editStyles.js';
 import { normalizeCutEffects } from '../../../shared/cutEffects.js';
 import { captionRegroupFor } from './captionEvents.js';
-import { withoutOwnMotion, withoutMotionSounds, motionSoundEvents, byTime } from './autoMotion.js';
+import { withoutOwnMotion, withoutMotionSounds, withMotionSounds } from './autoMotion.js';
 
 /**
  * Applying an EDIT STYLE (V2.9.46, shared/editStyles.js): its caption
@@ -57,7 +57,7 @@ function applyLook(template, extra) {
   if (sounds.soundsWithMotion) {
     const phrases = (regroup.phrases || appState.phrases || []).filter((p) => p.captionEventId);
     const motions = phrases.map(() => ({ keywordMark: template.settings.keywordMark || 'none' }));
-    updates.soundEvents = byTime([...kept, ...motionSoundEvents(phrases, motions, sounds.gentleSounds, !!sounds.motionWhoosh)]);
+    updates.soundEvents = withMotionSounds(appState.soundEvents, phrases, motions, sounds.gentleSounds, !!sounds.motionWhoosh);
   } else if (kept.length !== (appState.soundEvents || []).length) {
     updates.soundEvents = kept;
   }

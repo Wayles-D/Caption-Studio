@@ -5,14 +5,15 @@
  * and every change to it. Each change is ONE write (one Undo): the list,
  * laid on the timeline, and its sounds (a pop as each card lands, a sound
  * as each is revealed — sound clips like any other, tagged 'list', replaced
- * whenever the list changes unless you have edited one by hand).
+ * whenever the list changes unless you have edited one by hand). Its sounds
+ * follow "Sounds from" (V2.9.58, autoSoundSource.js): BHYND's, or their free
+ * stand-ins, placed again when that changes.
  */
 import { create } from 'zustand';
 import { appState, updateState } from '../state.js';
 import { normalizeList, normalizeListList, listFromFound, withTimeline, listSoundPlan, createListId, MAX_LIST_ITEMS, routeListLayoutEdit, keyframeListNow, routeCardEdit, keyframeCardNow } from '../../../shared/listCards.js';
 import { detectLists } from '../../../shared/listDetection.js';
-import { createSoundEvent } from '../../../shared/audioTimeline.js';
-import { getSoundDefinition } from '../../../shared/soundRegistry.js';
+import { autoSoundEvent, onAutoSoundRefresh } from './autoSoundSource.js';
 import { timelineTimeAt, getTimelineDuration, sourceTimeAt, getTimelineTime } from '../timelineClock.js';
 import { importImageAsset } from './imageLayers.js';
 import { loadLocalFontFace } from './preview.js';
@@ -75,7 +76,8 @@ function write(nextLists, { recordHistory = true } = {}) {
   const keptKeys = new Set(kept.map((e) => e.eventKey).filter(Boolean));
   const sounds = lists.flatMap(listSoundPlan)
     .filter((p) => !keptKeys.has(p.key))
-    .map((p) => createSoundEvent(p.soundId, p.at, { source: 'list', eventKey: p.key, volume: getSoundDefinition(p.soundId).defaultVolume * LIST_SOUND_LEVEL }));
+    .map((p) => autoSoundEvent(p.soundId, p.at, { source: 'list', eventKey: p.key, level: LIST_SOUND_LEVEL }))
+    .filter(Boolean);
   const patch = { lists, soundEvents: [...kept, ...sounds].sort((a, b) => a.startTime - b.startTime) };
   if (legacy.size) {
     patch.shapeLayers = (appState.shapeLayers || []).filter((s) => !legacy.has(s.id));
@@ -87,6 +89,11 @@ function write(nextLists, { recordHistory = true } = {}) {
   updateState(patch, { recordHistory });
   return lists;
 }
+
+// "Sounds from" changed, or a free stand-in arrived: the lists' sounds are placed again.
+onAutoSoundRefresh(() => {
+  if (getLists().length) write(getLists(), { recordHistory: false });
+});
 
 /** Adds a found list as cards: as many cards as it promised, the found items filled in. */
 export function addFoundList(found, look = {}) {

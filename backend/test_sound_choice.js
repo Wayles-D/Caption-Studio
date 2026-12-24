@@ -2,7 +2,8 @@
 import assert from 'assert';
 import { chooseFromSource, wordingsFor } from './services/soundChoiceService.js';
 import { chooseSounds } from './controllers/soundChoiceController.js';
-import { pickRequestMoment, momentPickKey, isUsablePick, soundSourceOf } from '../shared/soundSource.js';
+import { pickRequestMoment, momentPickKey, isUsablePick, soundSourceOf, kindPickKey, isKindPickKey, kindWording, kindPickRequest, resolveKindSound } from '../shared/soundSource.js';
+import { getSoundDefinition } from '../shared/soundRegistry.js';
 
 const sound = (id, name, seconds = 0.8, tags = []) => ({ id, name, by: 'x', seconds, file: `https://cdn.freesound.org/${id}.mp3`, page: null, tags });
 const library = {
@@ -93,6 +94,44 @@ const moment = (over) => ({ key: 'reveal@1200', type: 'reveal', wanted: 'cash re
   assert.strictEqual(momentPickKey({ type: 'reveal' }), null);
   assert.ok(isUsablePick({ kind: 'none' }) && isUsablePick({ kind: 'free', soundId: 'user:a' }) && !isUsablePick({ kind: 'free' }));
   assert.deepStrictEqual([soundSourceOf('free'), soundSourceOf('both'), soundSourceOf('nonsense'), soundSourceOf(undefined)], ['free', 'both', 'bhynd', 'bhynd']);
+}
+
+// EVERY AUTOMATIC SOUND (V2.9.58): a stand-in for each BHYND sound templates, lists and flashes use.
+{
+  const def = (id) => getSoundDefinition(id);
+  assert.strictEqual(kindWording(def('micro-tick-sharp')), 'sharp tick');
+  assert.strictEqual(kindWording(def('caption-appear')), 'soft pop', 'BHYND names are not what a recording is called');
+  assert.strictEqual(kindWording(def('writing-marker-underline')), 'marker writing');
+  assert.strictEqual(kindWording(def('flicker-1')), 'flicker');
+  assert.strictEqual(kindWording(def('pluck-tonal-a')), 'tonal pluck');
+  const request = kindPickRequest(def('micro-tick-sharp'));
+  assert.strictEqual(request.key, 'sound:micro-tick-sharp');
+  assert.ok(isKindPickKey(request.key) && !isKindPickKey('reveal@1200') && !isKindPickKey('list-beats'));
+  const read = pickRequestMoment(request);
+  assert.deepStrictEqual([read.kind, read.soundId, read.wanted], [true, 'micro-tick-sharp', 'sharp tick']);
+  assert.strictEqual(pickRequestMoment(moment()).soundId, '', 'Only a stand-in names a BHYND sound');
+
+  // What each one plays.
+  const free = { kind: 'free', soundId: 'user:a1', volume: 0.4 };
+  const picks = { [kindPickKey('tick')]: free, [kindPickKey('pop-soft')]: { kind: 'none' }, [kindPickKey('click')]: { kind: 'bhynd', soundId: 'click' } };
+  assert.deepStrictEqual(resolveKindSound('tick', 'bhynd', picks), { play: 'bhynd', missing: false }, 'BHYND as the source: its own sound');
+  assert.deepStrictEqual(resolveKindSound('tick', 'free', picks), { play: 'free', pick: free, missing: false });
+  assert.deepStrictEqual(resolveKindSound('pop-soft', 'free', picks), { play: 'silent', missing: false }, 'Nothing free fits: silent with the free library alone');
+  assert.deepStrictEqual(resolveKindSound('pop-soft', 'both', picks), { play: 'bhynd', missing: false }, '...and BHYND\'s with both');
+  assert.deepStrictEqual(resolveKindSound('click', 'both', picks), { play: 'bhynd', missing: false });
+  assert.deepStrictEqual(resolveKindSound('whoosh-airy', 'free', picks), { play: 'silent', missing: true }, 'Not chosen yet: asked for, silent until then');
+  assert.deepStrictEqual(resolveKindSound('whoosh-airy', 'both', picks), { play: 'bhynd', missing: true });
+
+  // Choosing one: described as a sound used again and again, short options only, and with both, BHYND's own sound offered.
+  let shown = '';
+  const ticks = { 'sharp tick': [sound('t1', 'Clock tick', 0.1), sound('t2', 'Ticking clock loop', 30), sound('t3', 'Tick', 0.05)] };
+  const ask = async (text) => { shown = text; return { choices: [{ moment: 0, sound: 'free-1', fit: 'suits' }] }; };
+  const { picks: chosen } = await chooseFromSource('free', [request], { search: async (q) => ticks[q] || [], ask });
+  assert.ok(shown.includes('SOUND FOR EVERY "Sharp Tick"'), 'The model is told it stands in for a BHYND sound');
+  assert.ok(!shown.includes('Ticking clock loop'), 'A long recording is not offered for a stand-in');
+  assert.deepStrictEqual([chosen[0].key, chosen[0].kind, chosen[0].sound.id], ['sound:micro-tick-sharp', 'free', 't1']);
+  await chooseFromSource('both', [request], { search: async (q) => ticks[q] || [], ask });
+  assert.ok(shown.includes('   micro-tick-sharp | Sharp Tick'), 'With both, the BHYND sound itself is one of the options');
 }
 
 // The route: plain words for every failure.

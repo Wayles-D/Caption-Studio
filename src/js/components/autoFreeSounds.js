@@ -10,16 +10,20 @@
  * levelled, its silent start skipped, saved with the project), and the picks
  * are kept and placed.
  *
+ * EVERY AUTOMATIC SOUND (V2.9.58): the stand-ins for BHYND's own sounds
+ * (templates, edit styles, lists, flashes; autoSoundSource.js) are asked for
+ * the same way, whether or not Auto Sound Effects is on.
+ *
  * Requests are gathered for a moment first (the emphasis slider asks on every
  * step of a drag), one runs at a time, and a moment whose request failed is
  * not asked for again on this visit until "Try again".
  */
 import { create } from 'zustand';
 import { appState } from '../state.js';
-import { setSoundPickRequester, storeSoundPicks, regenerateAutoSoundEffects } from './audioTimeline.js';
+import { setSoundPickRequester, storeSoundPicks, regenerateAutoSoundEffects, refreshAutoSounds } from './audioTimeline.js';
 import { takeFreeSound } from './freeSounds.js';
 import { getSoundDefinition } from '../../../shared/soundRegistry.js';
-import { MAX_PICK_MOMENTS, soundSourceOf } from '../../../shared/soundSource.js';
+import { MAX_PICK_MOMENTS, soundSourceOf, isKindPickKey } from '../../../shared/soundSource.js';
 
 const API_BASE_URL = import.meta.env.VITE_API_URL || 'http://localhost:5000';
 const GATHER_MS = 400;
@@ -66,9 +70,11 @@ async function run() {
       const source = entries.some(([, w]) => w.source === current) ? current : entries[0][1].source;
       const batch = entries.filter(([, w]) => w.source === source).slice(0, MAX_PICK_MOMENTS);
       batch.forEach(([id]) => waiting.delete(id));
-      // A source given up on in the meantime is not fetched for.
-      if (source !== current || !appState.autoSoundEffects) continue;
-      await choose(source, batch.map(([, w]) => w.moment));
+      // A source given up on in the meantime is not fetched for; nor are the
+      // moments of what is said once Auto Sound Effects is off.
+      const moments = batch.map(([, w]) => w.moment).filter((m) => appState.autoSoundEffects || isKindPickKey(m.key));
+      if (source !== current || !moments.length) continue;
+      await choose(source, moments);
     }
   } finally {
     running = false;
@@ -143,4 +149,5 @@ export function retrySoundPicks() {
   asked.clear();
   useSoundPicking.setState({ state: 'idle', message: '' });
   if (appState.autoSoundEffects) regenerateAutoSoundEffects({ recordHistory: false });
+  refreshAutoSounds();
 }

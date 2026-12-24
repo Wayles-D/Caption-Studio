@@ -22,8 +22,8 @@ export const SOUND_SOURCES = [
   // "BHYND", not "BHYND sounds": under "Sounds from" it says the same, and
   // fits one line in the 300px panel.
   { id: 'bhynd', label: 'BHYND', hint: 'The sounds that come with BHYND.' },
-  { id: 'free', label: 'Free library', hint: 'Only real recordings from the free library. A moment nothing there fits stays silent.' },
-  { id: 'both', label: 'Both', hint: 'Whichever fits each moment best, from BHYND or the free library.' }
+  { id: 'free', label: 'Free library', hint: 'Only real recordings from the free library. Where nothing there fits, there is no sound.' },
+  { id: 'both', label: 'Both', hint: 'Whichever fits best each time, from BHYND or the free library.' }
 ];
 export const DEFAULT_SOUND_SOURCE = 'bhynd';
 export const isSoundSource = (id) => SOUND_SOURCES.some((s) => s.id === id);
@@ -54,10 +54,14 @@ export function pickRequestMoment(raw) {
   const key = clean(raw.key, 80);
   if (!key) return null;
   const list = raw.list === true;
+  // One BHYND sound's free stand-in, used again and again (V2.9.58).
+  const kind = raw.kind === true;
   const spoken = clean(raw.spoken, 120);
   return {
     key,
     list,
+    kind,
+    soundId: kind ? clean(raw.soundId, 60) : '',
     type: clean(raw.type, 40),
     wanted: clean(raw.wanted, 60).toLowerCase() || (list ? LIST_BEAT_WANTED : ''),
     spoken,
@@ -74,3 +78,64 @@ export function isUsablePick(pick) {
   if (pick.kind === 'bhynd') return typeof pick.soundId === 'string' && !!pick.soundId;
   return pick.kind === 'free' && typeof pick.soundId === 'string' && !!pick.soundId;
 }
+
+// ── EVERY AUTOMATIC SOUND (V2.9.58) ─────────────────────────────────────────
+// Beyond the sounds placed from what is said, BHYND places sounds of its own:
+// Sounds with motion (caption templates, edit styles, auto motion), a list's
+// card pops and reveals, and a Subject flash's sound at a cut. Each of those
+// names a BHYND sound. With the free library (alone or with BHYND's), every
+// BHYND sound so used gets ONE free choice per project, kept in soundPicks
+// under kindPickKey(id), so a template's tick is the same free tick on every
+// word, and placing again never asks again.
+
+/** The sources of sounds that follow the switch this way (the 'ai' ones are chosen per moment, above). */
+export const KIND_SOUND_SOURCES = ['motion', 'list', 'cut-flash'];
+const KIND_PREFIX = 'sound:';
+export const kindPickKey = (soundId) => `${KIND_PREFIX}${soundId}`;
+export const isKindPickKey = (key) => typeof key === 'string' && key.startsWith(KIND_PREFIX);
+
+// What to ask the free library for, where a sound's own name would find the
+// wrong thing ("Caption Appear" is BHYND's name for a soft pop).
+const KIND_WORDING = {
+  caption: 'soft pop',
+  air: 'air whoosh',
+  shimmer: 'sparkle',
+  chime: 'soft chime'
+};
+
+/** The words the free library is searched by for this BHYND sound ({ id, label, family }). */
+export function kindWording(sound) {
+  if (!sound) return '';
+  if (KIND_WORDING[sound.family]) return KIND_WORDING[sound.family];
+  const label = String(sound.label || sound.id || '').toLowerCase()
+    .replace(/\([^)]*\)/g, ' ').replace(/\b[a-z]\b/g, ' ').replace(/\d+/g, ' ').replace(/\s+/g, ' ').trim();
+  // "Marker Underline" is a marker being drawn: that is what a recording is called.
+  if (sound.family === 'writing') return `${label.split(' ')[0]} writing`;
+  return label;
+}
+
+/** The choosing request for one BHYND sound, as pickRequestMoment reads it. */
+export function kindPickRequest(sound) {
+  if (!sound?.id) return null;
+  return { key: kindPickKey(sound.id), kind: true, soundId: sound.id, type: sound.label || sound.id, wanted: kindWording(sound), line: sound.use || '' };
+}
+
+/**
+ * What an automatic sound that names BHYND sound `soundId` plays, given the
+ * source and its picks: { play: 'bhynd' } (the sound itself), { play: 'free',
+ * pick }, or { play: 'silent' }. `missing` is true when no choice has been made
+ * for it yet (ask for one): with the free library alone it is silent until
+ * then, with both it is BHYND's sound meanwhile.
+ */
+export function resolveKindSound(soundId, source, picks) {
+  if (source !== 'free' && source !== 'both') return { play: 'bhynd', missing: false };
+  const pick = picks?.[kindPickKey(soundId)];
+  if (!pick) return { play: source === 'free' ? 'silent' : 'bhynd', missing: true };
+  if (pick.kind === 'free' && typeof pick.soundId === 'string' && pick.soundId) return { play: 'free', pick, missing: false };
+  if (pick.kind === 'bhynd' && source === 'both') return { play: 'bhynd', missing: false };
+  return { play: source === 'free' ? 'silent' : 'bhynd', missing: false };
+}
+
+// ── THE APP-WIDE DEFAULT (V2.9.58) ──────────────────────────────────────────
+/** Where this browser keeps the source new projects start with. */
+export const DEFAULT_SOUND_SOURCE_STORAGE_KEY = 'bhynd-default-sound-source';
