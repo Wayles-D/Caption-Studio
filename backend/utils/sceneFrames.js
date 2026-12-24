@@ -127,8 +127,10 @@ export async function prepareSceneFrames({ elements, motionLayers = [], sourcePa
   // The grade first (V2.9.33, shared/grade.js), then Adjust — the export's order.
   const graded = isGradedAnywhere(videoTransform, pictureSegments);
   const colourful = graded || videoHasAdjust(videoTransform);
-  const speakerInColour = (el, image, time) => {
-    if (!colourful || normalizeSceneBackground(el.background).type !== 'speaker') return image;
+  // A motion showing the video is listed as a speaker scene (above) but has no
+  // background of its own: its listed `bg` says what it is (V2.9.64).
+  const speakerInColour = (el, bg, image, time) => {
+    if (!colourful || bg.type !== 'speaker') return image;
     const adjust = resolveVideoTransformAtTime(videoTransform, time);
     const colour = graded ? gradeStateAt(videoTransform, time, pictureSegments) : null;
     if (gradeStateIsNeutral(colour) && isNeutralAdjust(adjust)) return image;
@@ -147,11 +149,11 @@ export async function prepareSceneFrames({ elements, motionLayers = [], sourcePa
   return {
     /** Decodes the frames the segment at `time` draws (and drops older ones). */
     async prepare(time) {
-      for (const { el } of scenes) {
+      for (const { el, bg } of scenes) {
         if (time < el.start || time >= el.end) continue;
         const jpg = fileAt(el, time);
         if (!jpg || decoded.has(jpg)) continue;
-        try { decoded.set(jpg, speakerInColour(el, await loadImage(jpg), time)); } catch { /* the scene's colour shows */ }
+        try { decoded.set(jpg, speakerInColour(el, bg, await loadImage(jpg), time)); } catch { /* the scene's colour shows */ }
         while (decoded.size > KEEP_DECODED) decoded.delete(decoded.keys().next().value);
       }
     },

@@ -159,7 +159,7 @@ export function motionLayerScene(layer, { canvasWidth, canvasHeight, glyphs } = 
  * `glyphs`, the letter source recipes are built with. Returns false when it
  * could not draw yet (letters loading).
  */
-export function drawMotionLayer(ctx, layer, { canvasWidth, canvasHeight, time, glyphs = null, media = null }) {
+export function drawMotionLayer(ctx, layer, { canvasWidth, canvasHeight, time, glyphs = null, media = null, createCanvas = null, blurCap = null }) {
   if (!isMotionLayerActive(layer, time)) return true;
   const scene = motionLayerScene(layer, { canvasWidth, canvasHeight, glyphs });
   if (!scene) return false;
@@ -171,7 +171,9 @@ export function drawMotionLayer(ctx, layer, { canvasWidth, canvasHeight, time, g
     sources: {
       duration: layer.end - layer.start,
       glyph: glyphs ? glyphs.glyph : undefined,
-      media: media ? (source, t) => media(source, t + layer.start, t) : undefined
+      media: media ? (source, t) => media(source, t + layer.start, t) : undefined,
+      canvas: createCanvas || undefined,
+      blurCap: blurCap || undefined
     }
   });
   return true;

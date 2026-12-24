@@ -873,6 +873,7 @@ async function buildRunSegments(entries, params, canvasWidth, canvasHeight, vide
         // Its 'video' is the source video's frame at this moment (sceneFrames.js).
         drawMotionLayer(ctx, element, {
           canvasWidth, canvasHeight, time: start, glyphs: exportGlyphs,
+          createCanvas: (w, h) => createCanvas(w, h),
           media: (source) => {
             // A picture from Media (V2.9.34), decoded once for the whole export.
             const pictureId = motionPictureId(source);

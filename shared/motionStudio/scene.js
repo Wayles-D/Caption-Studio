@@ -28,6 +28,7 @@
  *                                       one after another (./textAnim.js, V2.9.62)
  *     repeat: { count, layout, … }      drawn as copies in a line, circle or grid, each
  *                                       able to wait behind the last (./repeat.js, V2.9.63)
+ *     motionBlur: { shutter, samples }  fast moves leave a soft streak (./motionBlur.js, V2.9.64)
  *     soundBase: { 'transform.scale': 1 }   the value a property moves from when it was
  *                                       made to move with the sound (V2.9.63)
  *     media:  { source, w, h, fit }     media nodes: 'video' (the video, playing) or 'image:<assetId>'
@@ -49,6 +50,7 @@ import { pathData, morphPath, specSize } from './paths.js';
 import { runExpression, MAX_EXPRESSION_LENGTH } from './code.js';
 import { normalizeTextAnim, textUnits, textAnimSpans } from './textAnim.js';
 import { normalizeRepeat, repeatTail } from './repeat.js';
+import { normalizeMotionBlur } from './motionBlur.js';
 
 /** The properties code can drive: a group's field ('transform.x', 'fill.color') or the whole shape. */
 export const CODE_PROPERTIES = [
@@ -136,6 +138,7 @@ export function normalizeScene(raw) {
       ...(nd.text ? { text: cleanGroup(nd.text, { content: '', font: 'Poppins', size: 64, weight: 700, color: '#FFFFFF', align: 'center' }) } : {}),
       ...(nd.kind === 'text' && normalizeTextAnim(nd.textAnim) ? { textAnim: normalizeTextAnim(nd.textAnim) } : {}),
       ...(normalizeRepeat(nd.repeat) ? { repeat: normalizeRepeat(nd.repeat) } : {}),
+      ...(normalizeMotionBlur(nd.motionBlur) ? { motionBlur: normalizeMotionBlur(nd.motionBlur) } : {}),
       ...(cleanSoundBase(nd.soundBase) ? { soundBase: cleanSoundBase(nd.soundBase) } : {}),
       ...(nd.media ? { media: cleanGroup(nd.media, { source: 'video', fit: 'cover' }) } : {}),
       ...(nd.follow?.target ? { follow: cleanGroup(nd.follow, { progress: 0, orient: false }) } : {}),

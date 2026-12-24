@@ -24,6 +24,7 @@ import { boundsOfD } from './paths.js';
 import { normalizeTextAnim, entryLength, textUnits, TEXT_ANIM_DEFAULTS, TEXT_ANIM_GAPS } from './textAnim.js';
 import { normalizeRepeat, REPEAT_DEFAULTS } from './repeat.js';
 import { soundKeyframes } from './soundMotion.js';
+import { normalizeMotionBlur, MOTION_BLUR_DEFAULTS } from './motionBlur.js';
 
 /** Two key times closer than this are the same key (a frame at 120 fps). */
 export const KEY_TOLERANCE = 1 / 120;
@@ -240,6 +241,19 @@ export function setRepeat(scene, id, patch) {
     const out = { ...nd };
     const clean = patch === null ? null : normalizeRepeat({ ...(nd.repeat || REPEAT_DEFAULTS), ...patch });
     if (clean) out.repeat = clean; else delete out.repeat;
+    return out;
+  });
+}
+
+/**
+ * Motion blur for a part (V2.9.64, ./motionBlur.js): a patch on its
+ * setting (shutter, samples), or null to take it off.
+ */
+export function setMotionBlur(scene, id, patch) {
+  return updateNode(scene, id, (nd) => {
+    const out = { ...nd };
+    const clean = patch === null ? null : normalizeMotionBlur({ ...(nd.motionBlur || MOTION_BLUR_DEFAULTS), ...patch });
+    if (clean) out.motionBlur = clean; else delete out.motionBlur;
     return out;
   });
 }

@@ -8,12 +8,17 @@
  *                               'video' = the video at that moment (preview: the
  *                               <video> element; export: a decoded frame);
  *                               'image:<assetId>' = a picture
+ *   canvas(w, h)              → a blank canvas (motion blur draws a part on its own
+ *                               first); without it, motion blur is left out
+ *   blurCap                   → at most this many drawings for motion blur (a
+ *                               playing preview); left out, as many as it needs
  *
  * The scene is authored in its own pixel size (scene.width × scene.height)
  * and fitted onto the canvas, so it looks the same at any resolution.
  */
 import { evaluateScene, pathLength, EFFECT_DEFAULTS, multiply, invert, IDENTITY } from './scene.js';
 import { copyTransform } from './repeat.js';
+import { blurMoments, blurNeeded, blurSteps, BLUR_FRAME } from './motionBlur.js';
 import { evaluateProp } from './props.js';
 import { boundsOfD } from './paths.js';
 import { textUnits, unitStates } from './textAnim.js';
@@ -30,7 +35,7 @@ export function drawMotionScene(ctx, scene, { width, height, time, sources = {} 
   const { resolved, roots } = evaluateScene(scene, time, sources);
   // Copies that wait behind a part (./repeat.js) see the scene at an earlier moment.
   const moments = new Map([[time, resolved]]);
-  const env = { alpha: 1, copying: new Set(), at: (t) => { if (!moments.has(t)) moments.set(t, evaluateScene(scene, t, sources).resolved); return moments.get(t); } };
+  const env = { scene, alpha: 1, copying: new Set(), blurring: false, at: (t) => { if (!moments.has(t)) moments.set(t, evaluateScene(scene, t, sources).resolved); return moments.get(t); } };
   roots.forEach((id) => drawNode(ctx, resolved, id, base, time, sources, env));
   ctx.restore();
 }
@@ -46,6 +51,7 @@ function setMatrix(ctx, base, m) {
 function drawNode(ctx, resolved, id, base, time, sources, env) {
   const r = resolved.get(id);
   if (!r) return;
+  if (r.node.motionBlur && !env.blurring && sources.canvas && blurNeeded(env.scene, id, r.node.motionBlur, time)) { drawBlurred(ctx, id, base, time, sources, env); return; }
   if (r.node.repeat && !env.copying.has(id)) { drawCopies(ctx, resolved, id, base, time, sources, env); return; }
   const drawsChildren = r.visible || r.helperParent;
   if (!drawsChildren) return;
@@ -85,6 +91,168 @@ function drawNode(ctx, resolved, id, base, time, sources, env) {
   }
   r.children.forEach((child) => drawNode(ctx, resolved, child, base, time, sources, env));
   ctx.restore();
+}
+
+/** Scratch canvases per caller, kept between frames: grown when needed, never shrunk. */
+const pools = new WeakMap();
+function scratch(sources, w, h, slot) {
+  let pool = pools.get(sources.canvas);
+  if (!pool) { pool = new Map(); pools.set(sources.canvas, pool); }
+  let c = pool.get(slot);
+  if (!c || c.width < w || c.height < h) { c = sources.canvas(Math.max(w, c?.width || 0), Math.max(h, c?.height || 0)); pool.set(slot, c); }
+  return c;
+}
+
+/**
+ * Where a part (and everything inside it) can paint on the frame, in pixels:
+ * its outline, picture or text box, through its matrix, widened for its
+ * stroke, blur, shadow and glow. Null when that cannot be said (copies), so
+ * the whole frame is used.
+ */
+function paintBox(ctx, resolved, id, base, box = { x0: Infinity, y0: Infinity, x1: -Infinity, y1: -Infinity }, depth = 0) {
+  const r = resolved.get(id);
+  if (!r || depth > 64) return box;
+  if (r.node.repeat) return null;
+  if (r.visible && r.opacity > 0) {
+    let b = null; let pad = 0;
+    if (r.node.kind === 'shape' && r.d) {
+      const d = boundsOfD(r.d);
+      b = [d.x, d.y, d.x + d.w, d.y + d.h];
+      if (r.stroke) pad += (Number(r.stroke.width) || 0) / 2 + 2;
+    } else if (r.node.kind === 'media' && r.media) {
+      const w = Number(r.media.w); const h = Number(r.media.h);
+      if (!(w > 0 && h > 0)) return null;
+      b = [-w / 2, -h / 2, w / 2, h / 2];
+    } else if (r.node.kind === 'text' && r.text?.content) {
+      // Measured; its width either side covers any alignment. Pieces of an
+      // animated line can rise, drop or slide up to about twice the size.
+      const size = Math.max(1, r.text.size || 64);
+      ctx.save();
+      ctx.font = `${r.text.weight || 700} ${size}px "${r.text.font || 'Poppins'}", "Poppins", sans-serif`;
+      const width = ctx.measureText(String(r.text.content)).width || String(r.text.content).length * size;
+      ctx.restore();
+      b = [-width, -size * 1.2, width, size * 0.5];
+      pad += (r.textAnim ? size * 2 : size * 0.2) + (Number(r.text.strokeWidth) || 0);
+    }
+    if (b) {
+      const fx = r.effects ? { ...EFFECT_DEFAULTS, ...r.effects } : null;
+      const kb = Math.hypot(base[0], base[1]);
+      let px = 2;
+      if (fx) {
+        px += Math.max(0, Number(fx.blur) || 0) * screenScale(base, r.world) * 3;
+        if (Number(fx.shadowOpacity) > 0) px += (Math.max(0, Number(fx.shadowBlur) || 0) * 2 + Math.abs(Number(fx.shadowX) || 0) + Math.abs(Number(fx.shadowY) || 0)) * kb;
+        px += Math.max(0, Number(fx.glow) || 0) * kb * 2;
+      }
+      const m = multiply(base, r.world);
+      [[b[0] - pad, b[1] - pad], [b[2] + pad, b[1] - pad], [b[0] - pad, b[3] + pad], [b[2] + pad, b[3] + pad]].forEach(([x, y]) => {
+        const X = m[0] * x + m[2] * y + m[4]; const Y = m[1] * x + m[3] * y + m[5];
+        box.x0 = Math.min(box.x0, X - px); box.y0 = Math.min(box.y0, Y - px);
+        box.x1 = Math.max(box.x1, X + px); box.y1 = Math.max(box.y1, Y + px);
+      });
+    } else if (r.node.kind !== 'group') return null;
+  }
+  for (const child of r.children || []) if (!paintBox(ctx, resolved, child, base, box, depth + 1)) return null;
+  return box;
+}
+
+/**
+ * Whether a part paints with one stroke of the brush, so its drawings can be
+ * added straight onto each other: nothing inside it, no copies, and nothing
+ * of it laid over another bit of it (an outline over a fill, a glow, a
+ * shadow) or mixed in another way (a blend).
+ */
+function drawsInOnePass(r) {
+  if (!r || r.children?.length || r.node.repeat || r.node.blend || r.node.mask || r.node.matte) return false;
+  const fx = r.effects ? { ...EFFECT_DEFAULTS, ...r.effects } : null;
+  if (fx && (Number(fx.glow) > 0 || Number(fx.shadowOpacity) > 0)) return false;
+  if (r.node.kind === 'shape') return !(r.fill && r.stroke && Number(r.stroke.width) > 0);
+  if (r.node.kind === 'text') return !(r.text?.stroke && Number(r.text.strokeWidth) > 0);
+  return r.node.kind === 'media';
+}
+
+/**
+ * Motion blur (./motionBlur.js): the part (and everything inside it) drawn
+ * at each moment the shutter is open, each on its own, the drawings added
+ * at an equal share (so the average of the colours AND of how see-through
+ * they are), then laid on the frame — through anything it sits inside. Only
+ * the box it paints in across the open shutter is worked on, so a small
+ * part costs little even on a large frame.
+ */
+function drawBlurred(ctx, id, base, time, sources, env) {
+  const W = ctx.canvas.width; const H = ctx.canvas.height;
+  const node = env.at(time).get(id).node;
+  const blur = node.motionBlur;
+  const open = (blur.shutter / 360) * BLUR_FRAME;
+  // A playing preview may ask for fewer drawings (sources.blurCap); paused, and in the export, all of them.
+  const steps = Math.min(blurSteps(blur, travel(env, id, base, time - open / 2, time + open / 2)), Math.max(3, sources.blurCap || Infinity));
+  const moments = blurMoments(blur, time, steps);
+  // The box: where it paints at the first, middle and last moment (a short
+  // shutter: its path in between stays inside), else the whole frame.
+  let box = { x0: Infinity, y0: Infinity, x1: -Infinity, y1: -Infinity };
+  for (const t of [moments[0], time, moments[moments.length - 1]]) { box = paintBox(ctx, env.at(t), id, base, box); if (!box) break; }
+  const x0 = box ? Math.max(0, Math.floor(box.x0) - 2) : 0; const y0 = box ? Math.max(0, Math.floor(box.y0) - 2) : 0;
+  const x1 = box ? Math.min(W, Math.ceil(box.x1) + 2) : W; const y1 = box ? Math.min(H, Math.ceil(box.y1) + 2) : H;
+  const w = x1 - x0; const h = y1 - y0;
+  if (w <= 0 || h <= 0) return;
+  const shifted = [base[0], base[1], base[2], base[3], base[4] - x0, base[5] - y0];
+  // The drawings are added in small groups, then the groups added: every
+  // addition rounds to whole colour levels, and fewer, larger shares keep a
+  // solid colour true (32 shares of 1/32 could drift it by several levels).
+  const n = moments.length;
+  const size = Math.max(1, Math.round(Math.sqrt(n)));
+  const direct = drawsInOnePass(env.at(time).get(id));
+  const sum = scratch(sources, w, h, 'sum'); const group = scratch(sources, w, h, 'group');
+  const sc = sum.getContext('2d'); const gc = group.getContext('2d');
+  const fresh = (c) => { c.setTransform(1, 0, 0, 1, 0, 0); c.globalCompositeOperation = 'source-over'; c.globalAlpha = 1; c.filter = 'none'; c.clearRect(0, 0, w, h); };
+  fresh(sc);
+  for (let i = 0; i < n; i += size) {
+    const part = moments.slice(i, i + size);
+    fresh(gc);
+    part.forEach((t) => {
+      if (direct) {
+        // One part painted in one go: each drawing goes straight on at its share.
+        gc.save(); gc.beginPath(); gc.rect(0, 0, w, h); gc.clip();
+        gc.globalCompositeOperation = 'lighter';
+        drawNode(gc, env.at(t), id, shifted, t, sources, { ...env, alpha: env.alpha / part.length, blurring: true });
+        gc.restore();
+      } else {
+        // Anything else is drawn whole on its own first, so where it lies over itself it is not added twice.
+        const one = scratch(sources, w, h, 'one'); const oc = one.getContext('2d');
+        fresh(oc);
+        oc.save(); oc.beginPath(); oc.rect(0, 0, w, h); oc.clip();
+        drawNode(oc, env.at(t), id, shifted, t, sources, { ...env, blurring: true });
+        oc.restore();
+        gc.globalCompositeOperation = 'lighter'; gc.globalAlpha = 1 / part.length;
+        gc.drawImage(one, 0, 0, w, h, 0, 0, w, h);
+      }
+    });
+    sc.globalCompositeOperation = 'lighter'; sc.globalAlpha = part.length / n;
+    sc.drawImage(group, 0, 0, w, h, 0, 0, w, h);
+  }
+  // Laid on the frame as the part itself would be: through what it sits in
+  // (a group's blur or shadow, a matte), in its own blend.
+  ctx.save();
+  ctx.setTransform(1, 0, 0, 1, 0, 0);
+  ctx.globalAlpha = 1;
+  if (node.blend) ctx.globalCompositeOperation = node.blend;
+  ctx.drawImage(sum, 0, 0, w, h, x0, y0, w, h);
+  ctx.restore();
+}
+
+/**
+ * How far a part moves on the frame between two moments, in pixels: its
+ * middle, plus how much its corners swing from turning or growing (taken
+ * 100 units out from its middle).
+ */
+function travel(env, id, base, t0, t1) {
+  const a = env.at(t0).get(id); const b = env.at(t1).get(id);
+  if (!a?.world || !b?.world) return Infinity;
+  const k = Math.hypot(base[0], base[1]);
+  const reach = 100;
+  const A = a.world; const B = b.world;
+  const shift = Math.hypot(B[4] - A[4], B[5] - A[5]);
+  const swing = reach * (Math.hypot(B[0] - A[0], B[1] - A[1]) + Math.hypot(B[2] - A[2], B[3] - A[3]));
+  return (shift + swing) * k;
 }
 
 const translation = (x, y) => [1, 0, 0, 1, x, y];

@@ -28,7 +28,8 @@ import { drawWithTransform3d } from '../../../shared/transform3d.js';
 import { initVideoCanvasControls } from './videoCanvasControls.js';
 import { initCompositionView, drawnVideoTransform } from './compositionView.js';
 // The video's colour (V2.9.27): the one SVG filter every drawing of the video shares.
-import { videoAdjustFilter } from './videoAdjustDraw.js';
+import { videoAdjustFilter, videoAdjustedCopy } from './videoAdjustDraw.js';
+import { getPicturePlayer } from '../timelineClock.js';
 import { initGradeRenderer } from './gradeRenderer.js';
 import { initRhythm } from './rhythm.js';
 import { initObjectDetection } from './objectDetection.js';
@@ -425,6 +426,8 @@ function paintGraphicLayer(ctx, graphic, currentTime, prepped) {
  * redraw when they land. Returns its box (the whole frame: a scene has no
  * one place).
  */
+const motionCanvas = (w, h) => { const c = document.createElement('canvas'); c.width = w; c.height = h; return c; };
+
 function paintMotionLayer(ctx, layer, currentTime, prepped) {
   const font = MOTION_RECIPES[layer.recipe]?.font;
   if (font) loadLocalFontFace(font, 'bold');
@@ -441,10 +444,17 @@ function paintMotionLayer(ctx, layer, currentTime, prepped) {
         return img ? { image: img, width: img.naturalWidth, height: img.naturalHeight } : null;
       }
       if (source !== 'video') return null;
-      const video = document.getElementById('preview-video');
+      // The picture on screen, in the video's colour (V2.9.64): its grade and
+      // Adjust, as a speaker scene wears them and as the export draws it.
+      const video = getPicturePlayer() || document.getElementById('preview-video');
       if (!video || video.readyState < 2 || !video.videoWidth) return null;
-      return { image: video, width: video.videoWidth, height: video.videoHeight };
-    }
+      const image = videoAdjustedCopy(video, { maxSide: 1920, slot: 'motion' }) || video;
+      return { image, width: video.videoWidth, height: video.videoHeight };
+    },
+    // Motion blur draws a part on its own canvas first; while playing, with
+    // fewer drawings (paused, it is exactly what the export draws).
+    createCanvas: motionCanvas,
+    blurCap: (getPicturePlayer() || document.getElementById('preview-video'))?.paused === false ? 8 : null
   });
   if (!drawn) prepareMotionLayer(layer, motionGlyphs).then((ok) => { if (ok) syncVideoSubtitles(); });
   // Code on its parts (Stage 4): drawn without it until the sandbox is in, then redrawn.

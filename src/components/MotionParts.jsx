@@ -27,9 +27,10 @@ import { appState } from '../js/state.js';
 import {
   findNode, valueAt, isAnimated, hasKeyAt, toggleKey, setValue, animatedProps, neighbourKey,
   addNode, removeNode, duplicateNode, moveNodeOrder, setParent, setNodeFields, subtreeIds, defaultSpec, stopFollowing,
-  ANIMATION_PRESETS, PRESET_GROUPS, applyAnimationPreset, TURN_INTO_OPTIONS, turnNodeInto, morphNodeInto, setTextAnim, textAnimLength, setRepeat, removeSoundMotion
+  ANIMATION_PRESETS, PRESET_GROUPS, applyAnimationPreset, TURN_INTO_OPTIONS, turnNodeInto, morphNodeInto, setTextAnim, textAnimLength, setRepeat, removeSoundMotion, setMotionBlur
 } from '../../shared/motionStudio/edit.js';
 import { REPEAT_DEFAULTS } from '../../shared/motionStudio/repeat.js';
+import { BLUR_AMOUNTS, BLUR_QUALITIES, MOTION_BLUR_DEFAULTS } from '../../shared/motionStudio/motionBlur.js';
 import { SOUND_TARGETS } from '../../shared/motionStudio/soundMotion.js';
 import { makeMoveWithSound, soundSourceLabel } from '../js/components/soundMotion.js';
 import { useSoundMotionChoice } from '../store/soundMotionStore.js';
@@ -504,6 +505,8 @@ export function PartCard({ layer, playhead }) {
 
       <RepeatCard node={node} edit={edit} />
 
+      <MotionBlurCard node={node} edit={edit} />
+
       <SoundMotionCard layer={layer} node={node} t={t} edit={edit} />
 
       {node.kind === 'media' && (
@@ -617,6 +620,38 @@ function RepeatCard({ node, edit }) {
           <p className={HINT}>Copies do everything the part does. Make each copy wait a little and a moving part leaves a trail.</p>
         </>
       )}
+    </div>
+  );
+}
+
+// --- Motion blur (V2.9.64) ---------------------------------------------------------------------
+
+/**
+ * A part that moves fast leaves a soft streak, like a real camera
+ * (shared/motionStudio/motionBlur.js). Only while it moves: standing still
+ * it stays sharp. One Undo a change.
+ */
+function MotionBlurCard({ node, edit }) {
+  const blur = node.motionBlur;
+  const change = (patch) => edit((s) => setMotionBlur(s, node.id, patch));
+  const nearest = (list, key, v) => list.reduce((best, o) => (Math.abs(o[key] - v) < Math.abs(best[key] - v) ? o : best), list[0]).id;
+  return (
+    <div className={CARD} id="motion-part-blur">
+      <span className={SECTION_TITLE}>Motion blur</span>
+      <Toggle id="motion-blur" label="Blur it when it moves fast" on={!!blur} onChange={(on) => change(on ? { ...MOTION_BLUR_DEFAULTS } : null)} />
+      {blur && (
+        <>
+          <span className={GROUP_LABEL}>How much</span>
+          <Choice idPrefix="motion-blur-amount" label="How much" columns={4} value={nearest(BLUR_AMOUNTS, 'shutter', blur.shutter)}
+            options={BLUR_AMOUNTS.map((o) => ({ value: o.id, label: o.label }))}
+            onChoose={(v) => change({ shutter: BLUR_AMOUNTS.find((o) => o.id === v).shutter })} />
+          <span className={GROUP_LABEL}>Quality</span>
+          <Choice idPrefix="motion-blur-quality" label="Quality" columns={2} value={nearest(BLUR_QUALITIES, 'samples', blur.samples)}
+            options={BLUR_QUALITIES.map((o) => ({ value: o.id, label: o.label }))}
+            onChoose={(v) => change({ samples: BLUR_QUALITIES.find((o) => o.id === v).samples })} />
+        </>
+      )}
+      <p className={HINT}>It blurs only while it moves; standing still it stays sharp. Smooth looks best; Quick exports faster.</p>
     </div>
   );
 }

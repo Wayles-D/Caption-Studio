@@ -79,21 +79,24 @@ export function drawVideoAdjusted(ctx, video, args, extraFilter = '') {
   ctx.drawImage(copy || video, ...args);
 }
 
-let copyCanvas = null;
+const copies = new Map();
 /**
  * A canvas holding the current video frame in its colour (for a painter that
  * takes an image, like a scene's speaker background), or the video itself
- * when its colour is as shot. At most 960px on its long side.
+ * when its colour is as shot. At most `maxSide` px on its long side (960
+ * for a scene's background; a motion that can fill the frame asks for more).
+ * Each `slot` keeps its own canvas, so two painters in one frame never share.
  */
-export function videoAdjustedCopy(video) {
+export function videoAdjustedCopy(video, { maxSide = 960, slot = 'scene' } = {}) {
   if (!video || !(video.videoWidth > 0)) return video;
   const colour = videoAdjustFilter();
   if (!colour && !gradeIsOn()) return video;
   const source = gradedFrame(video);
-  const scale = Math.min(1, 960 / Math.max(video.videoWidth, video.videoHeight));
+  const scale = Math.min(1, maxSide / Math.max(video.videoWidth, video.videoHeight));
   const w = Math.max(1, Math.round(video.videoWidth * scale));
   const h = Math.max(1, Math.round(video.videoHeight * scale));
-  if (!copyCanvas) copyCanvas = document.createElement('canvas');
+  if (!copies.has(slot)) copies.set(slot, document.createElement('canvas'));
+  const copyCanvas = copies.get(slot);
   if (copyCanvas.width !== w) copyCanvas.width = w;
   if (copyCanvas.height !== h) copyCanvas.height = h;
   const c = copyCanvas.getContext('2d', { willReadFrequently: !canvasFilters });
