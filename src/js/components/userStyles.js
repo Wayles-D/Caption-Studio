@@ -17,6 +17,7 @@ import { deviceCollection } from '../deviceLibrary.js';
 import { captureStyleParts, readUserStyle, cleanStyleName, sameStyleName, STYLE_PART_IDS } from '../../../shared/userStyles.js';
 import { normalizeCutEffects } from '../../../shared/cutEffects.js';
 import { normalizeGrade } from '../../../shared/grade.js';
+import { withoutGradeKeyframes } from '../../../shared/gradeTimeline.js';
 import { captionRegroupFor } from './captionEvents.js';
 import { withoutOwnMotion, setMotionSounds } from './autoMotion.js';
 import { setSoundSource } from './audioTimeline.js';
@@ -123,7 +124,8 @@ export function applyUserStyle(id) {
       updates.cameraStrength = cuts.cameraStrength;
     }
     if ('colour' in style.parts) {
-      const next = { ...(appState.videoTransform || {}) };
+      // The style's colour is the whole video's: colour keyframes go (V2.9.60); a part coloured on its own keeps its own.
+      const next = withoutGradeKeyframes(appState.videoTransform || {});
       if (style.parts.colour) next.grade = normalizeGrade(style.parts.colour);
       else delete next.grade;
       updates.videoTransform = next;

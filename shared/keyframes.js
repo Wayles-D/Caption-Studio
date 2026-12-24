@@ -110,8 +110,16 @@ export const TEXT_STYLE_KEYFRAME_PROPERTIES = ['fontFamily', 'fontWeight', 'text
  */
 export const KEYFRAME_INHERIT = 'inherit';
 
-/** How a property moves between keyframes: 'number' | 'angle' | 'colour' | 'step'. */
+/**
+ * A WHOLE COLOUR GRADE held by one of the video's keyframes (V2.9.60,
+ * shared/gradeTimeline.js). It is not eased here: the picture mixes from one
+ * grade's look to the next (gradeTimeline.js); to everything else it holds.
+ */
+export const GRADE_KEYFRAME_PROPERTY = 'grade';
+
+/** How a property moves between keyframes: 'number' | 'angle' | 'colour' | 'step' | 'grade'. */
 export function interpolationOf(property) {
+  if (property === GRADE_KEYFRAME_PROPERTY) return 'grade';
   if (property === 'rotation') return 'angle';
   if (KEYFRAME_PROPERTIES.includes(property) || TRANSFORM_3D_KEYFRAME_PROPERTIES.includes(property) || LAYER_NUMBER_KEYFRAME_PROPERTIES.includes(property) || AUDIO_NUMBER_KEYFRAME_PROPERTIES.includes(property) || EFFECT_NUMBER_KEYFRAME_PROPERTIES.includes(property) || TEXT_NUMBER_KEYFRAME_PROPERTIES.includes(property) || ADJUST_NUMBER_KEYFRAME_PROPERTIES.includes(property) || STYLE_NUMBER_KEYFRAME_PROPERTIES.includes(property) || WORD_LOOK_NUMBER_KEYFRAME_PROPERTIES.includes(property)) return 'number';
   if (COLOUR_KEYFRAME_PROPERTIES.includes(property)) return 'colour';
@@ -120,7 +128,8 @@ export function interpolationOf(property) {
 
 /** Whether a property changes outright at its keyframes rather than easing between them (see interpolationOf). */
 export function isSteppedProperty(property) {
-  return interpolationOf(property) === 'step';
+  const how = interpolationOf(property);
+  return how === 'step' || how === 'grade';
 }
 
 const HEX_COLOUR = /^#[0-9a-f]{6}$/i;
@@ -135,6 +144,7 @@ export function mixColours(a, b, amount) {
 function validValue(property, value) {
   if (value === KEYFRAME_INHERIT) return true;
   const how = interpolationOf(property);
+  if (how === 'grade') return !!value && typeof value === 'object' && !Array.isArray(value);
   // On/off looks (italic, underline, the shadow) hold a true/false.
   if (how === 'step' && typeof value === 'boolean') return true;
   // Any colour text is kept (an older project's may not be #RRGGBB); only two #RRGGBB ends blend, anything else holds.
@@ -376,7 +386,7 @@ export function evaluatePropertyAtTime(keyframeList, property, time) {
       const how = interpolationOf(property);
       // "As styled" on either side: nothing to blend from or to — hold, then switch.
       // At the next keyframe's own instant, it is already the next value (V2.9.15).
-      if (how === 'step' || a.v === KEYFRAME_INHERIT || b.v === KEYFRAME_INHERIT) return progress >= 1 ? b.v : a.v;
+      if (how === 'step' || how === 'grade' || a.v === KEYFRAME_INHERIT || b.v === KEYFRAME_INHERIT) return progress >= 1 ? b.v : a.v;
       const eased = applyEasing(progress, b.e || DEFAULT_KEYFRAME_EASING);
       if (how === 'angle') return a.v + shortestAngleDelta(a.v, b.v) * eased;
       if (how === 'colour') return isColourValue(a.v) && isColourValue(b.v) ? mixColours(a.v, b.v, eased) : a.v;

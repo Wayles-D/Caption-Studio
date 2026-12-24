@@ -20,6 +20,7 @@
  * A plain delete leaves a blank gap and moves nothing.
  */
 import { appState, updateState, subscribe } from '../state.js';
+import { copyPartGrade } from '../../../shared/gradeTimeline.js';
 import { getSourceDuration, getSegments, getPictureSegments, isPictureLinked, getTimelineTime, seekTimeline, getSourceTime, getActiveIndex, timelineTimeAt } from '../timelineClock.js';
 import {
   simplifyEdits, splitEditsAt, trimSegmentEdge, setSegmentBlank, rippleDeleteSegment,
@@ -191,6 +192,12 @@ function pictureValue(edits, d, soundEdits = appState.videoEdits) {
   return same ? null : edits;
 }
 
+/** A part with its own colour (V2.9.60) split in two: both halves keep it. */
+function splitColour({ leftId, rightId }) {
+  const videoTransform = copyPartGrade(appState.videoTransform, leftId, rightId);
+  return videoTransform ? { videoTransform } : {};
+}
+
 /** Splits the video at timeline time `t` (the playhead by default). Nothing moves. */
 export function splitVideoAt(t = getTimelineTime()) {
   const d = sourceDuration();
@@ -200,12 +207,12 @@ export function splitVideoAt(t = getTimelineTime()) {
     const result = splitEditsAt(appState.videoEdits, d, t);
     if (!result) return null;
     // The stored list is made explicit here, so the ids just returned are the ones kept.
-    updateState({ videoEdits: result.edits });
+    updateState({ videoEdits: result.edits, ...splitColour(result) });
     return { leftId: result.leftId, rightId: result.rightId };
   }
   const result = splitEditsAt(pictureList(), d, t);
   if (!result) return null;
-  updateState({ pictureEdits: result.edits });
+  updateState({ pictureEdits: result.edits, ...splitColour(result) });
   return { leftId: result.leftId, rightId: result.rightId };
 }
 

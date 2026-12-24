@@ -22,7 +22,8 @@
 import { CREATOR_PROFILES } from './captionConfig.js';
 import { findFontByDisplayName } from './fontRegistry.js';
 import { normalizeCutEffect } from './cutEffects.js';
-import { normalizeGrade } from './grade.js';
+import { normalizeGrade, isNeutralGrade } from './grade.js';
+import { gradeKeysOf } from './gradeTimeline.js';
 import { isSoundSource } from './soundSource.js';
 import { chosenGentleSounds } from './motion/motionSounds.js';
 import { CAMERA_MOVES, CAMERA_STRENGTHS } from './cameraMoves.js';
@@ -68,7 +69,12 @@ export function captureStyleParts(state, captionKeys, include = STYLE_PART_IDS) 
     const every = state.cutEffects && typeof state.cutEffects === 'object' ? state.cutEffects.all : null;
     parts.cuts = { cut: every ? plain(every) : null, cameraMove: state.cameraMove ?? 'none', cameraStrength: state.cameraStrength ?? 'medium' };
   }
-  if (wanted.has('colour')) parts.colour = state.videoTransform?.grade ? plain(state.videoTransform.grade) : null;
+  if (wanted.has('colour')) {
+    // Colour that changes over time (V2.9.60): the style keeps where it starts.
+    const keys = gradeKeysOf(state.videoTransform);
+    const grade = keys.length ? keys[0].grade : state.videoTransform?.grade;
+    parts.colour = grade && !isNeutralGrade(grade) ? plain(grade) : null;
+  }
   return parts;
 }
 

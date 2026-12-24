@@ -18,7 +18,7 @@ import ffmpegPath from 'ffmpeg-static';
 import { loadImage, createCanvas } from '@napi-rs/canvas';
 import { resolveVideoTransformAtTime, videoHasAdjust } from '../../shared/videoTransform.js';
 import { applyAdjustToPixels, isNeutralAdjust } from '../../shared/adjust.js';
-import { applyGradeToPixels, isNeutralGrade } from '../../shared/grade.js';
+import { isGradedAnywhere, gradeStateAt, gradeStateIsNeutral, applyGradeStateToPixels } from '../../shared/gradeTimeline.js';
 import { normalizeSceneBackground, clipTimeAt, speakerSourceTime } from '../../shared/scene.js';
 import { resolveClipAssetPath } from './clipAssets.js';
 
@@ -58,7 +58,7 @@ function contiguousRuns(wanted, fps) {
  * @param {number} o.fps - the export's frame rate.
  * @param {object|null} [o.videoTransform] - the video's own settings: a speaker scene wears its colour (V2.9.27).
  */
-export async function prepareSceneFrames({ elements, motionLayers = [], sourcePath, sourceAt = (t) => t, ownSourceTimes = true, fps, canvasWidth, canvasHeight, outDir, videoTransform = null }) {
+export async function prepareSceneFrames({ elements, motionLayers = [], sourcePath, sourceAt = (t) => t, ownSourceTimes = true, fps, canvasWidth, canvasHeight, outDir, videoTransform = null, pictureSegments = null }) {
   const scenes = (elements || [])
     .filter((el) => el?.kind === 'interlude' && el.enabled !== false)
     .map((el) => ({ el, bg: normalizeSceneBackground(el.background) }))
@@ -125,17 +125,18 @@ export async function prepareSceneFrames({ elements, motionLayers = [], sourcePa
   // moment (V2.9.27, shared/adjust.js), as the preview's does — a b-roll clip
   // keeps its own.
   // The grade first (V2.9.33, shared/grade.js), then Adjust — the export's order.
-  const graded = !isNeutralGrade(videoTransform?.grade);
+  const graded = isGradedAnywhere(videoTransform, pictureSegments);
   const colourful = graded || videoHasAdjust(videoTransform);
   const speakerInColour = (el, image, time) => {
     if (!colourful || normalizeSceneBackground(el.background).type !== 'speaker') return image;
     const adjust = resolveVideoTransformAtTime(videoTransform, time);
-    if (!graded && isNeutralAdjust(adjust)) return image;
+    const colour = graded ? gradeStateAt(videoTransform, time, pictureSegments) : null;
+    if (gradeStateIsNeutral(colour) && isNeutralAdjust(adjust)) return image;
     const canvas = createCanvas(image.width, image.height);
     const ctx = canvas.getContext('2d');
     ctx.drawImage(image, 0, 0);
     const pixels = ctx.getImageData(0, 0, image.width, image.height);
-    if (graded) applyGradeToPixels(pixels.data, videoTransform.grade);
+    if (!gradeStateIsNeutral(colour)) applyGradeStateToPixels(pixels.data, colour);
     if (!isNeutralAdjust(adjust)) applyAdjustToPixels(pixels.data, adjust);
     ctx.putImageData(pixels, 0, 0);
     return canvas;

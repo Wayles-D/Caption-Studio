@@ -92,7 +92,8 @@ export const videoHasFade = (videoTransform) => normalizeFade(videoTransform?.fa
 
 /** Whether the video has ANY keyframes at all — export uses this to decide whether the new filter stage is needed at all (byte-identical passthrough when false). */
 export function hasAnyVideoKeyframes(videoTransform) {
-  return Array.isArray(videoTransform?.keyframes) && videoTransform.keyframes.length > 0;
+  // A keyframe holding only a colour grade (V2.9.60) moves nothing: the grade stage handles it.
+  return Array.isArray(videoTransform?.keyframes) && videoTransform.keyframes.some((k) => Object.keys(k?.values || {}).some((p) => p !== 'grade'));
 }
 
 /** Whether the video's transform is the plain identity (no static override, no keyframes) — used to skip the CSS transform entirely in preview for the common case. */

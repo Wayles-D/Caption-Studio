@@ -28,6 +28,7 @@ import { transform3dPatch, keyframeSnapshot3d, current3d } from './transform3dEd
 import { getTimelineTime } from '../timelineClock.js';
 import { ADJUST_FIELDS, normalizeFade } from '../../../shared/adjust.js';
 import { videoHasAdjust } from '../../../shared/videoTransform.js';
+import { hasGradeKeys, gradeParamsAt, GRADE_PROPERTY } from '../../../shared/gradeTimeline.js';
 
 // Its colour (V2.9.27) is stored and keyed under the same names.
 const STATIC_FIELD_BY_PROPERTY = { positionX: 'offsetXPct', positionY: 'offsetYPct', scale: 'scale', rotation: 'rotation', opacity: 'opacity', brightness: 'brightness', contrast: 'contrast', saturation: 'saturation', warmth: 'warmth' };
@@ -89,6 +90,8 @@ export function addOrUpdateVideoKeyframeAtPlayhead() {
   if (videoHasAdjust(existing)) ADJUST_FIELDS.forEach((property) => { valuesPatch[property] = getCurrentVideoValue(property); });
   // With 3D on, the snapshot holds its tilt too (V2.4.0).
   Object.assign(valuesPatch, keyframeSnapshot3d(existing, time));
+  // ...and its colour, once that changes over time (V2.9.60): what is seen now.
+  if (hasGradeKeys(existing)) valuesPatch[GRADE_PROPERTY] = gradeParamsAt(existing, time);
   const nextKeyframes = upsertKeyframeEntry(existing.keyframes, time, valuesPatch);
   updateState({ videoTransform: { ...existing, keyframes: nextKeyframes } }, { recordHistory: true });
 }

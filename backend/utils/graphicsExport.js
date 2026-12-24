@@ -70,12 +70,27 @@ function hasVisualObjects(params) {
     || normalizeListList(params.lists).some((l) => l.enabled !== false && l.t)
     || normalizeObjectEffectList(params.objectEffects).some((e) => e.enabled !== false)
     // An effect at the video's own cuts (shared/cutEffects.js) is drawn here too.
-    || (!!normalizeCutEffects(params.cutEffects) && !!(params.pictureEdits || params.videoEdits));
+    || (!!normalizeCutEffects(params.cutEffects) && !!(params.pictureEdits || params.videoEdits))
+    // ...and the VIDEO's own look (V2.9.60): its colour grade (over time or by
+    // part too), its Adjust, its placement, keyframes and fades. The ASS
+    // fallback draws none of them, so a graded video with no captions used
+    // to export as shot.
+    || videoNeedsRender(params.videoTransform);
+}
+
+function videoNeedsRender(videoTransform) {
+  if (!videoTransform || typeof videoTransform !== 'object') return false;
+  return isGradedAnywhere(videoTransform)
+    || Object.keys(videoTransform.gradeParts || {}).length > 0
+    || videoHasAdjust(videoTransform)
+    || !isIdentityVideoTransform(videoTransform);
 }
 import { groupWordsToPhrases, sanitizePhraseTimings } from './phraseGrouper.js';
 import { normalizeCaptionEventList, resolveCaptionPhrases } from '../../shared/captionEvent.js';
 import { getASSStyleFromConfig } from '../../shared/captionConfig.js';
 import { normalizeTextElementList, isTextElementRenderable } from '../../shared/textElement.js';
+import { isGradedAnywhere } from '../../shared/gradeTimeline.js';
+import { videoHasAdjust, isIdentityVideoTransform } from '../../shared/videoTransform.js';
 
 /**
  * WHY this exists: every failure in this module degrades the job to the ASS

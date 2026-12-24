@@ -20,11 +20,14 @@ import {
   GRADE_LOOKS, GRADE_LUT_SIZE, lookById, isNeutralGrade, autoGrade, bakeGradeLut, applyLutToPixels,
   applyGradeToPixels, decodeLutData, lutFromCube, cubeText, normalizeGrade
 } from '../../../shared/grade.js';
-import { storedGrade, subscribeGrade, editGrade, writeGrade, applyLook, resetGrade } from '../../js/components/gradeEdit.js';
+import { storedGrade, subscribeGrade, editGrade, writeGrade, applyLook, resetGrade, gradeKeyTimes } from '../../js/components/gradeEdit.js';
+import { usePlayheadTime } from '../../lib/usePlayheadTime.js';
+import { ColorTimeCard } from './ColorTimeCard.jsx';
+import { WaveformScope, Vectorscope } from './Scopes.jsx';
 import { sampleFrame, setGradeBypass } from '../../js/components/gradeRenderer.js';
 import { useGradeLibrary } from '../../store/gradeLibraryStore.js';
 import { useGradeView, GRADE_TABS, GRADE_TAB_LABELS } from '../../store/gradeViewStore.js';
-import { CARD, SECTION_TITLE, HINT, GROUP_LABEL, INPUT, PRIMARY_BTN, SECONDARY_BTN } from '../LayerInspectorControls.jsx';
+import { CARD, SECTION_TITLE, HINT, GROUP_LABEL, INPUT, PRIMARY_BTN, SECONDARY_BTN, choiceChip } from '../LayerInspectorControls.jsx';
 import { GradeSlider, GradeGroup, LINK_BTN } from './controls.jsx';
 import { ColorWheel } from './ColorWheel.jsx';
 import { CurveEditor } from './CurveEditor.jsx';
@@ -85,9 +88,15 @@ const lookPicture = (sample, grade) => (sample ? pictureOf(sample, bakeGradeLut(
 
 // ── The levels scope ─────────────────────────────────────────────────────
 
-function levelsOf(sample, grade) {
+/** The sampled frame in `grade`: { data, width, height } (what every scope reads). */
+function gradedSample(sample, grade) {
   if (!sample) return null;
-  const data = applyGradeToPixels(new Uint8ClampedArray(sample.data), grade);
+  return { data: applyGradeToPixels(new Uint8ClampedArray(sample.data), grade), width: sample.width, height: sample.height };
+}
+
+function levelsOf(graded) {
+  if (!graded) return null;
+  const { data } = graded;
   const bins = [new Uint32Array(64), new Uint32Array(64), new Uint32Array(64)];
   for (let i = 0; i < data.length; i += 4) { bins[0][data[i] >> 2]++; bins[1][data[i + 1] >> 2]++; bins[2][data[i + 2] >> 2]++; }
   return bins;
@@ -164,10 +173,37 @@ function CompareButton() {
   );
 }
 
+const SCOPES = [
+  { id: 'levels', label: 'Levels', hint: 'How much of the picture is dark (left) and bright (right), in red, green and blue.' },
+  { id: 'waveform', label: 'Waveform', hint: 'Brightness across the picture, left to right. Anything pressed flat against the top or the bottom has lost its detail.' },
+  { id: 'vectorscope', label: 'Vectorscope', hint: 'How colourful the picture is, and which way: further from the centre is stronger. Skin of every shade sits near the brown line.' }
+];
+
+/** The scope chosen (Levels, Waveform, Vectorscope), with one sentence on what it shows. */
+function ScopeView({ graded }) {
+  const scope = useGradeView((s) => s.scope);
+  const setScope = useGradeView((s) => s.setScope);
+  const bins = useMemo(() => (scope === 'levels' ? levelsOf(graded) : null), [scope, graded]);
+  const chosen = SCOPES.find((s) => s.id === scope) || SCOPES[0];
+  return (
+    <div className="flex flex-col gap-1.5">
+      <div className="flex gap-1" role="radiogroup" aria-label="Scope">
+        {SCOPES.map((s) => (
+          <button key={s.id} type="button" role="radio" aria-checked={s.id === chosen.id} id={`color-scope-${s.id}`} className={choiceChip(s.id === chosen.id)} onClick={() => setScope(s.id)}>{s.label}</button>
+        ))}
+      </div>
+      {chosen.id === 'levels' && <LevelsScope bins={bins} />}
+      {chosen.id === 'waveform' && <WaveformScope graded={graded} />}
+      {chosen.id === 'vectorscope' && <Vectorscope graded={graded} />}
+      <p className="m-0 text-[12px] leading-snug text-[var(--text-muted)]" id="color-scope-hint">{chosen.hint}</p>
+    </div>
+  );
+}
+
 function GradeHeader({ grade, sample, myLooks, onNotify }) {
   const g = normalizeGrade(grade);
   const neutral = isNeutralGrade(grade);
-  const bins = useMemo(() => levelsOf(sample, grade), [sample, grade]);
+  const graded = useMemo(() => gradedSample(sample, grade), [sample, grade]);
   const auto = () => {
     const frame = sampleFrame(320);
     if (!frame) { onNotify?.('Pick a moment in the video first, then try Auto fix again.'); return; }
@@ -188,7 +224,7 @@ function GradeHeader({ grade, sample, myLooks, onNotify }) {
           <span className="truncate">{gradeName(grade, myLooks)}</span>
         </span>
       </div>
-      <LevelsScope bins={bins} />
+      <ScopeView graded={graded} />
       <div className="flex items-center gap-2">
         <button type="button" id="color-grade-auto" className={`${PRIMARY_BTN} flex-1 inline-flex items-center justify-center gap-1.5`} onClick={auto}>
           <Icon name="sparkles" size={14} />Auto fix
@@ -665,6 +701,9 @@ export function ColorGradePanel({ onNotify }) {
   const removeLut = useGradeLibrary((s) => s.removeLut);
   const removeLook = useGradeLibrary((s) => s.removeLook);
   const [asking, setAsking] = useState(null);
+  // With colour keyframes, what the controls show changes as the playhead moves (V2.9.60).
+  const keyed = useSyncExternalStore(subscribeGrade, () => gradeKeyTimes().length > 0);
+  usePlayheadTime(keyed);
   // The library is on the device (IndexedDB): read it the first time the panel opens.
   useEffect(() => { load(); }, [load]);
 
@@ -684,6 +723,7 @@ export function ColorGradePanel({ onNotify }) {
   return (
     <div className="flex flex-col gap-3" id="color-grade-panel">
       <GradeHeader grade={grade} sample={sample} myLooks={myLooks} onNotify={onNotify} />
+      <ColorTimeCard onNotify={onNotify} />
       <LooksCard grade={grade} sample={sample} myLooks={myLooks} onAskDelete={setAsking} />
       <GradeTabs g={g} sample={sample} luts={luts} onNotify={onNotify} onAskDelete={setAsking} />
       <KeepCard grade={grade} myLooks={myLooks} onNotify={onNotify} />

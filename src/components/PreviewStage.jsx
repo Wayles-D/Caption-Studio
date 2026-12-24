@@ -32,8 +32,9 @@
  * caption-rendering pipeline, so App.jsx now owns it as plain state/props
  * instead of main.js reaching in via getElementById + classList.
  */
-import { useEffect, useState } from 'react';
+import { useEffect, useState, useSyncExternalStore } from 'react';
 import { initPreviewWorkspace } from '../js/components/preview.js';
+import { subscribeGradeActive, isGradeActive } from '../js/components/gradeRenderer.js';
 import { BhyndIntro } from './BhyndIntro.jsx';
 import { INTRO_MORPH_SECONDS } from '../js/brand/bhyndIntro.js';
 import { Icon } from './Icon.jsx';
@@ -62,6 +63,7 @@ export function PreviewStage({
   onFilesDropped
 }) {
   const [isDragOver, setIsDragOver] = useState(false);
+  const graded = useSyncExternalStore(subscribeGradeActive, isGradeActive);
 
   useEffect(() => {
     initPreviewWorkspace();
@@ -127,7 +129,7 @@ export function PreviewStage({
         </div>
 
         {/* Video Preview View */}
-        <div className={`view-state${viewState === 'video' ? ' active' : ''}`} id="state-video">
+        <div className={`view-state${viewState === 'video' ? ' active' : ''}${graded ? ' is-graded' : ''}`} id="state-video">
           <video id="preview-video" src={videoSrc} playsInline preload="metadata" loop />
           {/* The stand-in that covers each cut while #preview-video jumps to the
               next piece (src/js/cutPlayback.js). Given a source only once the

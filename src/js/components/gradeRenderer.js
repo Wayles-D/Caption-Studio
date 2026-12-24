@@ -15,19 +15,30 @@
  * Painters that draw the video by hand (an object's blur, a scene's speaker
  * background) take gradedFrame(video) instead of the video.
  *
+ * COLOUR OVER TIME AND PER PART (V2.9.60, shared/gradeTimeline.js): the
+ * grade at the playhead is two tables and a mix (one table and 0 most of the
+ * time); the shader mixes the two looks by that amount, as the export's blend
+ * does. Tables are baked once per grade and kept for the next frames.
+ *
  * No WebGL 2 (very old browsers): the preview shows the video ungraded and
  * says so once; the export still has the grade.
  */
 import { appState, subscribe } from '../state.js';
-import { bakeGradeLut, isNeutralGrade, GRADE_LUT_SIZE } from '../../../shared/grade.js';
-import { getVisiblePlayer } from '../timelineClock.js';
+import { bakeGradeLut, GRADE_LUT_SIZE } from '../../../shared/grade.js';
+import { gradeStateAt, isGradedAnywhere } from '../../../shared/gradeTimeline.js';
+import { getVisiblePlayer, getTimelineTime, getPictureSegments } from '../timelineClock.js';
 
 let canvas = null;
 let gl = null;
 let program = null;
 let videoTex = null;
 let lutTex = null;
+let lutTexB = null;
+let mixLoc = null;
 let lutKey = '';
+// Baked tables by grade, the latest few (a flow uses two; scrubbing comes back to them).
+const baked = new Map();
+const KEEP_BAKED = 8;
 let failed = false;
 let active = false;
 let lastFrame = { el: null, time: -1, w: 0, h: 0, key: '' };
@@ -45,6 +56,8 @@ precision highp sampler3D;
 in vec2 uv;
 uniform sampler2D frame;
 uniform sampler3D lut;
+uniform sampler3D lutB;
+uniform float mixB;
 uniform float size;
 out vec4 color;
 void main() {
@@ -52,7 +65,8 @@ void main() {
   vec3 c = clamp(src.rgb, 0.0, 1.0);
   // Centre of the edge texels: the table's first and last points are exact.
   vec3 at = c * ((size - 1.0) / size) + 0.5 / size;
-  color = vec4(texture(lut, at).rgb, src.a);
+  vec3 a = texture(lut, at).rgb;
+  color = vec4(mixB > 0.0 ? mix(a, texture(lutB, at).rgb, mixB) : a, src.a);
 }`;
 
 function compile(type, src) {
@@ -89,14 +103,22 @@ function setup() {
     gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
     gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
     gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
-    lutTex = gl.createTexture();
-    gl.activeTexture(gl.TEXTURE1);
-    gl.bindTexture(gl.TEXTURE_3D, lutTex);
-    gl.texParameteri(gl.TEXTURE_3D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
-    gl.texParameteri(gl.TEXTURE_3D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
-    ['TEXTURE_WRAP_S', 'TEXTURE_WRAP_T', 'TEXTURE_WRAP_R'].forEach((w) => gl.texParameteri(gl.TEXTURE_3D, gl[w], gl.CLAMP_TO_EDGE));
+    const table = (unit) => {
+      const tex = gl.createTexture();
+      gl.activeTexture(unit);
+      gl.bindTexture(gl.TEXTURE_3D, tex);
+      gl.texParameteri(gl.TEXTURE_3D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
+      gl.texParameteri(gl.TEXTURE_3D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
+      ['TEXTURE_WRAP_S', 'TEXTURE_WRAP_T', 'TEXTURE_WRAP_R'].forEach((w) => gl.texParameteri(gl.TEXTURE_3D, gl[w], gl.CLAMP_TO_EDGE));
+      return tex;
+    };
+    lutTex = table(gl.TEXTURE1);
+    lutTexB = table(gl.TEXTURE2);
     gl.uniform1i(gl.getUniformLocation(program, 'frame'), 0);
     gl.uniform1i(gl.getUniformLocation(program, 'lut'), 1);
+    gl.uniform1i(gl.getUniformLocation(program, 'lutB'), 2);
+    mixLoc = gl.getUniformLocation(program, 'mixB');
+    gl.uniform1f(mixLoc, 0);
     gl.uniform1f(gl.getUniformLocation(program, 'size'), GRADE_LUT_SIZE);
     return true;
   } catch {
@@ -107,24 +129,57 @@ function setup() {
   }
 }
 
-/** The grade the preview shows (the video's own). */
-export const currentGrade = () => appState.videoTransform?.grade || null;
-export const gradeIsOn = () => !failed && !isNeutralGrade(currentGrade());
+/** The colour the preview shows now: { a, b, mix } at the playhead (shared/gradeTimeline.js). */
+export const currentGradeState = () => gradeStateAt(appState.videoTransform, getTimelineTime(), getPictureSegments());
+let gradedMemo = { vt: undefined, segments: undefined, on: false };
+/** Whether any moment of the video is graded (asked on every drawn frame: remembered per change). */
+function gradedAnywhere() {
+  const vt = appState.videoTransform;
+  const segments = getPictureSegments();
+  if (gradedMemo.vt !== vt || gradedMemo.segments !== segments) gradedMemo = { vt, segments, on: isGradedAnywhere(vt, segments) };
+  return gradedMemo.on;
+}
+export const gradeIsOn = () => !failed && gradedAnywhere();
 
-function uploadLut(grade) {
-  const key = JSON.stringify(grade);
-  if (key === lutKey) return;
-  lutKey = key;
-  const table = bakeGradeLut(grade);
-  const bytes = new Uint8Array(table.length);
+/** The grade's table as bytes, baked once and kept. */
+const keyOf = new WeakMap();
+function tableBytes(grade) {
+  // Stored grades keep their object between changes: stringified once each (a LUT is long).
+  let key = grade && typeof grade === 'object' ? keyOf.get(grade) : '{}';
+  if (key == null) { key = JSON.stringify(grade); keyOf.set(grade, key); }
+  let bytes = baked.get(key);
+  if (bytes) { baked.delete(key); baked.set(key, bytes); return { key, bytes }; }
+  const table = bakeGradeLut(grade || {});
+  bytes = new Uint8Array(table.length);
   for (let i = 0; i < table.length; i++) bytes[i] = Math.round(table[i] * 255);
+  baked.set(key, bytes);
+  while (baked.size > KEEP_BAKED) baked.delete(baked.keys().next().value);
+  return { key, bytes };
+}
+
+let shownKeys = ['', ''];
+function uploadInto(slot, grade) {
+  const { key, bytes } = tableBytes(grade);
+  if (shownKeys[slot] === key) return key;
+  shownKeys[slot] = key;
   // 16-bit float would be finer; 8-bit RGB with linear filtering is what
   // the export's 8-bit video gets too.
-  gl.activeTexture(gl.TEXTURE1);
-  gl.bindTexture(gl.TEXTURE_3D, lutTex);
+  gl.activeTexture(slot ? gl.TEXTURE2 : gl.TEXTURE1);
+  gl.bindTexture(gl.TEXTURE_3D, slot ? lutTexB : lutTex);
   gl.pixelStorei(gl.UNPACK_ALIGNMENT, 1);
   gl.texImage3D(gl.TEXTURE_3D, 0, gl.RGB8, GRADE_LUT_SIZE, GRADE_LUT_SIZE, GRADE_LUT_SIZE, 0, gl.RGB, gl.UNSIGNED_BYTE, bytes);
-  lastFrame.key = '';
+  return key;
+}
+
+/** The tables and mix for the state; the key says what is drawn. */
+function uploadState(state) {
+  const a = uploadInto(0, state.a);
+  const flowing = !!state.b && state.mix > 0;
+  const b = flowing ? uploadInto(1, state.b) : '';
+  const mix = flowing ? state.mix : 0;
+  gl.uniform1f(mixLoc, mix);
+  const key = `${a}|${b}|${mix.toFixed(4)}`;
+  if (key !== lutKey) { lutKey = key; lastFrame.key = ''; }
 }
 
 /** The player on screen now. */
@@ -137,8 +192,7 @@ function shownPlayer() {
 /** Draws `video`'s current frame graded into the canvas (once per frame). */
 function render(video) {
   if (!setup() || !video || !(video.videoWidth > 0) || video.readyState < 2) return false;
-  const grade = bypass ? null : currentGrade();
-  uploadLut(grade || {});
+  uploadState(bypass ? { a: null, b: null, mix: 0 } : currentGradeState());
   const w = video.videoWidth; const h = video.videoHeight;
   if (canvas.width !== w) canvas.width = w;
   if (canvas.height !== h) canvas.height = h;
@@ -178,11 +232,26 @@ function tick() {
   raf = requestAnimationFrame(tick);
 }
 
+// The stage's "is-graded" class is drawn by React (PreviewStage.jsx), which
+// would otherwise wipe one added here when it re-renders (a project restored
+// at start-up opening the video view did exactly that).
+const activeListeners = new Set();
+export function subscribeGradeActive(fn) { activeListeners.add(fn); return () => activeListeners.delete(fn); }
+export const isGradeActive = () => active;
+
+let retry = 0;
 function sync() {
-  const on = gradeIsOn() || (bypass && !isNeutralGrade(currentGrade()));
+  const on = gradeIsOn() || (bypass && gradedAnywhere());
   const stage = document.getElementById('state-video');
-  if (on && !setup()) return;
-  active = on;
+  clearTimeout(retry);
+  if (on && !setup()) {
+    // A project opened at start-up is restored before the editor's canvas
+    // exists: look again until it does (nothing else would say so), unless
+    // WebGL itself is missing.
+    if (!failed) retry = setTimeout(sync, 150);
+    return;
+  }
+  if (active !== on) { active = on; activeListeners.forEach((fn) => fn()); }
   stage?.classList.toggle('is-graded', on);
   if (on && !raf) raf = requestAnimationFrame(tick);
   if (!on && raf) { cancelAnimationFrame(raf); raf = 0; }
@@ -209,6 +278,9 @@ export function initGradeRenderer() {
   if (started) return;
   started = true;
   subscribe('videoTransform', sync);
+  // A part's own colour follows the picture's pieces (V2.9.60).
+  subscribe('pictureEdits', sync);
+  subscribe('videoEdits', sync);
   subscribe('stateChanged', sync);
   sync();
 }

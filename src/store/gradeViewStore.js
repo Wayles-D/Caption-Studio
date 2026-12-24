@@ -18,6 +18,13 @@ export const useGradeView = create(persist(
     curveChannel: 'master',
     hslRange: 'orange',
     lookDraft: null, // { name, savedAt } while "Save as my look" is open
+    // Whether a selected part is coloured on its own (V2.9.60): null = as it
+    // is (its own colour if it has one). Not kept: it belongs to this visit.
+    partScope: null,
+    // Which scope is drawn: levels, waveform or vectorscope (V2.9.60).
+    scope: 'levels',
+    setPartScope: (partScope) => set({ partScope }),
+    setScope: (scope) => set({ scope: ['levels', 'waveform', 'vectorscope'].includes(scope) ? scope : 'levels' }),
     setTab: (tab) => set({ tab: GRADE_TABS.includes(tab) ? tab : 'basic' }),
     setCurveChannel: (curveChannel) => set({ curveChannel }),
     setHslRange: (hslRange) => set({ hslRange }),
@@ -27,6 +34,7 @@ export const useGradeView = create(persist(
     name: 'bhynd-grade-view',
     storage: safeStorage,
     version: 1,
+    partialize: ({ partScope, ...kept }) => kept,
     onRehydrateStorage: () => (state) => {
       const d = state?.lookDraft;
       if (d && !(Date.now() - (d.savedAt || 0) < DRAFT_DAYS * 86400000)) state.setLookDraft(null);

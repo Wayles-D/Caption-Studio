@@ -663,7 +663,8 @@ export function compositeGraphicsCaptionTrack(inputVideoPath, segments, outputPa
     // ...and before that, its COLOUR (V2.9.27, videoAdjustFilter.js): the
     // preview's filter list puts Adjust first too.
     // The GRADE goes first of all (V2.9.33, videoGradeFilter.js), then Adjust on top — the preview's order.
-    const gradeStage = buildVideoGradeStage(videoTransform, { inputLabel: sourceLabel });
+    // ...changing over time and by part (V2.9.60): in this window's own time, on the picture's pieces.
+    const gradeStage = buildVideoGradeStage(videoTransform, { inputLabel: sourceLabel, offset: flashOffset, seconds: windowSeconds || duration || 0, segments: editSegments });
     if (gradeStage) { flashStages.push(gradeStage.text); sourceLabel = gradeStage.label; }
     const adjustStage = buildVideoAdjustStage(videoTransform, { inputLabel: sourceLabel, offset: flashOffset, seconds: windowSeconds || duration || 0 });
     if (adjustStage) { flashStages.push(adjustStage.text); sourceLabel = adjustStage.label; }

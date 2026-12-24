@@ -1391,8 +1391,9 @@ async function buildFullTimelineSegmentsOnGrid(phrases, params, canvasWidth, can
     canvasWidth,
     canvasHeight,
     outDir,
-    // A speaker scene wears the video's colour (V2.9.27).
-    videoTransform: params.videoTransform
+    // A speaker scene wears the video's colour (V2.9.27), at that moment and on that part (V2.9.60).
+    videoTransform: params.videoTransform,
+    pictureSegments: picture ? picture.segments : null
   });
   // Where the video sits at a moment, for a transition's outgoing shot: its
   // resting box, moved, scaled and turned as the video is (without the
