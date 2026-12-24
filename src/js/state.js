@@ -15,7 +15,7 @@
 import { useEditorStore, STYLE_DEFAULTS, SESSION_DEFAULTS } from '../store/editorStore.js';
 import { phase } from './debug/hangWatch.js';
 import { useTransformStore, TRANSFORM_DEFAULTS } from '../store/transformStore.js';
-import { useAudioStore, AUDIO_DEFAULTS, AUDIO_DOCUMENT_KEYS } from '../store/audioStore.js';
+import { useAudioStore, AUDIO_DEFAULTS, AUDIO_DOCUMENT_KEYS, AUDIO_PROJECT_KEYS } from '../store/audioStore.js';
 import { useTextElementStore, TEXT_ELEMENT_DEFAULTS, TEXT_ELEMENT_DOCUMENT_KEYS } from '../store/textElementStore.js';
 import { useImageLayerStore, IMAGE_LAYER_DEFAULTS, IMAGE_LAYER_DOCUMENT_KEYS } from '../store/imageLayerStore.js';
 import { useShapeLayerStore, SHAPE_LAYER_DEFAULTS, SHAPE_LAYER_DOCUMENT_KEYS } from '../store/shapeLayerStore.js';
@@ -101,7 +101,7 @@ const UNDO_TRACKED_KEYS = [
 // Saved with the project but not undoable: beat maps are analysis results
 // (src/store/rhythmStore.js), kept so reopening a project needn't re-analyse.
 // The Media panel's list too (V2.9.26): bringing a file in is not an edit to undo.
-const PROJECT_SESSION_KEYS = ['words', 'phrases', 'baseName', 'renderedVideoPath', 'videoDuration', 'mediaLibrary', ...RHYTHM_PROJECT_KEYS, ...OBJECT_PROJECT_KEYS];
+const PROJECT_SESSION_KEYS = ['words', 'phrases', 'baseName', 'renderedVideoPath', 'videoDuration', 'mediaLibrary', ...AUDIO_PROJECT_KEYS, ...RHYTHM_PROJECT_KEYS, ...OBJECT_PROJECT_KEYS];
 
 /** The current project as a plain, cloneable object. */
 export function getProjectSnapshot() {

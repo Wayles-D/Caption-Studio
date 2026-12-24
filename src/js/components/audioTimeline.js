@@ -19,7 +19,7 @@
  * per-type choice beats the model's, and the model's per-moment pick beats a
  * profile's per-type default (shared/soundProfiles.js).
  */
-import { appState, updateState } from '../state.js';
+import { appState, updateState, asOneUndo } from '../state.js';
 import {
   createSoundEvent,
   createAudioTrack,
@@ -39,6 +39,7 @@ import {
 } from '../../../shared/soundProfiles.js';
 import { selectDirectedMoments, resolveDirectedPlacement, resolveRunDurations } from '../../../shared/sfxDirection.js';
 import { getSoundDefinition, isKnownSoundId } from '../../../shared/soundRegistry.js';
+import { soundSourceOf, isSoundSource, momentPickKey, LIST_BEAT_KEY, LIST_BEAT_WANTED } from '../../../shared/soundSource.js';
 import { countSyllables, syllableTimes } from '../../../shared/syllables.js';
 import { getTimelineTime, getTimelineDuration, timelineTimeAt, timelineSpanAt } from '../timelineClock.js';
 import { routeVolumeEdit, shiftAudioKeyframesForNewStart } from '../../../shared/audioKeyframes.js';
@@ -534,15 +535,27 @@ export function removeSelectedClip() {
  * stored (the suggestions stay browsable, and the user can place any of them
  * by hand), only the automatic placement is suppressed.
  */
-export function applySemanticEvents(semanticEvents, { force = false } = {}) {
+export function applySemanticEvents(semanticEvents, { force = false, recordHistory = true } = {}) {
   const events = Array.isArray(semanticEvents) ? semanticEvents : [];
   const stored = events.filter((e) => e && isKnownSemanticEventType(e.type) && Number.isFinite(e.timestamp));
+
+  // A new analysis (V2.9.57): free and mixed picks for moments it no longer
+  // has are let go; the ones it still has are kept, so nothing is asked twice.
+  if (!force) pruneSoundPicks(stored);
 
   if (!force && !appState.autoSoundEffects) {
     // Store the analysis but place nothing.
     updateState({ semanticEvents: stored }, { recordHistory: false });
     return [];
   }
+
+  // Where the sounds come from (V2.9.57, shared/soundSource.js). With the free
+  // library, alone or with BHYND's, each placed moment's sound is the choice
+  // kept in soundPicks; a moment not chosen for yet is collected in `missing`
+  // and asked for (autoFreeSounds.js), and placed once it arrives.
+  const source = soundSourceOf(appState.soundSource);
+  const picks = source === 'bhynd' ? {} : (appState.soundPicks?.[source] || {});
+  const missing = new Map();
 
   const mapping = resolveSoundMapping(appState.soundProfileId, appState.soundEventMapping);
   const existing = getSoundEvents();
@@ -619,21 +632,54 @@ export function applySemanticEvents(semanticEvents, { force = false } = {}) {
     // category drives the EXPRESSIVE moments, which is where it is for.
     const userPinned = Object.prototype.hasOwnProperty.call(appState.soundEventMapping || {}, moment.type);
     const words = momentWords(moment);
-    const soundId = (userPinned || !isDirected)
-      ? mapped
-      : (isKnownSoundId(moment.soundId) ? moment.soundId
-        // A run of several words takes the category's dry, repeatable sound
-        // (see SFX_SOUND_CATEGORIES' wordSounds).
-        : (resolveCategorySound(moment.soundCategory, { run: words.length > 1 }) || mapped));
+
+    // The free library's (or the mixed) choice, when that is the source. A
+    // type the user pinned still wins. With the free library alone every list
+    // beat shares one free sound; with both, list beats keep the profile's.
+    let free = null;
+    let silent = false;
+    if (!userPinned && (source === 'free' || (source === 'both' && isDirected))) {
+      const key = isDirected ? momentPickKey(moment) : LIST_BEAT_KEY;
+      const pick = picks[key];
+      if (!pick) {
+        if (key && !missing.has(key)) missing.set(key, pickRequest(moment, key, isDirected, structural));
+        // Not chosen yet: with the free library alone, nothing until it is;
+        // with both, BHYND's choice in the meantime.
+        silent = source === 'free';
+      } else if (pick.kind === 'free' && isKnownSoundId(pick.soundId)) free = pick;
+      else if (pick.kind === 'bhynd' && isKnownSoundId(pick.soundId)) free = { soundId: pick.soundId, bhynd: true };
+      // Nothing fits: silent with the free library alone, the plain accent with both.
+      else silent = source === 'free';
+    }
+    if (silent) continue;
+
+    const soundId = free ? free.soundId
+      : (userPinned || !isDirected)
+        ? mapped
+        : (isKnownSoundId(moment.soundId) ? moment.soundId
+          // A run of several words takes the category's dry, repeatable sound
+          // (see SFX_SOUND_CATEGORIES' wordSounds).
+          : (resolveCategorySound(moment.soundCategory, { run: words.length > 1 }) || mapped));
 
     // Level and length. Only DIRECTED moments get re-levelled: a list beat keeps
     // the sound's own default volume, because changing how the original
     // behaviour sounds is not what widening the analysis was for. For an
     // accent the level follows the model's confidence and the length is capped
     // to a beat. Both are ordinary starting values on an ordinary clip.
-    const base = isDirected
-      ? resolveDirectedPlacement(getSoundDefinition(soundId).defaultVolume, moment.intensity)
-      : null;
+    //
+    // A free recording (V2.9.57) starts from the level it was matched to
+    // (shared/freeSounds.js fitFreeSound), skips its silent start, and is cut
+    // to a beat like any accent, list beats included: it may be seconds long.
+    const fromFree = free && !free.bhynd;
+    const base = fromFree
+      ? {
+        ...resolveDirectedPlacement(free.volume, isDirected ? moment.intensity : 0.5),
+        trimStart: free.trimStart || 0,
+        userSound: { name: free.name || getSoundDefinition(free.soundId).label, duration: free.duration ?? null }
+      }
+      : isDirected
+        ? resolveDirectedPlacement(getSoundDefinition(soundId).defaultVolume, moment.intensity)
+        : null;
 
     // A run's sounds are cut where the next word's begins, so a longer sound
     // chosen for a run cannot stack four copies on top of each other. Null for
@@ -663,13 +709,72 @@ export function applySemanticEvents(semanticEvents, { force = false } = {}) {
   }
 
   updateState({ semanticEvents: stored }, { recordHistory: false });
-  writeSoundEvents([...kept, ...generated]);
+  writeSoundEvents([...kept, ...generated], recordHistory);
+  if (missing.size) soundPickRequester?.(source, [...missing.values()]);
   return generated.sort((a, b) => a.startTime - b.startTime);
 }
 
+/** One moment as the free choice needs it (shared/soundSource.js pickRequestMoment). */
+function pickRequest(moment, key, isDirected, structural) {
+  const said = (m) => momentWords(m).map((w) => w.word ?? w.text ?? '').filter(Boolean).join(' ');
+  if (!isDirected) {
+    // The list beats are one choice for all of them: shown by a few items.
+    const sample = structural.slice(0, 4).map((m) => said(m) || m.word || '').filter(Boolean).join(', ');
+    return { key, list: true, type: 'list beats', wanted: LIST_BEAT_WANTED, spoken: sample, line: sample };
+  }
+  const spoken = said(moment) || moment.word || '';
+  return {
+    key,
+    type: moment.type,
+    wanted: moment.soundWanted || '',
+    spoken,
+    line: moment.line || spoken,
+    category: moment.soundCategory || '',
+    run: momentWords(moment).length > 1
+  };
+}
+
+/** Lets go of free and mixed picks for moments the analysis no longer has. */
+function pruneSoundPicks(stored) {
+  const all = appState.soundPicks || {};
+  if (!Object.keys(all).length) return;
+  const keep = new Set([LIST_BEAT_KEY, ...stored.map(momentPickKey).filter(Boolean)]);
+  const next = Object.fromEntries(Object.entries(all).map(([source, picks]) => [
+    source, Object.fromEntries(Object.entries(picks || {}).filter(([key]) => keep.has(key)))
+  ]));
+  updateState({ soundPicks: next }, { recordHistory: false });
+}
+
+// Who asks for the missing picks (src/js/components/autoFreeSounds.js). A hook
+// rather than an import: that module places what it brings back through this one.
+let soundPickRequester = null;
+export function setSoundPickRequester(fn) {
+  soundPickRequester = typeof fn === 'function' ? fn : null;
+}
+
+/** Keeps picks that came back for `source`, then places them when that is still the source. */
+export function storeSoundPicks(source, picks) {
+  const all = appState.soundPicks || {};
+  updateState({ soundPicks: { ...all, [source]: { ...(all[source] || {}), ...picks } } }, { recordHistory: false });
+  if (appState.autoSoundEffects && soundSourceOf(appState.soundSource) === source) {
+    // Not its own Undo step: it finishes the change that asked for it.
+    regenerateAutoSoundEffects({ recordHistory: false });
+  }
+}
+
 /** Re-derives the automatic effects from the already-stored analysis — no model call. Used when the profile or a per-event-type mapping changes. */
-export function regenerateAutoSoundEffects() {
-  return applySemanticEvents(appState.semanticEvents, { force: true });
+export function regenerateAutoSoundEffects({ recordHistory = true } = {}) {
+  return applySemanticEvents(appState.semanticEvents, { force: true, recordHistory });
+}
+
+/** Where automatic sounds come from (V2.9.57): 'bhynd', 'free' or 'both'. */
+export function setSoundSource(source) {
+  if (!isSoundSource(source) || source === soundSourceOf(appState.soundSource)) return;
+  // One Undo puts back the source and the sounds it placed.
+  asOneUndo(() => {
+    updateState({ soundSource: source }, { recordHistory: true });
+    if (appState.autoSoundEffects) regenerateAutoSoundEffects();
+  });
 }
 
 /** Removes every automatically-placed effect, leaving hand-placed ones untouched — what turning Auto Sound Effects off means for already-placed sounds. */

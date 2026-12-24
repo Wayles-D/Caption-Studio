@@ -29,6 +29,8 @@ export function TabsTrigger({ className, ...props }) {
         // Transparent and borderless unless chosen: a bare <button> otherwise shows the
         // browser's own face (a mid grey under the dark colour scheme) behind grey text.
         'bg-transparent border-0 cursor-pointer text-[12px] font-bold text-[var(--text-secondary)] rounded-md py-1.5 transition-all duration-200',
+        // The compact control height (src/tailwind.css CONTROL SIZES: 32px, 40px on touch screens).
+        'min-h-ctl-sm inline-flex items-center justify-center text-center leading-tight',
         'data-[state=active]:bg-[var(--bg-card)] data-[state=active]:text-[var(--text-primary)] data-[state=active]:shadow-[var(--shadow-sm)]',
         'outline-none focus-visible:ring-1 focus-visible:ring-[var(--accent-color)]',
         className

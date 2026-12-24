@@ -1,5 +1,6 @@
 import { Router } from 'express';
 import { serveFreeSound, searchFreeSound } from '../controllers/freeSoundController.js';
+import { chooseSounds } from '../controllers/soundChoiceController.js';
 
 const router = Router();
 
@@ -16,5 +17,12 @@ router.get('/search', (req, res, next) => searchFreeSound(req, res, next));
  * @access  Public (rate limited; the library's own file hosts only)
  */
 router.get('/file', (req, res, next) => serveFreeSound(req, res, next));
+
+/**
+ * @route   POST /api/sounds/choose
+ * @desc    Automatic sounds from the free library, alone or with BHYND's (V2.9.57)
+ * @access  Public (rate limited)
+ */
+router.post('/choose', (req, res, next) => chooseSounds(req, res, next));
 
 export default router;

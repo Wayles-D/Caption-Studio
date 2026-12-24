@@ -96,7 +96,10 @@ export const useCaptionGenerationStore = create((set, get) => ({
         ? `Captions added${look}. Sound effects weren't placed — ${data.analysisError.message}`
         : placed.length > 0
           ? `Captions added${look}, and ${placed.length} sound effect${placed.length === 1 ? '' : 's'} placed from what is said.`
-          : `Captions added${look}.`);
+          // With the free library alone (V2.9.57) they arrive a moment later.
+          : appState.autoSoundEffects && appState.soundSource === 'free' && (data.contentEvents || []).length
+            ? `Captions added${look}. Finding free sounds for what is said…`
+            : `Captions added${look}.`);
       return true;
     } catch (err) {
       console.error('Caption generation failed:', err);

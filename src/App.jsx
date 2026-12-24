@@ -22,6 +22,8 @@ import { fetchJson, describeFetchError } from './js/utils/apiRequest.js';
 import { collectEditedWords } from './js/components/transcriptEditorState.js';
 import { applySemanticEvents } from './js/components/audioTimeline.js';
 import * as audioTimelineApi from './js/components/audioTimeline.js';
+// Automatic sounds from the free library (V2.9.57): asks for them whenever placing needs them.
+import './js/components/autoFreeSounds.js';
 import * as textElementsApi from './js/components/textElements.js';
 import { isTextElementRenderable } from '../shared/textElement.js';
 import { startProjectAutosave, openSavedProject, startProjectWithVideo, ensureServerHasProjectFiles, requestPersistentStorage } from './js/projectPersistence.js';

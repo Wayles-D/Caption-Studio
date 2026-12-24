@@ -48,30 +48,56 @@ async function openverseToken(id, secret, ask) {
   return value;
 }
 
-/** { sounds } for ?q=, or { noKey: true } when this server has no key: the page then asks Openverse itself. */
-export async function searchFreeSound(req, res, _next, ask = fetch) {
+const failure = (code, message) => Object.assign(new Error(message), { code });
+
+/** Whether this server has a key for the free library. */
+export const hasFreeSoundKey = () => !!(process.env.OPENVERSE_CLIENT_ID && process.env.OPENVERSE_CLIENT_SECRET);
+
+/**
+ * The free library's sounds for `query`, with the server's key, remembered for
+ * a day. Throws an Error whose `code` is 'no_key', 'rate_limited' or 'failed'.
+ * Used by the page's search below and by the automatic choice
+ * (soundChoiceService.js, V2.9.57).
+ */
+export async function findFreeSounds(rawQuery, ask = fetch) {
   const id = process.env.OPENVERSE_CLIENT_ID;
   const secret = process.env.OPENVERSE_CLIENT_SECRET;
-  if (!id || !secret) return res.json({ noKey: true });
+  if (!id || !secret) throw failure('no_key', 'This server has no key for the free library.');
+  const query = String(rawQuery || '').trim().toLowerCase().slice(0, 100);
+  if (!query) return [];
+  const known = answers.get(query);
+  if (known && known.until > Date.now()) return known.sounds;
+  let response;
+  try {
+    const search = async () => ask(freeSoundSearchUrl(query), {
+      headers: { Authorization: `Bearer ${await openverseToken(id, secret, ask)}` },
+      signal: AbortSignal.timeout(TIMEOUT_MS)
+    });
+    response = await search();
+    if (response.status === 401) { token = null; response = await search(); } // it expired early
+  } catch (err) {
+    throw failure('failed', err.message);
+  }
+  if (response.status === 429) throw failure('rate_limited', 'The free library has had all the searches it allows for now.');
+  if (!response.ok) throw failure('failed', `HTTP ${response.status}`);
+  const sounds = readFreeSounds(await response.json());
+  if (answers.size >= KEEP_MAX) answers.delete(answers.keys().next().value);
+  answers.set(query, { sounds, until: Date.now() + KEEP_MS });
+  return sounds;
+}
+
+/** { sounds } for ?q=, or { noKey: true } when this server has no key: the page then asks Openverse itself. */
+export async function searchFreeSound(req, res, _next, ask = fetch) {
+  if (!hasFreeSoundKey()) return res.json({ noKey: true });
   const query = typeof req.query.q === 'string' ? req.query.q.trim().toLowerCase().slice(0, 100) : '';
   if (!query) return res.json({ sounds: [] });
   const known = answers.get(query);
   if (known && known.until > Date.now()) return res.json({ sounds: known.sounds });
   if (rateLimited(req.ip || 'unknown')) return res.status(429).json({ message: 'Too many searches at once. Wait a moment and try again.' });
   try {
-    const search = async () => ask(freeSoundSearchUrl(query), {
-      headers: { Authorization: `Bearer ${await openverseToken(id, secret, ask)}` },
-      signal: AbortSignal.timeout(TIMEOUT_MS)
-    });
-    let response = await search();
-    if (response.status === 401) { token = null; response = await search(); } // it expired early
-    if (response.status === 429) return res.status(429).json({ message: 'The free library has had all the searches it allows for now. Try again later.' });
-    if (!response.ok) throw new Error(`HTTP ${response.status}`);
-    const sounds = readFreeSounds(await response.json());
-    if (answers.size >= KEEP_MAX) answers.delete(answers.keys().next().value);
-    answers.set(query, { sounds, until: Date.now() + KEEP_MS });
-    return res.json({ sounds });
+    return res.json({ sounds: await findFreeSounds(query, ask) });
   } catch (err) {
+    if (err.code === 'rate_limited') return res.status(429).json({ message: 'The free library has had all the searches it allows for now. Try again later.' });
     console.warn(`[FreeSounds] Search failed: ${err.message}`);
     return res.status(502).json({ message: 'The free library is not answering right now. Try again in a moment.' });
   }

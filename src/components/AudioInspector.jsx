@@ -39,6 +39,9 @@ import { Icon } from './Icon.jsx';
 import * as videoSound from '../js/components/videoSound.js';
 import { VIDEO_SOUND_MAX_FADE } from '../../shared/videoSound.js';
 import { GestureSlider, PRIMARY_BTN, SECONDARY_BTN, ICON_BTN, SELECT_INLINE } from './LayerInspectorControls.jsx';
+import { Tabs, TabsList, TabsTrigger } from './ui/tabs.jsx';
+import { SOUND_SOURCES, soundSourceOf } from '../../shared/soundSource.js';
+import { useSoundPicking, retrySoundPicks } from '../js/components/autoFreeSounds.js';
 
 const clock = (t) => `${Math.floor(t / 60)}:${String(Math.floor(t % 60)).padStart(2, '0')}`;
 
@@ -217,6 +220,8 @@ function SoundEventRow({ event, isSelected, isPicked, onTogglePicked, onApplyVol
       : null) || null
   );
   const rowRef = useScrollIntoViewWhen(isSelected);
+  const soundSource = useAudioStore((s) => soundSourceOf(s.soundSource));
+  const fromFreeLibrary = isUserSoundId(event.soundId) && soundSource !== 'bhynd';
   return (
     <div
       ref={rowRef}
@@ -319,7 +324,8 @@ function SoundEventRow({ event, isSelected, isPicked, onTogglePicked, onApplyVol
           searched for it — the way out when nothing in BHYND is that sound. */}
       {event.source === 'ai' && !event.userModified && moment?.soundWanted && (
         <span className="text-[11px] text-[var(--text-muted)]">
-          {moment.nothingFits ? `BHYND has nothing like “${moment.soundWanted}”. ` : `Chosen for “${moment.soundWanted}”. `}
+          {fromFreeLibrary ? `A free recording, chosen for “${moment.soundWanted}”. `
+            : moment.nothingFits && soundSource === 'bhynd' ? `BHYND has nothing like “${moment.soundWanted}”. ` : `Chosen for “${moment.soundWanted}”. `}
           <button
             type="button" data-sfx-find-free={event.id}
             className="p-0 border-0 bg-transparent text-[11px] font-semibold text-[var(--accent-color)] underline cursor-pointer"
@@ -327,7 +333,43 @@ function SoundEventRow({ event, isSelected, isPicked, onTogglePicked, onApplyVol
               e.stopPropagation();
               window.dispatchEvent(new CustomEvent('bhynd:find-free-sound', { detail: { clipId: event.id, query: moment.soundWanted } }));
             }}
-          >{moment.nothingFits ? 'Find a free one' : 'Try a free one'}</button>
+          >{fromFreeLibrary ? 'Try another free one' : moment.nothingFits && soundSource === 'bhynd' ? 'Find a free one' : 'Try a free one'}</button>
+        </span>
+      )}
+    </div>
+  );
+}
+
+/**
+ * Where the automatic sounds come from (V2.9.57, shared/soundSource.js), and
+ * how the free library's choosing is going.
+ */
+function SoundSourceChoice({ source, active }) {
+  const picking = useSoundPicking();
+  const hint = SOUND_SOURCES.find((s) => s.id === source)?.hint;
+  const mine = active && source !== 'bhynd' && picking.source === source;
+  return (
+    <div className="flex flex-col gap-1.5" id="auto-sound-source">
+      <span className="text-[12px] font-medium text-[var(--text-secondary)]" id="auto-sound-source-label">Sounds from</span>
+      <Tabs value={source} onValueChange={audio.setSoundSource}>
+        <TabsList className="grid-cols-3" aria-labelledby="auto-sound-source-label">
+          {SOUND_SOURCES.map((s) => <TabsTrigger key={s.id} value={s.id} id={`auto-sound-source-${s.id}`}>{s.label}</TabsTrigger>)}
+        </TabsList>
+      </Tabs>
+      <span className="text-[11px] text-[var(--text-muted)]">{hint}</span>
+      {mine && picking.state === 'working' && (
+        <span className="text-[12px] text-[var(--text-secondary)] flex items-center gap-1.5" role="status" id="auto-sound-source-progress">
+          <Icon name="loading" size={12} className="animate-spin" />
+          {picking.done > 0 ? `Getting free sounds… ${picking.done} of ${picking.total}` : 'Finding free sounds for each moment…'}
+        </span>
+      )}
+      {mine && picking.state === 'error' && (
+        <span className="text-[12px] text-[var(--text-primary)]" role="alert" id="auto-sound-source-problem">
+          {picking.message}{' '}
+          <button
+            type="button" id="auto-sound-source-retry" onClick={retrySoundPicks}
+            className="p-0 border-0 bg-transparent text-[12px] font-semibold text-[var(--accent-color)] underline cursor-pointer"
+          >Try again</button>
         </span>
       )}
     </div>
@@ -414,6 +456,7 @@ export function AudioInspector({ onNotify }) {
   const autoSoundEffects = useAudioStore((s) => s.autoSoundEffects);
   const sfxSensitivity = useAudioStore((s) => s.sfxSensitivity);
   const soundProfileId = useAudioStore((s) => s.soundProfileId);
+  const soundSource = useAudioStore((s) => soundSourceOf(s.soundSource));
   const soundEventMapping = useAudioStore((s) => s.soundEventMapping);
   const semanticEvents = useAudioStore((s) => s.semanticEvents);
   const visualSuggestions = useAudioStore((s) => s.visualSuggestions);
@@ -471,9 +514,12 @@ export function AudioInspector({ onNotify }) {
         return;
       }
       const placed = audio.applySemanticEvents(data.contentEvents || []);
-      onNotify?.(data.contentEvents?.length
-        ? `Found ${data.contentEvents.length} moment${data.contentEvents.length === 1 ? '' : 's'} — placed ${placed.length} sound effect${placed.length === 1 ? '' : 's'}.`
-        : 'No sound-worthy moments found in this transcript.');
+      const found = data.contentEvents?.length || 0;
+      onNotify?.(!found
+        ? 'No sound-worthy moments found in this transcript.'
+        : autoSoundEffects && soundSource === 'free'
+          ? `Found ${found} moment${found === 1 ? '' : 's'}. Finding free sounds for them…`
+          : `Found ${found} moment${found === 1 ? '' : 's'} — placed ${placed.length} sound effect${placed.length === 1 ? '' : 's'}.`);
     } catch (err) {
       console.error('[AudioInspector] Content analysis failed:', err);
       onNotify?.(`Transcript analysis failed: ${err.message}`);
@@ -542,6 +588,9 @@ export function AudioInspector({ onNotify }) {
             {listSoundProfiles().map((p) => <option key={p.id} value={p.id}>{p.label}</option>)}
           </select>
         </label>
+
+        <SoundSourceChoice source={soundSource} active={autoSoundEffects} />
+
 
         {/* How much emphasis. This moves a confidence THRESHOLD, not a count —
             which is why even "More" stays sparse, and why the slider can

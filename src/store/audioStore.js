@@ -57,6 +57,14 @@ export const AUDIO_DEFAULTS = {
   // analysis without another model call.
   sfxSensitivity: 0.5,
 
+  // Where automatic sounds come from (V2.9.57, shared/soundSource.js):
+  // 'bhynd', 'free' (the free library alone) or 'both'.
+  soundSource: 'bhynd',
+  // The free and the mixed choice for each placed moment, per source, so
+  // switching back and forth never asks twice. Saved, not undoable: like the
+  // analysis, it is a result, not an edit.
+  soundPicks: {},
+
   // What the content analysis reported about the speech, verbatim: semantic
   // moments with timestamps already resolved from the transcript's own word
   // timings (see backend/services/keywordAnalysisService.js). This is the
@@ -90,9 +98,13 @@ export const AUDIO_DOCUMENT_KEYS = [
   'soundEventMapping',
   'autoSoundEffects',
   'sfxSensitivity',
+  'soundSource',
   'semanticEvents',
   'dismissedEventKeys',
   'visualSuggestions'
 ];
+
+/** Saved with the project but not undoable (see soundPicks above). */
+export const AUDIO_PROJECT_KEYS = ['soundPicks'];
 
 export const useAudioStore = create(() => ({ ...AUDIO_DEFAULTS }));

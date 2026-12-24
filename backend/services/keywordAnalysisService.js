@@ -576,6 +576,19 @@ export async function chooseSounds(events, words, ask) {
   return events.map((e) => (picked.has(e) ? { ...e, ...picked.get(e) } : e));
 }
 
+/**
+ * One request to the analysis model, for another service's own task (the
+ * automatic free-library choice, soundChoiceService.js): `task` is
+ * { name, schema(), prompt() }. Throws an Error whose `code` is
+ * 'not_configured', 'rate_limited' or the request's own.
+ */
+export async function askAnalysisModel(text, task) {
+  const apiKey = process.env.WHISPER_API_KEY;
+  const modelName = process.env.CAPTION_ANALYSIS_MODEL;
+  if (!apiKey || !modelName) throw Object.assign(new Error('Transcript analysis is not configured on the server.'), { code: 'not_configured' });
+  return requestWithRecovery(apiKey, modelName, text, task);
+}
+
 export async function analyzeTranscript(words) {
   // `analysisError` is the difference between "the analysis found nothing"
   // and "the analysis never ran". Both used to come back as the same empty
@@ -603,8 +616,11 @@ export async function analyzeTranscript(words) {
     const validTags = extractValidKeywordTags(parsed, words.length);
     const tagsByIndex = new Map(validTags.map((t) => [t.wordIndex, t]));
 
-    const contentEvents = await chooseSounds(resolveEventTimestamps(parsed.events, words, { allowSoundId: true }), words,
-      (text, task) => requestWithRecovery(apiKey, modelName, text, task));
+    const contentEvents = (await chooseSounds(resolveEventTimestamps(parsed.events, words, { allowSoundId: true }), words,
+      (text, task) => requestWithRecovery(apiKey, modelName, text, task)))
+      // The line each accent sits in, kept with it (V2.9.57): the free and the
+      // mixed choice are made later, from the page, without the transcript.
+      .map((e) => (isStructuralMomentType(e.type) ? e : { ...e, line: lineAround(e, words) }));
     const visualSuggestions = resolveEventTimestamps(parsed.visualSuggestions, words);
 
     const soundCount = contentEvents.reduce((n, e) => n + (e.words?.length || 1), 0);

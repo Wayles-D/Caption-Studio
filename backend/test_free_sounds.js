@@ -12,6 +12,8 @@ const read = readFreeSounds({ results: [row(), row({ id: 'dup' }), row({ id: 'by
 assert.deepStrictEqual(read.map((s) => s.id), ['a'], 'Credit-needed, long, repeated and unknown-host sounds are left out');
 assert.strictEqual(read[0].name, 'Camera Shutter');
 assert.strictEqual(read[0].seconds, 0.85);
+assert.deepStrictEqual(readFreeSounds({ results: [row({ tags: [{ name: 'Camera' }, { name: 'camera' }, { name: 'shutter!' }, null] })] })[0].tags, ['camera', 'shutter'], 'Tags are kept, cleaned, once each');
+assert.deepStrictEqual(read[0].tags, []);
 assert.deepStrictEqual(readFreeSounds({}), []);
 
 for (const bad of ['http://cdn.freesound.org/a.mp3', 'https://cdn.freesound.org.evil.com/a', 'https://evil.com/?cdn.freesound.org', 'https://cdn.freesound.org@evil.com/a', 'https://cdn.freesound.org:8443/a', 'file:///etc/passwd', '']) {

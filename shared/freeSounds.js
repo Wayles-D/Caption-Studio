@@ -58,7 +58,13 @@ export function readFreeSounds(answer) {
     if (seen.has(r.url)) return null;
     seen.add(r.url);
     const name = String(r.title || 'Sound').replace(/\.(wav|mp3|ogg|flac|aiff?|m4a)$/i, '').replace(/[_\s]+/g, ' ').trim().slice(0, 80);
-    return { id: r.id, name: name || 'Sound', by: String(r.creator || '').slice(0, 60), seconds, file: r.url, page: httpsOnly(r.foreign_landing_url) };
+    // What the uploader tagged it with: the automatic choice reads these with
+    // the name (V2.9.57), since a title alone is often a file name.
+    const tags = (Array.isArray(r.tags) ? r.tags : [])
+      .map((t) => String(t?.name ?? t ?? '').toLowerCase().replace(/[^\p{L}\p{N} -]+/gu, ' ').trim().slice(0, 30))
+      .filter((t, i, all) => t && all.indexOf(t) === i)
+      .slice(0, 8);
+    return { id: r.id, name: name || 'Sound', by: String(r.creator || '').slice(0, 60), seconds, file: r.url, page: httpsOnly(r.foreign_landing_url), tags };
   }).filter(Boolean);
 }
 
