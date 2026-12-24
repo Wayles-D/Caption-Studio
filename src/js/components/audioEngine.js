@@ -594,6 +594,23 @@ export function previewSound(soundId, volume) {
   });
 }
 
+/** A sound file decoded, or null when it cannot be. */
+export async function decodeSound(url) {
+  const buffer = await loadBuffer(url);
+  // One that did not come may come next time it is asked for.
+  if (!buffer) { bufferCache.delete(url); bytesCache.delete(url); }
+  return buffer;
+}
+
+/** Auditions any sound file, from `trimStart` seconds in. */
+export function previewUrl(url, volume = 1, trimStart = 0) {
+  const context = getContext();
+  if (!context) return;
+  loadBuffer(url).then((buffer) => {
+    if (buffer) scheduleBuffer(buffer, context.currentTime + 0.01, trimStart, null, { volume, playbackRate: 1 });
+  });
+}
+
 /** Auditions an imported audio track from its own trim-in point. */
 export function previewAudioTrack(track) {
   const context = getContext();

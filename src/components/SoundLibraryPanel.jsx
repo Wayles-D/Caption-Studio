@@ -22,6 +22,9 @@ import { listSoundSections } from '../../shared/soundRegistry.js';
 import { previewSound } from '../js/components/audioEngine.js';
 import * as audioTimeline from '../js/components/audioTimeline.js';
 import * as textElements from '../js/components/textElements.js';
+import { takeFreeSound } from '../js/components/freeSounds.js';
+import { FreeSounds } from './FreeSounds.jsx';
+import { Tabs, TabsList, TabsTrigger } from './ui/tabs.jsx';
 import { Icon } from './Icon.jsx';
 
 const CARD = 'bg-[var(--bg-card)] border border-[var(--border-color)] rounded-[var(--radius-md)]';
@@ -43,10 +46,12 @@ const ROW = `w-full flex items-center gap-2 px-2 py-1.5 rounded-[var(--radius-sm
 const STEP_BTN = `h-6 w-6 rounded-[3px] border border-[var(--border-color)] bg-transparent text-[var(--text-secondary)]
   text-[12px] leading-none cursor-pointer hover:border-[var(--accent-color)] hover:text-[var(--accent-color)]`;
 
-export function SoundLibraryPanel({ onClose, replaceTargetId = null, attachToTextElementId = null, placeAt = null, placeWord = null }) {
+export function SoundLibraryPanel({ onClose, replaceTargetId = null, attachToTextElementId = null, placeAt = null, placeWord = null, findFree = null }) {
   const rootRef = useRef(null);
   const searchRef = useRef(null);
-  const [query, setQuery] = useState('');
+  const [query, setQuery] = useState(findFree || '');
+  // 'bhynd': the sounds that come with the app; 'free': the open library online.
+  const [source, setSource] = useState(findFree ? 'free' : 'bhynd');
   // ONE SOUND PER SYLLABLE of the word a ♪ came from (shared/syllables.js).
   // The count is read from the word's SPELLING, which English supports
   // poorly — "rhythm" counts 1, "business" counts 3 — so it is shown and can
@@ -108,6 +113,34 @@ export function SoundLibraryPanel({ onClose, replaceTargetId = null, attachToTex
     };
   }, [onClose]);
 
+  /**
+   * Puts a sound where this panel was opened for. `fit` is what a found
+   * recording needs (its level, its silent start skipped); BHYND's own need none.
+   */
+  const place = (soundId, fit = null) => {
+    // Replace swaps the sound ON the existing clip rather than deleting and
+    // re-adding, which is what preserves its time, level, fades and
+    // provenance — and what keeps "I picked the wrong sound" from costing
+    // the placement.
+    if (replacing) {
+      audioTimeline.setSoundEventSound(replaceTargetId, soundId);
+      // A part cut out of the old recording means nothing in this one.
+      if (fit) audioTimeline.updateSoundEvent(replaceTargetId, { ...fit, duration: null }, { recordHistory: false });
+    }
+    // From an interlude's "+ Sound at start": placed at its first frame and
+    // linked, so it moves with it.
+    else if (attachToTextElementId) {
+      const event = textElements.addLinkedSound(attachToTextElementId, soundId);
+      if (fit && event) audioTimeline.updateSoundEvent(event.id, fit, { recordHistory: false });
+    }
+    // One per syllable of the word the ♪ came from: a copy on each, spread
+    // across the word's own time.
+    else if (perSyllable && placeWord && !fit) audioTimeline.addSyllableSounds(soundId, placeWord, syllables);
+    // From a transcript word's ♪: on that word's start.
+    else audioTimeline.addSoundEvent(soundId, Number.isFinite(placeAt) ? placeAt : undefined, fit || {});
+    onClose();
+  };
+
   return (
     <div ref={rootRef} className="flex flex-col h-full min-h-0">
       <div className="flex items-center justify-between px-4 py-3 border-b border-[var(--border-color)] shrink-0">
@@ -127,6 +160,26 @@ export function SoundLibraryPanel({ onClose, replaceTargetId = null, attachToTex
         </button>
       </div>
 
+      <div className="px-3 pt-3 shrink-0">
+        <Tabs value={source} onValueChange={setSource}>
+          <TabsList className="grid-cols-2" aria-label="Where to look for a sound">
+            <TabsTrigger value="bhynd" id="sound-source-bhynd">BHYND sounds</TabsTrigger>
+            <TabsTrigger value="free" id="sound-source-free">Free library</TabsTrigger>
+          </TabsList>
+        </Tabs>
+      </div>
+
+      {source === 'free' ? (
+        <FreeSounds
+          key={placeWord ? `${wordText}@${placeWord.start}` : replaceTargetId || 'any'}
+          query={query} onQuery={setQuery} word={placeWord}
+          onUse={async (sound) => {
+            const taken = await takeFreeSound(sound);
+            // Closed while the file was on its way: it is in Media, and lands nowhere.
+            if (taken && rootRef.current) place(taken.soundId, { volume: taken.volume, trimStart: taken.trimStart });
+          }}
+        />
+      ) : (<>
       {/* min-h-0 on both this and the flex parent is what actually makes the
           list scroll rather than stretch the panel past the viewport. */}
       <div className="px-3 pt-3 shrink-0">
@@ -173,6 +226,12 @@ export function SoundLibraryPanel({ onClose, replaceTargetId = null, attachToTex
         {visible.length === 0 && (
           <p id="sound-library-empty" className="text-[12px] text-[var(--text-muted)] m-0 pt-4">No sound matches “{query}”.</p>
         )}
+        {query.trim() && visible.length < 3 && (
+          <button
+            type="button" id="sound-library-try-free" onClick={() => setSource('free')}
+            className="mt-3 h-8 px-3 text-[12px] font-bold rounded-[var(--radius-sm)] border border-[var(--accent-color)] bg-transparent text-[var(--accent-color)] cursor-pointer"
+          >Search the free library</button>
+        )}
 
         {visible.map((section) => (
           <div key={section.id} data-sound-section={section.id}>
@@ -204,23 +263,7 @@ export function SoundLibraryPanel({ onClose, replaceTargetId = null, attachToTex
                         data-sound-add={sound.id}
                         className="flex-1 min-w-0 text-left bg-transparent border-0 cursor-pointer p-0
                           text-[12px] text-[var(--text-primary)] truncate"
-                        onClick={() => {
-                          // Replace swaps the sound ON the existing clip rather
-                          // than deleting and re-adding, which is what preserves
-                          // its time, level, fades and provenance — and what keeps
-                          // "I picked the wrong sound" from costing the placement.
-                          if (replacing) audioTimeline.setSoundEventSound(replaceTargetId, sound.id);
-                          // From an interlude's "+ Sound at start": placed at
-                          // its first frame and linked, so it moves with it.
-                          else if (attachToTextElementId) textElements.addLinkedSound(attachToTextElementId, sound.id);
-                          // From a transcript word's ♪: on that word's start.
-                          // One per syllable of the word the ♪ came from: a
-                          // copy on each, spread across the word's own time.
-                          else if (perSyllable && placeWord) audioTimeline.addSyllableSounds(sound.id, placeWord, syllables);
-                          else if (Number.isFinite(placeAt)) audioTimeline.addSoundEvent(sound.id, placeAt);
-                          else audioTimeline.addSoundEvent(sound.id);
-                          onClose();
-                        }}
+                        onClick={() => place(sound.id)}
                       >
                         {sound.label}
                       </button>
@@ -236,7 +279,10 @@ export function SoundLibraryPanel({ onClose, replaceTargetId = null, attachToTex
           </div>
         ))}
       </div>
+      </>)}
 
+      {/* The free library leaves its place to the results; the × closes it. */}
+      {source !== 'free' && (
       <div className="px-4 py-3 border-t border-[var(--border-color)] shrink-0">
         <button
           type="button"
@@ -249,6 +295,7 @@ export function SoundLibraryPanel({ onClose, replaceTargetId = null, attachToTex
           Cancel
         </button>
       </div>
+      )}
     </div>
   );
 }

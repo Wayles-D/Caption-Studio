@@ -177,20 +177,6 @@ export const SOUND_REGISTRY = { ...PACK_REGISTRY, ...CLASSIC_SECTION };
 
 export const SOUND_IDS = Object.keys(SOUND_REGISTRY);
 
-/**
- * The ids the ANALYSIS MODEL is told about by name: the classic library plus
- * the pack's LITERAL sounds (foley — a pencil, a camera shutter, a keyboard:
- * things a word can literally be).
- *
- * Not the whole pack, and deliberately. The model runs under a budget of
- * 8,000 tokens a minute (see keywordAnalysisService.js), and describing all
- * ~400 sounds would cost more than that on its own. It does not need to: it
- * picks a STYLE of sound per moment (a category — see soundProfiles.js), and
- * the category resolves to pack sounds here in BHYND. Names are only for the
- * literal case, where the word IS the thing a specific sound depicts.
- */
-export const PROMPT_SOUND_IDS = SOUND_IDS.filter((id) => !SOUND_REGISTRY[id].pack || SOUND_REGISTRY[id].literal);
-
 /** Fallback for an unknown/removed sound ID, so a stale project never renders silence with no explanation. */
 export const FALLBACK_SOUND_ID = 'tick';
 
@@ -277,53 +263,6 @@ export function listSoundSections() {
   return SOUND_SECTIONS
     .map((s) => ({ id: s.id, label: s.label, groups: groups.filter((g) => g.section === s.id) }))
     .filter((s) => s.groups.length > 0);
-}
-
-/**
- * The library written out for the content-analysis prompt, grouped by
- * category: the exact, closed set of sound IDs the model may name.
- *
- * GENERATED, never hand-written. That is the whole point. The original design
- * kept sound names out of the prompt because hard-coding them would mean
- * re-prompting and re-validating the model every time the sound design
- * changed — a real cost, and the reason the model was only ever told about
- * meaning. Deriving the list from the registry removes that cost: adding an
- * asset here offers it to the model on the very next call, with no prompt
- * edit and nothing to keep in sync. What remains true is that the model
- * cannot invent an ID, because everything it returns is checked back against
- * this same registry (see isKnownSoundId).
- *
- * Each entry carries its `use` — what the sound IS and when to reach for it —
- * because a name is not a description. "faaah (Faaah)" and "core-hit (Core
- * Hit)" tell a model nothing it can act on, so it was picking by whichever id
- * looked vaguely apt and defaulting to the three or four with self-evident
- * names. A sound nobody can tell apart from its label is functionally missing
- * from the library however carefully it is registered, which is the same
- * failure as not registering it at all.
- *
- * Still generated, so the cost of describing a sound is paid once, here, next
- * to the asset it describes — not in a prompt that would then have to be kept
- * in step with the registry by hand.
- */
-export function describeSoundLibraryForPrompt() {
-  const offered = new Set(PROMPT_SOUND_IDS);
-  return listSoundsByCategory()
-    .map((group) => {
-      const sounds = group.sounds.filter((s) => offered.has(s.id));
-      if (!sounds.length) return null;
-      // The pack's literal sounds are listed by id alone, grouped: their ids
-      // already say what they depict ("camera-shutter", "writing-pencil-underline"),
-      // and a description apiece would spend the model's token budget
-      // restating the name. The classic assets keep theirs — "faaah" says nothing.
-      // Where an id does NOT say it ("comedy-awkward" is crickets), its label rides along.
-      const says = (s) => s.label.toLowerCase().split(/[^a-z0-9]+/).filter((w) => w.length > 2).every((w) => s.id.includes(w.slice(0, 4)));
-      const named = (s) => (says(s) ? s.id : `${s.id} (${s.label})`);
-      if (sounds.every((s) => s.pack)) return `${group.label}: ${sounds.map(named).join(', ')}`;
-      const lines = sounds.map((s) => `  ${s.id} — ${s.use || s.label}`);
-      return `${group.label}:\n${lines.join('\n')}`;
-    })
-    .filter(Boolean)
-    .join('\n');
 }
 
 /**

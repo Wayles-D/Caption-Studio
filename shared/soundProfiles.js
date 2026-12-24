@@ -17,8 +17,8 @@
  * This file originally existed to keep sound names out of the prompt
  * entirely — hard-coding them there would have meant re-prompting and
  * re-validating the model on every sound-design change. That cost is gone
- * now that the model's list is GENERATED from the registry
- * (describeSoundLibraryForPrompt), but the mapping layer is not: it is still
+ * now that the model is offered sounds found by searching the registry
+ * (soundMatch.js), but the mapping layer is not: it is still
  * what a profile is, what a user override acts on, and what every moment the
  * model declines to name falls back to.
  */
@@ -121,20 +121,22 @@ export const SFX_SOUND_CATEGORIES = [
     id: 'ui',
     label: 'UI',
     use: 'clean digital click/tick — list markers, names, and rhythmic word-by-word runs',
-    sounds: ['micro-click-soft', 'click', 'tick', 'pop']
+    sounds: ['micro-click-soft', 'click', 'tick']
   },
   {
     id: 'emphasis',
     label: 'Emphasis',
-    use: 'bright pop — a single word landing with weight',
-    sounds: ['pop-soft', 'pop', 'click', 'ding']
+    use: 'dry sharp tick — a single word landing with weight',
+    // Ticks, not pops (V2.9.56): this is the most used category, and a pop
+    // repeated through a video is heard as a tune of its own.
+    sounds: ['micro-tick-sharp', 'tick', 'click']
   },
   {
     id: 'impact',
     label: 'Impact',
     use: 'blunt hit — a hard statement, a claim that should land heavy',
     sounds: ['impact-punch', 'hit', 'core-hit'],
-    wordSounds: ['pop-punch', 'pop']
+    wordSounds: ['micro-tick-sharp', 'tick']
   },
   {
     id: 'transition',
@@ -147,7 +149,7 @@ export const SFX_SOUND_CATEGORIES = [
     id: 'reveal',
     label: 'Reveal',
     use: 'shimmer or sting — something being revealed or a satisfying payoff',
-    sounds: ['caption-reveal', 'sparkle', 'ding', 'pop']
+    sounds: ['caption-reveal', 'sparkle', 'ding']
   },
   {
     id: 'tension',
@@ -161,7 +163,7 @@ export const SFX_SOUND_CATEGORIES = [
     label: 'Comedy',
     use: 'meme sting — a punchline or an absurd beat',
     sounds: ['dexter', 'faaah', 'awww'],
-    wordSounds: ['comedy-bonk-tiny', 'pop']
+    wordSounds: ['comedy-bonk-tiny', 'tick']
   },
   {
     id: 'tech',
@@ -175,7 +177,7 @@ export const SFX_SOUND_CATEGORIES = [
     label: 'Cinematic',
     use: 'soft cinematic hit — a big line that should feel weighty without a hard punch',
     sounds: ['cinematic-hit-soft', 'cinematic-accent', 'core-hit'],
-    wordSounds: ['pop-deep', 'pop']
+    wordSounds: ['micro-tick-soft', 'tick']
   },
   {
     id: 'success',
@@ -278,13 +280,13 @@ export const SOUND_PROFILES = {
   default: {
     id: 'default',
     label: 'Default',
-    description: 'Clean UI-style effects — ticks for list beats, pops for reveals.',
+    description: 'Clean UI-style effects — ticks for list beats and keywords, a soft shimmer for reveals.',
     mapping: {
       list_start: 'whoosh',
       list_item: 'tick',
       hook: 'hit',
-      emphasis: 'pop',
-      reveal: 'pop',
+      emphasis: 'micro-tick-sharp',
+      reveal: 'caption-reveal',
       transition: 'whoosh',
       question: null,
       answer: 'click',
@@ -294,12 +296,12 @@ export const SOUND_PROFILES = {
       // reference rather than a generic accent, and this profile is the clean
       // UI one — so the default is a neutral beat and the analysis is left to
       // name a meme by id when the content actually earns one.
-      punchline: 'pop',
+      punchline: 'micro-tick-sharp',
       conclusion: 'sparkle',
       topic: 'click',
       entity: 'click',
       number: 'tick',
-      keyword: 'pop'
+      keyword: 'micro-tick-sharp'
     }
   },
   minimal: {
@@ -355,29 +357,59 @@ export const SOUND_PROFILES = {
   bhynd: {
     id: 'bhynd',
     label: 'BHYND Pack',
-    description: 'The BHYND sound pack — soft ticks for list beats, pops, chimes and cinematic hits mastered to sit under speech.',
+    description: 'The BHYND sound pack — ticks for list beats and keywords, chimes and cinematic hits mastered to sit under speech.',
     mapping: {
       list_start: 'whoosh-short',
       list_item: 'micro-tick-soft',
       hook: 'impact-soft',
-      emphasis: 'pop-soft',
+      emphasis: 'micro-tick-sharp',
       reveal: 'caption-reveal',
       transition: 'whoosh-short',
       question: null,
       answer: 'digital-confirm',
       important_statement: 'cinematic-hit-soft',
       dramatic: 'tension-pulse',
-      punchline: 'pop-round',
+      punchline: 'comedy-bonk-tiny',
       conclusion: 'success-chime',
-      topic: 'pop-soft',
+      topic: 'micro-tick-sharp',
       entity: 'micro-click-soft',
       number: 'micro-tick-bright',
-      keyword: 'pop-soft'
+      keyword: 'micro-tick-sharp'
     }
   }
 };
 
 export const DEFAULT_SOUND_PROFILE_ID = 'default';
+
+const RETIRED_POPS = new Set(['pop-soft', 'pop']);
+const TICK_INSTEAD = 'micro-tick-sharp';
+
+/**
+ * Projects saved before V2.9.56 hold pops BHYND placed by itself. On opening,
+ * those become ticks. A pop somebody chose stays: one placed or edited by
+ * hand, one set for that kind of moment, the Punchy profile's, or one ticked
+ * under Sounds with motion.
+ */
+export function withoutAutomaticPops(doc) {
+  if (!doc || typeof doc !== 'object') return doc;
+  const next = { ...doc };
+  // The Headline template used to set this by itself.
+  if (doc.captionTemplate === 'headline' && doc.gentleSounds?.length === 1 && doc.gentleSounds[0] === 'pop-soft') {
+    next.gentleSounds = [TICK_INSTEAD];
+  }
+  const chosen = new Set(next.gentleSounds || []);
+  const pinned = doc.soundEventMapping || {};
+  if (Array.isArray(doc.soundEvents)) {
+    next.soundEvents = doc.soundEvents.map((e) => {
+      if (!e || e.userModified || !RETIRED_POPS.has(e.soundId)) return e;
+      const automatic = e.source === 'ai'
+        ? doc.soundProfileId !== 'punchy' && pinned[e.eventType] !== e.soundId
+        : e.source === 'motion' && !chosen.has(e.soundId);
+      return automatic ? { ...e, soundId: TICK_INSTEAD } : e;
+    });
+  }
+  return next;
+}
 
 export function listSoundProfiles() {
   return Object.values(SOUND_PROFILES);

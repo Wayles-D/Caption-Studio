@@ -315,6 +315,21 @@ function SoundEventRow({ event, isSelected, isPicked, onTogglePicked, onApplyVol
           {Number.isFinite(moment?.intensity) ? ` · ${Math.round(moment.intensity * 100)}%` : ''}
         </span>
       )}
+      {/* What the analysis wanted to hear here (V2.9.56), and the free library
+          searched for it — the way out when nothing in BHYND is that sound. */}
+      {event.source === 'ai' && !event.userModified && moment?.soundWanted && (
+        <span className="text-[11px] text-[var(--text-muted)]">
+          {moment.nothingFits ? `BHYND has nothing like “${moment.soundWanted}”. ` : `Chosen for “${moment.soundWanted}”. `}
+          <button
+            type="button" data-sfx-find-free={event.id}
+            className="p-0 border-0 bg-transparent text-[11px] font-semibold text-[var(--accent-color)] underline cursor-pointer"
+            onClick={(e) => {
+              e.stopPropagation();
+              window.dispatchEvent(new CustomEvent('bhynd:find-free-sound', { detail: { clipId: event.id, query: moment.soundWanted } }));
+            }}
+          >{moment.nothingFits ? 'Find a free one' : 'Try a free one'}</button>
+        </span>
+      )}
     </div>
   );
 }

@@ -2,7 +2,7 @@
 // Metadata is authored beside each recipe in backend/scripts/sound-pack/recipes/;
 // duration, channels, lufsM (at the pack default volume) and truePeak are MEASURED.
 export const PACK_MANIFEST = [
-  {"id":"micro-tick-soft","label":"Soft Tick","family":"micro","tier":"micro","tags":["word","caption","list","text"],"use":"soft dry tick; the default sound under individual words and list markers","duration":0.035,"channels":1,"lufsM":-29.5,"truePeak":-1},
+  {"id":"micro-tick-soft","label":"Soft Tick","family":"micro","tier":"micro","tags":["word","caption","list","text"],"use":"soft dry tick; the default sound under individual words and list markers","duration":0.035,"channels":1,"lufsM":-33.5,"truePeak":-5.1},
   {"id":"micro-tick-bright","label":"Bright Tick","family":"micro","tier":"micro","tags":["word","caption","text"],"use":"brighter, higher tick that cuts through music or busy speech","duration":0.024,"channels":1,"lufsM":-29.8,"truePeak":-1},
   {"id":"micro-tap","label":"Soft Tap","family":"micro","tier":"micro","tags":["word","caption","warm"],"use":"rounded woody tap; a warmer alternative to the tick for calm videos","duration":0.111,"channels":1,"lufsM":-27.5,"truePeak":-2.2},
   {"id":"micro-pluck","label":"Muted Pluck","family":"micro","tier":"micro","tags":["word","caption","musical"],"use":"short muted string pluck; gives a run of words a musical, pitched rhythm","duration":0.171,"channels":1,"lufsM":-27.5,"truePeak":-4.1},

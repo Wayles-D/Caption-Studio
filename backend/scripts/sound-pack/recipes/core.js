@@ -310,7 +310,7 @@ const S = (id, label, family, tier, tags, use, extra = {}) => ({ id, label, fami
 
 /** The approved 31, with the metadata they shipped with plus a tier. */
 export const CORE_SOUNDS = [
-  S('micro-tick-soft', 'Soft Tick', 'micro', 'micro', ['word', 'caption', 'list', 'text'], 'soft dry tick; the default sound under individual words and list markers'),
+  S('micro-tick-soft', 'Soft Tick', 'micro', 'micro', ['word', 'caption', 'list', 'text'], 'soft dry tick; the default sound under individual words and list markers', { gain: -6 }),
   S('micro-tick-bright', 'Bright Tick', 'micro', 'micro', ['word', 'caption', 'text'], 'brighter, higher tick that cuts through music or busy speech'),
   S('micro-tap', 'Soft Tap', 'micro', 'micro', ['word', 'caption', 'warm'], 'rounded woody tap; a warmer alternative to the tick for calm videos'),
   S('micro-pluck', 'Muted Pluck', 'micro', 'micro', ['word', 'caption', 'musical'], 'short muted string pluck; gives a run of words a musical, pitched rhythm'),

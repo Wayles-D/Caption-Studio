@@ -25,11 +25,11 @@ import {
   getActiveAudio,
   silencedSoundIds
 } from '../shared/audioTimeline.js';
-import { SOUND_REGISTRY, SOUND_IDS, PROMPT_SOUND_IDS, SOUND_SECTIONS, listSoundSections, resolveSoundUrl, getSoundDefinition, describeSoundLibraryForPrompt } from '../shared/soundRegistry.js';
+import { SOUND_REGISTRY, SOUND_IDS, SOUND_SECTIONS, listSoundSections, resolveSoundUrl, getSoundDefinition } from '../shared/soundRegistry.js';
 import { PACK_SOUNDS, PACK_FAMILIES, packFileName, USAGE_WORD } from '../shared/soundPack.js';
 import {
   resolveSoundMapping, SEMANTIC_EVENT_TYPES, isKnownSemanticEventType,
-  SFX_SOUND_CATEGORIES, resolveCategorySound, getWordSoundKey
+  SFX_SOUND_CATEGORIES, resolveCategorySound, withoutAutomaticPops, getWordSoundKey
 } from '../shared/soundProfiles.js';
 import { resolveEventTimestamps, buildSystemPrompt, buildResponseSchema, encodeTranscriptForModel, parseRetryAfterMs } from './services/keywordAnalysisService.js';
 import { selectDirectedMoments, resolveDirectedPlacement, resolveRunDurations, isStructuralMomentType, MICRO_MAX_DURATION } from '../shared/sfxDirection.js';
@@ -98,25 +98,11 @@ console.log(`✓ 4 semantic events resolved to exact transcript times (${events.
 
 // 2b. The model may name a sound — from a list it is GIVEN, and never one it
 // invented.
-console.log('\n[Test 2b] The Model Picks From The Registry, And Cannot Invent An ID');
+console.log('\n[Test 2b] The Model Says What It Wants To Hear, And Cannot Invent A Sound');
 
-// The enumeration is generated, so every registered sound reaches the model
-// on the next call with no prompt edit. This is the assertion that fails if
-// someone ever pastes a fixed list into the prompt.
-// "Every sound the model may NAME" is PROMPT_SOUND_IDS: the classic library
-// plus the pack's literal foley. The rest of the pack reaches it through the
-// sound categories (checked in the pack block below) — naming all ~400 would
-// cost more than the model's whole token budget.
 const prompt = buildSystemPrompt();
-const absent = PROMPT_SOUND_IDS.filter((id) => !prompt.includes(id));
-assert.deepStrictEqual(absent, [], `Every nameable sound must be offered to the model; missing: ${absent.join(', ')}`);
-assert.ok(PROMPT_SOUND_IDS.includes('writing-pencil-underline') && PROMPT_SOUND_IDS.includes('camera-shutter'), 'Literal pack foley is nameable');
-assert.ok(!PROMPT_SOUND_IDS.includes('pop-soft'), 'A non-literal pack sound is reached by category, not by name');
-// The library section of the prompt must stay small: the account allows
-// 8,000 tokens a minute for prompt + transcript + answer together.
-const libraryChars = describeSoundLibraryForPrompt().length;
-assert.ok(libraryChars < 6500, `The sound list stays within budget (~${Math.round(libraryChars / 3.6)} tokens)`);
-assert.ok(describeSoundLibraryForPrompt().includes('Memes & Voices'), 'Sounds reach the model grouped, so the category carries meaning an opaque id does not');
+// The account allows 8,000 tokens a minute for everything: no list of sounds goes here.
+assert.ok(!Object.keys(SOUND_REGISTRY).some((id) => id.includes('-') && prompt.includes(id)), 'The first request names no library sound');
 // Every sound describes ITSELF. A name is not a description: "faaah" and
 // "core-hit" tell a model nothing it can act on, and a sound it cannot tell
 // apart from its label is functionally missing from the library however
@@ -124,14 +110,6 @@ assert.ok(describeSoundLibraryForPrompt().includes('Memes & Voices'), 'Sounds re
 // adds an asset without saying what it is for.
 const undescribed = Object.values(SOUND_REGISTRY).filter((s) => !s.use || s.use.length < 10);
 assert.deepStrictEqual(undescribed.map((s) => s.id), [], 'Every registered sound says what it is and when to use it');
-// The classic sounds' names say nothing, so their descriptions go to the
-// model; the pack's literal ids already say what they are ("camera-shutter"),
-// and go as ids — with the label where the id does not say it.
-Object.values(SOUND_REGISTRY).filter((s) => !s.pack).forEach((s) => {
-  assert.ok(prompt.includes(s.use), `"${s.id}" reaches the model with its description, not just its id`);
-});
-assert.ok(prompt.includes('comedy-fail (Sad Trombone)'), 'A literal id that does not describe itself carries its label');
-
 // A named sound survives validation and rides along with the event.
 const named = resolveEventTimestamps(
   [
@@ -184,7 +162,7 @@ rated.forEach((e) => assert.ok(words.some((w) => Math.abs(w.start - e.timestamp)
   assert.ok(prompt.includes(type), `The prompt enumerates "${type}"`);
   assert.ok(isKnownSemanticEventType(type), `"${type}" is a known semantic type`);
 });
-console.log(`✓ All ${PROMPT_SOUND_IDS.length} nameable sounds offered to the model; invented ids dropped, events kept; intensity/reason/range validated per-field`);
+console.log(`✓ Every sound described; invented ids dropped, events kept; intensity/reason/range validated per-field`);
 
 
 // 2c. The director — which proposed moments become sounds. This is the
@@ -371,7 +349,7 @@ const schema = buildResponseSchema();
 const ev = schema.properties.events.items.properties;
 assert.deepStrictEqual(ev.type.enum, SEMANTIC_EVENT_TYPES, 'Event types are enforced by the schema');
 assert.deepStrictEqual(ev.soundCategory.enum, SFX_SOUND_CATEGORIES.map((c) => c.id), 'Categories are enforced by the schema');
-assert.deepStrictEqual(ev.soundId.anyOf[0].enum, PROMPT_SOUND_IDS, 'Sound ids are enforced by the schema');
+assert.ok(ev.sound && !ev.soundId, 'It describes the sound; choosing one is the second request');
 assert.ok(schema.properties.events.items.required.includes('words'), 'Every event must say which words');
 
 // Rate limits: the wait the provider names is the wait we honour.
@@ -652,7 +630,20 @@ for (const c of SFX_SOUND_CATEGORIES) {
   if (runDef.pack) assert.strictEqual(runDef.usage, USAGE_WORD, `${c.id}: a run takes a word-safe sound (${run})`);
 }
 assert.strictEqual(resolveCategorySound('impact'), 'impact-punch', 'An impact on one word is a real impact');
-assert.strictEqual(resolveCategorySound('impact', { run: true }), 'pop-punch', '...and on a run of words, the dry punch');
+assert.strictEqual(resolveCategorySound('impact', { run: true }), 'micro-tick-sharp', '...and on a run of words, a dry tick');
+
+// V2.9.56: BHYND never reaches for a pop by itself; one somebody chose stays.
+for (const c of SFX_SOUND_CATEGORIES) for (const run of [false, true]) assert.ok(!/pop/.test(resolveCategorySound(c.id, { run })), `${c.id} is not a pop`);
+for (const p of ['default', 'bhynd', 'minimal']) assert.ok(!Object.values(resolveSoundMapping(p, {})).some((id) => /pop/.test(id || '')), `${p} places no pops`);
+{
+  const e = (over) => ({ soundId: 'pop-soft', source: 'ai', eventType: 'keyword', ...over });
+  const ids = (doc) => withoutAutomaticPops(doc).soundEvents.map((x) => x.soundId);
+  assert.deepStrictEqual(ids({ soundEvents: [e(), e({ userModified: true }), e({ source: 'manual' }), e({ source: 'motion' }), e({ soundId: 'whoosh' })] }),
+    ['micro-tick-sharp', 'pop-soft', 'pop-soft', 'micro-tick-sharp', 'whoosh'], 'Only the pops nobody chose become ticks');
+  assert.deepStrictEqual(ids({ soundEvents: [e()], soundEventMapping: { keyword: 'pop-soft' } }), ['pop-soft'], 'A pop set for keywords stays');
+  assert.deepStrictEqual(ids({ soundEvents: [e({ source: 'motion' })], gentleSounds: ['pop-soft'] }), ['pop-soft'], 'A pop ticked for motion stays');
+  assert.deepStrictEqual(ids({ soundEvents: [e({ source: 'motion' })], gentleSounds: ['pop-soft'], captionTemplate: 'headline' }), ['micro-tick-sharp'], 'The Headline template\'s own pop goes');
+}
 console.log(`✓ ${PACK_SOUNDS.length} pack sounds registered, on disk, measured, under speech; runs resolve to word-safe sounds`);
 
 // V2.9.7: automatic sounds that land together play once — a card over a motion over a keyword; the creator's own always plays.

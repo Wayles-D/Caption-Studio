@@ -146,16 +146,16 @@ async function importOne(file) {
  * Brings files into Media, one after another (each its own upload), each
  * listed as soon as it is in. With `place`, each is also placed as it
  * arrives — a file dropped straight onto the video or the timeline. Returns
- * the items brought in; a file that fails is said in plain words and skipped.
+ * the items brought in (each also carrying `details`); a file that fails is said in plain words and skipped.
  */
-export async function importMediaFiles(files, { place = null } = {}) {
+export async function importMediaFiles(files, { place = null, details = null } = {}) {
   const list = [...(files || [])];
   const done = [];
   for (const file of list) {
     const ticket = { id: newId(), name: file.name, kind: kindOfFile(file) || 'image' };
     useMediaImports.setState((s) => ({ pending: [...s.pending, ticket] }));
     try {
-      const item = { id: newId(), addedAt: Date.now(), ...(await importOne(file)) };
+      const item = { id: newId(), addedAt: Date.now(), ...(await importOne(file)), ...(details || {}) };
       updateState({ mediaLibrary: [item, ...(appState.mediaLibrary || [])] }, { recordHistory: false });
       done.push(item);
       if (place) placeMediaItem(item, place);

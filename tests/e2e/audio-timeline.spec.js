@@ -569,7 +569,7 @@ test('the model may name a sound per moment, but the user always outranks it', a
   console.log('model-named placement:', JSON.stringify(named));
   expect(named).toEqual([
     { t: 2.0, soundId: 'netflix-intro' },
-    { t: 4.0, soundId: 'pop' },
+    { t: 4.0, soundId: 'caption-reveal' },
     { t: 6.0, soundId: 'tick' }
   ]);
 

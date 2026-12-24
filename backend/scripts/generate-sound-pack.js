@@ -80,7 +80,7 @@ if (args.includes('--verify-core')) {
   for (const s of CORE_SOUNDS) {
     const file = path.join(OUT_DIR, packFileName(s.id));
     const before = fs.existsSync(file) ? md5(file) : null;
-    const r = master(s.id, s.render(mulberry32(seedFor(s.id))), families.get(s.family).targetLufsM);
+    const r = master(s.id, s.render(mulberry32(seedFor(s.id))), families.get(s.family).targetLufsM + (s.gain || 0));
     (md5(r.file) === before ? same++ : changed.push(s.id));
   }
   console.log(`core: ${same} byte-identical, ${changed.length} changed${changed.length ? ': ' + changed.join(', ') : ''}`);

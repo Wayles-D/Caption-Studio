@@ -9,6 +9,7 @@ import { fileURLToPath } from 'url';
 import multer from 'multer';
 import uploadRouter from './routes/uploadRoute.js';
 import aiRouter from './routes/aiRoute.js';
+import soundRouter from './routes/soundRoute.js';
 import { cleanupJobAssets, runPeriodicCleanup } from './utils/cleanup.js';
 import { FONT_REGISTRY } from '../shared/fontRegistry.js';
 
@@ -107,6 +108,8 @@ app.use('/fonts', express.static(fontsDir));
 app.use('/api/upload', uploadRouter);
 // Motion Studio's bring-your-own AI (Stage 5): a relay for services that refuse web pages.
 app.use('/api/ai', aiRouter);
+// The free sound library's files (V2.9.56).
+app.use('/api/sounds', soundRouter);
 
 // Base route for connectivity check
 app.get('/api/health', (req, res) => {

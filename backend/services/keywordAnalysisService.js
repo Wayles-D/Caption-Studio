@@ -4,6 +4,7 @@ import {
   isKnownSemanticEventType,
   isKnownSfxCategory
 } from '../../shared/soundProfiles.js';
+import { isStructuralMomentType } from '../../shared/sfxDirection.js';
 
 /**
  * The most words one sound event may carry. A rhythmic run is a handful of
@@ -12,7 +13,8 @@ import {
  * whole system is built to avoid. Words beyond it are dropped, not the event.
  */
 export const MAX_WORDS_PER_EVENT = 6;
-import { describeSoundLibraryForPrompt, isKnownSoundId, PROMPT_SOUND_IDS } from '../../shared/soundRegistry.js';
+import { isKnownSoundId } from '../../shared/soundRegistry.js';
+import { shortlistSounds, describeSound } from '../../shared/soundMatch.js';
 
 const GROQ_CHAT_URL = 'https://api.groq.com/openai/v1/chat/completions';
 
@@ -30,12 +32,10 @@ const GROQ_CHAT_URL = 'https://api.groq.com/openai/v1/chat/completions';
  * WHAT THE MODEL IS AND ISN'T ASKED FOR:
  *
  *   - It reports SEMANTIC meaning ("this is the second item in a list"), and
- *     MAY additionally name a sound for that moment. The sound list it is
- *     given is generated from the registry at call time
- *     (describeSoundLibraryForPrompt), so adding an asset offers it to the
- *     model on the next call with no prompt edit — which is what makes
- *     naming sounds affordable here. Every ID it returns is checked back
- *     against the registry, so it cannot invent one.
+ *     says in plain words what each moment should SOUND like. It names no
+ *     sound here: which one fits is a second, small request (chooseSounds
+ *     below) in which it compares a few sounds it is told all about, found
+ *     by searching the whole library for its own description.
  *
  *     The type still matters and is still required: it is what the editor
  *     falls back to when the model names nothing, and what sound profiles
@@ -99,7 +99,7 @@ Fields for each sound event:
 - "type": why — exactly one of: ${SEMANTIC_EVENT_TYPES.join(', ')}.
 - "words": indexes of the words that each get a sound, in speaking order. At most ${MAX_WORDS_PER_EVENT}.
 - "soundCategory": the style of sound — exactly one of the categories below.
-- "soundId": OPTIONAL, only when the word literally IS something a specific sound depicts (a price -> cash, a camera -> camera-shutter, typing -> device-typing, drawing or underlining -> a writing- sound). Copy the id exactly from the list below, or omit it.
+- "sound": what a viewer should HEAR there, in 2 to 6 plain words, as you would type it into a sound library. When the words name or show something that makes a noise, that noise: "every dollar you make" -> "cash register opening"; "I took a photo" -> "camera shutter click"; "it kept crashing" -> "computer glitch error". When nothing there makes a noise, the accent that suits the line: "deep cinematic hit", "light dry tick", "short air whoosh". Read the whole sentence: "time to charge more" is about money, not a clock or a battery.
 - "intensity": 0 to 1, how strongly an editor would want this sound. Use the whole range honestly; events are ranked against each other.
 - "reason": two or three words in lower_snake_case, e.g. "topic_intro", "product_name", "strong_claim".
 - "index": for list_item only, its 1-based position in the list.
@@ -117,9 +117,6 @@ A 30-60 second video normally has several sound events: the topic introduction, 
 SOUND CATEGORIES:
 ${categories}
 
-SPECIFIC SOUNDS, for literal matches only (id — what it is):
-${describeSoundLibraryForPrompt()}
-
 (3) VISUAL SUGGESTIONS — moments where a supporting image/graphic would help.
 - One "wordIndex" each. Include an "index" when it corresponds to a numbered list item.
 - These are for a human to fill in. Do not describe the image, and never include a sound.
@@ -130,7 +127,7 @@ Strict rules:
 - Refer to words strictly by index — never by matching text.
 - Respond with ONLY a JSON object of the exact shape:
   {"keywords":[{"wordIndex":<int>,"confidence":<0-1 number>}],
-   "events":[{"type":"<type>","words":[<int>,...],"soundCategory":"<category>","soundId":"<optional id>","intensity":<0-1 number>,"reason":"<lower_snake_case>","index":<optional int>}],
+   "events":[{"type":"<type>","words":[<int>,...],"soundCategory":"<category>","sound":"<2-6 words>","intensity":<0-1 number>,"reason":"<lower_snake_case>","index":<optional int>}],
    "visualSuggestions":[{"type":"<type>","wordIndex":<int>,"index":<optional int>}]}
 - No prose, no markdown, no explanation — JSON only.`;
 }
@@ -188,8 +185,7 @@ function buildResponseSchema() {
         type: { type: 'string', enum: SEMANTIC_EVENT_TYPES },
         words: { type: 'array', items: { type: 'integer' } },
         soundCategory: { type: 'string', enum: SFX_SOUND_CATEGORIES.map((c) => c.id) },
-        // The ids the prompt names (see PROMPT_SOUND_IDS for why that is not every sound).
-        soundId: nullable({ type: 'string', enum: PROMPT_SOUND_IDS }),
+        sound: { type: 'string' },
         intensity: { type: 'number' },
         reason: { type: 'string' },
         index: nullable({ type: 'integer' })
@@ -369,6 +365,12 @@ function resolveEventTimestamps(rawList, words, { allowSoundId = false } = {}) {
     // pictures — so they do not even look.
     const soundId = allowSoundId && isKnownSoundId(entry.soundId) ? entry.soundId : null;
 
+    // What it should sound like, in the model's words: what the library is
+    // searched for. Words only, so it is safe to show and to search with.
+    const soundWanted = allowSoundId && typeof entry.sound === 'string'
+      ? entry.sound.toLowerCase().replace(/[^a-z0-9' -]/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 60) || null
+      : null;
+
     // How strongly the model rates this moment, which is what the director
     // ranks and thresholds on (shared/sfxDirection.js). Out-of-range is
     // clamped rather than dropped — a model answering 1.5 still means "very
@@ -421,7 +423,8 @@ function resolveEventTimestamps(rawList, words, { allowSoundId = false } = {}) {
         ? (Number.isFinite(endTimestamp) && endTimestamp > start ? { endTimestamp } : {})
         : {}),
       ...(soundCategory ? { soundCategory } : {}),
-      ...(soundId ? { soundId } : {})
+      ...(soundId ? { soundId } : {}),
+      ...(soundWanted ? { soundWanted } : {})
     });
   }
 
@@ -470,9 +473,9 @@ const MAX_RATE_LIMIT_WAIT_MS = 30000;
  * did for every error — and why a 429 always failed, since one second is not
  * eighteen.
  */
-async function requestWithRecovery(apiKey, modelName, transcript) {
+async function requestWithRecovery(apiKey, modelName, transcript, task = ANALYSIS) {
   try {
-    return await performAnalysisRequest(apiKey, modelName, transcript);
+    return await performAnalysisRequest(apiKey, modelName, transcript, task);
   } catch (err) {
     if (err.code === 'rate_limited' && err.retryAfterMs != null && err.retryAfterMs <= MAX_RATE_LIMIT_WAIT_MS) {
       console.warn(`[ContentAnalysis] Rate limited; waiting ${Math.ceil(err.retryAfterMs / 1000)}s for the window to reopen.`);
@@ -484,6 +487,93 @@ async function requestWithRecovery(apiKey, modelName, transcript) {
     await new Promise((resolve) => setTimeout(resolve, 1000));
     return performAnalysisRequest(apiKey, modelName, transcript);
   }
+}
+
+// ── Choosing the sound (V2.9.56) ────────────────────────────────────────────
+const ANALYSIS = { name: 'editorial_sfx', schema: buildResponseSchema, prompt: buildSystemPrompt };
+
+const CHOOSING = {
+  name: 'sound_choice',
+  schema: () => ({
+    type: 'object',
+    additionalProperties: false,
+    required: ['choices'],
+    properties: {
+      choices: {
+        type: 'array',
+        items: {
+          type: 'object',
+          additionalProperties: false,
+          required: ['moment', 'sound', 'fit'],
+          properties: { moment: { type: 'integer' }, sound: { type: 'string' }, fit: { type: 'string', enum: ['exact', 'suits', 'none'] } }
+        }
+      }
+    }
+  }),
+  prompt: () => `You are the sound designer on a short-form video. For each numbered moment you get the line being spoken, with the words that will carry the sound in [brackets], the sound the editor asked for, and a few sounds from the library: "id | name, length: what it is; when to use it".
+Choose the ONE sound a viewer would find right for that line.
+- Judge by what the line MEANS and what each sound IS, not by shared words. "Time is money" can take a cash sound; "in the meantime" cannot take a clock.
+- A sound must work UNDER speech: when two fit, take the shorter and drier one. A joke or meme sound only on a line that is really a joke.
+- One video should sound like one hand made it. Use the same sound again for the same kind of moment, and do not use a striking sound (a cash register, a boom) more than twice.
+- "fit": "exact" when the sound is the thing the line is about, "suits" when it is a good accent for it, "none" when none of them is right. "none" is a good answer: a wrong sound is worse than a plain one.
+- Copy the id exactly. For "none", give the closest id anyway.
+Respond with ONLY JSON: {"choices":[{"moment":<int>,"sound":"<id>","fit":"exact|suits|none"}]}`
+};
+
+/** The line around a moment, its sounded words in brackets. */
+function lineAround(event, words) {
+  const marked = new Set((event.words || []).map((w) => w.wordIndex));
+  const first = Math.max(0, event.wordIndex - 8);
+  const last = Math.min(words.length, Math.max(event.wordIndex, ...marked) + 9);
+  return words.slice(first, last).map((w, i) => {
+    const text = String(w?.word ?? w?.text ?? '').trim();
+    return marked.has(first + i) ? `[${text}]` : text;
+  }).join(' ');
+}
+
+/** The most moments one choosing request carries: the strongest, which are the ones that get placed. */
+const MAX_CHOSEN = 16;
+
+/**
+ * Gives each moment the sound that fits it, from the whole library: a search
+ * by the model's own description, then the model's choice between the few
+ * found. List beats are left alone: every item of a list sounds alike, from
+ * the profile.
+ *
+ * A moment nothing fits keeps no sound id, so it gets its category's plain
+ * accent, and is marked `nothingFits` for the editor to offer the free
+ * library. If the request fails, the moments keep their categories' sounds.
+ *
+ * `ask(text, task)` sends one request; passed in so this can be tested.
+ */
+export async function chooseSounds(events, words, ask) {
+  const open = events
+    .filter((e) => !isStructuralMomentType(e.type) && !e.soundId)
+    .sort((a, b) => (b.intensity ?? 0.5) - (a.intensity ?? 0.5))
+    .slice(0, MAX_CHOSEN)
+    .map((event) => ({ event, options: shortlistSounds(event) }))
+    .filter(({ options }) => options.length);
+  if (!open.length) return events;
+
+  const text = open.map(({ event, options }, i) => [
+    `${i}. "${lineAround(event, words)}" (${event.type.replace(/_/g, ' ')}; asked for: ${event.soundWanted || 'an accent'})`,
+    ...options.map((s) => `   ${describeSound(s)}`)
+  ].join('\n')).join('\n');
+
+  const picked = new Map();
+  try {
+    const answer = await ask(text, CHOOSING);
+    for (const choice of Array.isArray(answer?.choices) ? answer.choices : []) {
+      const moment = open[Number(choice?.moment)];
+      if (!moment || picked.has(moment.event)) continue;
+      if (choice.fit === 'none') picked.set(moment.event, { nothingFits: true });
+      // Only a sound it was offered for THIS moment: never one it made up.
+      else if (moment.options.some((s) => s.id === choice.sound)) picked.set(moment.event, { soundId: choice.sound });
+    }
+  } catch (err) {
+    console.warn(`[ContentAnalysis] Choosing sounds failed; using each style's own sound: ${err.message}`);
+  }
+  return events.map((e) => (picked.has(e) ? { ...e, ...picked.get(e) } : e));
 }
 
 export async function analyzeTranscript(words) {
@@ -513,7 +603,8 @@ export async function analyzeTranscript(words) {
     const validTags = extractValidKeywordTags(parsed, words.length);
     const tagsByIndex = new Map(validTags.map((t) => [t.wordIndex, t]));
 
-    const contentEvents = resolveEventTimestamps(parsed.events, words, { allowSoundId: true });
+    const contentEvents = await chooseSounds(resolveEventTimestamps(parsed.events, words, { allowSoundId: true }), words,
+      (text, task) => requestWithRecovery(apiKey, modelName, text, task));
     const visualSuggestions = resolveEventTimestamps(parsed.visualSuggestions, words);
 
     const soundCount = contentEvents.reduce((n, e) => n + (e.words?.length || 1), 0);
@@ -582,7 +673,7 @@ function parseRetryAfterMs(response, bodyText) {
   return Math.ceil(((Number(m[1]) || 0) * 60 + Number(m[2])) * 1000);
 }
 
-async function performAnalysisRequest(apiKey, modelName, transcript) {
+async function performAnalysisRequest(apiKey, modelName, transcript, task = ANALYSIS) {
   // ~6s per call at low reasoning effort on the 40-second test video, ~20s at
   // default. The ceiling is set by the slow path, so a model without
   // reasoning_effort still gets room to finish.
@@ -602,12 +693,12 @@ async function performAnalysisRequest(apiKey, modelName, transcript) {
       body: JSON.stringify({
         model: modelName,
         response_format: structured
-          ? { type: 'json_schema', json_schema: { name: 'editorial_sfx', strict: true, schema: buildResponseSchema() } }
+          ? { type: 'json_schema', json_schema: { name: task.name, strict: true, schema: task.schema() } }
           : { type: 'json_object' },
         ...(supportsReasoningEffort(modelName) ? { reasoning_effort: 'low' } : {}),
         temperature: 0,
         messages: [
-          { role: 'system', content: buildSystemPrompt() },
+          { role: 'system', content: task.prompt() },
           { role: 'user', content: transcript }
         ]
       }),
@@ -624,7 +715,7 @@ async function performAnalysisRequest(apiKey, modelName, transcript) {
         console.warn(`[ContentAnalysis] ${modelName} rejected a strict schema; falling back to plain JSON mode.`);
         structuredOutputUnsupported.add(modelName);
         clearTimeout(timeoutId);
-        return performAnalysisRequest(apiKey, modelName, transcript);
+        return performAnalysisRequest(apiKey, modelName, transcript, task);
       }
       const err = new Error(`Groq API returned status ${response.status}: ${errBodyText.slice(0, 300)}`);
       if (response.status === 429) {

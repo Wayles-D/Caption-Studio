@@ -567,12 +567,15 @@ export function App() {
   // one sound per syllable of it (shared/syllables.js). Null when adding at
   // the playhead or to an interlude.
   const [soundPlaceWord, setSoundPlaceWord] = useState(null);
+  // What to search the free library for as the panel opens, or null (V2.9.56).
+  const [soundFindFree, setSoundFindFree] = useState(null);
   const closeSoundLibrary = useCallback(() => {
     setSoundLibraryOpen(false);
     setSoundReplaceTargetId(null);
     setSoundAttachTargetId(null);
     setSoundPlaceAt(null);
     setSoundPlaceWord(null);
+    setSoundFindFree(null);
   }, []);
   const toggleSoundLibrary = useCallback(() => {
     // The "+" always means "add", so re-pressing it while a replace is open
@@ -605,6 +608,22 @@ export function App() {
     };
     window.addEventListener('bhynd:add-sound-at', onAddSoundAt);
     return () => window.removeEventListener('bhynd:add-sound-at', onAddSoundAt);
+  }, []);
+  // An automatic effect's "Find a free one" (AudioInspector.jsx): the free
+  // library, searched for what that moment should sound like; the pick replaces it.
+  useEffect(() => {
+    const onFind = (e) => {
+      const { clipId, query } = e.detail || {};
+      if (!clipId || !query) return;
+      setSoundReplaceTargetId(clipId);
+      setSoundAttachTargetId(null);
+      setSoundPlaceAt(null);
+      setSoundPlaceWord(null);
+      setSoundFindFree(query);
+      setSoundLibraryOpen(true);
+    };
+    window.addEventListener('bhynd:find-free-sound', onFind);
+    return () => window.removeEventListener('bhynd:find-free-sound', onFind);
   }, []);
   // An interlude's "+ Sound at start": the playhead goes to its first frame
   // (so what you hear while choosing is in context) and the ordinary library
@@ -1639,7 +1658,7 @@ export function App() {
           className="sidebar-card flex flex-col fixed z-40 w-[300px] bg-[var(--bg-sidebar)]"
           style={{ top: `calc(var(--stage-top, 56px) + ${PANEL_GAP}px)`, left: PANEL_GAP, bottom: `calc(var(--stage-bottom, calc(${DOCK_HEIGHT} + ${timelineHeight}px)) + ${PANEL_GAP}px)` }}
         >
-          <SoundLibraryPanel onClose={closeSoundLibrary} replaceTargetId={soundReplaceTargetId} attachToTextElementId={soundAttachTargetId} placeAt={soundPlaceAt} placeWord={soundPlaceWord} />
+          <SoundLibraryPanel key={soundFindFree || 'library'} findFree={soundFindFree} onClose={closeSoundLibrary} replaceTargetId={soundReplaceTargetId} attachToTextElementId={soundAttachTargetId} placeAt={soundPlaceAt} placeWord={soundPlaceWord} />
         </div>
       )}
 

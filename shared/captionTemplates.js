@@ -56,7 +56,7 @@ export const CAPTION_TEMPLATES = [
     id: 'headline', label: 'Headline',
     description: 'Tall condensed orange keyword in capitals, staggered; rises in.',
     settings: { ...COMMON, currentPreset: 'wayles-poppins', fontFamily: 'Poppins', keywordFont: 'Anton', keywordColor: '#FF6A2B', keywordCase: 'uppercase', captionLayout: 'hierarchy', emphasisSize: 'large', textMotion: 'rise' },
-    sounds: { soundsWithMotion: true, gentleSounds: ['pop-soft'], motionWhoosh: true }
+    sounds: { soundsWithMotion: true, gentleSounds: ['micro-tick-sharp'], motionWhoosh: true }
   },
   {
     id: 'stack', label: 'Clean Stack',

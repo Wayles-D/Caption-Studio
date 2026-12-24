@@ -1,7 +1,8 @@
 # What edited reels do, and where BHYND stands
 
 From 16 finished edits collected as inspiration (December 2026), looked at frame
-by frame. Their sound was not reviewed. Four kinds: talking-head reels (4), podcast
+by frame. Their sound was not reviewed. A 17th, sent later, is about sound: it
+recommends Epidemic Sound, which is free to search but needs a paid plan to use. Four kinds: talking-head reels (4), podcast
 clips (2), documentary stories (3), and motion design, ads and tutorials (7).
 
 ## Already easy
@@ -19,6 +20,7 @@ clips (2), documentary stories (3), and motion design, ads and tutorials (7).
 | Full-screen word card between shots | Word cards (V2.9.48) |
 | Pictures thrown out round a word, or ringed about it | Picture burst (V2.9.51) |
 | Video shrinks to a rounded card; split screen; small in the corner | Layouts (V2.9.52) |
+| A real sound that matches the word (camera, cash, typing) | Automatic sounds, chosen from the whole library by what is said; the Free library tab for the rest (V2.9.56) |
 
 ## Possible, but too many steps
 
