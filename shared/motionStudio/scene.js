@@ -12,11 +12,14 @@
  *               `angle` degrees (180 = top to bottom), or a picture 'image:<assetId>' (V2.9.34);
  *                                    absent = see-through, the video shows behind
  *   node  = {
- *     id, name, kind: 'group' | 'shape' | 'text' | 'media',
+ *     id, name, kind: 'group' | 'shape' | 'text' | 'media' | 'camera',
  *     parent: id | null,
  *     in, out,                          seconds of scene time it is on screen (optional)
  *     visible: false                    a helper (a motion path) that is never drawn
- *     transform: { x, y, scale, scaleX, scaleY, rotation, skewX, opacity, anchorX, anchorY }
+ *     transform: { x, y, scale, scaleX, scaleY, rotation, skewX, opacity, anchorX, anchorY,
+ *                  rotateX, rotateY, z }   the last three place it in 3D (./space3d.js, V2.9.65)
+ *     camera: { perspective }           camera parts (never drawn): the lens; the first camera on
+ *                                       screen is what the motion is seen through (./space3d.js)
  *     shape:  spec (./paths.js)         shape nodes — keyframe it to morph
  *     fill:   { color, gradient, media }    colour, a gradient, or a picture/video inside the shape
  *     stroke: { color, width, trimStart, trimEnd, trimOffset }   trim: 0..1 of its length
@@ -51,11 +54,13 @@ import { runExpression, MAX_EXPRESSION_LENGTH } from './code.js';
 import { normalizeTextAnim, textUnits, textAnimSpans } from './textAnim.js';
 import { normalizeRepeat, repeatTail } from './repeat.js';
 import { normalizeMotionBlur } from './motionBlur.js';
+import { TRANSFORM_3D_DEFAULTS, CAMERA_DEFAULTS, I4, mul4, local3, sceneIs3d, viewFor } from './space3d.js';
 
 /** The properties code can drive: a group's field ('transform.x', 'fill.color') or the whole shape. */
 export const CODE_PROPERTIES = [
   'transform.x', 'transform.y', 'transform.scale', 'transform.scaleX', 'transform.scaleY', 'transform.rotation',
   'transform.skewX', 'transform.opacity', 'transform.anchorX', 'transform.anchorY',
+  'transform.rotateX', 'transform.rotateY', 'transform.z', 'camera.perspective',
   'fill.color', 'stroke.color', 'stroke.width', 'stroke.trimStart', 'stroke.trimEnd', 'stroke.trimOffset',
   'text.content', 'text.size', 'text.weight', 'text.color', 'text.font', 'text.align',
   'media.w', 'media.h', 'follow.progress', 'follow.orient', 'shape',
@@ -74,7 +79,7 @@ function cleanCode(raw) {
   return Object.keys(out).length ? out : null;
 }
 
-export const NODE_KINDS = ['group', 'shape', 'text', 'media'];
+export const NODE_KINDS = ['group', 'shape', 'text', 'media', 'camera'];
 
 /**
  * EFFECTS on a part (V2.9.33), every one animatable: a blur, a drop shadow
@@ -141,6 +146,7 @@ export function normalizeScene(raw) {
       ...(normalizeMotionBlur(nd.motionBlur) ? { motionBlur: normalizeMotionBlur(nd.motionBlur) } : {}),
       ...(cleanSoundBase(nd.soundBase) ? { soundBase: cleanSoundBase(nd.soundBase) } : {}),
       ...(nd.media ? { media: cleanGroup(nd.media, { source: 'video', fit: 'cover' }) } : {}),
+      ...(nd.kind === 'camera' ? { camera: cleanGroup(nd.camera, CAMERA_DEFAULTS) } : {}),
       ...(nd.follow?.target ? { follow: cleanGroup(nd.follow, { progress: 0, orient: false }) } : {}),
       ...(nd.roll ? { roll: nd.roll === true ? true : { radius: Number(nd.roll.radius) || undefined } } : {}),
       ...(cleanCode(nd.code) ? { code: cleanCode(nd.code) } : {})
@@ -219,6 +225,7 @@ export function evaluateScene(scene, t, sources = {}) {
   const morph = (a, b, p) => ({ type: 'svg', d: morphPath(pathData(a, sources), pathData(b, sources), p) });
   const byId = new Map(scene.nodes.map((nd) => [nd.id, nd]));
   const resolved = new Map();
+  const in3d = sceneIs3d(scene);
 
   // Code on a property (./code.js): run on the property's own value at that
   // moment; its answer replaces it. prop('Ball', 'transform.x') reads another
@@ -233,7 +240,7 @@ export function evaluateScene(scene, t, sources = {}) {
   const propOf = (nd, path, at) => {
     const [group, field] = path.split('.');
     const raw = path === 'shape' ? nd.shape : nd[group]?.[field];
-    const base = raw === undefined ? (group === 'transform' ? TRANSFORM_DEFAULTS[field] : undefined) : evaluateProp(raw, at, morph);
+    const base = raw === undefined ? (group === 'transform' ? TRANSFORM_DEFAULTS[field] ?? TRANSFORM_3D_DEFAULTS[field] : group === 'camera' ? CAMERA_DEFAULTS[field] : undefined) : evaluateProp(raw, at, morph);
     return coded(nd, path, base, at);
   };
   function lookup(ref, path, at) {
@@ -255,7 +262,7 @@ export function evaluateScene(scene, t, sources = {}) {
     if (resolved.has(nd.id)) return resolved.get(nd.id);
     if (depth > 64) return null;
     const parent = nd.parent ? resolve(byId.get(nd.parent), depth + 1) : null;
-    const tr = { ...TRANSFORM_DEFAULTS, ...groupAt(nd, 'transform') };
+    const tr = { ...TRANSFORM_DEFAULTS, ...TRANSFORM_3D_DEFAULTS, ...groupAt(nd, 'transform') };
     const spec = nd.shape ? coded(nd, 'shape', evaluateProp(nd.shape, t, morph), t) : null;
     const follow = nd.follow ? groupAt(nd, 'follow') : null;
     const d = spec ? pathData(spec, sources) : '';
@@ -289,8 +296,11 @@ export function evaluateScene(scene, t, sources = {}) {
       tr.rotation += (distance / Math.max(1e-3, radius)) * 180 / Math.PI;
     }
 
-    const world = multiply(parentWorld, localMatrix(tr));
-    const onScreen = (nd.in === undefined || t >= nd.in) && (nd.out === undefined || t < nd.out);
+    const local = localMatrix(tr);
+    const world = multiply(parentWorld, local);
+    // In 3D, its place in space as well (a camera ignores what it sits in, other than to be placed).
+    const world3 = in3d ? mul4(parent?.world3 || I4, local3(tr, local)) : null;
+    const onScreen = onScreenAt(nd, t);
     const visible = onScreen && nd.visible !== false && (parent ? parent.visible || parent.helperParent : true);
     // Opacity passes down through groups (fading a whole group); other parents do not pass theirs on (as in After Effects).
     const inherited = parent && parent.node.kind === 'group' ? parent.opacity : 1;
@@ -300,6 +310,10 @@ export function evaluateScene(scene, t, sources = {}) {
       // A hidden helper (a motion path) still lets its children show.
       helperParent: nd.visible === false && onScreen,
       world,
+      world3,
+      pivot: in3d ? [tr.anchorX, tr.anchorY] : undefined,
+      tr: nd.kind === 'camera' ? tr : undefined,
+      camera: nd.kind === 'camera' ? { ...CAMERA_DEFAULTS, ...groupAt(nd, 'camera') } : undefined,
       travelled,
       opacity: Math.max(0, Math.min(1, tr.opacity)) * inherited,
       spec,
@@ -318,8 +332,17 @@ export function evaluateScene(scene, t, sources = {}) {
 
   scene.nodes.forEach((nd) => resolve(nd));
   scene.nodes.forEach((nd) => { if (nd.parent && resolved.has(nd.parent)) resolved.get(nd.parent).children.push(nd.id); });
+  // 3D: what the motion is seen through at t (the first camera on screen, else the default one).
+  // Kept on the map, so a moment fetched again for copies or motion blur carries its own view.
+  if (in3d) {
+    const cam = scene.nodes.map((nd) => resolved.get(nd.id)).find((r) => r?.node.kind === 'camera' && onScreenAt(r.node, t));
+    resolved.view = viewFor(scene, cam || null);
+  }
   return { resolved, roots: scene.nodes.filter((nd) => !nd.parent || !resolved.has(nd.parent)).map((nd) => nd.id) };
 }
+
+/** Whether a node is on screen at scene time t (its in and out points). */
+const onScreenAt = (nd, t) => (nd.in === undefined || t >= nd.in) && (nd.out === undefined || t < nd.out);
 
 /** The most pieces a text part has at any keyframe (letters or words, whichever is more). */
 function mostUnits(nd) {
@@ -346,7 +369,7 @@ export function sceneMotionSpans(scene) {
     else if (v && typeof v === 'object' && !Array.isArray(v)) Object.values(v).forEach(visit);
   };
   scene.nodes.forEach((nd) => {
-    visit(nd.transform); visit(nd.shape); visit(nd.fill); visit(nd.stroke); visit(nd.text); visit(nd.follow); visit(nd.effects);
+    visit(nd.camera); visit(nd.transform); visit(nd.shape); visit(nd.fill); visit(nd.stroke); visit(nd.text); visit(nd.follow); visit(nd.effects);
     if (nd.media?.source === 'video') spans.push({ start: nd.in ?? 0, end: nd.out ?? Infinity, video: true });
     if (nd.code) spans.push({ start: nd.in ?? 0, end: nd.out ?? Infinity });
     if (nd.textAnim) spans.push(...textAnimSpans(nd.textAnim, mostUnits(nd)));

@@ -19,6 +19,8 @@
 import { evaluateScene, pathLength, EFFECT_DEFAULTS, multiply, invert, IDENTITY } from './scene.js';
 import { copyTransform } from './repeat.js';
 import { blurMoments, blurNeeded, blurSteps, BLUR_FRAME } from './motionBlur.js';
+import { planeHomography, affineOf, depthOf } from './space3d.js';
+import { projectPoint, projectCanvasRegion } from '../transform3d.js';
 import { evaluateProp } from './props.js';
 import { boundsOfD } from './paths.js';
 import { textUnits, unitStates } from './textAnim.js';
@@ -35,17 +37,44 @@ export function drawMotionScene(ctx, scene, { width, height, time, sources = {} 
   const { resolved, roots } = evaluateScene(scene, time, sources);
   // Copies that wait behind a part (./repeat.js) see the scene at an earlier moment.
   const moments = new Map([[time, resolved]]);
-  const env = { scene, alpha: 1, copying: new Set(), blurring: false, at: (t) => { if (!moments.has(t)) moments.set(t, evaluateScene(scene, t, sources).resolved); return moments.get(t); } };
-  roots.forEach((id) => drawNode(ctx, resolved, id, base, time, sources, env));
+  // pre: a 2D matrix in the scene's plane before a part's own place (copies); null = none.
+  const env = { scene, alpha: 1, pre: null, copying: new Set(), blurring: false, at: (t) => { if (!moments.has(t)) moments.set(t, evaluateScene(scene, t, sources).resolved); return moments.get(t); } };
+  inDepthOrder(resolved, roots).forEach((id) => drawNode(ctx, resolved, id, base, time, sources, env));
   ctx.restore();
 }
 
-function setMatrix(ctx, base, m) {
-  ctx.setTransform(
-    base[0] * m[0] + base[2] * m[1], base[1] * m[0] + base[3] * m[1],
-    base[0] * m[2] + base[2] * m[3], base[1] * m[2] + base[3] * m[3],
-    base[0] * m[4] + base[2] * m[5] + base[4], base[1] * m[4] + base[3] * m[5] + base[5]
-  );
+const setM = (ctx, m) => ctx.setTransform(m[0], m[1], m[2], m[3], m[4], m[5]);
+
+/**
+ * Where a part lands on the frame: a 2D matrix `m` (its own space → canvas
+ * px), or, when it is tilted toward the camera (./space3d.js), a homography `h`.
+ */
+function screenOf(resolved, r, base, env) {
+  if (!resolved.view || !r.world3) return { m: multiply(base, env.pre ? multiply(env.pre, r.world) : r.world) };
+  const h = planeHomography(base, resolved.view, env.pre, r.world3);
+  const m = affineOf(h);
+  return m ? { m } : { h };
+}
+/** A point of a part's own space on the frame (null behind the camera). */
+function screenPoint(s, x, y) {
+  return s.m ? { x: s.m[0] * x + s.m[2] * y + s.m[4], y: s.m[1] * x + s.m[3] * y + s.m[5] } : projectPoint(s.h, x, y);
+}
+/** Pixels per unit of the part's own space, and per scene unit (shadow offsets, glow), there. */
+function scalesOf(s, r, base, env, at = [0, 0]) {
+  if (s.m) {
+    const world = Math.hypot(s.m[0], s.m[1]);
+    if (!s.depth) { const b = env.pre ? multiply(base, env.pre) : base; return { world, scene: Math.hypot(b[0], b[1]) }; }
+    return { world, scene: world / Math.max(1e-9, Math.hypot(r.world[0], r.world[1])) };
+  }
+  const p = projectPoint(s.h, at[0], at[1]); const px = projectPoint(s.h, at[0] + 1, at[1]); const py = projectPoint(s.h, at[0], at[1] + 1);
+  const world = p && px && py ? Math.max(Math.hypot(px.x - p.x, px.y - p.y), Math.hypot(py.x - p.x, py.y - p.y)) : 1;
+  return { world, scene: world / Math.max(1e-9, Math.hypot(r.world[0], r.world[1])) };
+}
+/** Parts in 3D: farther ones first, so nearer ones are drawn over them (the list's order where equal). */
+function inDepthOrder(resolved, ids) {
+  if (!resolved.view || ids.length < 2) return ids;
+  const depth = (id) => { const r = resolved.get(id); return r?.world3 ? depthOf(r.world3, r.pivot?.[0], r.pivot?.[1]) : 0; };
+  return ids.map((id, i) => ({ id, i, z: depth(id) })).sort((a, b) => (b.z - a.z) || (a.i - b.i)).map((e) => e.id);
 }
 
 function drawNode(ctx, resolved, id, base, time, sources, env) {
@@ -57,41 +86,146 @@ function drawNode(ctx, resolved, id, base, time, sources, env) {
   if (!drawsChildren) return;
   ctx.save();
   // A track matte: this node (and its children) only inside another node's shape.
+  // (A matte tilted toward the camera does not clip: a clip cannot be drawn in perspective.)
   if (r.node.matte) {
     const m = resolved.get(r.node.matte);
     if (!m?.d) { ctx.restore(); return; }
-    setMatrix(ctx, base, m.world);
-    ctx.clip(new Path2D(m.d));
+    const ms = screenOf(resolved, m, base, env);
+    if (ms.m) { setM(ctx, ms.m); ctx.clip(new Path2D(m.d)); }
   }
+  const screen = screenOf(resolved, r, base, env);
+  if (resolved.view) screen.depth = true;
+  const paints = PAINTED.has(r.node.kind);
+  // A part tilted toward the camera is drawn flat on its own and then put in
+  // perspective, its effects with it; anything else as it always was.
+  const projected = !!screen.h && paints;
   // Effects and blending: a group passes them to every part inside it.
-  const styled = applyLook(ctx, r, base);
-  if (r.visible && r.opacity > 0) {
-    setMatrix(ctx, base, r.world);
-    ctx.globalAlpha = r.opacity * env.alpha;
-    const paint = () => {
-      if (r.node.kind === 'shape' && r.d) drawShape(ctx, r, time, sources);
-      else if (r.node.kind === 'text' && r.text) drawText(ctx, r.text, r.textAnim, time);
-      else if (r.node.kind === 'media' && r.media) drawMedia(ctx, r.media, time, sources);
-    };
-    // A glow is a soft copy behind it, in its colour, before the shadow pass.
-    if (styled?.glow) {
-      ctx.save();
-      ctx.shadowColor = styled.glow.color; ctx.shadowBlur = styled.glow.blur; ctx.shadowOffsetX = 0; ctx.shadowOffsetY = 0;
-      paint(); paint();
-      ctx.restore();
+  const k = projected ? null : scalesOf(screen, r, base, env);
+  const styled = projected ? null : applyLook(ctx, r, k.world, k.scene);
+  if (r.visible && r.opacity > 0 && paints) {
+    if (projected) drawProjected(ctx, r, screen.h, base, time, sources, env);
+    else {
+      setM(ctx, screen.m);
+      ctx.globalAlpha = r.opacity * env.alpha;
+      paintPart(ctx, r, styled, time, sources);
+      ctx.globalAlpha = 1;
     }
-    paint();
-    ctx.globalAlpha = 1;
   }
   if (styled && r.node.kind !== 'group') clearLook(ctx);
   // A mask: its children are seen only inside its shape.
-  if (r.node.mask && r.d) {
-    setMatrix(ctx, base, r.world);
+  if (r.node.mask && r.d && screen.m) {
+    setM(ctx, screen.m);
     ctx.clip(new Path2D(r.d));
   }
-  r.children.forEach((child) => drawNode(ctx, resolved, child, base, time, sources, env));
+  inDepthOrder(resolved, r.children).forEach((child) => drawNode(ctx, resolved, child, base, time, sources, env));
   ctx.restore();
 }
+
+const PAINTED = new Set(['shape', 'text', 'media']);
+/** The part's own drawing, with its glow, in the matrix and alpha already set. */
+function paintPart(ctx, r, styled, time, sources) {
+  const paint = () => {
+    if (r.node.kind === 'shape' && r.d) drawShape(ctx, r, time, sources);
+    else if (r.node.kind === 'text' && r.text) drawText(ctx, r.text, r.textAnim, time);
+    else if (r.node.kind === 'media' && r.media) drawMedia(ctx, r.media, time, sources);
+  };
+  // A glow is a soft copy behind it, in its colour, before the shadow pass.
+  if (styled?.glow) {
+    ctx.save();
+    ctx.shadowColor = styled.glow.color; ctx.shadowBlur = styled.glow.blur; ctx.shadowOffsetX = 0; ctx.shadowOffsetY = 0;
+    paint(); paint();
+    ctx.restore();
+  }
+  paint();
+}
+
+/** Where a part paints in its own space: its outline, picture or text box, and how far its stroke reaches. */
+function localBounds(ctx, r) {
+  if (r.node.kind === 'shape' && r.d) {
+    const d = boundsOfD(r.d);
+    return { b: [d.x, d.y, d.x + d.w, d.y + d.h], pad: r.stroke ? (Number(r.stroke.width) || 0) / 2 + 2 : 0 };
+  }
+  if (r.node.kind === 'media' && r.media) {
+    const w = Number(r.media.w); const h = Number(r.media.h);
+    return w > 0 && h > 0 ? { b: [-w / 2, -h / 2, w / 2, h / 2], pad: 0 } : null;
+  }
+  if (r.node.kind === 'text' && r.text?.content) {
+    // Measured; its width either side covers any alignment. Pieces of an
+    // animated line can rise, drop or slide up to about twice the size.
+    const size = Math.max(1, r.text.size || 64);
+    ctx.save();
+    ctx.font = `${r.text.weight || 700} ${size}px "${r.text.font || 'Poppins'}", "Poppins", sans-serif`;
+    const width = ctx.measureText(String(r.text.content)).width || String(r.text.content).length * size;
+    ctx.restore();
+    return { b: [-width, -size * 1.2, width, size * 0.5], pad: (r.textAnim ? size * 2 : size * 0.2) + (Number(r.text.strokeWidth) || 0) };
+  }
+  return undefined;
+}
+/** How far its blur, shadow and glow reach, in pixels. */
+function effectReach(r, k) {
+  const fx = r.effects ? { ...EFFECT_DEFAULTS, ...r.effects } : null;
+  let px = 2;
+  if (fx) {
+    px += Math.max(0, Number(fx.blur) || 0) * k.world * 3;
+    if (Number(fx.shadowOpacity) > 0) px += (Math.max(0, Number(fx.shadowBlur) || 0) * 2 + Math.abs(Number(fx.shadowX) || 0) + Math.abs(Number(fx.shadowY) || 0)) * k.scene;
+    px += Math.max(0, Number(fx.glow) || 0) * k.scene * 2;
+  }
+  return px;
+}
+
+/**
+ * A part tilted toward the camera: drawn flat (with its effects) at about
+ * the size it shows on the frame, then put in perspective
+ * (../transform3d.js projectCanvasRegion, the same pixels in the preview and
+ * the export).
+ */
+function drawProjected(ctx, r, h, base, time, sources, env) {
+  const lb = localBounds(ctx, r);
+  const corners = lb ? [[lb.b[0], lb.b[1]], [lb.b[2], lb.b[1]], [lb.b[0], lb.b[3]], [lb.b[2], lb.b[3]]] : [];
+  // Its sharpest place on the frame sets how finely the flat drawing is made.
+  let s = 0;
+  for (const [x, y] of corners) s = Math.max(s, scalesOf({ h }, r, base, env, [x, y]).world);
+  const behind = corners.some(([x, y]) => !projectPoint(h, x, y));
+  if (!lb || behind || !sources.canvas || !(s > 0)) {
+    // Not measurable (a picture of unknown size, no scratch canvas): the nearest flat look, at its middle.
+    const c = lb ? [(lb.b[0] + lb.b[2]) / 2, (lb.b[1] + lb.b[3]) / 2] : [0, 0];
+    const p = projectPoint(h, c[0], c[1]); const px = projectPoint(h, c[0] + 1, c[1]); const py = projectPoint(h, c[0], c[1] + 1);
+    if (!p || !px || !py || behind) return;
+    const m = [px.x - p.x, px.y - p.y, py.x - p.x, py.y - p.y, 0, 0];
+    m[4] = p.x - m[0] * c[0] - m[2] * c[1]; m[5] = p.y - m[1] * c[0] - m[3] * c[1];
+    ctx.save(); setM(ctx, m); ctx.globalAlpha = r.opacity * env.alpha;
+    paintPart(ctx, r, applyLook(ctx, r, Math.hypot(m[0], m[1]), Math.hypot(m[0], m[1]) / Math.max(1e-9, Math.hypot(r.world[0], r.world[1]))), time, sources);
+    ctx.restore();
+    return;
+  }
+  const k = { world: s, scene: s / Math.max(1e-9, Math.hypot(r.world[0], r.world[1])) };
+  const reach = effectReach(r, k) / s + lb.pad;
+  let x0 = lb.b[0] - reach; let y0 = lb.b[1] - reach; const x1 = lb.b[2] + reach; const y1 = lb.b[3] + reach;
+  // Held to a sensible size: a part seen very close is not drawn at many times the frame.
+  s = Math.min(s, 2048 / Math.max(1e-9, x1 - x0), 2048 / Math.max(1e-9, y1 - y0));
+  x0 = Math.floor(x0 * s) / s; y0 = Math.floor(y0 * s) / s;
+  const w = Math.max(1, Math.ceil((x1 - x0) * s)); const hh = Math.max(1, Math.ceil((y1 - y0) * s));
+  const flat = sources.canvas(w, hh);
+  const fc = flat.getContext('2d');
+  const styled = applyLook(fc, r, s, s / Math.max(1e-9, Math.hypot(r.world[0], r.world[1])));
+  fc.globalCompositeOperation = 'source-over';
+  setM(fc, [s, 0, 0, s, -x0 * s, -y0 * s]);
+  fc.globalAlpha = r.opacity * env.alpha;
+  paintPart(fc, r, styled, time, sources);
+  // flat px → its own space → the frame.
+  const H = mul3(h, [1 / s, 0, x0, 0, 1 / s, y0, 0, 0, 1]);
+  ctx.save();
+  ctx.setTransform(1, 0, 0, 1, 0, 0);
+  ctx.globalAlpha = 1;
+  if (r.node.blend) ctx.globalCompositeOperation = r.node.blend;
+  projectCanvasRegion(ctx, flat, 0, 0, H, { canvasWidth: ctx.canvas.width, canvasHeight: ctx.canvas.height, createOffscreenCanvas: sources.canvas });
+  ctx.restore();
+}
+const mul3 = (p, q) => [
+  p[0] * q[0] + p[1] * q[3] + p[2] * q[6], p[0] * q[1] + p[1] * q[4] + p[2] * q[7], p[0] * q[2] + p[1] * q[5] + p[2] * q[8],
+  p[3] * q[0] + p[4] * q[3] + p[5] * q[6], p[3] * q[1] + p[4] * q[4] + p[5] * q[7], p[3] * q[2] + p[4] * q[5] + p[5] * q[8],
+  p[6] * q[0] + p[7] * q[3] + p[8] * q[6], p[6] * q[1] + p[7] * q[4] + p[8] * q[7], p[6] * q[2] + p[7] * q[5] + p[8] * q[8]
+];
 
 /** Scratch canvases per caller, kept between frames: grown when needed, never shrunk. */
 const pools = new WeakMap();
@@ -105,53 +239,30 @@ function scratch(sources, w, h, slot) {
 
 /**
  * Where a part (and everything inside it) can paint on the frame, in pixels:
- * its outline, picture or text box, through its matrix, widened for its
- * stroke, blur, shadow and glow. Null when that cannot be said (copies), so
- * the whole frame is used.
+ * its outline, picture or text box, through where it lands (in perspective
+ * too), widened for its stroke, blur, shadow and glow. Null when that cannot
+ * be said (copies, a picture of unknown size, behind the camera), so the
+ * whole frame is used.
  */
-function paintBox(ctx, resolved, id, base, box = { x0: Infinity, y0: Infinity, x1: -Infinity, y1: -Infinity }, depth = 0) {
+function paintBox(ctx, resolved, id, base, env, box = { x0: Infinity, y0: Infinity, x1: -Infinity, y1: -Infinity }, depth = 0) {
   const r = resolved.get(id);
   if (!r || depth > 64) return box;
   if (r.node.repeat) return null;
-  if (r.visible && r.opacity > 0) {
-    let b = null; let pad = 0;
-    if (r.node.kind === 'shape' && r.d) {
-      const d = boundsOfD(r.d);
-      b = [d.x, d.y, d.x + d.w, d.y + d.h];
-      if (r.stroke) pad += (Number(r.stroke.width) || 0) / 2 + 2;
-    } else if (r.node.kind === 'media' && r.media) {
-      const w = Number(r.media.w); const h = Number(r.media.h);
-      if (!(w > 0 && h > 0)) return null;
-      b = [-w / 2, -h / 2, w / 2, h / 2];
-    } else if (r.node.kind === 'text' && r.text?.content) {
-      // Measured; its width either side covers any alignment. Pieces of an
-      // animated line can rise, drop or slide up to about twice the size.
-      const size = Math.max(1, r.text.size || 64);
-      ctx.save();
-      ctx.font = `${r.text.weight || 700} ${size}px "${r.text.font || 'Poppins'}", "Poppins", sans-serif`;
-      const width = ctx.measureText(String(r.text.content)).width || String(r.text.content).length * size;
-      ctx.restore();
-      b = [-width, -size * 1.2, width, size * 0.5];
-      pad += (r.textAnim ? size * 2 : size * 0.2) + (Number(r.text.strokeWidth) || 0);
+  if (r.visible && r.opacity > 0 && PAINTED.has(r.node.kind)) {
+    const lb = localBounds(ctx, r);
+    if (!lb) return null;
+    const s = screenOf(resolved, r, base, env);
+    if (resolved.view) s.depth = true;
+    const px = effectReach(r, scalesOf(s, r, base, env));
+    const b = lb.b; const pad = lb.pad;
+    for (const [x, y] of [[b[0] - pad, b[1] - pad], [b[2] + pad, b[1] - pad], [b[0] - pad, b[3] + pad], [b[2] + pad, b[3] + pad]]) {
+      const p = screenPoint(s, x, y);
+      if (!p) return null;
+      box.x0 = Math.min(box.x0, p.x - px); box.y0 = Math.min(box.y0, p.y - px);
+      box.x1 = Math.max(box.x1, p.x + px); box.y1 = Math.max(box.y1, p.y + px);
     }
-    if (b) {
-      const fx = r.effects ? { ...EFFECT_DEFAULTS, ...r.effects } : null;
-      const kb = Math.hypot(base[0], base[1]);
-      let px = 2;
-      if (fx) {
-        px += Math.max(0, Number(fx.blur) || 0) * screenScale(base, r.world) * 3;
-        if (Number(fx.shadowOpacity) > 0) px += (Math.max(0, Number(fx.shadowBlur) || 0) * 2 + Math.abs(Number(fx.shadowX) || 0) + Math.abs(Number(fx.shadowY) || 0)) * kb;
-        px += Math.max(0, Number(fx.glow) || 0) * kb * 2;
-      }
-      const m = multiply(base, r.world);
-      [[b[0] - pad, b[1] - pad], [b[2] + pad, b[1] - pad], [b[0] - pad, b[3] + pad], [b[2] + pad, b[3] + pad]].forEach(([x, y]) => {
-        const X = m[0] * x + m[2] * y + m[4]; const Y = m[1] * x + m[3] * y + m[5];
-        box.x0 = Math.min(box.x0, X - px); box.y0 = Math.min(box.y0, Y - px);
-        box.x1 = Math.max(box.x1, X + px); box.y1 = Math.max(box.y1, Y + px);
-      });
-    } else if (r.node.kind !== 'group') return null;
   }
-  for (const child of r.children || []) if (!paintBox(ctx, resolved, child, base, box, depth + 1)) return null;
+  for (const child of r.children || []) if (!paintBox(ctx, resolved, child, base, env, box, depth + 1)) return null;
   return box;
 }
 
@@ -189,7 +300,7 @@ function drawBlurred(ctx, id, base, time, sources, env) {
   // The box: where it paints at the first, middle and last moment (a short
   // shutter: its path in between stays inside), else the whole frame.
   let box = { x0: Infinity, y0: Infinity, x1: -Infinity, y1: -Infinity };
-  for (const t of [moments[0], time, moments[moments.length - 1]]) { box = paintBox(ctx, env.at(t), id, base, box); if (!box) break; }
+  for (const t of [moments[0], time, moments[moments.length - 1]]) { box = paintBox(ctx, env.at(t), id, base, env, box); if (!box) break; }
   const x0 = box ? Math.max(0, Math.floor(box.x0) - 2) : 0; const y0 = box ? Math.max(0, Math.floor(box.y0) - 2) : 0;
   const x1 = box ? Math.min(W, Math.ceil(box.x1) + 2) : W; const y1 = box ? Math.min(H, Math.ceil(box.y1) + 2) : H;
   const w = x1 - x0; const h = y1 - y0;
@@ -240,19 +351,22 @@ function drawBlurred(ctx, id, base, time, sources, env) {
 }
 
 /**
- * How far a part moves on the frame between two moments, in pixels: its
- * middle, plus how much its corners swing from turning or growing (taken
- * 100 units out from its middle).
+ * How far a part moves on the frame between two moments, in pixels: the
+ * most any of three of its points (its middle, and 100 units across and
+ * down from it) moves, so turning, growing and depth count as well.
  */
 function travel(env, id, base, t0, t1) {
-  const a = env.at(t0).get(id); const b = env.at(t1).get(id);
+  const A = env.at(t0); const B = env.at(t1);
+  const a = A.get(id); const b = B.get(id);
   if (!a?.world || !b?.world) return Infinity;
-  const k = Math.hypot(base[0], base[1]);
-  const reach = 100;
-  const A = a.world; const B = b.world;
-  const shift = Math.hypot(B[4] - A[4], B[5] - A[5]);
-  const swing = reach * (Math.hypot(B[0] - A[0], B[1] - A[1]) + Math.hypot(B[2] - A[2], B[3] - A[3]));
-  return (shift + swing) * k;
+  const sa = screenOf(A, a, base, env); const sb = screenOf(B, b, base, env);
+  let most = 0;
+  for (const [x, y] of [[0, 0], [100, 0], [0, 100]]) {
+    const p = screenPoint(sa, x, y); const q = screenPoint(sb, x, y);
+    if (!p || !q) return Infinity;
+    most = Math.max(most, Math.hypot(p.x - q.x, p.y - q.y));
+  }
+  return most;
 }
 
 const translation = (x, y) => [1, 0, 0, 1, x, y];
@@ -278,12 +392,10 @@ function drawCopies(ctx, resolved, id, base, time, sources, env) {
     // In the parent's space: moved; about the part's own middle: turned and sized.
     const moved = multiply(multiply(parentWorld, translation(c.dx, c.dy)), invert(parentWorld));
     const spun = multiply(multiply(r.world, turnAndSize(c.rotation, c.scale)), invert(r.world));
-    drawNode(ctx, moment, id, multiply(base, multiply(moved, spun)), at, sources, { ...env, alpha: env.alpha * c.opacity, copying });
+    const pre = multiply(moved, spun);
+    drawNode(ctx, moment, id, base, at, sources, { ...env, pre: env.pre ? multiply(env.pre, pre) : pre, alpha: env.alpha * c.opacity, copying });
   }
 }
-
-/** How big one scene pixel is on the canvas, for this node (effects are sized on screen). */
-const screenScale = (base, m) => Math.hypot(base[0] * m[0] + base[2] * m[1], base[1] * m[0] + base[3] * m[1]);
 
 function rgba(hex, a) {
   const h = /^#[0-9a-f]{6}$/i.test(hex || '') ? hex : '#000000';
@@ -291,25 +403,25 @@ function rgba(hex, a) {
 }
 
 /** Sets blur, shadow and blend for a node; returns what else it needs (a glow pass), or null. */
-function applyLook(ctx, r, base) {
+// kWorld: pixels per unit of the part's own space (its blur); kScene: per scene unit (shadow and glow).
+function applyLook(ctx, r, kWorld, kScene) {
   const blend = r.node.blend;
   const fx = r.effects ? { ...EFFECT_DEFAULTS, ...r.effects } : null;
   if (!blend && !fx) return null;
   if (blend) ctx.globalCompositeOperation = blend;
   if (!fx) return {};
-  const k = screenScale(base, r.world);
-  const blur = Math.max(0, Number(fx.blur) || 0) * k;
+  const blur = Math.max(0, Number(fx.blur) || 0) * kWorld;
   if (blur > 0.05) ctx.filter = `blur(${blur.toFixed(2)}px)`;
   const opacity = Math.max(0, Math.min(1, Number(fx.shadowOpacity) || 0));
   if (opacity > 0) {
-    const kb = Math.hypot(base[0], base[1]);
+    const kb = kScene;
     ctx.shadowColor = rgba(fx.shadowColor, opacity);
     ctx.shadowBlur = Math.max(0, Number(fx.shadowBlur) || 0) * kb;
     ctx.shadowOffsetX = (Number(fx.shadowX) || 0) * kb;
     ctx.shadowOffsetY = (Number(fx.shadowY) || 0) * kb;
   }
   const glow = Math.max(0, Number(fx.glow) || 0);
-  return glow > 0 ? { glow: { blur: glow * Math.hypot(base[0], base[1]), color: rgba(fx.glowColor, 1) } } : {};
+  return glow > 0 ? { glow: { blur: glow * kScene, color: rgba(fx.glowColor, 1) } } : {};
 }
 
 /** Parts inside a shape are not blurred or shadowed with it (only a group's parts are). */

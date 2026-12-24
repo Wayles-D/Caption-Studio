@@ -21,6 +21,7 @@ Runs on every frame. Its last line is the answer that gets drawn.
   prop(name, setting, at?)   another part's setting, e.g. prop("Ball", "transform.x"); "at" is a time (default: now)
 
   Settings: transform.x  transform.y  transform.scale  transform.scaleX  transform.scaleY  transform.rotation (degrees)
+            transform.rotateX  transform.rotateY (3D tilts, degrees)  transform.z (depth, + away)  camera.perspective (0–100)
             transform.opacity (0–1)  transform.skewX  fill.color  stroke.color  stroke.width
             stroke.trimStart  stroke.trimEnd (0–1)  text.content  text.size  text.color  follow.progress (0–1)  shape
             effects.blur  effects.glow  effects.shadowOpacity (0–1)  effects.shadowBlur  effects.shadowX  effects.shadowY
@@ -28,10 +29,11 @@ Runs on every frame. Its last line is the answer that gets drawn.
   A number setting must get a number; a colour setting a colour like "#FF3366"; text gets text.
 
 SCENE CODE (builds the parts, run once when you press Run)
-  shape({ ... })   text({ ... })   group({ ... })   video({ ... })   each returns the part's id
+  shape({ ... })   text({ ... })   group({ ... })   video({ ... })   camera({ ... })   each returns the part's id
   Settings you can give any part:
     name, parent (an id from earlier), in, out (seconds it is on screen)
     x, y, scale, scaleX, scaleY, rotation, opacity, anchorX, anchorY, skewX
+    rotateX (+ tips the top away), rotateY (+ swings the right side away), z (depth: + away, smaller; - closer)
     color (a shape's fill, or a text's colour)
     fill: { color }   stroke: { color, width, trimStart, trimEnd, trimOffset }
     mask: true (its shape cuts out its children)   matte: id (seen only inside that part)
@@ -43,6 +45,9 @@ SCENE CODE (builds the parts, run once when you press Run)
            polygon(sides, size)  line(x1, y1, x2, y2)  path("M0,0 L100,0 …")  letter("A", size, font)
   Text:    text({ text: "Hello", size: 96, weight: 700, font: "Poppins", align: "center", color: "#FFFFFF" })
   Video:   video({ x: width / 2, y: height / 2, w: width, h: height }) shows the video, playing.
+  Camera:  camera({ x, y, z, rotateX, rotateY, rotation, perspective }) — one per motion, never drawn: it looks at
+           (x, y); z pushes it in (+ closer); rotateX / rotateY / rotation tilt, turn and roll it round that point;
+           perspective 0 (flat) to 100 (wide lens). Any of them can be keys: a camera that glides or pushes in.
            To see it only inside a shape: video({ ..., matte: shapeId }) — the shape cuts it out, and the video stays still while the shape moves.
            (A shape with mask: true cuts out its children instead, and they move with it.)
   Background: background("#101018") puts a colour behind every part; background("#000000", 0.5) at half opacity.

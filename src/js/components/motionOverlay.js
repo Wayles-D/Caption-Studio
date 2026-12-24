@@ -121,6 +121,8 @@ export function syncMotionOverlay(time = lastTime) {
       el('path', { d: target.d, class: 'cs-motion-path', transform: `translate(${map.ox} ${map.oy}) scale(${map.s}) matrix(${a} ${b} ${c} ${d} ${e} ${f})`, 'vector-effect': 'non-scaling-stroke' });
     }
   }
+  // A camera has nothing on screen to grab: its values are in its card.
+  if (node.kind === 'camera') return;
   const frame = nodeFrame(scene, p.nodeId, t, sources);
   if (!frame) return;
   const corners = frame.corners.map(map.toCss);

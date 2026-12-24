@@ -83,7 +83,8 @@ function partSpans(scene, id) {
   const addDown = (nid) => scene.nodes.forEach((n) => { if (n.parent === nid && !keep.has(n.id)) { keep.add(n.id); addDown(n.id); } });
   addDown(id);
   // Code can read any part: a part with code anywhere counts as moving while it is on.
-  const spans = sceneMotionSpans({ nodes: scene.nodes.filter((n) => keep.has(n.id) || n.code) });
+  // A camera moves everything it sees (V2.9.65).
+  const spans = sceneMotionSpans({ nodes: scene.nodes.filter((n) => keep.has(n.id) || n.code || n.kind === 'camera') });
   byId.set(id, spans);
   return spans;
 }

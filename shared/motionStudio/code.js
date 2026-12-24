@@ -176,7 +176,7 @@ function __setScene(w, h, d) { width = w; height = h; duration = d; }
 // --- Scene scripts: build parts once ------------------------------------------------------
 const SCRIPT_RUNTIME = String.raw`
 var __nodes = [], __used = {};
-var TRANSFORM_KEYS = ['x', 'y', 'scale', 'scaleX', 'scaleY', 'rotation', 'skewX', 'opacity', 'anchorX', 'anchorY'];
+var TRANSFORM_KEYS = ['x', 'y', 'scale', 'scaleX', 'scaleY', 'rotation', 'skewX', 'opacity', 'anchorX', 'anchorY', 'rotateX', 'rotateY', 'z'];
 var TEXT_KEYS = ['content', 'font', 'size', 'weight', 'align'];
 function keys(list) {
   if (!Array.isArray(list)) throw new Error('keys() takes a list, like keys([[0, 100], [1, 300, "spring(0.4)"]]).');
@@ -210,6 +210,7 @@ function __add(kind, spec) {
   } else if (spec.color !== undefined) {
     node.fill = Object.assign({}, node.fill || {}, { color: spec.color });
   }
+  if (kind === 'camera') node.camera = { perspective: spec.perspective !== undefined ? spec.perspective : (spec.camera && spec.camera.perspective !== undefined ? spec.camera.perspective : 50) };
   if (kind === 'video') node.media = Object.assign({ source: 'video', fit: 'cover' }, node.media || {}, spec.w ? { w: spec.w } : {}, spec.h ? { h: spec.h } : {});
   if (kind === 'shape' && !node.shape) node.shape = { type: 'ellipse', w: 200, h: 200 };
   __nodes.push(node);
@@ -219,6 +220,12 @@ function shape(spec) { return __add('shape', spec); }
 function text(spec) { return __add('text', spec); }
 function group(spec) { return __add('group', spec); }
 function video(spec) { return __add('video', spec); }
+function camera(spec) {
+  if (__nodes.some(function (n) { return n.kind === 'camera'; })) throw new Error('A motion has one camera: change the one you made instead of making another.');
+  spec = Object.assign({ x: width / 2, y: height / 2 }, spec || {});
+  delete spec.parent;
+  return __add('camera', spec);
+}
 function circle(size) { return { type: 'ellipse', w: size, h: size }; }
 function ellipse(w, h) { return { type: 'ellipse', w: w, h: h === undefined ? w : h }; }
 function rect(w, h, r) { return { type: 'rect', w: w, h: h === undefined ? w : h, r: r || 0 }; }

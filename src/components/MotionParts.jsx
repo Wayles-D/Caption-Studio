@@ -27,7 +27,7 @@ import { appState } from '../js/state.js';
 import {
   findNode, valueAt, isAnimated, hasKeyAt, toggleKey, setValue, animatedProps, neighbourKey,
   addNode, removeNode, duplicateNode, moveNodeOrder, setParent, setNodeFields, subtreeIds, defaultSpec, stopFollowing,
-  ANIMATION_PRESETS, PRESET_GROUPS, applyAnimationPreset, TURN_INTO_OPTIONS, turnNodeInto, morphNodeInto, setTextAnim, textAnimLength, setRepeat, removeSoundMotion, setMotionBlur
+  ANIMATION_PRESETS, PRESET_GROUPS, CAMERA_PRESET_GROUP, applyAnimationPreset, TURN_INTO_OPTIONS, turnNodeInto, morphNodeInto, setTextAnim, textAnimLength, setRepeat, removeSoundMotion, setMotionBlur
 } from '../../shared/motionStudio/edit.js';
 import { REPEAT_DEFAULTS } from '../../shared/motionStudio/repeat.js';
 import { BLUR_AMOUNTS, BLUR_QUALITIES, MOTION_BLUR_DEFAULTS } from '../../shared/motionStudio/motionBlur.js';
@@ -52,6 +52,7 @@ const PROP_LABELS = {
   'transform.x': 'Across', 'transform.y': 'Up and down', 'transform.scale': 'Size', 'transform.scaleX': 'Width stretch',
   'transform.scaleY': 'Height stretch', 'transform.rotation': 'Turn', 'transform.skewX': 'Slant', 'transform.opacity': 'Opacity',
   'transform.anchorX': 'Pivot across', 'transform.anchorY': 'Pivot up and down',
+  'transform.rotateX': 'Tilt', 'transform.rotateY': 'Turn sideways', 'transform.z': 'Depth', 'camera.perspective': 'Lens',
   shape: 'Shape', 'fill.color': 'Fill colour', 'stroke.color': 'Outline colour', 'stroke.width': 'Outline width',
   'stroke.trimStart': 'Drawn from', 'stroke.trimEnd': 'Drawn to', 'stroke.trimOffset': 'Drawn offset',
   'text.content': 'Words', 'text.size': 'Text size', 'text.color': 'Text colour',
@@ -76,19 +77,21 @@ const ADD_OPTIONS = [
   ...SHAPE_OPTIONS.filter((o) => o.value !== 'glyph').map((o) => ({ ...o, kind: 'shape' })),
   { value: 'text', label: 'Text', icon: 'text', kind: 'text' },
   { value: 'media', label: 'The video', icon: 'video', kind: 'media' },
-  { value: 'group', label: 'Group', icon: 'group', kind: 'group' }
+  { value: 'group', label: 'Group', icon: 'group', kind: 'group' },
+  { value: 'camera', label: 'Camera', icon: 'camera', kind: 'camera' }
 ];
 
 export function partIcon(node) {
   if (node.kind === 'group') return 'group';
   if (node.kind === 'text') return 'text';
   if (node.kind === 'media') return 'video';
+  if (node.kind === 'camera') return 'camera';
   const type = (node.shape?.k ? node.shape.k[0].v : node.shape)?.type;
   if (node.visible === false && type === 'svg') return 'route';
   return SHAPE_OPTIONS.find((o) => o.value === type)?.icon || 'shapes';
 }
 
-export const KIND_LABELS = { group: 'Group', text: 'Text', media: 'Video', shape: 'Shape' };
+export const KIND_LABELS = { group: 'Group', text: 'Text', media: 'Video', shape: 'Shape', camera: 'Camera' };
 
 // --- Shared bits ---------------------------------------------------------------------------
 
@@ -247,7 +250,8 @@ function AddPartMenu({ layer, parentId }) {
       </PopoverTrigger>
       <PopoverContent align="end" className="w-[220px] p-2">
         <div role="menu" aria-label="Add a part" className="grid grid-cols-2 gap-1">
-          {ADD_OPTIONS.map((opt) => (
+          {/* One camera a motion: the first one on screen is the one looked through. */}
+          {ADD_OPTIONS.filter((opt) => opt.kind !== 'camera' || !layer.scene?.nodes?.some((nd) => nd.kind === 'camera')).map((opt) => (
             <button
               key={opt.value} type="button" role="menuitem" data-add-part={opt.value}
               className="flex items-center gap-2 h-9 px-2 rounded-[var(--radius-sm)] border-0 bg-transparent text-left text-[13px] cursor-pointer text-[var(--text-primary)] hover:bg-[var(--bg-input)] focus-visible:bg-[var(--bg-input)] outline-none"
@@ -377,25 +381,48 @@ export function PartCard({ layer, playhead }) {
         </div>
         {outside && <p className={HINT} id="motion-part-outside">The playhead is outside this motion, so changes go to its nearest end.</p>}
         <TextRow id="motion-part-name" label="Name" required max={60} value={node.name} onCommit={(v) => edit((s) => setNodeFields(s, id, { name: v.trim() }))} />
-        {node.kind !== 'group' && (
+        {node.kind !== 'group' && node.kind !== 'camera' && (
           <SelectRow id="motion-part-turn-into" label="Turn it into" value=""
             options={[{ value: '', label: 'Pick what it becomes…' }, ...TURN_INTO_OPTIONS.filter((o) => o.value !== (node.kind === 'shape' ? `shape:${shapeType}` : node.kind))]}
             onChange={(v) => { if (v) edit((s) => turnNodeInto(s, id, v, t)); }} />
         )}
 
-        <span className={`${GROUP_LABEL} mt-1`}>Position and size</span>
-        {num('transform.x', 'Across', { unit: 'px' })}
-        {num('transform.y', 'Up and down', { unit: 'px' })}
-        {num('transform.scale', 'Size', { unit: '%', scale: 100, min: 1, digits: 0 })}
-        {num('transform.rotation', 'Turn', { unit: '°', digits: 0 })}
-        {num('transform.opacity', 'Opacity', { unit: '%', scale: 100, min: 0, max: 100, digits: 0 })}
-        <p className={HINT}>Drag it on the video too: the corners resize it and the round handle turns it.</p>
+        {node.kind === 'camera' ? (
+          <>
+            {/* The camera (V2.9.65): never seen, it is what the motion is seen through. */}
+            <span className={`${GROUP_LABEL} mt-1`}>Where it looks</span>
+            {num('transform.x', 'Looks at, across', { unit: 'px' })}
+            {num('transform.y', 'Looks at, up and down', { unit: 'px' })}
+            <span className={`${GROUP_LABEL} mt-1`}>How it moves</span>
+            {num('transform.z', 'Push in', { unit: 'px', digits: 0 })}
+            {num('transform.rotateX', 'Tilt', { unit: '°', digits: 0, min: -89, max: 89 })}
+            {num('transform.rotateY', 'Turn round', { unit: '°', digits: 0 })}
+            {num('transform.rotation', 'Roll', { unit: '°', digits: 0 })}
+            {num('camera.perspective', 'Lens: flat 0, wide 100', { unit: '%', min: 0, max: 100, digits: 0 })}
+            <p className={HINT}>The camera is never seen: the motion is seen through it. Push in brings everything closer; Tilt, Turn round and Roll go round the point it looks at. Give a value a diamond to make the camera move.</p>
+          </>
+        ) : (
+          <>
+            <span className={`${GROUP_LABEL} mt-1`}>Position and size</span>
+            {num('transform.x', 'Across', { unit: 'px' })}
+            {num('transform.y', 'Up and down', { unit: 'px' })}
+            {num('transform.scale', 'Size', { unit: '%', scale: 100, min: 1, digits: 0 })}
+            {num('transform.rotation', 'Turn', { unit: '°', digits: 0 })}
+            {num('transform.opacity', 'Opacity', { unit: '%', scale: 100, min: 0, max: 100, digits: 0 })}
+            <p className={HINT}>Drag it on the video too: the corners resize it and the round handle turns it.</p>
+            <span className={`${GROUP_LABEL} mt-1`}>In 3D</span>
+            {num('transform.rotateX', 'Tilt, top away', { unit: '°', digits: 0, min: -89, max: 89 })}
+            {num('transform.rotateY', 'Turn sideways', { unit: '°', digits: 0 })}
+            {num('transform.z', 'Depth', { unit: 'px', digits: 0 })}
+            <p className={HINT}>Depth pushes it away from you, so it looks smaller; a minus number brings it closer. Parts inside it turn with it. Add a Camera to move round your parts.</p>
+          </>
+        )}
       </div>
 
       {/* One click, and the part moves: keyframes from the playhead, yours to change on the timeline. */}
       <div className={CARD} id="motion-part-animate">
         <span className={SECTION_TITLE}>Animate it</span>
-        {PRESET_GROUPS.map((group) => (
+        {(node.kind === 'camera' ? [CAMERA_PRESET_GROUP] : PRESET_GROUPS).map((group) => (
           <div key={group.id} className="flex flex-col gap-1.5">
             <span className={GROUP_LABEL}>{group.label}</span>
             <div className="flex flex-wrap gap-1.5">
@@ -409,7 +436,7 @@ export function PartCard({ layer, playhead }) {
             </div>
           </div>
         ))}
-        <p className={HINT}>It starts at the playhead. Coming in ends on the part as it is now; all-the-time ones run to the end of the motion.</p>
+        <p className={HINT}>{node.kind === 'camera' ? 'Each move runs for 2.5 seconds from the playhead; drag its diamonds to make it faster or slower.' : 'It starts at the playhead. Coming in ends on the part as it is now; all-the-time ones run to the end of the motion.'}</p>
       </div>
 
       {node.kind === 'shape' && (
@@ -461,7 +488,7 @@ export function PartCard({ layer, playhead }) {
         </div>
       )}
 
-      {node.visible !== false && (
+      {node.visible !== false && node.kind !== 'camera' && (
         <div className={CARD} id="motion-part-effects">
           <span className={SECTION_TITLE}>Effects</span>
           {num('effects.blur', 'Blur', { unit: 'px', min: 0, max: 400 })}
@@ -503,9 +530,9 @@ export function PartCard({ layer, playhead }) {
 
       {node.kind === 'text' && <TextAnimCard node={node} t={t} length={layer.end - layer.start} edit={edit} />}
 
-      <RepeatCard node={node} edit={edit} />
+      {node.kind !== 'camera' && <RepeatCard node={node} edit={edit} />}
 
-      <MotionBlurCard node={node} edit={edit} />
+      {node.kind !== 'camera' && <MotionBlurCard node={node} edit={edit} />}
 
       <SoundMotionCard layer={layer} node={node} t={t} edit={edit} />
 
@@ -521,7 +548,7 @@ export function PartCard({ layer, playhead }) {
         </div>
       )}
 
-      <div className={CARD} id="motion-part-links">
+      {node.kind !== 'camera' && <div className={CARD} id="motion-part-links">
         <span className={SECTION_TITLE}>Links</span>
         <SelectRow id="motion-part-parent" label="Inside" value={node.parent || ''}
           options={[{ value: '', label: 'Nothing (top level)' }, ...others.filter((nd) => !inside.has(nd.id)).map((nd) => ({ value: nd.id, label: nd.name || nd.id }))]}
@@ -533,7 +560,7 @@ export function PartCard({ layer, playhead }) {
           <Toggle id="motion-part-mask" label="Parts inside show only within it" on={!!node.mask} onChange={(on) => edit((s) => setNodeFields(s, id, { mask: on }))} />
         )}
         <p className={HINT}>&quot;Inside&quot; makes it move, turn and grow with that part. &quot;Seen through&quot; shows it only where that shape is, like the video in a window.</p>
-      </div>
+      </div>}
 
       <div className={CARD} id="motion-part-path">
         <span className={SECTION_TITLE}>Path</span>
@@ -562,7 +589,7 @@ export function PartCard({ layer, playhead }) {
             <p className={HINT}>It rides the path for two seconds from the playhead. Change that on its keyframes.</p>
           </>
         )}
-        <Toggle id="motion-part-roll" label="Roll like a wheel as it moves" on={!!node.roll} onChange={(on) => edit((s) => setNodeFields(s, id, { roll: on ? true : undefined }))} />
+        {node.kind !== 'camera' && <Toggle id="motion-part-roll" label="Roll like a wheel as it moves" on={!!node.roll} onChange={(on) => edit((s) => setNodeFields(s, id, { roll: on ? true : undefined }))} />}
       </div>
     </>
   );

@@ -25,13 +25,17 @@ import { normalizeTextAnim, entryLength, textUnits, TEXT_ANIM_DEFAULTS, TEXT_ANI
 import { normalizeRepeat, REPEAT_DEFAULTS } from './repeat.js';
 import { soundKeyframes } from './soundMotion.js';
 import { normalizeMotionBlur, MOTION_BLUR_DEFAULTS } from './motionBlur.js';
+import { CAMERA_DEFAULTS, planeHomography } from './space3d.js';
+import { projectPoint, perspectiveDistance } from '../transform3d.js';
 
 /** Two key times closer than this are the same key (a frame at 120 fps). */
 export const KEY_TOLERANCE = 1 / 120;
 
 const TRANSFORM_DEFAULTS = { x: 0, y: 0, scale: 1, scaleX: 1, scaleY: 1, rotation: 0, skewX: 0, opacity: 1, anchorX: 0, anchorY: 0 };
 const GROUP_DEFAULTS = {
-  transform: TRANSFORM_DEFAULTS,
+  // Depth and tilts read as 0 until set (V2.9.65); new parts do not store them.
+  transform: { ...TRANSFORM_DEFAULTS, rotateX: 0, rotateY: 0, z: 0 },
+  camera: { perspective: 50 },
   fill: { color: '#FFFFFF' },
   stroke: { color: '#FFFFFF', width: 4, trimStart: 0, trimEnd: 1, trimOffset: 0 },
   text: { content: '', font: 'Poppins', size: 64, weight: 700, color: '#FFFFFF', align: 'center' },
@@ -398,7 +402,7 @@ function uniqueName(scene, base) {
 }
 
 const SHAPE_NAMES = { ellipse: 'Circle', rect: 'Square', star: 'Star', polygon: 'Hexagon', line: 'Line' };
-const KIND_NAMES = { group: 'Group', text: 'Text', media: 'Video' };
+const KIND_NAMES = { group: 'Group', text: 'Text', media: 'Video', camera: 'Camera' };
 
 /** The shape a new part starts as. */
 export function defaultSpec(type, size = 240) {
@@ -420,6 +424,8 @@ export function defaultSpec(type, size = 240) {
 export function addNode(scene, { kind = 'shape', shapeType = 'ellipse', parent = null, colour = '#7C5CFF', name } = {}) {
   const base = name || (kind === 'shape' ? SHAPE_NAMES[shapeType] || 'Shape' : KIND_NAMES[kind] || 'Part');
   const id = uniqueId(scene, base);
+  // A camera sits at the top level: it looks at the middle of the scene.
+  if (kind === 'camera') parent = null;
   const atCentre = parent && findNode(scene, parent) ? { x: 0, y: 0 } : { x: scene.width / 2, y: scene.height / 2 };
   const size = Math.round(Math.min(scene.width, scene.height) * 0.22);
   const node = { id, name: uniqueName(scene, base), kind, parent: parent && findNode(scene, parent) ? parent : null, transform: { ...TRANSFORM_DEFAULTS, ...atCentre } };
@@ -431,6 +437,8 @@ export function addNode(scene, { kind = 'shape', shapeType = 'ellipse', parent =
     node.text = { ...GROUP_DEFAULTS.text, content: 'Your words', size: Math.round(scene.width * 0.08) };
   } else if (kind === 'media') {
     node.media = { source: 'video', w: Math.round(scene.width * 0.6), h: Math.round(scene.height * 0.34), fit: 'cover' };
+  } else if (kind === 'camera') {
+    node.camera = { ...CAMERA_DEFAULTS };
   }
   return { scene: { ...scene, nodes: flatten([...scene.nodes, node]) }, id };
 }
@@ -544,11 +552,16 @@ export function nodeFrame(scene, id, t, sources = {}) {
   } else box = { x: -24, y: -24, w: 48, h: 48 };
   if (!(box.w > 0)) box = { ...box, x: box.x - 12, w: 24 };
   if (!(box.h > 0)) box = { ...box, y: box.y - 12, h: 24 };
-  const corners = [[box.x, box.y], [box.x + box.w, box.y], [box.x + box.w, box.y + box.h], [box.x, box.y + box.h]].map(([x, y]) => apply(r.world, x, y));
+  // In 3D (./space3d.js), where it shows: its outline through the camera, unless part of it is behind it.
+  const h = resolved.view && r.world3 ? planeHomography([1, 0, 0, 1, 0, 0], resolved.view, null, r.world3) : null;
+  const seen = (x, y) => (h ? projectPoint(h, x, y) : null);
+  const at = (x, y) => { const p = seen(x, y); return p ? [p.x, p.y] : apply(r.world, x, y); };
+  const box4 = [[box.x, box.y], [box.x + box.w, box.y], [box.x + box.w, box.y + box.h], [box.x, box.y + box.h]];
+  const corners = h && box4.every(([x, y]) => seen(x, y)) ? box4.map(([x, y]) => at(x, y)) : box4.map(([x, y]) => apply(r.world, x, y));
   const parentWorld = r.node.parent && resolved.get(r.node.parent) ? resolved.get(r.node.parent).world : [1, 0, 0, 1, 0, 0];
   const anchorX = Number(valueAt(r.node, 'transform.anchorX', t)) || 0;
   const anchorY = Number(valueAt(r.node, 'transform.anchorY', t)) || 0;
-  return { world: r.world, parentWorld, box, corners, origin: apply(r.world, anchorX, anchorY), visible: r.visible || r.helperParent };
+  return { world: r.world, parentWorld, box, corners, origin: h && seen(anchorX, anchorY) ? at(anchorX, anchorY) : apply(r.world, anchorX, anchorY), visible: r.visible || r.helperParent };
 }
 
 /** A move on screen (scene pixels) as a move in the part's parent's space. */
@@ -774,23 +787,36 @@ export const ANIMATION_PRESETS = [
   { id: 'drop-in', label: 'Drop and bounce', group: 'in' },
   { id: 'spin-in', label: 'Spin in', group: 'in' },
   { id: 'blur-in', label: 'Blur in', group: 'in' },
+  { id: 'flip-in', label: 'Flip in', group: 'in' },
+  { id: 'fly-in', label: 'Fly in from far', group: 'in' },
   { id: 'draw-on', label: 'Draw on', group: 'in', needs: 'stroke' },
   { id: 'fade-out', label: 'Fade out', group: 'out' },
   { id: 'sink-out', label: 'Sink out', group: 'out' },
   { id: 'slide-out', label: 'Slide out', group: 'out' },
   { id: 'pop-out', label: 'Pop out', group: 'out' },
   { id: 'blur-out', label: 'Blur out', group: 'out' },
+  { id: 'flip-out', label: 'Flip out', group: 'out' },
+  { id: 'fly-out', label: 'Fly away', group: 'out' },
   { id: 'pulse', label: 'Pulse', group: 'loop' },
   { id: 'float', label: 'Float', group: 'loop' },
   { id: 'spin', label: 'Spin', group: 'loop' },
   { id: 'swing', label: 'Swing', group: 'loop' },
-  { id: 'blink', label: 'Blink', group: 'loop' }
+  { id: 'blink', label: 'Blink', group: 'loop' },
+  { id: 'turn-3d', label: 'Turn in 3D', group: 'loop' },
+  // A camera's own moves (V2.9.65): 2.5 seconds from the playhead.
+  { id: 'cam-push', label: 'Push in', group: 'camera' },
+  { id: 'cam-pull', label: 'Pull out', group: 'camera' },
+  { id: 'cam-glide', label: 'Glide across', group: 'camera' },
+  { id: 'cam-orbit', label: 'Orbit', group: 'camera' },
+  { id: 'cam-rise', label: 'Rise up', group: 'camera' }
 ];
 export const PRESET_GROUPS = [
   { id: 'in', label: 'Coming in' },
   { id: 'out', label: 'Going out' },
   { id: 'loop', label: 'All the time' }
 ];
+/** A camera part's one-click moves (V2.9.65). */
+export const CAMERA_PRESET_GROUP = { id: 'camera', label: 'Camera moves' };
 
 const r3 = (x) => Math.round(x * 1000) / 1000;
 
@@ -834,6 +860,26 @@ export function applyAnimationPreset(scene, id, presetId, { t = 0, length = 5, d
       case 'spin-in': pair('transform.rotation', now('transform.rotation') - 180, 'back-out'); pair('transform.scale', 0, 'back-out'); break;
       case 'blur-in': case 'blur-out': pair('effects.blur', 40); pair('transform.opacity', 0); break;
       case 'draw-on': two('stroke.trimEnd', 0, 1, 'cubic-in-out'); break;
+      case 'flip-in': pair('transform.rotateY', now('transform.rotateY') - 90, 'back-out'); pair('transform.opacity', 0, 'expo-out'); break;
+      case 'flip-out': pair('transform.rotateY', now('transform.rotateY') + 90, 'back-in'); pair('transform.opacity', 0, 'expo-in'); break;
+      case 'fly-in': pair('transform.z', now('transform.z') + scene.width * 3, 'expo-out'); pair('transform.opacity', 0); break;
+      case 'fly-out': pair('transform.z', now('transform.z') + scene.width * 3, 'expo-in'); pair('transform.opacity', 0); break;
+      default: break;
+    }
+    return next;
+  }
+
+  if (preset.group === 'camera') {
+    const cEnd = Math.min(length, start + 2.5);
+    const move = (root, a, b) => { next = writeKeys(next, id, root, [{ t: start, v: a }, { t: cEnd, v: b, e: 'cubic-in-out' }], start, cEnd); };
+    // A third of the way to what it looks at: everything about 1.5 times the size.
+    const push = perspectiveDistance(Number(valueAt(node, 'camera.perspective', start)) || 50, scene.width) / 3;
+    switch (presetId) {
+      case 'cam-push': move('transform.z', now('transform.z'), now('transform.z') + push); break;
+      case 'cam-pull': move('transform.z', now('transform.z') + push, now('transform.z')); break;
+      case 'cam-glide': move('transform.x', now('transform.x') - scene.width * 0.15, now('transform.x') + scene.width * 0.15); move('transform.rotateY', now('transform.rotateY') - 10, now('transform.rotateY') + 10); break;
+      case 'cam-orbit': move('transform.rotateY', now('transform.rotateY') - 30, now('transform.rotateY') + 30); break;
+      case 'cam-rise': move('transform.y', now('transform.y') + scene.height * 0.1, now('transform.y') - scene.height * 0.1); move('transform.rotateX', now('transform.rotateX') + 12, now('transform.rotateX') - 4); break;
       default: break;
     }
     return next;
@@ -850,6 +896,11 @@ export function applyAnimationPreset(scene, id, presetId, { t = 0, length = 5, d
     case 'pulse': { const s = now('transform.scale'); next = writeKeys(next, id, 'transform.scale', beats(0.4, [s, s * 1.08], 'sine-in-out'), start, length); break; }
     case 'float': { const y = now('transform.y'); next = writeKeys(next, id, 'transform.y', beats(1, [y, y - slide * 0.12], 'sine-in-out'), start, length); break; }
     case 'swing': { const r = now('transform.rotation'); next = writeKeys(next, id, 'transform.rotation', beats(0.6, [r - 8, r + 8], 'sine-in-out'), start, length); break; }
+    case 'turn-3d': {
+      const r = now('transform.rotateY');
+      next = writeKeys(next, id, 'transform.rotateY', [{ t: start, v: r }, { t: length, v: r + 360 * Math.max(1, Math.round(span / 3)), e: 'linear' }], start, length);
+      break;
+    }
     case 'blink': { const o = now('transform.opacity'); next = writeKeys(next, id, 'transform.opacity', beats(0.5, [o, 0], 'steps(1)'), start, length); break; }
     case 'spin': {
       const r = now('transform.rotation');
