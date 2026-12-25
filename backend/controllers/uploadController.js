@@ -36,6 +36,7 @@ async function addTextElementsToFallbackRender(renderedVideoPath, styles, frames
 }
 import { getVideoInfo, getAudioInfo } from '../utils/graphicsCompositor.js';
 import { normalizeAudioTimeline, hasAnyAudio } from '../../shared/audioTimeline.js';
+import { levelLoudness, cleanLoudness } from '../utils/loudness.js';
 import { isValidProgressId, runWithProgress, currentProgressJob, trackFfmpeg, finishProgress, cancelProgress, ExportCancelled } from '../utils/exportProgress.js';
 
 /**
@@ -481,6 +482,8 @@ async function regenerateCaptionsWithProgress(req, res, next, progressId) {
   const { baseName, words, styles } = req.body;
   // 'hd' = 1080p (fast, what TikTok/Reels play), anything else = the original's own size.
   const exportSize = req.body.exportSize === 'hd' ? 'hd' : 'original';
+  // 'social' = levelled to the loudness the social apps play at (V2.9.73), else the mix as made.
+  const loudness = cleanLoudness(req.body.loudness);
 
   if (!baseName) {
     return res.status(400).json({ success: false, message: 'baseName is required.' });
@@ -634,6 +637,13 @@ async function regenerateCaptionsWithProgress(req, res, next, progressId) {
       || await addTextElementsToFallbackRender(renderedVideoPath, styles, graphicsFramesDirFor(outputDir, baseName) + '-text', 'Regenerate] [' + baseName,
         editedFallback ? { segments: editedFallback.segments, sourceDuration: editedFallback.sourceDuration } : null);
     if (editedFallback) fs.rm(path.dirname(editedFallback.videoPath), { recursive: true, force: true }, () => {});
+    // The sound levelled to social media loudness, when asked (V2.9.73): one gain for the whole file.
+    if (loudness !== 'off') {
+      stopIfCancelled();
+      const level = await levelLoudness(renderedVideoPath, loudness, { onSpawn: (proc) => { activeProc = proc; trackFfmpeg(proc, null, 'loudness', progressJob); } });
+      stopIfCancelled();
+      console.log(`[Regenerate] [${baseName}] Loudness (${loudness}): ${level.applied ? `${level.before} -> ${level.after} LUFS` : `left as it was (${level.before ?? 'no sound'})`}`);
+    }
     console.log(`[Regenerate] [${baseName}] Stage: Video Re-Rendering Completed (${usedGraphicsRenderer ? 'graphics' : 'ass'} pipeline, Duration: ${Date.now() - renderStart}ms)`);
     activeProc = null;
 

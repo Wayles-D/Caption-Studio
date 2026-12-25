@@ -38,7 +38,7 @@ const GROUP_DEFAULTS = {
   camera: { perspective: 50 },
   fill: { color: '#FFFFFF' },
   stroke: { color: '#FFFFFF', width: 4, trimStart: 0, trimEnd: 1, trimOffset: 0 },
-  text: { content: '', font: 'Poppins', size: 64, weight: 700, color: '#FFFFFF', align: 'center' },
+  text: { content: '', font: 'Poppins', size: 64, weight: 700, color: '#FFFFFF', align: 'center', tracking: 0, lineHeight: 1.2 },
   media: { source: 'video', fit: 'cover' },
   follow: { progress: 0, orient: false },
   effects: EFFECT_DEFAULTS
@@ -564,6 +564,20 @@ export function setParent(scene, id, parentId, t = 0, sources = {}) {
  * (local, before the matrix) and its four corners on screen. Groups get a
  * small box round their origin. null if the part is not in the scene.
  */
+/**
+ * A text part's rough size without a canvas (letters about 0.56 of the size
+ * wide): its longest line with its letter spacing, and its lines' height.
+ * `top` is the first line's offset (lines are centred on the one line's place,
+ * as render.js layoutText draws them).
+ */
+function textBlock(content, size, tracking, lineHeight) {
+  const lines = String(content || '').split('\n');
+  const longest = Math.max(...lines.map((l) => [...l].length));
+  const lh = (Number(lineHeight) > 0 ? Number(lineHeight) : 1.2) * size;
+  const w = longest * size * 0.56 + Math.max(0, longest - 1) * (Number(tracking) || 0) * size;
+  return { w, h: size + (lines.length - 1) * lh, top: -((lines.length - 1) / 2) * lh };
+}
+
 export function nodeFrame(scene, id, t, sources = {}) {
   const { resolved } = evaluateScene(scene, t, sources);
   const r = resolved.get(id);
@@ -572,9 +586,9 @@ export function nodeFrame(scene, id, t, sources = {}) {
   if (r.d) box = boundsOfD(r.d);
   else if (r.node.kind === 'text' && r.text) {
     const size = Number(r.text.size) || 64;
-    const w = String(r.text.content || '').length * size * 0.56;
+    const { w, h, top } = textBlock(r.text.content, size, r.text.tracking, r.text.lineHeight);
     const left = r.text.align === 'left' ? 0 : r.text.align === 'right' ? -w : -w / 2;
-    box = { x: left, y: -size * 0.8, w, h: size };
+    box = { x: left, y: top - size * 0.8, w, h };
   } else if (r.node.kind === 'media' && r.media) {
     const w = Number(r.media.w) || scene.width; const h = Number(r.media.h) || scene.height;
     box = { x: -w / 2, y: -h / 2, w, h };
@@ -973,8 +987,8 @@ export function partSize(node, t = 0) {
   }
   if (node.kind === 'text') {
     const size = Number(valueAt(node, 'text.size', t)) || 64;
-    const words = String(valueAt(node, 'text.content', t) || '');
-    return { w: Math.max(size, words.length * size * 0.55), h: size };
+    const { w, h } = textBlock(valueAt(node, 'text.content', t), size, valueAt(node, 'text.tracking', t), valueAt(node, 'text.lineHeight', t));
+    return { w: Math.max(size, w), h };
   }
   if (node.kind === 'media') return { w: Number(valueAt(node, 'media.w', t)) || 0, h: Number(valueAt(node, 'media.h', t)) || 0 };
   return { w: 0, h: 0 };

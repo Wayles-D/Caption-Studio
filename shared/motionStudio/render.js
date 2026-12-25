@@ -156,9 +156,12 @@ function localBounds(ctx, r) {
     const size = Math.max(1, r.text.size || 64);
     ctx.save();
     ctx.font = motionCanvasFont(r.text, size);
-    const width = ctx.measureText(String(r.text.content)).width || String(r.text.content).length * size;
+    ctx.textAlign = r.text.align || 'center';
+    const lay = layoutText(ctx, String(r.text.content), size, r.text);
     ctx.restore();
-    return { b: [-width, -size * 1.2, width, size * 0.5], pad: (r.textAnim ? size * 2 : size * 0.2) + (Number(r.text.strokeWidth) || 0) };
+    const width = Math.max(...lay.lines.map((ln) => ln.width)) || String(r.text.content).length * size;
+    const top = lay.lines[0].y; const bottom = lay.lines[lay.lines.length - 1].y;
+    return { b: [-width, top - size * 1.2, width, bottom + size * 0.5], pad: (r.textAnim ? size * 2 : size * 0.2) + (Number(r.text.strokeWidth) || 0) };
   }
   return undefined;
 }
@@ -578,23 +581,77 @@ function drawText(ctx, text, anim, time) {
   const entry = anim ? (anim.out && time >= anim.out.start ? anim.out : anim.in || anim.out) : null;
   const units = entry ? textUnits(content, entry.by) : [];
   const states = entry ? unitStates(anim, units.length, time) : null;
+  const layout = layoutText(ctx, content, size, text);
   if (!states) {
-    if (outline) ctx.strokeText(content, 0, 0);
-    ctx.fillText(content, 0, 0);
+    // One line at its natural spacing: drawn whole, exactly as before letter spacing and lines existed.
+    if (layout.simple) {
+      if (outline) ctx.strokeText(content, 0, 0);
+      ctx.fillText(content, 0, 0);
+      return;
+    }
+    const align = ctx.textAlign;
+    ctx.textAlign = 'left';
+    layout.lines.forEach((ln) => drawRun(ctx, ln.text, ln.left, ln.y, layout.track, outline));
+    ctx.textAlign = align;
     return;
   }
-  drawPieces(ctx, content, units, states, size, outline);
+  drawPieces(ctx, layout, units, states, size, outline);
 }
 
 /**
- * The pieces of a line of text, each where it sits in the whole line (what
- * comes before it is measured, so spacing matches the line drawn whole),
- * moved, turned, grown and faded about its own middle.
+ * Where a text part's letters sit (V2.9.72): its lines (typed line breaks),
+ * the extra space after each letter (`tracking`, a share of the size, so it
+ * keeps its look when the size changes) and the distance between lines
+ * (`lineHeight`, times the size). The lines are centred on where the one
+ * line sat, so a single line is where it always was.
  */
-function drawPieces(ctx, content, units, states, size, outline) {
-  const full = ctx.measureText(content).width;
+export function layoutText(ctx, content, size, text = {}) {
+  const track = (Number(text.tracking) || 0) * size;
+  const lineHeight = (Number.isFinite(Number(text.lineHeight)) && Number(text.lineHeight) > 0 ? Number(text.lineHeight) : 1.2) * size;
   const align = ctx.textAlign;
-  const left = align === 'left' || align === 'start' ? 0 : align === 'right' || align === 'end' ? -full : -full / 2;
+  const parts = String(content).split('\n');
+  let start = 0;
+  const lines = parts.map((line, i) => {
+    const chars = [...line].length;
+    const width = ctx.measureText(line).width + Math.max(0, chars - 1) * track;
+    const left = align === 'left' || align === 'start' ? 0 : align === 'right' || align === 'end' ? -width : -width / 2;
+    const out = { text: line, start, left, width, y: (i - (parts.length - 1) / 2) * lineHeight };
+    start += line.length + 1;
+    return out;
+  });
+  return { lines, track, lineHeight, simple: lines.length === 1 && !track };
+}
+
+/** Where the character at `index` of the content starts: { x, y, line }. */
+function placeOf(ctx, layout, index) {
+  let line = layout.lines[0];
+  for (const ln of layout.lines) if (index >= ln.start) line = ln;
+  const before = line.text.slice(0, index - line.start);
+  return { x: line.left + ctx.measureText(before).width + [...before].length * layout.track, y: line.y, line };
+}
+
+/** A run of text from its left edge, letter by letter when it is spaced out. */
+function drawRun(ctx, str, x, y, track, outline) {
+  if (!track) {
+    if (outline) ctx.strokeText(str, x, y);
+    ctx.fillText(str, x, y);
+    return;
+  }
+  let at = x;
+  for (const ch of str) {
+    if (outline) ctx.strokeText(ch, at, y);
+    ctx.fillText(ch, at, y);
+    at += ctx.measureText(ch).width + track;
+  }
+}
+
+/**
+ * The pieces of the text, each where it sits in the whole (what comes before
+ * it is measured, so spacing matches the text drawn whole), moved, turned,
+ * grown and faded about its own middle.
+ */
+function drawPieces(ctx, layout, units, states, size, outline) {
+  const align = ctx.textAlign;
   const middleY = -size * 0.35;
   const alpha = ctx.globalAlpha;
   const filter = ctx.filter && ctx.filter !== 'none' ? ctx.filter : '';
@@ -604,16 +661,15 @@ function drawPieces(ctx, content, units, states, size, outline) {
   units.forEach((u, i) => {
     const s = states[i];
     if (!(s.alpha > 0.001) || !(s.scale > 0.001)) return;
-    const x = left + ctx.measureText(content.slice(0, u.index)).width;
-    const w = ctx.measureText(u.text).width;
+    const { x, y } = placeOf(ctx, layout, u.index);
+    const w = ctx.measureText(u.text).width + Math.max(0, [...u.text].length - 1) * layout.track;
     ctx.save();
     ctx.globalAlpha = alpha * Math.min(1, s.alpha);
     if (s.blur > 0.001) ctx.filter = `${filter} blur(${(s.blur * size * onScreen).toFixed(2)}px)`.trim();
-    ctx.translate(x + w / 2 + s.dx * size, middleY + s.dy * size);
+    ctx.translate(x + w / 2 + s.dx * size, y + middleY + s.dy * size);
     if (s.rotation) ctx.rotate((s.rotation * Math.PI) / 180);
     if (s.scale !== 1) ctx.scale(s.scale, s.scale);
-    if (outline) ctx.strokeText(u.text, -w / 2, -middleY);
-    ctx.fillText(u.text, -w / 2, -middleY);
+    drawRun(ctx, u.text, -w / 2, -middleY, layout.track, outline);
     ctx.restore();
   });
   ctx.textAlign = align;

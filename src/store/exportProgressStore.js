@@ -21,7 +21,7 @@ import { create } from 'zustand';
 export const EXPORT_STEPS = [
   { key: 'prepare', label: 'Preparing', stages: ['prepare'] },
   { key: 'draw', label: 'Drawing', stages: ['frames', 'chunks'] },
-  { key: 'write', label: 'Writing the video', stages: ['encode', 'join'] },
+  { key: 'write', label: 'Writing the video', stages: ['encode', 'join', 'loudness'] },
   { key: 'save', label: 'Saving', stages: ['download'] }
 ];
 

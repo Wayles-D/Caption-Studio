@@ -21,6 +21,8 @@ export const GROUP_LABEL = 'text-[12px] font-medium text-[var(--text-secondary)]
 export const INPUT = `h-ctl w-full bg-[var(--bg-input)] border border-[var(--border-color)] rounded-[var(--radius-sm)]
   text-[var(--text-primary)] text-[13px] px-2.5 outline-none transition-colors duration-200
   hover:border-[var(--accent-color)] focus:border-[var(--accent-color)]`;
+/** A text box of several lines, in the same look as INPUT. */
+export const TEXTAREA = `${INPUT} !h-auto min-h-[76px] py-2 resize-y leading-snug`;
 /** A dropdown that takes its width from the caller (w-24, flex-1…); SELECT fills the row. */
 export const SELECT_INLINE = `h-ctl bg-[var(--bg-input)] border border-[var(--border-color)] rounded-[var(--radius-sm)] text-[var(--text-primary)]
   text-[13px] px-2.5 outline-none cursor-pointer transition-colors duration-200 hover:border-[var(--accent-color)] focus:border-[var(--accent-color)]`;

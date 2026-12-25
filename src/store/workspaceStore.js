@@ -16,6 +16,9 @@ export const useWorkspaceStore = create(persist(
     // The last export size chosen ('hd' = 1080p, 'original'), preselected next time.
     exportSize: 'hd',
     setExportSize: (exportSize) => set({ exportSize: exportSize === 'original' ? 'original' : 'hd' }),
+    // The export's sound (V2.9.73): 'off' = as mixed, 'social' = levelled to social media loudness.
+    exportLoudness: 'off',
+    setExportLoudness: (exportLoudness) => set({ exportLoudness: exportLoudness === 'social' ? 'social' : 'off' }),
     // The projects home's order (V2.8.0): 'recent' | 'name' | 'created'.
     homeSort: 'recent',
     setHomeSort: (homeSort) => set({ homeSort }),
@@ -23,5 +26,5 @@ export const useWorkspaceStore = create(persist(
     homeLayout: 'grid',
     setHomeLayout: (homeLayout) => set({ homeLayout: homeLayout === 'list' ? 'list' : 'grid' })
   }),
-  { name: 'bhynd-workspace', storage: safeStorage, partialize: (s) => ({ dockSection: s.dockSection, exportSize: s.exportSize, homeSort: s.homeSort, homeLayout: s.homeLayout }) }
+  { name: 'bhynd-workspace', storage: safeStorage, partialize: (s) => ({ dockSection: s.dockSection, exportSize: s.exportSize, exportLoudness: s.exportLoudness, homeSort: s.homeSort, homeLayout: s.homeLayout }) }
 ));

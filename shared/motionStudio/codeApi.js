@@ -23,7 +23,8 @@ Runs on every frame. Its last line is the answer that gets drawn.
   Settings: transform.x  transform.y  transform.scale  transform.scaleX  transform.scaleY  transform.rotation (degrees)
             transform.rotateX  transform.rotateY (3D tilts, degrees)  transform.z (depth, + away)  camera.perspective (0–100)
             transform.opacity (0–1)  transform.skewX  fill.color  stroke.color  stroke.width
-            stroke.trimStart  stroke.trimEnd (0–1)  text.content  text.size  text.color  follow.progress (0–1)  shape
+            stroke.trimStart  stroke.trimEnd (0–1)  text.content  text.size  text.color  text.tracking (letter spacing, share of the size: 0.1 = 10%)
+            text.lineHeight (times the size, 1.2 default; lines come from a line break in the words)  follow.progress (0–1)  shape
             effects.blur  effects.glow  effects.shadowOpacity (0–1)  effects.shadowBlur  effects.shadowX  effects.shadowY
             effects.shadowColor  effects.glowColor
   A number setting must get a number; a colour setting a colour like "#FF3366"; text gets text.

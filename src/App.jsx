@@ -1333,7 +1333,7 @@ export function App() {
       const result = await fetchJson(`${API_BASE_URL}/api/upload/regenerate`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ ...(await exportPayload(exportSize)), progressId }),
+        body: JSON.stringify({ ...(await exportPayload(exportSize)), loudness: useWorkspaceStore.getState().exportLoudness, progressId }),
         signal
       });
       useExportProgressStore.getState().rendered();

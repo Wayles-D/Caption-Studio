@@ -47,7 +47,7 @@ import { RowActions } from './RowActions.jsx';
 import { EasingPicker } from './EasingPicker.jsx';
 import { MotionPicturePicker } from './motionStudio/MotionPicturePicker.jsx';
 import { motionPictureId, motionPictureSource } from '../../shared/motionLayer.js';
-import { CARD, SECTION_TITLE, HINT, GROUP_LABEL, INPUT, SELECT, SECONDARY_BTN, SMALL_BTN, SLIDER, VALUE_BADGE, ColorRow, Choice, Toggle, GestureSlider } from './LayerInspectorControls.jsx';
+import { CARD, SECTION_TITLE, HINT, GROUP_LABEL, INPUT, TEXTAREA, SELECT, SECONDARY_BTN, SMALL_BTN, SLIDER, VALUE_BADGE, ColorRow, Choice, Toggle, GestureSlider } from './LayerInspectorControls.jsx';
 
 // --- Labels --------------------------------------------------------------------------------
 
@@ -58,7 +58,7 @@ const PROP_LABELS = {
   'transform.rotateX': 'Tilt', 'transform.rotateY': 'Turn sideways', 'transform.z': 'Depth', 'camera.perspective': 'Lens',
   shape: 'Shape', 'fill.color': 'Fill colour', 'stroke.color': 'Outline colour', 'stroke.width': 'Outline width',
   'stroke.trimStart': 'Drawn from', 'stroke.trimEnd': 'Drawn to', 'stroke.trimOffset': 'Drawn offset',
-  'text.content': 'Words', 'text.size': 'Text size', 'text.color': 'Text colour',
+  'text.content': 'Words', 'text.size': 'Text size', 'text.tracking': 'Letter spacing', 'text.lineHeight': 'Line height', 'text.color': 'Text colour',
   'media.w': 'Video width', 'media.h': 'Video height', 'follow.progress': 'Along the path',
   'effects.blur': 'Blur', 'effects.shadowOpacity': 'Shadow strength', 'effects.shadowBlur': 'Shadow softness', 'effects.shadowX': 'Shadow across',
   'effects.shadowY': 'Shadow down', 'effects.shadowColor': 'Shadow colour', 'effects.glow': 'Glow', 'effects.glowColor': 'Glow colour'
@@ -178,7 +178,7 @@ function NumberField({ id, label, value, unit = '', min = -Infinity, max = Infin
 }
 
 /** Words typed in, written on Enter or leaving the field; never empty when `required`. */
-function TextRow({ id, label, value, required = false, max = 200, onCommit, keyButton }) {
+function TextRow({ id, label, value, required = false, max = 200, multiline = false, onCommit, keyButton }) {
   const [draft, setDraft] = useState(null);
   const error = draft == null ? null
     : required && !draft.trim() ? `Type ${label.toLowerCase() === 'name' ? 'a name' : 'at least one letter'}.`
@@ -192,14 +192,25 @@ function TextRow({ id, label, value, required = false, max = 200, onCommit, keyB
     <div className="flex flex-col gap-1">
       <div className="flex items-center gap-2">
         <label htmlFor={id} className={`${GROUP_LABEL} w-[72px] shrink-0`}>{label}</label>
-        <input
-          id={id} type="text" className={`${INPUT} flex-1`} value={draft ?? value ?? ''}
-          aria-invalid={error ? 'true' : 'false'} aria-describedby={error ? `${id}-error` : undefined}
-          onChange={(e) => setDraft(e.target.value)} onBlur={commit}
-          onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); commit(); } if (e.key === 'Escape') setDraft(null); }}
-        />
+        {multiline ? (
+          // Several lines: Enter applies, Shift+Enter starts a new line.
+          <textarea
+            id={id} rows={2} className={`${TEXTAREA} !min-h-[56px] flex-1`} value={draft ?? value ?? ''}
+            aria-invalid={error ? 'true' : 'false'} aria-describedby={`${id}-hint${error ? ` ${id}-error` : ''}`}
+            onChange={(e) => setDraft(e.target.value)} onBlur={commit}
+            onKeyDown={(e) => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); commit(); } if (e.key === 'Escape') setDraft(null); }}
+          />
+        ) : (
+          <input
+            id={id} type="text" className={`${INPUT} flex-1`} value={draft ?? value ?? ''}
+            aria-invalid={error ? 'true' : 'false'} aria-describedby={error ? `${id}-error` : undefined}
+            onChange={(e) => setDraft(e.target.value)} onBlur={commit}
+            onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); commit(); } if (e.key === 'Escape') setDraft(null); }}
+          />
+        )}
         {keyButton}
       </div>
+      {multiline && <span id={`${id}-hint`} className={HINT}>Shift+Enter starts a new line.</span>}
       {error && <span id={`${id}-error`} role="alert" className="text-[12px] text-[var(--error)]">{error}</span>}
     </div>
   );
@@ -375,7 +386,7 @@ export function PartCard({ layer, playhead }) {
   );
   const num = (path, label, o = {}) => {
     const scale = o.scale ?? 1;
-    const v = Number(valueAt(node, path, t));
+    const v = Number(valueAt(node, path, t) ?? o.fallback);
     return (
       <NumberField key={path} id={`motion-part-${path.replace(/\./g, '-')}`} label={label} unit={o.unit} min={o.min} max={o.max} digits={o.digits ?? 1}
         value={Number.isFinite(v) ? v * scale : 0}
@@ -565,9 +576,11 @@ export function PartCard({ layer, playhead }) {
       {node.kind === 'text' && (
         <div className={CARD} id="motion-part-text">
           <span className={SECTION_TITLE}>Text</span>
-          <TextRow id="motion-part-words" label="Words" required value={String(valueAt(node, 'text.content', t) ?? '')} onCommit={(v) => set('text.content', v)} keyButton={key('text.content')} />
+          <TextRow id="motion-part-words" label="Words" required multiline value={String(valueAt(node, 'text.content', t) ?? '')} onCommit={(v) => set('text.content', v)} keyButton={key('text.content')} />
           <TextFontRows node={node} id={id} edit={edit} />
           {num('text.size', 'Size', { unit: 'px', min: 4 })}
+          {num('text.tracking', 'Letter spacing', { unit: '%', scale: 100, min: -50, max: 200, digits: 0 })}
+          {String(valueAt(node, 'text.content', t) ?? '').includes('\n') && num('text.lineHeight', 'Line height', { unit: '%', scale: 100, min: 50, max: 400, digits: 0, fallback: 1.2 })}
           {colour('text.color', 'Colour')}
         </div>
       )}

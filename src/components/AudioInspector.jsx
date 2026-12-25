@@ -39,7 +39,8 @@ import { hasVolumeKeyframes, volumeAt } from '../../shared/audioKeyframes.js';
 import { Icon } from './Icon.jsx';
 import * as videoSound from '../js/components/videoSound.js';
 import { VIDEO_SOUND_MAX_FADE } from '../../shared/videoSound.js';
-import { GestureSlider, PRIMARY_BTN, SECONDARY_BTN, ICON_BTN, SELECT_INLINE } from './LayerInspectorControls.jsx';
+import { GestureSlider, PRIMARY_BTN, SECONDARY_BTN, ICON_BTN, SELECT_INLINE, Choice } from './LayerInspectorControls.jsx';
+import { useWorkspaceStore } from '../store/workspaceStore.js';
 import { Tabs, TabsList, TabsTrigger } from './ui/tabs.jsx';
 import { SOUND_SOURCES, soundSourceOf, kindWording } from '../../shared/soundSource.js';
 import { useSoundPicking, retrySoundPicks } from '../js/components/autoFreeSounds.js';
@@ -518,6 +519,29 @@ function AudioTrackRow({ track, isSelected }) {
   );
 }
 
+/**
+ * How loud the exported file plays (V2.9.73): as mixed, or levelled to the
+ * loudness the social apps play at. The same remembered choice the Export
+ * dialog shows (a 1080p video exports without that dialog, so it is set here).
+ */
+function ExportLoudnessCard() {
+  const loudness = useWorkspaceStore((s) => s.exportLoudness);
+  const setLoudness = useWorkspaceStore((s) => s.setExportLoudness);
+  return (
+    <div className={CARD} id="export-loudness-card">
+      <span className={SECTION_TITLE}>Export loudness</span>
+      <Choice idPrefix="export-loudness" label="Loudness" columns={2} value={loudness}
+        options={[{ value: 'off', label: 'As mixed' }, { value: 'social', label: 'Social media level' }]}
+        onChoose={setLoudness} />
+      <p className={HINT}>
+        {loudness === 'social'
+          ? 'The exported file is evened out to the loudness TikTok, Instagram and YouTube play at, so it is not quieter than the next video. Your mix stays the same here.'
+          : 'The exported file keeps exactly the levels you set. Pick Social media level to even it out to the loudness the apps play at.'}
+      </p>
+    </div>
+  );
+}
+
 export function AudioInspector({ onNotify }) {
   const soundEvents = useAudioStore((s) => s.soundEvents);
   const audioTracks = useAudioStore((s) => s.audioTracks);
@@ -634,6 +658,8 @@ export function AudioInspector({ onNotify }) {
         )}
         <VideoSoundPart partId={selectedVideoSoundId} />
       </div>
+
+      <ExportLoudnessCard />
 
       {/* Picture and sound together (V2.9.61). */}
       <DreamFlashbackCard idPrefix="audio" onNotify={onNotify} />

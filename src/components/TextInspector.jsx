@@ -48,7 +48,7 @@ import { getPropertyTrack } from '../../shared/keyframes.js';
 // One undo step per 3D slider drag, through the element itself.
 const TEXT_ELEMENT_API = { get: textElements.getTextElement, update: textElements.updateTextElement };
 import { getSelectedWordStyleTarget, onSelectionChange, clearTextWordSelection } from '../js/components/canvasTransform.js';
-import { INPUT, SELECT, VALUE_BADGE, PRIMARY_BTN, SECONDARY_BTN, TOGGLE_BTN_BASE, TOGGLE_BTN_ON, TOGGLE_BTN_OFF, TEXT_LINK } from './LayerInspectorControls.jsx';
+import { INPUT, TEXTAREA, SELECT, VALUE_BADGE, PRIMARY_BTN, SECONDARY_BTN, TOGGLE_BTN_BASE, TOGGLE_BTN_ON, TOGGLE_BTN_OFF, TEXT_LINK } from './LayerInspectorControls.jsx';
 
 // What "clear this override" means for the element being edited. An overlay
 // or manual caption INHERITS the caption style; an interlude never did — it
@@ -61,7 +61,6 @@ const CARD = 'bg-[var(--bg-card)] border border-[var(--border-color)] rounded-[v
 const SECTION_TITLE = 'text-[13px] font-semibold tracking-[-0.01em] text-[var(--text-primary)]';
 const HINT = 'text-[12px] text-[var(--text-muted)] m-0';
 const GROUP_LABEL = 'text-[12px] font-medium text-[var(--text-secondary)]';
-const TEXTAREA = `${INPUT} !h-auto min-h-[76px] py-2 resize-y leading-snug`;
 const SLIDER = `appearance-none w-full h-1.5 rounded-[3px] bg-[var(--border-color-hover)] outline-none cursor-pointer
   [&::-webkit-slider-thumb]:appearance-none [&::-webkit-slider-thumb]:w-3.5 [&::-webkit-slider-thumb]:h-3.5 [&::-webkit-slider-thumb]:rounded-full
   [&::-webkit-slider-thumb]:bg-[var(--accent-color)] [&::-webkit-slider-thumb]:cursor-pointer`;

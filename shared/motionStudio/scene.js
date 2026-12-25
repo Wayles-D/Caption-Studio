@@ -62,7 +62,7 @@ export const CODE_PROPERTIES = [
   'transform.skewX', 'transform.opacity', 'transform.anchorX', 'transform.anchorY',
   'transform.rotateX', 'transform.rotateY', 'transform.z', 'camera.perspective',
   'fill.color', 'stroke.color', 'stroke.width', 'stroke.trimStart', 'stroke.trimEnd', 'stroke.trimOffset',
-  'text.content', 'text.size', 'text.weight', 'text.color', 'text.font', 'text.align',
+  'text.content', 'text.size', 'text.weight', 'text.color', 'text.font', 'text.align', 'text.tracking', 'text.lineHeight',
   'media.w', 'media.h', 'follow.progress', 'follow.orient', 'shape',
   'effects.blur', 'effects.shadowOpacity', 'effects.shadowBlur', 'effects.shadowX', 'effects.shadowY', 'effects.glow', 'effects.shadowColor', 'effects.glowColor'
 ];

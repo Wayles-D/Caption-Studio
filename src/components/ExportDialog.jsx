@@ -7,6 +7,11 @@
  *     runs at a quarter of the pixels (about 3x faster on a laptop).
  *   Original (4K) — full resolution: YouTube, an archive, a master copy.
  *
+ * EXPORT SOUND (V2.9.73), remembered the same way (workspaceStore.exportLoudness):
+ *   As mixed — exactly the levels set in the editor.
+ *   Social media level — evened out to about -14 LUFS, what TikTok, Instagram
+ *     and YouTube play at (backend/utils/loudness.js).
+ *
  * The app's own dialog (never window.confirm): theme tokens throughout, so
  * light and dark both follow. Esc or Cancel closes without exporting.
  */
@@ -76,16 +81,65 @@ function choicesFor(source) {
   ];
 }
 
+const SOUND_CHOICES = [
+  { value: 'off', title: 'As mixed', detail: 'Exactly the levels you set in the editor.' },
+  { value: 'social', title: 'Social media level', detail: 'Evened out to the loudness TikTok, Instagram and YouTube play at, so it is not quieter than the next video.' }
+];
+
+/** One choice in a radio group: a card with a dot, its title, an optional size and a line about it. */
+function ChoiceCard({ id, on, title, size, sizeKey, detail, prepared, onChoose }) {
+  return (
+    <button
+      type="button"
+      role="radio"
+      aria-checked={on}
+      id={id}
+      onClick={onChoose}
+      className={`text-left flex gap-3 items-start rounded-xl border p-3.5 cursor-pointer transition-colors duration-[var(--dur-fast)]
+        ${on
+          ? 'border-[var(--accent-color)] bg-[var(--accent-wash-bg)]'
+          : 'border-[var(--border-color)] bg-transparent hover:bg-[var(--bg-hover)]'}`}
+    >
+      <span
+        aria-hidden="true"
+        className={`mt-0.5 w-4 h-4 rounded-full border-2 shrink-0 grid place-items-center
+          ${on ? 'border-[var(--accent-color)]' : 'border-[var(--border-color-hover)]'}`}
+      >
+        {on && <span className="w-2 h-2 rounded-full bg-[var(--accent-color)]" />}
+      </span>
+      <span className="flex flex-col gap-0.5 flex-1 min-w-0">
+        <span className="flex items-baseline justify-between gap-3">
+          <span className="text-[13.5px] font-semibold text-[var(--text-primary)]">{title}</span>
+          {size && (
+            <span className="shrink-0 text-[12px] font-medium text-[var(--text-secondary)] font-[family-name:var(--font-mono)] tabular-nums" data-export-size={sizeKey}>
+              {size}
+            </span>
+          )}
+        </span>
+        <span className="text-[12px] leading-snug text-[var(--text-secondary)]">{detail}</span>
+        {prepared && (
+          <span className="mt-1 flex items-center gap-1.5 text-[12px] font-medium text-[var(--text-primary)]" data-export-prepared={sizeKey}>
+            <span aria-hidden="true" className={`w-1.5 h-1.5 rounded-full shrink-0 ${prepared.ready ? 'bg-[var(--text-primary)]' : 'border border-[var(--text-secondary)]'}`} />
+            {prepared.text}
+          </span>
+        )}
+      </span>
+    </button>
+  );
+}
+
 export function ExportDialog({ open, source, onCancel, onExport }) {
   const remembered = useWorkspaceStore((s) => s.exportSize);
   const remember = useWorkspaceStore((s) => s.setExportSize);
   const [choice, setChoice] = useState(remembered);
+  const [sound, setSound] = useState(() => useWorkspaceStore.getState().exportLoudness);
   const exportRef = useRef(null);
 
   // Opening: start from the last choice, put focus on Export, Esc cancels.
   useEffect(() => {
     if (!open) return undefined;
     setChoice(useWorkspaceStore.getState().exportSize);
+    setSound(useWorkspaceStore.getState().exportLoudness);
     exportRef.current?.focus();
     const onKey = (e) => { if (e.key === 'Escape') onCancel(); };
     document.addEventListener('keydown', onKey);
@@ -96,6 +150,7 @@ export function ExportDialog({ open, source, onCancel, onExport }) {
   const CHOICES = choicesFor(source);
   const go = () => {
     remember(choice);
+    useWorkspaceStore.getState().setExportLoudness(sound);
     onExport(choice);
   };
   return (
@@ -108,55 +163,25 @@ export function ExportDialog({ open, source, onCancel, onExport }) {
         aria-modal="true"
         aria-labelledby="export-dialog-title"
         id="export-dialog"
-        className="bhynd-pop w-full max-w-[420px] rounded-2xl border border-[var(--border-color)] bg-[var(--bg-raised)] shadow-[var(--shadow-lg)] p-5 flex flex-col gap-4"
+        className="bhynd-pop w-full max-w-[420px] max-h-[calc(100dvh-2rem)] overflow-y-auto rounded-2xl border border-[var(--border-color)] bg-[var(--bg-raised)] shadow-[var(--shadow-lg)] p-5 flex flex-col gap-4"
       >
         <div className="flex flex-col gap-1">
           <h2 id="export-dialog-title" className="m-0 text-[16px] font-semibold tracking-[-0.01em] text-[var(--text-primary)]">Export</h2>
-          <p className="m-0 text-[12.5px] leading-snug text-[var(--text-secondary)]">Choose the size of the file. Your original stays as it is either way. File sizes are estimates.</p>
+          <p className="m-0 text-[12.5px] leading-snug text-[var(--text-secondary)]">Choose the size of the file and how loud it plays. Your original stays as it is either way. File sizes are estimates.</p>
         </div>
         <div role="radiogroup" aria-label="Export size" className="flex flex-col gap-2">
-          {CHOICES.map((c) => {
-            const on = choice === c.value;
-            return (
-              <button
-                key={c.value}
-                type="button"
-                role="radio"
-                aria-checked={on}
-                id={`export-size-${c.value}`}
-                onClick={() => setChoice(c.value)}
-                className={`text-left flex gap-3 items-start rounded-xl border p-3.5 cursor-pointer transition-colors duration-[var(--dur-fast)]
-                  ${on
-                    ? 'border-[var(--accent-color)] bg-[var(--accent-wash-bg)]'
-                    : 'border-[var(--border-color)] bg-transparent hover:bg-[var(--bg-hover)]'}`}
-              >
-                <span
-                  aria-hidden="true"
-                  className={`mt-0.5 w-4 h-4 rounded-full border-2 shrink-0 grid place-items-center
-                    ${on ? 'border-[var(--accent-color)]' : 'border-[var(--border-color-hover)]'}`}
-                >
-                  {on && <span className="w-2 h-2 rounded-full bg-[var(--accent-color)]" />}
-                </span>
-                <span className="flex flex-col gap-0.5 flex-1 min-w-0">
-                  <span className="flex items-baseline justify-between gap-3">
-                    <span className="text-[13.5px] font-semibold text-[var(--text-primary)]">{c.title}</span>
-                    {c.size && (
-                      <span className="shrink-0 text-[12px] font-medium text-[var(--text-secondary)] font-[family-name:var(--font-mono)] tabular-nums" data-export-size={c.value}>
-                        {c.size}
-                      </span>
-                    )}
-                  </span>
-                  <span className="text-[12px] leading-snug text-[var(--text-secondary)]">{c.detail}</span>
-                  {c.prepared && (
-                    <span className="mt-1 flex items-center gap-1.5 text-[11.5px] font-medium text-[var(--text-primary)]" data-export-prepared={c.value}>
-                      <span aria-hidden="true" className={`w-1.5 h-1.5 rounded-full shrink-0 ${c.prepared.ready ? 'bg-[var(--text-primary)]' : 'border border-[var(--text-secondary)]'}`} />
-                      {c.prepared.text}
-                    </span>
-                  )}
-                </span>
-              </button>
-            );
-          })}
+          {CHOICES.map((c) => (
+            <ChoiceCard key={c.value} id={`export-size-${c.value}`} on={choice === c.value} title={c.title} size={c.size} sizeKey={c.value}
+              detail={c.detail} prepared={c.prepared} onChoose={() => setChoice(c.value)} />
+          ))}
+        </div>
+        <div className="flex flex-col gap-2">
+          <span id="export-sound-title" className="text-[12px] font-semibold text-[var(--text-secondary)]">Sound</span>
+          <div role="radiogroup" aria-labelledby="export-sound-title" className="flex flex-col gap-2">
+            {SOUND_CHOICES.map((c) => (
+              <ChoiceCard key={c.value} id={`export-sound-${c.value}`} on={sound === c.value} title={c.title} detail={c.detail} onChoose={() => setSound(c.value)} />
+            ))}
+          </div>
         </div>
         <div className="flex justify-end gap-2">
           <button
