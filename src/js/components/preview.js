@@ -49,6 +49,7 @@ import { getTimelineTime, getTimelineDuration, seekTimeline, sourceTimeAt, isBla
 import { focusFlashSpans, focusFlashAt, focusFlashCss } from '../../../shared/motion/focusFlash.js';
 import { isListActive, drawListLayer } from '../../../shared/listCards.js';
 import { isMotionLayerActive, drawMotionLayer, prepareMotionLayer, MOTION_RECIPES, motionLayerUsesCode, motionPictureId } from '../../../shared/motionLayer.js';
+import { motionTextFont } from '../../../shared/motionStudio/textFont.js';
 import { motionCodeReady, loadMotionCode } from '../../../shared/motionStudio/code.js';
 import { motionGlyphs } from './motionLayers.js';
 import { syncMotionOverlay } from './motionOverlay.js';
@@ -441,9 +442,27 @@ function paintGraphicLayer(ctx, graphic, currentTime, prepped) {
  */
 const motionCanvas = (w, h) => { const c = document.createElement('canvas'); c.width = w; c.height = h; return c; };
 
+// Fonts asked for by a motion layer's text parts: loaded once, then the frame is drawn again
+// (canvas text draws in a fallback font until its face is in; the export always has them all).
+const motionFontsAsked = new Set();
+function loadMotionTextFonts(scene) {
+  (scene?.nodes || []).forEach((nd) => {
+    if (nd.kind !== 'text' || !nd.text) return;
+    const f = motionTextFont(nd.text);
+    const key = `${f.family}::${f.italic}::${f.displayName}::${f.face}`;
+    if (!f.displayName || motionFontsAsked.has(key)) return;
+    motionFontsAsked.add(key);
+    loadLocalFontFace(f.displayName, f.face);
+    document.fonts?.load(`${f.italic ? 'italic ' : ''}${nd.text.weight || 700} 64px "${f.family}"`)
+      .then((faces) => { if (faces?.length) syncVideoSubtitles(); })
+      .catch(() => {});
+  });
+}
+
 function paintMotionLayer(ctx, layer, currentTime, prepped) {
   const font = MOTION_RECIPES[layer.recipe]?.font;
   if (font) loadLocalFontFace(font, 'bold');
+  if (layer.scene) loadMotionTextFonts(layer.scene);
   const drawn = drawMotionLayer(ctx, layer, {
     canvasWidth: prepped.targetW,
     canvasHeight: prepped.targetH,

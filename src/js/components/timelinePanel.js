@@ -2107,6 +2107,8 @@ function attachClipPointerHandlers(el, clip, kind, mode) {
       textElements.selectTextElement(null);
       captionEvents.selectCaptionEvent(null);
     }
+    // ...and its panel comes up, even if it was already selected (App.jsx).
+    window.dispatchEvent(new CustomEvent('bhynd:clip-clicked', { detail: { kind, id: clip.id } }));
   };
   el.addEventListener('pointerdown', (e) => {
     e.stopPropagation();

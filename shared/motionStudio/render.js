@@ -24,6 +24,7 @@ import { projectPoint, projectCanvasRegion } from '../transform3d.js';
 import { evaluateProp } from './props.js';
 import { boundsOfD, outlinesOf } from './paths.js';
 import { textUnits, unitStates } from './textAnim.js';
+import { motionCanvasFont } from './textFont.js';
 
 /** Draws `scene` at scene time `time` onto `ctx` (a width × height canvas). */
 export function drawMotionScene(ctx, scene, { width, height, time, sources = {} }) {
@@ -154,7 +155,7 @@ function localBounds(ctx, r) {
     // animated line can rise, drop or slide up to about twice the size.
     const size = Math.max(1, r.text.size || 64);
     ctx.save();
-    ctx.font = `${r.text.weight || 700} ${size}px "${r.text.font || 'Poppins'}", "Poppins", sans-serif`;
+    ctx.font = motionCanvasFont(r.text, size);
     const width = ctx.measureText(String(r.text.content)).width || String(r.text.content).length * size;
     ctx.restore();
     return { b: [-width, -size * 1.2, width, size * 0.5], pad: (r.textAnim ? size * 2 : size * 0.2) + (Number(r.text.strokeWidth) || 0) };
@@ -567,7 +568,7 @@ function drawText(ctx, text, anim, time) {
   if (!text.content) return;
   const content = String(text.content);
   const size = Math.max(1, text.size || 64);
-  ctx.font = `${text.weight || 700} ${size}px "${text.font || 'Poppins'}", "Poppins", sans-serif`;
+  ctx.font = motionCanvasFont(text, size);
   ctx.textAlign = text.align || 'center';
   ctx.textBaseline = 'alphabetic';
   const outline = text.stroke && text.strokeWidth > 0;

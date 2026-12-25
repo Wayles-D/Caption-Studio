@@ -698,12 +698,10 @@ export function textElementToPhrase(element) {
     return { start: element.start, end: element.end, ...originField, words, breakAfterIndices };
   }
 
-  // An interlude honours the line breaks typed into it — "THIS CHANGED /
-  // EVERYTHING." is a composition, and where its lines break is part of it.
-  // Other kinds keep flowing their words exactly as they always have.
-  const lines = element.kind === 'interlude'
-    ? String(element.text || '').split(/\r?\n/)
-    : [String(element.text || '')];
+  // Every text honours the line breaks typed into it (V2.9.72; before, only an
+  // interlude did) — "THIS CHANGED / EVERYTHING." is a composition, and where its
+  // lines break is part of it. Text with no breaks flows exactly as before.
+  const lines = String(element.text || '').split(/\r?\n/);
   const words = [];
   const breakAfterIndices = [];
   lines.forEach((line, i) => {

@@ -55,8 +55,8 @@ export function normalizeTextAnim(raw) {
   const entryIn = cleanEntry(raw.in);
   const entryOut = cleanEntry(raw.out);
   if (!entryIn && !entryOut) return null;
-  // One kind of piece for both, so the pieces that came in are the ones that go out.
-  if (entryIn && entryOut) entryOut.by = entryIn.by;
+  // Each keeps its own kind of piece (in by letter, out by word is a normal move); the panel
+  // usually sets one kind for both.
   return { ...(entryIn ? { in: entryIn } : {}), ...(entryOut ? { out: entryOut } : {}) };
 }
 
@@ -154,10 +154,15 @@ export function unitStates(anim, n, t) {
   if (!anim || n <= 0) return null;
   const delaysIn = anim.in ? unitDelays(anim.in.order, n, anim.in.seed) : null;
   const delaysOut = anim.out ? unitDelays(anim.out.order, n, anim.out.seed) : null;
+  // When the in and out cut the text into different pieces, `n` counts the pieces of the one
+  // playing now (the out from its start): from then on the in counts as finished.
+  const outNow = anim.out && t >= anim.out.start;
+  const mixed = anim.in && anim.out && anim.in.by !== anim.out.by;
   let moving = false;
   const states = Array.from({ length: n }, (_, i) => {
     let s = null;
-    if (anim.out && t >= anim.out.start + delaysOut[i] * anim.out.gap) s = look(anim.out.style, settled(anim.out, delaysOut[i], t, false), -1);
+    if (mixed && outNow && t < anim.out.start + delaysOut[i] * anim.out.gap) s = { alpha: 1, dx: 0, dy: 0, rotation: 0, scale: 1, blur: 0 };
+    else if (anim.out && t >= anim.out.start + delaysOut[i] * anim.out.gap) s = look(anim.out.style, settled(anim.out, delaysOut[i], t, false), -1);
     else if (anim.in) s = look(anim.in.style, settled(anim.in, delaysIn[i], t, true), 1);
     if (!s) return { alpha: 1, dx: 0, dy: 0, rotation: 0, scale: 1, blur: 0 };
     if (s.alpha !== 1 || s.dx || s.dy || s.rotation || s.scale !== 1 || s.blur) moving = true;

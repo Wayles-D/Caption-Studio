@@ -10,6 +10,7 @@
  * Set MS_FRAMES=<folder> to also write the frames as PNGs to look at.
  */
 import assert from 'assert';
+import { motionTextFont, motionCanvasFont, fontHasItalic } from '../shared/motionStudio/textFont.js';
 import fs from 'fs';
 import path from 'path';
 import { fileURLToPath } from 'url';
@@ -162,6 +163,16 @@ console.log('  a shape fills with the video and grows to fill the screen');
   ] });
   const c = evaluateScene(s, 0).resolved.get('c');
   ok(Math.abs(c.world[4] - 50) < 1e-6 && Math.abs(c.world[5] - 70) < 1e-6, 'a child turns with its parent (20 right → 20 down)');
+  // Fades: a group's fade reaches parts inside a mask inside it; a shape's own opacity is not passed on.
+  const fade = normalizeScene({ width: 100, height: 100, nodes: [
+    { id: 'phone', kind: 'group', transform: { opacity: 0.25 } },
+    { id: 'screen', kind: 'shape', parent: 'phone', mask: true, transform: { opacity: 0.5 }, shape: { type: 'rect', w: 50, h: 80 }, fill: { color: '#111' } },
+    { id: 'feed', kind: 'group', parent: 'screen', transform: { opacity: 0.8 } },
+    { id: 'card', kind: 'shape', parent: 'feed', shape: { type: 'rect', w: 40, h: 20 }, fill: { color: '#fff' } }
+  ] });
+  const fr = evaluateScene(fade, 0).resolved;
+  ok(Math.abs(fr.get('screen').opacity - 0.125) < 1e-9, 'a mask fades with its group (0.5 × 0.25)');
+  ok(Math.abs(fr.get('feed').opacity - 0.2) < 1e-9 && Math.abs(fr.get('card').opacity - 0.2) < 1e-9, "parts inside a mask fade with the group above it, not with the mask's own opacity");
   // Follow a path with orient.
   const f = normalizeScene({ width: 200, height: 200, nodes: [
     { id: 'path', kind: 'shape', visible: false, shape: { type: 'line', x1: 0, y1: 0, x2: 0, y2: 100 } },
@@ -200,6 +211,18 @@ console.log('  morph, parenting, follow-path, trim, mask, springs, safe data');
   const b = render(scene, 2.37).getContext('2d').getImageData(0, 0, W, H).data;
   let same = true; for (let i = 0; i < a.length; i++) if (a[i] !== b[i]) { same = false; break; }
   ok(same, 'the same moment draws the same pixels');
+}
+
+// Fonts on text parts: chosen by name (with italic) or, in older scenes, by the family as written.
+{
+  console.log('  a text part\'s font resolves to the same face everywhere');
+  ok(motionTextFont({ font: 'Druk Bold Trial' }).family === 'Druk Bold Trial' && motionTextFont({ font: 'Druk Bold Trial' }).displayName === 'Druk Wide', 'an older scene keeps its family as written');
+  const it = motionTextFont({ font: 'PP Editorial New', italic: true, weight: 700 });
+  ok(it.family === 'PP Editorial New' && it.italic && it.face === 'italic', 'chosen italic: the italic face');
+  ok(motionTextFont({ font: 'PP Editorial New', italic: false, weight: 700 }).family === 'PP Editorial New Ultrabold', 'chosen upright: its bold face');
+  ok(motionTextFont({ font: 'Anton', italic: false, weight: 700 }).family === 'Anton', 'a one-face font: its regular face');
+  ok(motionCanvasFont({ font: 'PP Editorial New', italic: true, weight: 700 }, 50).startsWith('italic 700 50px "PP Editorial New"'), 'the canvas font asks for italic');
+  ok(fontHasItalic('PP Editorial New') && !fontHasItalic('Anton'), 'italic offered only where there is one');
 }
 
 console.log(`\n✓ Motion Studio: ${checks} checks passed${FRAMES ? ` (frames in ${FRAMES})` : ''}`);

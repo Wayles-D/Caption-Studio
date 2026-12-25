@@ -1025,6 +1025,24 @@ export function App() {
     return () => window.removeEventListener('bhynd:open-motion', open);
   }, []);
 
+  // Clicking a clip on the timeline brings up its panel (V2.9.72) even when that clip was
+  // already selected: the selection listeners above only act on a CHANGE, so with another
+  // panel showing (Caption style, say), clicking the selected clip again did nothing.
+  // Desktop only and never over Layers, as those listeners.
+  useEffect(() => {
+    const PANEL_FOR_CLIP = { image: 'image-layer', shape: 'shape-layer', graphic: 'graphic-layer', motion: 'motion-layer', effect: 'objects', caption: 'typography', audio: 'audio' };
+    const reveal = (e) => {
+      const { kind, id } = e.detail || {};
+      if (!isDesktopRef.current || desktopSidePanelRef.current === 'layers') return;
+      const panel = kind === 'text'
+        ? ((appState.textElements || []).find((el) => el.id === id)?.layout ? 'layouts' : 'text-overlay')
+        : PANEL_FOR_CLIP[kind] || PANEL_FOR_CLIP.audio;
+      if (desktopSidePanelRef.current !== panel) setDesktopSidePanel(panel);
+    };
+    window.addEventListener('bhynd:clip-clicked', reveal);
+    return () => window.removeEventListener('bhynd:clip-clicked', reveal);
+  }, []);
+
   // Any tool, by its key (V2.9.36): e.g. "Choose a template" on the Generate
   // captions card opens Templates.
   useEffect(() => {

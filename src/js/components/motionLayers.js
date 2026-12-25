@@ -19,6 +19,7 @@ import { runSceneScript } from '../../../shared/motionStudio/code.js';
 import { SCRIPT_EXAMPLES } from '../../../shared/motionStudio/codeApi.js';
 import { getPlayheadTime } from './textElements.js';
 import { getTimelineDuration } from '../timelineClock.js';
+import { getComposition, getSourceSize } from './compositionView.js';
 
 const API_BASE_URL = import.meta.env.VITE_API_URL || 'http://localhost:5000';
 
@@ -147,8 +148,14 @@ export function getSelectedMotionLayer() {
 
 // --- Building by hand (Stage 3) ------------------------------------------------------------
 
-/** The preview canvas's own size (a new scene is made in its shape). */
+/** The frame's size (a new scene is made in its shape): the export's frame, else the preview canvas. */
 function canvasSize() {
+  // The frame the export renders (the composition), once the video's size is known: right
+  // after an import the on-screen canvas can still be mid-layout and the wrong shape.
+  if (getSourceSize()) {
+    const comp = getComposition();
+    if (comp.width > 0 && comp.height > 0) return { canvasWidth: comp.width, canvasHeight: comp.height };
+  }
   const c = document.getElementById('text-elements-canvas');
   return c && c.width ? { canvasWidth: c.width, canvasHeight: c.height } : { canvasWidth: 1080, canvasHeight: 1920 };
 }

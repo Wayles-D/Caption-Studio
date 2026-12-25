@@ -25,7 +25,7 @@ console.log('--- Text animator ---');
   const a = normalizeTextAnim({ in: { style: 'wobble', by: 'word', order: 'sideways', each: -3, gap: 99 }, out: { style: 'fade', by: 'letter' } });
   ok(a.in.style === 'rise' && a.in.by === 'word' && a.in.order === 'start', 'unknown style/order fall back');
   ok(a.in.each === 0.02 && a.in.gap === 5, 'times are held to sensible limits');
-  ok(a.out.by === 'word', 'going out uses the same pieces as coming in');
+  ok(a.out.by === 'letter', 'going out keeps its own pieces (in by word, out by letter)');
   ok(normalizeTextAnim({}) === null && normalizeTextAnim(null) === null, 'no in and no out is no animator');
   const s = normalizeScene({ nodes: [{ id: 't', kind: 'text', text: { content: 'Hi' }, textAnim: { in: { style: 'pop' } } }, { id: 's', kind: 'shape', shape: { type: 'rect', w: 10, h: 10 }, textAnim: { in: {} } }] });
   ok(s.nodes[0].textAnim?.in?.style === 'pop', 'a text part keeps its animator');
@@ -133,6 +133,17 @@ ok(textR - textL > 250, `the plain text is drawn (${textR - textL}px wide)`);
   ok(lit(a, c2[0], half) === lit(plain2, c2[0], half) && lit(a, half, W) === 0, 'the first word whole, the second not yet');
   const states = unitStates(normalizeTextAnim({ in: { style: 'type', by: 'word', gap: 0.5 } }), 2, 0.6);
   ok(states === null, 'both words in: drawn whole again');
+}
+
+// 8. In by letter, out by word: the exit clears a whole word at a time.
+{
+  const scene = sceneWith({ in: { style: 'fade', by: 'letter', start: 0, gap: 0.02, each: 0.1 }, out: { style: 'type', by: 'word', start: 2, gap: 0.5 } }, 'GO NOW');
+  const plain2 = render(sceneWith(null, 'GO NOW'), 0);
+  const c2 = []; for (let x = 0; x < W; x += 1) if (lit(plain2, x, x + 1) > 0) c2.push(x);
+  let half = c2[0]; let widest = 0; for (let i = 1; i < c2.length; i += 1) if (c2[i] - c2[i - 1] > widest) { widest = c2[i] - c2[i - 1]; half = Math.round((c2[i] + c2[i - 1]) / 2); }
+  const b = render(scene, 2.1);
+  ok(lit(b, c2[0], half) === 0 && lit(b, half, W) === lit(plain2, half, W), 'out by word: the first word gone whole, the second still whole');
+  ok(lit(render(scene, 1), 0, W) === lit(plain2, 0, W), 'before the out: drawn whole');
 }
 
 console.log(`All ${checks} text animator checks passed.`);

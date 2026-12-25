@@ -302,8 +302,10 @@ export function evaluateScene(scene, t, sources = {}) {
     const world3 = in3d ? mul4(parent?.world3 || I4, local3(tr, local)) : null;
     const onScreen = onScreenAt(nd, t);
     const visible = onScreen && nd.visible !== false && (parent ? parent.visible || parent.helperParent : true);
-    // Opacity passes down through groups (fading a whole group); other parents do not pass theirs on (as in After Effects).
-    const inherited = parent && parent.node.kind === 'group' ? parent.opacity : 1;
+    // Opacity passes down through groups (fading a whole group); other parents do not pass their OWN
+    // on (as in After Effects), but a group's fade above them still reaches what is inside them (a
+    // phone-screen mask inside a fading group fades its contents with it).
+    const inherited = !parent ? 1 : parent.node.kind === 'group' ? parent.opacity : (parent.groupFade ?? 1);
     const r = {
       node: nd,
       visible,
@@ -316,6 +318,8 @@ export function evaluateScene(scene, t, sources = {}) {
       camera: nd.kind === 'camera' ? { ...CAMERA_DEFAULTS, ...groupAt(nd, 'camera') } : undefined,
       travelled,
       opacity: Math.max(0, Math.min(1, tr.opacity)) * inherited,
+      // The fade it received from groups above (what a non-group parent hands on to its children).
+      groupFade: inherited,
       spec,
       d,
       fill: groupAt(nd, 'fill'),

@@ -36,6 +36,8 @@ import { makeMoveWithSound, soundSourceLabel } from '../js/components/soundMotio
 import { useSoundMotionChoice } from '../store/soundMotionStore.js';
 import { isClosedSpec } from '../../shared/motionStudio/paths.js';
 import { BLEND_MODES, BACKGROUND_DEFAULTS } from '../../shared/motionStudio/scene.js';
+import { motionTextFont, fontHasItalic } from '../../shared/motionStudio/textFont.js';
+import { listFontOptions } from '../../shared/fontRegistry.js';
 import { evaluateProp } from '../../shared/motionStudio/props.js';
 import { DEFAULT_KEY_EASING } from '../../shared/motionStudio/props.js';
 import { Popover, PopoverTrigger, PopoverContent } from './ui/popover.jsx';
@@ -211,6 +213,29 @@ function SelectRow({ id, label, value, options, onChange }) {
         {options.map((o) => <option key={o.value} value={o.value}>{o.label}</option>)}
       </select>
     </div>
+  );
+}
+
+/**
+ * A text part's font, from the same list (and the same files) the captions use, and
+ * "Italic" when that font has an italic face. Picking one writes the font's name and
+ * italic on/off together, so the preview and the export resolve the same face.
+ */
+function TextFontRows({ node, id, edit }) {
+  const drawn = motionTextFont(node.text);
+  const fonts = listFontOptions().map((f) => ({ value: f.value, label: f.label }));
+  // An older scene can name a family that is not in the list: it stays shown as it is.
+  const current = drawn.displayName || node.text?.font || 'Poppins';
+  const options = fonts.some((f) => f.value === current) ? fonts : [{ value: current, label: current }, ...fonts];
+  const write = (patch) => edit((s) => setNodeFields(s, id, { text: { ...findNode(s, id).text, font: current, italic: drawn.italic, ...patch } }));
+  return (
+    <>
+      <SelectRow id="motion-part-text-font" label="Font" value={current} options={options}
+        onChange={(v) => write({ font: v, italic: drawn.italic && fontHasItalic(v) })} />
+      {fontHasItalic(current) && (
+        <Toggle id="motion-part-text-italic" label="Italic" on={drawn.italic} onChange={(on) => write({ italic: on })} />
+      )}
+    </>
   );
 }
 
@@ -541,6 +566,7 @@ export function PartCard({ layer, playhead }) {
         <div className={CARD} id="motion-part-text">
           <span className={SECTION_TITLE}>Text</span>
           <TextRow id="motion-part-words" label="Words" required value={String(valueAt(node, 'text.content', t) ?? '')} onCommit={(v) => set('text.content', v)} keyButton={key('text.content')} />
+          <TextFontRows node={node} id={id} edit={edit} />
           {num('text.size', 'Size', { unit: 'px', min: 4 })}
           {colour('text.color', 'Colour')}
         </div>
