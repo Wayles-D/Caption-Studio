@@ -20,7 +20,7 @@
 import { appState, updateState, registerStyleParamsExtra } from '../state.js';
 import {
   createObjectEffect, normalizeObjectEffect, flickerBurstKeyframes, OBJECT_EFFECT_TYPES, OBJECT_EFFECT_LABELS, MIN_EFFECT_DURATION,
-  resolveObjectEffects, drawObjectEffects, trackedRegionAt, effectUnit, MASK_EFFECT_TYPES, effectMaskTrackKeys
+  resolveObjectEffects, drawObjectEffects, trackedRegionAt, effectUnit, MASK_EFFECT_TYPES, effectMaskTrackKeys, EFFECT_DEFAULTS
 } from '../../../shared/objects/effects.js';
 import { isTrackValidFor } from '../../../shared/objects/tracking.js';
 import { getCacheKey } from './objectDetection.js';
@@ -37,6 +37,7 @@ import { getImagePicture } from './imageLayers.js';
 import { getTimelineDuration, getPicturePlayer, pictureSourceAt, isPictureBlankAt } from '../timelineClock.js';
 import { getCutsWithEffects } from './cutEffects.js';
 import { cutFlashObjectEffects } from '../../../shared/cutEffects.js';
+import { REVEAL_PRESETS, revealTotal } from '../../../shared/objects/reveal.js';
 import { drawVideoAdjusted } from './videoAdjustDraw.js';
 import { glassLayers, glassSigmas, drawGlassMasks, isGlassOnAt } from '../../../shared/glassLayers.js';
 
@@ -141,9 +142,35 @@ export function addObjectEffect(type, { start = getPlayheadTime() } = {}) {
       keyframes: flickerBurstKeyframes([], 0, effect.appearance.opacity, effect.end - effect.start)
     }) || effect;
   }
+  // A flicker reveal is as long as its timings, and never fades: it starts dark.
+  if (type === 'reveal') effect = normalizeObjectEffect({ ...effect, ...revealFit(effect, effect.appearance) }) || effect;
   updateState({ objectEffects: [...getObjectEffects(), effect] }, { recordHistory: true });
   selectObjectEffect(effect.id);
   return effect;
+}
+
+/** A flicker reveal's length from its timings (inside the video), with no fade. */
+function revealFit(effect, appearance) {
+  const d = videoDuration();
+  const end = effect.start + Math.max(MIN_EFFECT_DURATION, revealTotal(appearance));
+  return { end: d > 0 ? Math.min(d, end) : end, fade: 0, fadeIn: 0, fadeOut: 0 };
+}
+
+/**
+ * Flicker reveal (V2.9.68): one of its styles, or a change to its timings,
+ * keeps the effect exactly as long as the reveal takes. One Undo. A changed
+ * setting makes the style 'custom' unless a style is being picked.
+ */
+export function setRevealLook(id, fields, options) {
+  const effect = getObjectEffect(id);
+  if (!effect || effect.type !== 'reveal') return null;
+  const appearance = { ...effect.appearance, preset: 'custom', ...fields };
+  return updateObjectEffect(id, { appearance, ...revealFit(effect, appearance) }, options);
+}
+
+export function applyRevealPreset(id, presetId) {
+  const preset = REVEAL_PRESETS.find((p) => p.id === presetId);
+  return preset ? setRevealLook(id, { ...preset.values, preset: preset.id }) : null;
 }
 
 /**
@@ -169,7 +196,10 @@ export function updateObjectEffect(id, patch, { recordHistory = true } = {}) {
   if (idx === -1) return null;
   const merged = { ...list[idx], ...patch };
   // A change of type starts from that type's look.
-  if (patch.type && patch.type !== list[idx].type && !patch.appearance) delete merged.appearance;
+  if (patch.type && patch.type !== list[idx].type && !patch.appearance) {
+    delete merged.appearance;
+    if (patch.type === 'reveal') Object.assign(merged, revealFit(merged, EFFECT_DEFAULTS.reveal));
+  }
   const next = list.slice();
   // Keyframed (V2.9.1): a changed look becomes a keyframe at the playhead.
   next[idx] = normalizeObjectEffect('keyframes' in patch ? merged : routeEffectEdit(list[idx], merged, getPlayheadTime())) || list[idx];

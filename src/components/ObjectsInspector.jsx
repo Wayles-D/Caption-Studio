@@ -15,6 +15,7 @@ import * as effects from '../js/components/objectEffects.js';
 import * as segmentation from '../js/components/objectSegmentation.js';
 import { DETECTION_MODELS, DEFAULT_MODEL_ID } from '../../shared/objects/detections.js';
 import { OBJECT_EFFECT_TYPES, OBJECT_EFFECT_LABELS } from '../../shared/objects/effects.js';
+import { REVEAL_PRESETS, revealTotal } from '../../shared/objects/reveal.js';
 import { IMAGE_ACCEPT } from '../../shared/imageFormats.js';
 import { BACKGROUND_MODES, BACKGROUND_MODE_LABELS, SUBJECT_LOOKS, SUBJECT_LOOK_LABELS, MAX_EXPAND, MAX_FEATHER } from '../../shared/objects/subject.js';
 import { CutoutLooks } from './CutoutLooks.jsx';
@@ -184,6 +185,56 @@ function ShapeChoice({ effect }) {
   );
 }
 
+/**
+ * FLICKER REVEAL (V2.9.68): a style to start from, then each timing. The
+ * effect is always as long as the reveal (objectEffects.setRevealLook).
+ */
+function RevealEditor({ effect, openField, setOpenField }) {
+  const id = effect.id;
+  const a = effect.appearance;
+  const set = (fields, o) => effects.setRevealLook(id, fields, o);
+  const look = (fields, o) => effects.patchObjectEffectAppearance(id, fields, o);
+  const secs = (v) => `${v.toFixed(1)} s`;
+  const style = REVEAL_PRESETS.find((p) => p.id === a.preset);
+  const total = revealTotal(a);
+  const cut = effect.end - effect.start < total - 0.02;
+  const who = effect.label?.toLowerCase() || 'object';
+  return (
+    <div className="flex flex-col gap-3" id="object-effect-reveal">
+      <p className={HINT}>The {who} flickers into view over a dark frame, then the rest of the picture is revealed.</p>
+      <span className="text-[12px] font-semibold text-[var(--text-secondary)]">Style</span>
+      <div className="grid grid-cols-2 gap-1.5" role="group" aria-label="Style">
+        {REVEAL_PRESETS.map((p) => (
+          <button type="button" key={p.id} id={`object-effect-reveal-${p.id}`} aria-pressed={a.preset === p.id}
+            className={choiceChip(a.preset === p.id)} onClick={() => effects.applyRevealPreset(id, p.id)}>{p.label}</button>
+        ))}
+      </div>
+      <p className={HINT} id="object-effect-reveal-style">{style ? style.description : 'Your own settings. Pick a style to start again from it.'}</p>
+      <Slider id="object-effect-reveal-speed" layerId={id} label="Flicker speed" value={a.speed} min={1} max={30} step={1} format={(v) => `${v}/s`} onLive={(v, o) => set({ speed: v }, o)} />
+      <Slider id="object-effect-reveal-flicker" layerId={id} label="Flicker length" value={a.flickerLength} min={0} max={5} step={0.1} format={secs} onLive={(v, o) => set({ flickerLength: v }, o)} />
+      <div className="flex gap-1" role="group" aria-label="Flicker rhythm">
+        {[['even', 'Steady flicker'], ['uneven', 'Uneven flicker']].map(([value, label]) => (
+          <button type="button" key={value} id={`object-effect-reveal-rhythm-${value}`} aria-pressed={a.rhythm === value}
+            className={choiceChip(a.rhythm === value)} onClick={() => set({ rhythm: value })}>{label}</button>
+        ))}
+      </div>
+      <Slider id="object-effect-reveal-flash" layerId={id} label="Flash brightness" value={a.flash} min={0} max={1} step={0.01} format={pct} onLive={(v, o) => set({ flash: v }, o)} />
+      <Slider id="object-effect-reveal-glow" layerId={id} label={`Glow around the ${who}`} value={a.glow} min={0} max={1} step={0.01} format={pct} onLive={(v, o) => set({ glow: v }, o)} />
+      <Slider id="object-effect-reveal-darkness" layerId={id} label="Background darkness" value={a.darkness} min={0} max={1} step={0.01} format={pct} onLive={(v, o) => set({ darkness: v }, o)} />
+      <Slider id="object-effect-reveal-at" layerId={id} label="Reveal starts after the flicker" value={a.revealAt} min={0} max={5} step={0.1} format={secs} onLive={(v, o) => set({ revealAt: v }, o)} />
+      <Slider id="object-effect-reveal-length" layerId={id} label="Reveal length" value={a.revealLength} min={0} max={5} step={0.1} format={secs} onLive={(v, o) => set({ revealLength: v }, o)} />
+      <ColorRow id="object-effect-color" label="Flash colour" value={a.color} openField={openField} setOpenField={setOpenField} apply={(hex, o) => look({ color: hex }, o)} />
+      <ColorRow id="object-effect-back-color" label="Background colour" value={a.backColor} openField={openField} setOpenField={setOpenField} apply={(hex, o) => look({ backColor: hex }, o)} />
+      <p className={HINT} id="object-effect-reveal-total">
+        {cut
+          ? `The reveal takes ${total.toFixed(1)} s but the effect is shorter, so it is cut off. Make the effect longer, or shorten a timing.`
+          : `The whole reveal takes ${total.toFixed(1)} s; the effect is as long as that.`}
+      </p>
+      <p className={HINT}>Pairs with the flicker sounds in the library: “Flicker (1)”, “Flicker (2)” or “Light Flicker”.</p>
+    </div>
+  );
+}
+
 /** The selected effect's settings — what each type has, and nothing it doesn't. */
 /**
  * Keyframed (V2.9.1): the panel shows the effect as it is AT THE PLAYHEAD and
@@ -281,6 +332,7 @@ function EffectEditor({ effect }) {
           </p>
         </>
       )}
+      {effect.type === 'reveal' && <RevealEditor effect={effect} openField={openField} setOpenField={setOpenField} />}
       {effect.type === 'background' && <BackgroundEditor effect={effect} colour={colour} openField={openField} setOpenField={setOpenField} />}
       {effect.type === 'blur' && (
         <>
@@ -289,7 +341,7 @@ function EffectEditor({ effect }) {
           {roundness}
         </>
       )}
-      <Slider id="object-effect-fade" layerId={id} label="Fade in / out" value={effect.fade} min={0} max={1} step={0.05} format={(v) => `${v.toFixed(2)}s`} onLive={(v, o) => effects.updateObjectEffect(id, { fade: v, fadeIn: v, fadeOut: v }, o)} />
+      {effect.type !== 'reveal' && <Slider id="object-effect-fade" layerId={id} label="Fade in / out" value={effect.fade} min={0} max={1} step={0.05} format={(v) => `${v.toFixed(2)}s`} onLive={(v, o) => effects.updateObjectEffect(id, { fade: v, fadeIn: v, fadeOut: v }, o)} />}
       <button type="button" id="object-effect-delete" className={BTN} onClick={() => effects.removeObjectEffect(id)}>Delete effect</button>
     </div>
   );
