@@ -152,7 +152,7 @@ export async function importImageFile(file, { start = getPlayheadTime() } = {}) 
  * panel's), placed at `start` — and, from a drop on the video, centred at
  * `x`/`y` (% of the canvas). Selected; one Undo.
  */
-export function placeImageAsset({ assetId, width, height, name = '', animation = null }, { start = getPlayheadTime(), x = null, y = null } = {}) {
+export function placeImageAsset({ assetId, width, height, name = '', animation = null }, { start = getPlayheadTime(), x = null, y = null, select = true } = {}) {
   // The CANVAS's shape (shared/composition.js), which is no longer always the video's.
   const comp = getComposition();
   const frameAspect = comp.width / comp.height;
@@ -171,7 +171,8 @@ export function placeImageAsset({ assetId, width, height, name = '', animation =
   });
   if (x != null && y != null) layer.transform = { ...layer.transform, x, y };
   writeImageLayers([...getImageLayers(), layer]);
-  selectImageLayer(layer.id);
+  // Placing many at once (the beat tools) leaves the person where they were.
+  if (select) selectImageLayer(layer.id);
   return layer;
 }
 

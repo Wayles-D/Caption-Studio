@@ -18,14 +18,15 @@ import { TimeField, SECONDARY_BTN, HINT, choiceChip } from './LayerInspectorCont
  * @param {string} props.wholeLabel  "Whole video", "Whole track"
  * @param {string} props.ariaLabel   what the group chooses, for screen readers
  * @param {string} props.hint        one plain sentence under a part, when it is fine
+ * @param {Function} [props.nowTime] what Use playhead reads (the source time by default; the beat tools use the timeline's)
  */
-export function SpanControl({ idPrefix, storeKey, span, wholeLabel, ariaLabel, hint }) {
+export function SpanControl({ idPrefix, storeKey, span, wholeLabel, ariaLabel, hint, nowTime = getSourceTime }) {
   const patch = useSpanStore((s) => s.patch);
   const set = (fields) => patch(storeKey, fields);
   const end = (id, label, value, key) => (
     <div className="flex items-end gap-2">
       <TimeField id={`${idPrefix}-${id}`} label={`${label} (seconds)`} value={value} onCommit={(v) => set({ [key]: v })} />
-      <button type="button" id={`${idPrefix}-${id}-here`} className={`${SECONDARY_BTN} px-3`} onClick={() => set({ [key]: getSourceTime() })}>Use playhead</button>
+      <button type="button" id={`${idPrefix}-${id}-here`} className={`${SECONDARY_BTN} px-3`} onClick={() => set({ [key]: nowTime() })}>Use playhead</button>
     </div>
   );
   return (

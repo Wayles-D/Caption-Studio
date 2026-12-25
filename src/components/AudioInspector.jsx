@@ -32,6 +32,7 @@ import {
 import { getAudioTrackDuration } from '../../shared/audioTimeline.js';
 import { ToggleSwitch } from './ToggleSwitch.jsx';
 import { RhythmCard } from './RhythmCard.jsx';
+import { BeatToolsCard } from './BeatToolsCard.jsx';
 import { seekSource } from '../js/timelineClock.js';
 import { usePlayheadTime } from '../lib/usePlayheadTime.js';
 import { hasVolumeKeyframes, volumeAt } from '../../shared/audioKeyframes.js';
@@ -599,6 +600,8 @@ export function AudioInspector({ onNotify }) {
     <div className="flex flex-col gap-4">
       {/* The rhythm the beats on the timeline come from (V1.6). */}
       <RhythmCard />
+      {/* One-click edits on those beats (V2.9.67). */}
+      <BeatToolsCard />
       {/* --- The video's own soundtrack ---
           First, because it is the level every other clip is balanced against.
           Same 0-200% control as a sound effect or an imported track, so
