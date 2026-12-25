@@ -52,7 +52,8 @@ export const ROUNDABLE_KINDS = ['rectangle', 'rounded', 'square', 'triangle', 'd
 /** What fills a shape: its colour, a picture, or an icon on its colour. */
 export const SHAPE_FILL_KINDS = ['colour', 'image', 'icon'];
 export const DEFAULT_SHAPE_DURATION = 3;
-import { resolveTransform3d, drawWithTransform3d, pivotFor, rotatedBounds, transform3dField } from './transform3d.js';
+import { resolveTransform3d, drawWithTransform3d, drawWithHomography, pivotFor, rotatedBounds, transform3dField } from './transform3d.js';
+import { pinField, pinHomographyAt, pinSpans } from './objects/pin.js';
 
 const MIN_SHAPE_DURATION = 0.1;
 const AUTHORED_FRAME_WIDTH = 330;
@@ -179,6 +180,8 @@ export function normalizeShapeLayer(raw) {
     // V2.4.0: its place in simulated 3D space (shared/transform3d.js) — absent
     // on a shape that never used it, so older projects keep their shape.
     ...transform3dField(raw.transform3d),
+    // Pinned into a tracked surface (V2.9.70, ./objects/pin.js).
+    ...pinField(raw.pin),
     // V2.9.30: its fill as glass — never on a hand-drawn stroke.
     ...(pen ? {} : glassField(raw.glass))
   };
@@ -211,7 +214,7 @@ export function getShapeLayerBoundaryTimes(shapes) {
 /** Where the shape's motions move it — what the exporter samples densely. */
 export function shapeLayerMotionSpans(shape) {
   // Its motions, and wherever its keyframes move it (V2.9.0).
-  const spans = [...motionActiveSpans(shape.motions, shape), ...layerKeyframeSpans(shape), ...fadeSpans(shape.start, shape.end, shape.fadeIn, shape.fadeOut).map(([start, end]) => ({ start, end }))];
+  const spans = [...motionActiveSpans(shape.motions, shape), ...layerKeyframeSpans(shape), ...pinSpans(shape), ...fadeSpans(shape.start, shape.end, shape.fadeIn, shape.fadeOut).map(([start, end]) => ({ start, end }))];
   // A HAND-DRAWN ANNOTATION animates without a motion: it draws itself on
   // over its first moments. The exporter samples densely only where a shape
   // MOVES, so without this its whole clip would be one frozen frame taken at
@@ -516,16 +519,19 @@ export function drawShapeLayer(ctx, keyframedShape, { canvasWidth, canvasHeight,
   };
   // In 3D (V2.4.0): the same flat placement, projected about its pivot — as
   // an image layer does (shared/transform3d.js). Without 3D, drawn as always.
-  const t3d = resolveTransform3d(shape.transform3d, { motion });
-  if (!t3d) {
+  // Pinned into a tracked surface (V2.9.70), in place of any 3D.
+  const pinH = pinHomographyAt(shape.pin, time, g, canvasWidth, canvasHeight);
+  const t3d = pinH ? null : resolveTransform3d(shape.transform3d, { motion });
+  if (!t3d && !pinH) {
     place(ctx);
     return g;
   }
   const placed = { centerX: g.centerX + motion.offsetX * unit, centerY: g.centerY + motion.offsetY * unit, width: g.width * motion.scale, height: g.height * motion.scale, rotationDeg: rotation };
   const reach = castsShadow ? (shadow.blur * 2 + Math.max(Math.abs(shadow.offsetX), Math.abs(shadow.offsetY))) * g.pxScale : 0;
-  const homography = drawWithTransform3d(ctx, t3d, {
-    pivot: pivotFor(t3d, placed), bounds: rotatedBounds(placed, reach + 2), canvasWidth, canvasHeight, createOffscreenCanvas
-  }, place);
+  const region = { bounds: rotatedBounds(placed, reach + 2), canvasWidth, canvasHeight, createOffscreenCanvas };
+  const homography = pinH
+    ? drawWithHomography(ctx, pinH, region, place)
+    : drawWithTransform3d(ctx, t3d, { ...region, pivot: pivotFor(t3d, placed) }, place);
   // The projection drawn with, for the editor's selection box to follow.
   return { ...g, homography };
 }

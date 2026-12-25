@@ -37,7 +37,8 @@ import { fadeFactor, fadeSpans, normalizeFade } from './adjust.js';
 import { keywordIconPaths, isKeywordIcon } from './motion/keywordIcons.js';
 import { normalizeMotionList, evaluateMotions, motionActiveSpans } from './motion/motion.js';
 import { applyMotionToCanvas } from './motion/canvas.js';
-import { transform3dField } from './transform3d.js';
+import { transform3dField, drawWithHomography } from './transform3d.js';
+import { pinField, pinHomographyAt, pinSpans } from './objects/pin.js';
 import { normalizeTone, isNeutralTone, toneColour, glassField, hasGlass, finishGlass } from './glass.js';
 
 const AUTHORED_FRAME_WIDTH = 330;
@@ -235,6 +236,8 @@ export function normalizeGraphicLayer(raw) {
     ...layerKeyframesField(raw.keyframes),
     ...(Number.isFinite(raw.timeOrigin) ? { timeOrigin: raw.timeOrigin } : {}),
     ...transform3dField(raw.transform3d),
+    // Pinned into a tracked surface (V2.9.70, ./objects/pin.js).
+    ...pinField(raw.pin),
     ...glassField(raw.glass),
     // The shared motion engine (V2.9.31): entrance, emphasis, exit, loop — on
     // top of its own way in and out. Only stored when it has any.
@@ -347,7 +350,7 @@ export function graphicLayerMotionSpans(g) {
   // The logo outro's ring bursts out after its way in.
   if (g.kind === 'logooutro') spans.push({ start: g.start, end: Math.min(g.end, originOf(g) + Math.min(g.animIn, half) + RING_SECONDS) });
   if (g.motions) spans.push(...motionActiveSpans(g.motions, g));
-  return [...spans, ...layerKeyframeSpans(g), ...fadeSpans(g.start, g.end, g.fadeIn, g.fadeOut).map(([start, end]) => ({ start, end }))];
+  return [...spans, ...layerKeyframeSpans(g), ...pinSpans(g), ...fadeSpans(g.start, g.end, g.fadeIn, g.fadeOut).map(([start, end]) => ({ start, end }))];
 }
 
 const typingSeconds = (g) => (g.content.text || '').length / (g.typeSpeed || 18);
@@ -987,7 +990,7 @@ function paint(o, g, box, pin, local, mask = false, getPicture = null) {
  * surface in white: the blur's mask (shared/glass.js). `getPicture(assetId)`
  * gives a decoded picture for the photo card and the logo outro.
  */
-export function drawGraphicLayer(ctx, keyframed, { canvasWidth, canvasHeight, time, mask = false, getPicture = null }) {
+export function drawGraphicLayer(ctx, keyframed, { canvasWidth, canvasHeight, time, mask = false, getPicture = null, createOffscreenCanvas = null }) {
   const g = layerAtTime(keyframed, time);
   const geo = resolveGraphicGeometry(g, canvasWidth, canvasHeight, ctx);
   if (!isGraphicLayerActive(g, time)) return geo;
@@ -1001,12 +1004,24 @@ export function drawGraphicLayer(ctx, keyframed, { canvasWidth, canvasHeight, ti
   const unit = geo.pxScale * g.transform.scale;
   const box = layout(g, unit, ctx);
   const motionUnit = Math.max(Math.min(geo.width, geo.height), canvasWidth / 40) * GRAPHIC_MOTION_UNIT;
-  ctx.save();
-  ctx.translate(geo.centerX, geo.centerY + easeOut(pout) * 10 * unit);
-  applyMotionToCanvas(ctx, motion, { unitPx: motionUnit, baseRotation: geo.rotationDeg });
-  if (motion.blur > 0) ctx.filter = `blur(${(motion.blur * motionUnit).toFixed(2)}px)`;
-  ctx.globalAlpha *= Math.min(1, alpha);
-  paint(ctx, g, box, pin, local, mask, getPicture);
-  ctx.restore();
-  return geo;
+  const place = (c) => {
+    c.save();
+    c.translate(geo.centerX, geo.centerY + easeOut(pout) * 10 * unit);
+    applyMotionToCanvas(c, motion, { unitPx: motionUnit, baseRotation: geo.rotationDeg });
+    if (motion.blur > 0) c.filter = `blur(${(motion.blur * motionUnit).toFixed(2)}px)`;
+    c.globalAlpha *= Math.min(1, alpha);
+    paint(c, g, box, pin, local, mask, getPicture);
+    c.restore();
+  };
+  // Pinned into a tracked surface (V2.9.70): drawn flat, then mapped onto its corners.
+  const pinH = createOffscreenCanvas ? pinHomographyAt(g.pin, time, geo, canvasWidth, canvasHeight) : null;
+  if (!pinH) {
+    place(ctx);
+    return geo;
+  }
+  const r = Math.hypot(geo.width, geo.height) / 2 + Math.max(geo.width, geo.height) * 0.5 + 12 * unit;
+  const homography = drawWithHomography(ctx, pinH, {
+    bounds: { x: geo.centerX - r, y: geo.centerY - r, width: r * 2, height: r * 2 }, canvasWidth, canvasHeight, createOffscreenCanvas
+  }, place);
+  return { ...geo, homography };
 }

@@ -33,6 +33,7 @@ function graphicSampleOf(object, motion, w, h, ctx) {
     end: SAMPLE_SPAN.end,
     timeOrigin: undefined,
     keyframes: [],
+    pin: undefined,
     animIn: 0,
     animOut: 0,
     fadeIn: 0,
@@ -56,6 +57,7 @@ function sampleOf(object, type, motion, w, h) {
     end: SAMPLE_SPAN.end,
     timeOrigin: undefined,
     keyframes: [],
+    pin: undefined,
     transform: { ...t, x: 50, y: 50, scale },
     // Completed as a stored motion is (intensity, anchor…), so the card plays it exactly as the object will.
     motions: cardMotions(motion)

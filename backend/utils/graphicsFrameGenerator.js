@@ -25,7 +25,7 @@ import { createCanvas } from '@napi-rs/canvas';
 import { createFrameWriter } from './frameCanvas.js';
 import { getCSSPreviewFromConfig } from '../../shared/captionConfig.js';
 import { drawCaptionWith3d, measureRollingStackFrameForExport, canDrawCaptionFrame, isGraphicsRendererDefault, drawCaptionFrameForExport, drawRollingStackFrameForExport, measureSentenceFrameForExport } from '../../shared/captionGraphics.js';
-import { drawWithTransform3d } from '../../shared/transform3d.js';
+import { drawWithTransform3d, drawWithHomography } from '../../shared/transform3d.js';
 import { buildRollingStackWindowSlices } from '../../shared/rollingStack.js';
 import { resolvePhraseParams, resolveWordOverride, getPhraseTransformKey, phraseFadeSpans } from '../../shared/captionTransform.js';
 import { motionsFromParams, motionsFromWordOverride, motionActiveSpans } from '../../shared/motion/motion.js';
@@ -49,7 +49,7 @@ import {
   resolveTextElementParams,
   isTextElementRenderable,
   orderForCompositing,
-  resolveTextElementTransform3d, textElement3dPlacement, textElementFadeSpans } from '../../shared/textElement.js';
+  resolveTextElementTransform3d, textElement3dPlacement, textElementFadeSpans, textElementPinPlacement, textElementPinSpans } from '../../shared/textElement.js';
 import { registerBackendCanvasFonts } from './graphicsFontLoader.js';
 import { normalizeImageLayerList, getImageLayerBoundaryTimes, imageLayerMotionSpans, imageLayerFrameTimes, imageLayerSourceId, drawImageLayer } from '../../shared/imageLayer.js';
 import { normalizeShapeLayerList, getShapeLayerBoundaryTimes, shapeLayerMotionSpans, drawShapeLayer } from '../../shared/shapeLayer.js';
@@ -729,6 +729,8 @@ async function buildRunSegments(entries, params, canvasWidth, canvasHeight, vide
 
     const kfRange = getInterpolatedKeyframeTimeRange({ keyframes: element.keyframes });
     if (kfRange) addSamples(Math.max(kfRange.min, element.start), Math.min(kfRange.max, element.end));
+    // Pinned into a tracked surface (V2.9.70): it moves with the surface.
+    textElementPinSpans(element).forEach((span) => addSamples(span.start, span.end));
     // A STEPPED property (a font, a weight, a casing) holds and then changes
     // outright, so it needs the one boundary where it changes and nothing in
     // between — sampling that span densely would render dozens of identical
@@ -912,6 +914,16 @@ async function buildRunSegments(entries, params, canvasWidth, canvasHeight, vide
         };
         // In 3D (V2.4.0): drawn flat, then projected about its pivot — the
         // preview's exact steps (src/js/components/preview.js's paintTextElement).
+        // Pinned into a tracked surface (V2.9.70): mapped onto its corners, in
+        // place of any 3D — the preview's exact steps.
+        const pinned = element.pin
+          ? textElementPinPlacement(element, start, measureSentenceFrameForExport(c, frame), canvasWidth, canvasHeight)
+          : null;
+        if (pinned) {
+          drawWithHomography(c, pinned.h, { bounds: pinned.bounds, canvasWidth, canvasHeight, createOffscreenCanvas: frame.createOffscreenCanvas },
+            (cc) => drawCaptionFrameForExport(cc, frame));
+          return;
+        }
         const t3d = resolveTextElementTransform3d(element, elementParams, start);
         const flatBox = t3d ? measureSentenceFrameForExport(c, frame) : null;
         if (t3d && flatBox) {

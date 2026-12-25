@@ -11,6 +11,7 @@
 import { BasicCard } from './BasicCard.jsx';
 import { AnimateThis } from './AnimateThis.jsx';
 import { StickToCard } from './StickToCard.jsx';
+import { PinToSurfaceCard } from './PinToSurfaceCard.jsx';
 import { PictureBurstMaker, BurstCard } from './PictureBurst.jsx';
 import { imageBasicTarget, imageAdjustTarget, resetImageAdjust, layerFadesTarget } from '../js/components/basicTransform.js';
 import { FadesCard } from './FadesCard.jsx';
@@ -108,6 +109,7 @@ function ImageEditor({ layer }) {
       <LayerOrderControls id={id} idPrefix="img" />
       <AnimateThis target={{ type: 'image', id }} what="this picture" />
       <StickToCard kind="image" id={id} what="this picture" />
+      <PinToSurfaceCard kind="image" id={id} what="this picture" />
       {/* The ONE Basic card every object has (V2.9.24). */}
       <BasicCard target={imageBasicTarget(id)} idPrefix="img"
         hint="Drag it on the video to move it; use the corners to resize and the top handle to rotate." />

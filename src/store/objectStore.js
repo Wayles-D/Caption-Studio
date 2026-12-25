@@ -26,6 +26,13 @@
  *   segmentationStatus what the segmenter is doing now (session only).
  *   maskView           how the editor shows a mask: 'off' | 'overlay' |
  *                      'silhouette' | 'boundary' (session only, editor-only).
+ *   surfaceTracks      tracked SURFACES (V2.9.70, shared/objects/surface.js),
+ *                      keyed by surface key: four corners over time. Saved,
+ *                      not undoable — an analysis result, like tracks.
+ *   surfaceStatus      what the surface tracker is doing now (session only).
+ *   surfaceMark        the four corners being placed on the frame:
+ *                      { time, corners, key? } or null (session only).
+ *   selectedSurfaceKey the surface shown on the frame (session only).
  */
 import { create } from 'zustand';
 
@@ -44,10 +51,14 @@ export const OBJECT_DEFAULTS = {
   occlusions: [],
   objectSegmentations: {},
   segmentationStatus: { state: 'idle', done: 0, total: 0, message: null, backend: null },
-  maskView: 'overlay'
+  maskView: 'overlay',
+  surfaceTracks: {},
+  surfaceStatus: { state: 'idle', done: 0, total: 0, message: null },
+  surfaceMark: null,
+  selectedSurfaceKey: null
 };
 
 export const OBJECT_DOCUMENT_KEYS = ['selectedObject', 'objectEffects', 'occlusions'];
-export const OBJECT_PROJECT_KEYS = ['objectDetections', 'objectTracks', 'objectSegmentations'];
+export const OBJECT_PROJECT_KEYS = ['objectDetections', 'objectTracks', 'objectSegmentations', 'surfaceTracks'];
 
 export const useObjectStore = create(() => ({ ...OBJECT_DEFAULTS }));

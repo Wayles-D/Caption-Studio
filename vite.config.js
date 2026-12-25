@@ -58,7 +58,9 @@ export default defineConfig({
       },
       workbox: {
         globPatterns: ['**/*.{js,css,html,svg,png,webp,woff2}'],
-        globIgnores: ['models/**', 'sounds/**', 'demo-video.mp4', 'bhynd_intro.html'],
+        // The surface tracker's worker carries OpenCV (~11 MB): fetched only the
+        // first time a surface is tracked, like the models — never precached.
+        globIgnores: ['models/**', 'sounds/**', 'demo-video.mp4', 'bhynd_intro.html', 'assets/surfaceWorker-*.js'],
         maximumFileSizeToCacheInBytes: 8 * 1024 * 1024,
         navigateFallback: '/index.html',
         runtimeCaching: [{
@@ -75,7 +77,7 @@ export default defineConfig({
   // worker starts — and RELOADS THE PAGE to re-optimise, mid-detection or
   // mid-segmentation. Declared up front, they are ready from the start.
   optimizeDeps: {
-    include: ['onnxruntime-web/wasm', 'onnxruntime-web/webgpu']
+    include: ['onnxruntime-web/wasm', 'onnxruntime-web/webgpu', '@techstark/opencv-js']
   },
   // The production preview, opened on a phone through an HTTPS tunnel (an
   // app can only be installed over HTTPS): Vite refuses unknown host names,

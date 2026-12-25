@@ -86,6 +86,7 @@ import * as videoTransformApi from './js/components/videoTransform.js';
 import * as rhythmApi from './js/components/rhythm.js';
 import * as objectsApi from './js/components/objectDetection.js';
 import * as trackingApi from './js/components/objectTracking.js';
+import * as surfacesApi from './js/components/surfaceTracking.js';
 import * as objectEffectsApi from './js/components/objectEffects.js';
 import * as occlusionApi from './js/components/occlusion.js';
 import * as bigWordBehindApi from './js/components/bigWordBehind.js';
@@ -842,6 +843,7 @@ export function App() {
       window.__rhythm = rhythmApi;
       window.__objects = objectsApi;
       window.__tracking = trackingApi;
+      window.__surfaces = surfacesApi;
       window.__objectEffects = objectEffectsApi;
       window.__occlusion = occlusionApi;
       window.__segmentation = segmentationApi;

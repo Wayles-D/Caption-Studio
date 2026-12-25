@@ -36,6 +36,7 @@ import { Transform3DCard } from './Transform3DCard.jsx';
 import { BasicCard } from './BasicCard.jsx';
 import { AnimateThis } from './AnimateThis.jsx';
 import { StickToCard } from './StickToCard.jsx';
+import { PinToSurfaceCard } from './PinToSurfaceCard.jsx';
 import { textBasicTarget, textFadesTarget } from '../js/components/basicTransform.js';
 import { FadesCard } from './FadesCard.jsx';
 import { CurveCard } from './CurveCard.jsx';
@@ -642,6 +643,7 @@ function TextElementStyle({ element }) {
       {/* "Animate this" (V2.9.66) — not for a scene, which is the whole frame. */}
       {element.kind !== 'interlude' && <AnimateThis target={{ type: 'text', id: element.id }} what="this text" />}
       {element.kind !== 'interlude' && <StickToCard kind="text" id={element.id} what="this text" />}
+      {element.kind !== 'interlude' && <PinToSurfaceCard kind="text" id={element.id} what="this text" />}
       <BasicCard target={textBasicTarget(element.id)} idPrefix="textel"
         hint="Drag it on the video to move it. Opacity fades the whole text — its letters, outline, box and shadow together.">
         <StyleSelect

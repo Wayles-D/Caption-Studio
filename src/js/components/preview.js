@@ -22,9 +22,9 @@ import { normalizeVideoStyle } from '../../../shared/composition.js';
 import { getCutEffectScenes } from './cutEffects.js';
 import { isCutEffectScene } from '../../../shared/cutEffects.js';
 import { resolvePhraseParams } from '../../../shared/captionTransform.js';
-import { getActiveTextElements, textElementToPhrase, resolveTextElementParams, orderForCompositing, resolveTextElementTransform3d, textElement3dPlacement } from '../../../shared/textElement.js';
+import { getActiveTextElements, textElementToPhrase, resolveTextElementParams, orderForCompositing, resolveTextElementTransform3d, textElement3dPlacement, textElementPinPlacement } from '../../../shared/textElement.js';
 import { paintScene } from '../../../shared/scene.js';
-import { drawWithTransform3d } from '../../../shared/transform3d.js';
+import { drawWithTransform3d, drawWithHomography } from '../../../shared/transform3d.js';
 import { initVideoCanvasControls } from './videoCanvasControls.js';
 import { initCompositionView, drawnVideoTransform } from './compositionView.js';
 // The video's colour (V2.9.27): the one SVG filter every drawing of the video shares.
@@ -34,6 +34,7 @@ import { initGradeRenderer } from './gradeRenderer.js';
 import { initRhythm } from './rhythm.js';
 import { initObjectDetection } from './objectDetection.js';
 import { initObjectOverlay, currentPlacement } from './objectOverlay.js';
+import { initSurfaceOverlay } from './surfaceOverlay.js';
 import { syncObjectEffectsCanvas } from './objectEffects.js';
 import { initAudioEngine } from './audioEngine.js';
 import { initCutPlayback } from '../cutPlayback.js';
@@ -360,6 +361,18 @@ function paintTextElementText(ctx, element, currentTime, baseStyleParams, preppe
   // In 3D (V2.4.0): drawn flat as always, then projected about its pivot —
   // the exporter's exact steps (graphicsFrameGenerator.js). The box stays the
   // flat one (what the handles edit), with the projection for it to follow.
+  // Pinned into a tracked surface (V2.9.70): the flat box mapped onto its
+  // corners, in place of any 3D — the exporter's exact steps too.
+  if (element.pin) {
+    const flatBox = measureSentenceFrame(ctx, frame);
+    const pinned = textElementPinPlacement(element, currentTime, flatBox, prepped.targetW, prepped.targetH);
+    if (pinned) {
+      const h = drawWithHomography(ctx, pinned.h, {
+        bounds: pinned.bounds, canvasWidth: prepped.targetW, canvasHeight: prepped.targetH, createOffscreenCanvas: makeOffscreenCanvas
+      }, (c) => drawCaptionFrame(c, { ...frame, createOffscreenCanvas: makeOffscreenCanvas, clearCanvas: false }));
+      return { id: element.id, box: { ...flatBox, homography: h } };
+    }
+  }
   const t3d = resolveTextElementTransform3d(element, params, currentTime);
   if (t3d) {
     const flatBox = measureSentenceFrame(ctx, frame);
@@ -414,7 +427,7 @@ function paintGraphicLayer(ctx, graphic, currentTime, prepped) {
       x: g.centerX - g.width / 2, y: g.centerY - g.height / 2, width: g.width, height: g.height,
       centerX: g.centerX, centerY: g.centerY, rotationDeg: g.rotationDeg,
       cssPxScale: prepped.targetW / prepped.cssPixelWidth,
-      homography: null
+      homography: g.homography || null
     }
   };
 }
@@ -918,6 +931,7 @@ export function initPreviewWorkspace() {
   initRhythm();
   initObjectDetection();
   initObjectOverlay();
+  initSurfaceOverlay();
   initKeyboardShortcuts();
   // Sound effects + audio tracks (see src/js/components/audioEngine.js). Like
   // the three above it binds itself to the same #preview-video element this

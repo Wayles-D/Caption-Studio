@@ -36,6 +36,7 @@
 import { createClipId } from './audioTimeline.js';
 import { STYLE_KEYFRAME_PROPERTIES, TEXT_STYLE_KEYFRAME_PROPERTIES, KEYFRAME_INHERIT, resolveAnimatableField, shiftKeyframeTimes, normalizeKeyframeList } from './keyframes.js';
 import { resolveTransform3d, pivotFor, rotatedBounds, transform3dField } from './transform3d.js';
+import { pinField, pinHomographyAt, pinSpans } from './objects/pin.js';
 import { evaluateMotions, motionsFromParams } from './motion/motion.js';
 import { normalizeSceneBackground, normalizeSceneTransition } from './scene.js';
 import { normalizeLayout } from './layout.js';
@@ -239,7 +240,9 @@ export function normalizeTextElement(raw) {
     ...(Number.isFinite(raw.timeOrigin) ? { timeOrigin: raw.timeOrigin } : {}),
     // V2.4.0: its place in simulated 3D space (shared/transform3d.js). Kept
     // OUTSIDE `style` for the reason keyframes are; absent when never used.
-    ...transform3dField(raw.transform3d)
+    ...transform3dField(raw.transform3d),
+    // Pinned into a tracked surface (V2.9.70, ./objects/pin.js).
+    ...pinField(raw.pin)
   };
 }
 
@@ -298,6 +301,25 @@ export function textElement3dPlacement(t3d, box, canvasWidth) {
     pivot: pivotFor(t3d, placed),
     bounds: rotatedBounds(placed, Math.max(box.height * 1.5, canvasWidth * 0.08))
   };
+}
+
+/**
+ * A text element pinned into a tracked surface (V2.9.70) at `time`: the
+ * homography taking its measured flat box onto the surface's corners, and
+ * how far its flat drawing can reach — or null when it is not pinned (then
+ * its 3D, if any, applies). The preview and the exporter both call this.
+ */
+export function textElementPinPlacement(element, time, box, canvasWidth, canvasHeight) {
+  if (!element?.pin || !box) return null;
+  const h = pinHomographyAt(element.pin, time, box, canvasWidth, canvasHeight);
+  if (!h) return null;
+  const placed = { centerX: box.centerX, centerY: box.centerY, width: box.width, height: box.height, rotationDeg: box.rotationDeg || 0 };
+  return { h, bounds: rotatedBounds(placed, Math.max(box.height * 1.5, canvasWidth * 0.08)) };
+}
+
+/** Where a pinned text element moves — what the exporter samples frame by frame. */
+export function textElementPinSpans(element) {
+  return pinSpans(element);
 }
 
 /** Only well-formed 'w<n>' entries; null when there are none. */

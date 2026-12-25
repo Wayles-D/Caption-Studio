@@ -32,7 +32,8 @@ import { layerKeyframesField, layerAtTime, layerKeyframeSpans } from './layerKey
 import { normalizeAdjust, isNeutralAdjust, applyAdjustToPixels, fadeFactor, fadeSpans, normalizeFade } from './adjust.js';
 import { normalizeMotionList, evaluateMotions, motionActiveSpans } from './motion/motion.js';
 import { applyMotionToCanvas } from './motion/canvas.js';
-import { resolveTransform3d, drawWithTransform3d, pivotFor, rotatedBounds, transform3dField } from './transform3d.js';
+import { resolveTransform3d, drawWithTransform3d, drawWithHomography, pivotFor, rotatedBounds, transform3dField } from './transform3d.js';
+import { pinField, pinHomographyAt, pinSpans } from './objects/pin.js';
 import { normalizeBurst, burstLayerAt, burstSpans } from './pictureBurst.js';
 import { normalizeTone, toneColour, glassField, hasGlass, finishGlass } from './glass.js';
 
@@ -162,6 +163,8 @@ export function normalizeImageLayer(raw) {
     // V2.4.0: its place in simulated 3D space (shared/transform3d.js) —
     // absent on a layer that never used it, so older projects keep their shape.
     ...transform3dField(raw.transform3d),
+    // Pinned into a tracked surface (V2.9.70, ./objects/pin.js).
+    ...pinField(raw.pin),
     // V2.9.30: a glass card behind the picture (shared/glass.js) — absent until set.
     ...glassField(raw.glass, { card: true }),
     // A moving picture's frames, and how it plays — absent on a still.
@@ -224,7 +227,7 @@ export function getImageLayerBoundaryTimes(layers) {
 /** Where the layer's motions move it — what the exporter samples densely. */
 export function imageLayerMotionSpans(layer) {
   // ...and wherever its keyframes move it, and its fades (V2.9.27).
-  return [...motionActiveSpans(layer.motions, layer), ...layerKeyframeSpans(layer), ...burstSpans(layer), ...fadeSpans(layer.start, layer.end, layer.fadeIn, layer.fadeOut).map(([start, end]) => ({ start, end }))];
+  return [...motionActiveSpans(layer.motions, layer), ...layerKeyframeSpans(layer), ...burstSpans(layer), ...pinSpans(layer), ...fadeSpans(layer.start, layer.end, layer.fadeIn, layer.fadeOut).map(([start, end]) => ({ start, end }))];
 }
 
 // --- Moving pictures ---------------------------------------------------------------
@@ -485,16 +488,20 @@ export function drawImageLayer(ctx, keyframedLayer, source, { canvasWidth, canva
   };
   // 3. In 3D (V2.4.0): that same flat placement, projected about its pivot —
   // its shadow with it, lying on the same surface. Without 3D, drawn as always.
-  const t3d = resolveTransform3d(layer.transform3d, { motion });
-  if (!t3d) {
+  // Pinned into a tracked surface (V2.9.70): its resting box mapped onto the
+  // surface's corners, in place of any 3D.
+  const pinH = pinHomographyAt(layer.pin, time, g, canvasWidth, canvasHeight);
+  const t3d = pinH ? null : resolveTransform3d(layer.transform3d, { motion });
+  if (!t3d && !pinH) {
     place(ctx);
     return g;
   }
   const placed = { centerX: g.centerX + motion.offsetX * unit, centerY: g.centerY + motion.offsetY * unit, width: g.width * motion.scale, height: g.height * motion.scale, rotationDeg: rotation };
   const reach = reachPx + (castsShadow ? (shadow.blur * 2 + Math.max(Math.abs(shadow.offsetX), Math.abs(shadow.offsetY))) * g.pxScale : 0);
-  const homography = drawWithTransform3d(ctx, t3d, {
-    pivot: pivotFor(t3d, placed), bounds: rotatedBounds(placed, reach + 2), canvasWidth, canvasHeight, createOffscreenCanvas
-  }, place);
+  const region = { bounds: rotatedBounds(placed, reach + 2), canvasWidth, canvasHeight, createOffscreenCanvas };
+  const homography = pinH
+    ? drawWithHomography(ctx, pinH, region, place)
+    : drawWithTransform3d(ctx, t3d, { ...region, pivot: pivotFor(t3d, placed) }, place);
   // The projection drawn with, for the editor's selection box to follow.
   return { ...g, homography };
 }

@@ -236,10 +236,6 @@ export function cssMatrix3d(h, originX, originY, cssScale) {
  */
 export function projectCanvasRegion(ctx, src, srcX, srcY, h, { canvasWidth, canvasHeight, createOffscreenCanvas }) {
   const sw = src.width, sh = src.height;
-  const corners = [[srcX, srcY], [srcX + sw, srcY], [srcX + sw, srcY + sh], [srcX, srcY + sh]].map(([x, y]) => projectPoint(h, x, y));
-  // A plane folded past edge-on (any corner behind the camera) draws nothing
-  // rather than something wrong; the tilt limits keep this from happening in use.
-  if (corners.some((c) => !c)) return;
   const inv = invertHomography(h);
   if (!inv) return;
 
@@ -259,6 +255,10 @@ export function projectCanvasRegion(ctx, src, srcX, srcY, h, { canvasWidth, canv
     }
   }
   if (cx1 < 0) return;
+  // Only the part actually drawn has to land in front of the camera: the
+  // region handed in may reach past a pinned floor's horizon (V2.9.70). A
+  // drawing folded past edge-on (a corner behind the camera) draws nothing
+  // rather than something wrong; the tilt limits keep this from happening in use.
   const drawn = [[cx0, cy0], [cx1 + 1, cy0], [cx1 + 1, cy1 + 1], [cx0, cy1 + 1]].map(([x, y]) => projectPoint(h, srcX + x, srcY + y));
   if (drawn.some((c) => !c)) return;
   const minX = Math.max(0, Math.floor(Math.min(...drawn.map((c) => c.x)) - 1));
@@ -338,6 +338,19 @@ export function drawWithTransform3d(ctx, t3d, { pivot, bounds, canvasWidth, canv
     draw(ctx);
     return null;
   }
+  return drawWithHomography(ctx, homographyFor(t3d, pivot, canvasWidth), { bounds, canvasWidth, canvasHeight, createOffscreenCanvas }, draw);
+}
+
+/**
+ * Draws flat, then maps the drawing through the homography `h` (canvas px
+ * to canvas px) — the 3D tilt above, and a layer pinned into a tracked
+ * surface (./objects/pin.js). Returns `h`, or null when it drew flat.
+ */
+export function drawWithHomography(ctx, h, { bounds, canvasWidth, canvasHeight, createOffscreenCanvas }, draw) {
+  if (!h || !createOffscreenCanvas) {
+    draw(ctx);
+    return null;
+  }
   const x0 = Math.floor(Math.max(-canvasWidth, bounds.x));
   const y0 = Math.floor(Math.max(-canvasHeight, bounds.y));
   const x1 = Math.ceil(Math.min(2 * canvasWidth, bounds.x + bounds.width));
@@ -349,7 +362,6 @@ export function drawWithTransform3d(ctx, t3d, { pivot, bounds, canvasWidth, canv
   // The flat drawing carries the target's opacity, as drawing on ctx would.
   fctx.globalAlpha = ctx.globalAlpha;
   draw(fctx);
-  const h = homographyFor(t3d, pivot, canvasWidth);
   const alpha = ctx.globalAlpha;
   ctx.globalAlpha = 1;
   projectCanvasRegion(ctx, flat, x0, y0, h, { canvasWidth, canvasHeight, createOffscreenCanvas });

@@ -23,6 +23,8 @@ import * as tamSeg from '../js/components/tamSegmentation.js';
 import { useFollowStore } from '../store/followStore.js';
 import { useSpanStore, resolveSegmentSpan, resolveTrackSpan, trackSpanKey, segmentSpanKey } from '../store/spanStore.js';
 import { SpanControl } from './SpanControl.jsx';
+import { SurfacesCard } from './SurfacesCard.jsx';
+import { cancelMarking } from '../js/components/surfaceTracking.js';
 
 /**
  * FINE EDGE (cut-out looks): follows the person again with the matting
@@ -550,7 +552,8 @@ export function ObjectsInspector() {
   // The overlay is up exactly while this panel is.
   useEffect(() => {
     objects.setObjectsMode(true);
-    return () => objects.setObjectsMode(false);
+    // Corners being placed go with the panel (V2.9.70).
+    return () => { objects.setObjectsMode(false); cancelMarking(); };
   }, []);
 
   const status = appState.objectStatus || {};
@@ -655,6 +658,8 @@ export function ObjectsInspector() {
           <p className={HINT}>None — click a box on the video or an object above, or drag a box round anything on the frame.</p>
         )}
       </div>
+
+      <SurfacesCard />
 
       <EffectsSection />
 

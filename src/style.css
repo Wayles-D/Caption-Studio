@@ -4954,3 +4954,92 @@ body.is-media-dragging, body.is-media-dragging * { cursor: grabbing !important; 
   -webkit-user-select: text;
   user-select: text;
 }
+
+/* THE SURFACE OVERLAY (surfaceOverlay.js, V2.9.70) — a surface's four corners
+   over the preview while the Objects tool is open. Editor-only. Above the
+   detection overlay; it takes taps only while corners are being placed. */
+.surface-overlay {
+  position: absolute;
+  inset: 0;
+  z-index: 31;
+  pointer-events: none;
+}
+
+.surface-overlay[hidden] {
+  display: none;
+}
+
+.surface-overlay.is-marking {
+  pointer-events: auto;
+  cursor: default;
+}
+
+.surface-overlay-lines {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  overflow: visible;
+  pointer-events: none;
+}
+
+.surface-quad {
+  fill: rgba(16, 233, 160, 0.14);
+  stroke: var(--accent-color);
+  stroke-width: 2px;
+}
+
+.surface-overlay.is-marking .surface-quad {
+  stroke-dasharray: 6 4;
+}
+
+/* A 44px touch area round a small, clearly visible ring. */
+.surface-handle {
+  position: absolute;
+  width: 44px;
+  height: 44px;
+  margin: -22px 0 0 -22px;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  cursor: grab;
+  touch-action: none;
+  pointer-events: auto;
+}
+
+.surface-handle[hidden] {
+  display: none;
+}
+
+.surface-handle::after {
+  content: '';
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  width: 18px;
+  height: 18px;
+  margin: -9px 0 0 -9px;
+  border-radius: 50%;
+  background: var(--accent-color);
+  border: 2px solid #FFFFFF;
+  box-shadow: 0 0 0 1px rgba(0, 0, 0, 0.55), 0 2px 6px rgba(0, 0, 0, 0.45);
+}
+
+.surface-handle:active {
+  cursor: grabbing;
+}
+
+.surface-handle:focus-visible::after {
+  outline: 3px solid #FFFFFF;
+  outline-offset: 3px;
+}
+
+@media (forced-colors: active) {
+  .surface-handle::after {
+    background: Highlight;
+    border-color: CanvasText;
+  }
+  .surface-quad {
+    stroke: Highlight;
+  }
+}

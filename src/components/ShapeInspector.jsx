@@ -9,6 +9,7 @@
 import { BasicCard } from './BasicCard.jsx';
 import { AnimateThis } from './AnimateThis.jsx';
 import { StickToCard } from './StickToCard.jsx';
+import { PinToSurfaceCard } from './PinToSurfaceCard.jsx';
 import { shapeBasicTarget, layerFadesTarget } from '../js/components/basicTransform.js';
 import { FadesCard } from './FadesCard.jsx';
 import { useEffect, useState } from 'react';
@@ -196,6 +197,7 @@ function ShapeEditor({ shape }) {
       <LayerOrderControls id={id} idPrefix="shape" />
       <AnimateThis target={{ type: 'shape', id }} what="this shape" />
       <StickToCard kind="shape" id={id} what="this shape" />
+      <PinToSurfaceCard kind="shape" id={id} what="this shape" />
 
       {/* The ONE Basic card every object has (V2.9.24); a shape adds its width and height. */}
       <BasicCard target={shapeBasicTarget(id, { kind: shape.kind })} idPrefix="shape"
