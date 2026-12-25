@@ -48,7 +48,9 @@ export function normalizeSurfaceTrack(raw) {
     .filter(Boolean)
     .sort((a, b) => a.time - b.time);
   if (!samples.length) return null;
-  const end = (e) => (e && SURFACE_END_REASONS.includes(e.reason) && finite(e.time) ? { reason: e.reason, time: +e.time } : null);
+  const end = (e) => (e && SURFACE_END_REASONS.includes(e.reason) && finite(e.time)
+    ? { reason: e.reason, time: +e.time, ...(typeof e.why === 'string' && e.why ? { why: e.why.slice(0, 80) } : {}) }
+    : null);
   return {
     analysisType: SURFACE_ANALYSIS_TYPE,
     key: raw.key,

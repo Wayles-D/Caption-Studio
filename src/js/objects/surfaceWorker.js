@@ -18,10 +18,10 @@ const ready = openCvReady(cvModule).then(({ cv }) => {
 });
 
 self.onmessage = async (e) => {
-  const { id, prev, next, corners } = e.data || {};
+  const { id, prev, next, corners, carry, exclude } = e.data || {};
   try {
     const step = await ready;
-    self.postMessage({ id, result: step(prev, next, corners) });
+    self.postMessage({ id, result: step(prev, next, corners, carry, exclude) });
   } catch (err) {
     self.postMessage({ id, error: err?.message || String(err) });
   }

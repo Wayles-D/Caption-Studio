@@ -45,6 +45,11 @@ export function PinToSurfaceCard({ kind, id, what = 'it' }) {
           Pinned into {pin.label}. It fills the surface; its size and place on the video don’t apply while it is pinned.
         </p>
       )}
+      {pin && (
+        <p className={HINT} id="pin-surface-behind-hint">
+          Want a car or a person to pass over it? Put it behind them with Behind a subject in this panel.
+        </p>
+      )}
       {!list.length ? (
         <p className={HINT} id="pin-surface-empty">
           No surface is tracked yet. Open Objects, press Mark a surface, drag the four dots onto its corners and press Track surface, then come back here.

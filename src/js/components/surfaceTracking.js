@@ -22,7 +22,8 @@ import { normalizeSurfaceTrack, newSurfaceKey, surfaceAt, isConvexQuad } from '.
 import { trackSurface, SURFACE_TRACK_CONFIG } from '../../../shared/objects/surfaceTracker.js';
 import { STICK_STEP } from '../../../shared/objects/stick.js';
 import { videoToComposition } from '../../../shared/objects/coordinates.js';
-import { getDetectionSource, grabRegion } from './objectDetection.js';
+import { getDetectionSource, grabRegion, getCacheKey } from './objectDetection.js';
+import { getTrackAtTime } from '../../../shared/objects/tracking.js';
 import { currentPlacement } from './objectOverlay.js';
 import { getSourceTime, pictureSourceAt, isPictureBlankAt } from '../timelineClock.js';
 import { getTextElements, updateTextElement } from './textElements.js';
@@ -127,11 +128,11 @@ function getWorker() {
   return worker;
 }
 
-function step(prev, next, corners) {
+function step(prev, next, corners, carry, exclude) {
   return new Promise((resolve, reject) => {
     const id = ++seq;
     pending.set(id, { resolve, reject });
-    getWorker().postMessage({ id, prev, next, corners });
+    getWorker().postMessage({ id, prev, next, corners, carry, exclude });
   });
 }
 
@@ -142,6 +143,22 @@ async function grabGrey(time, width, height) {
   const grey = new Uint8Array(width * height);
   for (let i = 0, j = 0; i < grey.length; i++, j += 4) grey[i] = (rgba[j] * 77 + rgba[j + 1] * 150 + rgba[j + 2] * 29) >> 8;
   return { data: grey, width, height };
+}
+
+/**
+ * The things tracked in Objects for this video (V2.9.71): their pixels never
+ * count as the surface's, so a car or a person moving across a plain road or
+ * wall cannot take its corners along. Their boxes at `time` (original
+ * seconds), grown a little.
+ */
+export function trackedObjectsToIgnore() {
+  const cacheKey = getCacheKey();
+  return Object.values(appState.objectTracks || {}).filter((t) => t?.source?.detectionCacheKey === cacheKey && t.samples?.length);
+}
+
+function ignoredBoxesAt(tracks, time) {
+  return tracks.map((t) => getTrackAtTime(t, time)?.box).filter(Boolean)
+    .map((b) => ({ x: b.x - 0.02, y: b.y - 0.02, width: b.width + 0.04, height: b.height + 0.04 }));
 }
 
 function setStatus(patch) {
@@ -176,9 +193,11 @@ export async function trackMarkedSurface({ span = null } = {}) {
     try {
       const width = Math.min(SURFACE_TRACK_CONFIG.frameWidth, source.width);
       const height = Math.max(1, Math.round((source.height * width) / source.width));
+      const ignore = trackedObjectsToIgnore();
       const raw = await trackSurface({
         grab: (t) => grabGrey(t, width, height),
         step,
+        exclude: ignore.length ? (t) => ignoredBoxesAt(ignore, t) : null,
         corners: mark.corners,
         time: mark.time,
         duration: source.duration,
@@ -216,9 +235,13 @@ export function describeSurface(track) {
   if (!track) return null;
   const words = (end, dir) => (end?.reason === 'span' ? `the ${dir < 0 ? 'start' : 'end'} of the part you chose` : END_WORDS[end?.reason] || 'the end of what could be followed');
   const lost = track.ends.forward?.reason === 'lost' || track.ends.backward?.reason === 'lost';
+  const why = [track.ends.backward, track.ends.forward].find((e) => e?.reason === 'lost' && e.why)?.why;
   return {
     title: lost ? 'Tracked — lost in places' : 'Tracked',
-    detail: `From ${track.startTime.toFixed(1)}s (${words(track.ends.backward, -1)}) to ${track.endTime.toFixed(1)}s (${words(track.ends.forward, 1)}).`
+    detail: `From ${track.startTime.toFixed(1)}s (${words(track.ends.backward, -1)}) to ${track.endTime.toFixed(1)}s (${words(track.ends.forward, 1)}).`,
+    note: lost
+      ? `${why ? `Why: ${why}. ` : ''}Fix the corners where it was lost and track again, mark a part with more detail, or track whatever moves across it in Objects first.`
+      : null
   };
 }
 

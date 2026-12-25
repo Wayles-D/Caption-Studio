@@ -67,7 +67,7 @@ const grab = async (t) => {
 }
 const t0 = Date.now();
 const marked = scene.truthAt(1);
-const raw = await trackSurface({ grab, step: async (a, b, c) => step(a, b, c), corners: marked, time: 1, duration: 3 });
+const raw = await trackSurface({ grab, step: async (...x) => step(...x), corners: marked, time: 1, duration: 3 });
 const track = normalizeSurfaceTrack({ key: 'srfT', label: 'Surface 1', ...raw });
 console.log(`   tracked ${track.samples.length} frames in ${Date.now() - t0} ms`);
 ok(raw.ends.forward.reason === 'video-end' && raw.ends.backward.reason === 'video-start', `followed to both ends (${raw.ends.forward.reason} / ${raw.ends.backward.reason})`);
@@ -88,7 +88,7 @@ ok((lean[1][0] - lean[0][0]) < (lean[2][0] - lean[3][0]), 'it leans: the far (to
 {
   const other = makeSurfaceScene({ createCanvas, seed: 99 });
   const cutGrab = async (t) => (t > 1.5 ? toGrey(other.frameAt(t)) : grab(t));
-  const cut = await trackSurface({ grab: cutGrab, step: async (a, b, c) => step(a, b, c), corners: marked, time: 1, duration: 3 });
+  const cut = await trackSurface({ grab: cutGrab, step: async (...x) => step(...x), corners: marked, time: 1, duration: 3 });
   ok(cut.ends.forward.reason === 'lost', `after a cut to another shot it says it lost the surface (${cut.ends.forward.reason})`);
   ok(cut.ends.forward.time <= 1.5 + 1e-6, 'and keeps nothing past the cut');
 }
@@ -96,9 +96,33 @@ ok((lean[1][0] - lean[0][0]) < (lean[2][0] - lean[3][0]), 'it leans: the far (to
 // --- 5. Stopped by the person: what was followed is kept --------------------------------
 {
   let steps = 0;
-  const stopped = await trackSurface({ grab, step: async (a, b, c) => { steps++; return step(a, b, c); }, corners: marked, time: 1, duration: 3, isCancelled: () => steps >= 5 });
+  const stopped = await trackSurface({ grab, step: async (...x) => { steps++; return step(...x); }, corners: marked, time: 1, duration: 3, isCancelled: () => steps >= 5 });
   ok(stopped.ends.forward.reason === 'cancelled' && stopped.samples.length >= 5, 'stopped: marked as stopped, what was followed kept');
 }
+
+const worstError = (sc, samples) => samples.reduce((w, smp) => {
+  const truth = sc.truthAt(smp.time);
+  return Math.max(w, ...smp.corners.map((c, i) => Math.hypot((c[0] - truth[i][0]) * sc.width, (c[1] - truth[i][1]) * sc.height)));
+}, 0);
+
+// --- 6. A busy car over much of the surface (V2.9.71) --------------------------------------
+// Ignoring what is tracked in Objects keeps the corners on the floor.
+{
+  const busy = makeSurfaceScene({ createCanvas, car: 'textured' });
+  const bf = new Map();
+  const bgrab = async (t) => { const k = t.toFixed(4); if (!bf.has(k)) bf.set(k, toGrey(busy.frameAt(t))); return bf.get(k); };
+  const grow = (b) => ({ x: b.x - 0.02, y: b.y - 0.02, width: b.width + 0.04, height: b.height + 0.04 });
+  const ignored = await trackSurface({ grab: bgrab, step: async (...x) => step(...x), corners: busy.truthAt(1), time: 1, duration: 3, exclude: (t) => [grow(busy.carBoxAt(t))] });
+  const e1 = worstError(busy, ignored.samples);
+  console.log(`   busy car ignored: ${ignored.samples[0].time.toFixed(2)}-${ignored.samples.at(-1).time.toFixed(2)} s, worst ${e1.toFixed(2)} px`);
+  ok(ignored.ends.forward.reason === 'video-end' && ignored.ends.backward.reason === 'video-start', `car ignored: followed to both ends (${ignored.ends.forward.reason} / ${ignored.ends.backward.reason})`);
+  ok(e1 < busy.width * 0.012, `car ignored: every corner within 1.2% of the truth (worst ${e1.toFixed(2)} px)`);
+  const plain = await trackSurface({ grab: bgrab, step: async (...x) => step(...x), corners: busy.truthAt(1), time: 1, duration: 3 });
+  const e2 = worstError(busy, plain.samples);
+  console.log(`   busy car NOT ignored: ${plain.samples[0].time.toFixed(2)}-${plain.samples.at(-1).time.toFixed(2)} s (${plain.ends.backward.reason} / ${plain.ends.forward.reason}), worst ${e2.toFixed(2)} px`);
+  // Measured, not required: a busy thing moving across the surface can take the corners with it when it is not ignored — why the editor ignores everything tracked in Objects.
+}
+
 
 console.log(`All ${checks} surface tracking checks passed.`);
 process.exit(0);

@@ -25,6 +25,8 @@ export function SurfacesCard() {
   const list = surfaces.getSurfaces();
   const selected = appState.selectedSurfaceKey;
   const failed = !running && status.state === 'failed';
+  // Tracked objects are ignored while a surface is tracked (V2.9.71); named here.
+  const ignored = mark ? [...new Set(surfaces.trackedObjectsToIgnore().map((t) => t.label || 'Object'))] : [];
 
   const show = (s) => {
     surfaces.selectSurface(s.key);
@@ -54,6 +56,11 @@ export function SurfacesCard() {
         <>
           <p className="text-[12px] text-[var(--text-primary)] m-0" id="surfaces-mark-help">
             Drag the four dots on the video onto the surface’s four corners, on this paused frame. Pick a part with plenty of detail (lines, cracks, texture): it is followed by that.
+          </p>
+          <p className={HINT} id="surfaces-ignore">
+            {ignored.length
+              ? `Ignored while tracking, so they don’t pull the corners along: ${ignored.join(', ')} (tracked in Objects).`
+              : 'Does something move across it, like a car or a person? Track that in Objects first (above), and it will be ignored while the surface is tracked.'}
           </p>
           <div className="flex gap-2">
             <button type="button" id="surfaces-track" className={`${PRIMARY_BTN} flex-1 inline-flex items-center justify-center gap-1.5`} onClick={() => surfaces.trackMarkedSurface()}>
@@ -91,6 +98,7 @@ export function SurfacesCard() {
                 >
                   <span className={`text-[13px] font-semibold ${on ? 'text-[var(--accent-color)]' : 'text-[var(--text-primary)]'}`}>{s.label} · {info.title}</span>
                   <span className="text-[12px] text-[var(--text-muted)]">{info.detail}</span>
+                  {info.note && <span className="text-[12px] text-[var(--text-muted)]" data-surface-note>{info.note}</span>}
                 </button>
                 <RowActions
                   label={`More actions for ${s.label}`}

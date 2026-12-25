@@ -23,7 +23,13 @@ function rng(seed) {
   return () => { s = (s * 1664525 + 1013904223) >>> 0; return s / 4294967296; };
 }
 
-export function makeSurfaceScene({ createCanvas, width = 640, height = 360, seed = 7 } = {}) {
+/**
+ * `car`: 'plain' (a dark ellipse crossing — no detail, outvoted by itself) or
+ * 'textured' (V2.9.71: a big, busy panel over much of the marked area, moving
+ * its own way — without being ignored it would pull the corners with it).
+ * carBoxAt(t) is where it is (0-1 of the frame), as a track's box would be.
+ */
+export function makeSurfaceScene({ createCanvas, width = 640, height = 360, seed = 7, car = 'plain' } = {}) {
   const W = width;
   const H = height;
   // The plane: bigger than the frame, so the edges never come into view.
@@ -71,22 +77,44 @@ export function makeSurfaceScene({ createCanvas, width = 640, height = 360, seed
   const markedPx = [[W * 0.34, H * 0.34], [W * 0.66, H * 0.34], [W * 0.66, H * 0.7], [W * 0.34, H * 0.7]];
   const truthAt = (t) => markedPx.map((p) => apply(homographyAt(t), p)).map(([x, y]) => [x / W, y / H]);
 
+  // The textured car: busy squares and lines, so it has many points of its own.
+  const PW = Math.round(W * 0.2);
+  const PH = Math.round(H * 0.32);
+  const panel = createCanvas(PW, PH);
+  {
+    const p = panel.getContext('2d');
+    const pr = rng(seed + 99);
+    p.fillStyle = '#2b5fc0';
+    p.fillRect(0, 0, PW, PH);
+    for (let i = 0; i < 260; i++) {
+      p.fillStyle = pr() > 0.5 ? '#ffffff' : '#111111';
+      const sz = 2 + pr() * 7;
+      p.fillRect(pr() * PW, pr() * PH, sz, sz);
+    }
+  }
+  // It drives slowly up and to the right across the marked area, against the floor's own drift.
+  const carBoxAt = (t) => ({ x: 0.36 + 0.06 * t, y: 0.42 - 0.04 * t, width: PW / W, height: PH / H });
   const frameAt = (t) => {
     const c = createCanvas(W, H);
     const ctx = c.getContext('2d');
     ctx.fillStyle = '#000';
     ctx.fillRect(0, 0, W, H);
     projectCanvasRegion(ctx, plane, -pad, -pad, homographyAt(t), { canvasWidth: W, canvasHeight: H, createOffscreenCanvas: (w, h) => createCanvas(w, h) });
-    // The car: crosses left to right over the lower part of the marked area.
-    const carX = -0.2 * W + (t / 3) * 1.4 * W;
-    ctx.fillStyle = '#151820';
-    ctx.beginPath();
-    ctx.ellipse(carX, H * 0.62, W * 0.09, H * 0.07, 0, 0, Math.PI * 2);
-    ctx.fill();
+    if (car === 'textured') {
+      const b = carBoxAt(t);
+      ctx.drawImage(panel, b.x * W, b.y * H);
+    } else {
+      // The car: crosses left to right over the lower part of the marked area.
+      const carX = -0.2 * W + (t / 3) * 1.4 * W;
+      ctx.fillStyle = '#151820';
+      ctx.beginPath();
+      ctx.ellipse(carX, H * 0.62, W * 0.09, H * 0.07, 0, 0, Math.PI * 2);
+      ctx.fill();
+    }
     const img = ctx.getImageData(0, 0, W, H);
     return { data: img.data, width: W, height: H };
   };
-  return { width: W, height: H, frameAt, truthAt, marked: truthAt(0) };
+  return { width: W, height: H, frameAt, truthAt, carBoxAt, marked: truthAt(0) };
 }
 
 /** RGBA → one grey byte a pixel (what the tracker reads). */
