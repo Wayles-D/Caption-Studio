@@ -30,6 +30,7 @@ import { GlassCard } from './GlassCard.jsx';
 import { registerThumb, prepareThumbCanvas, makeOffscreenCanvas } from './thumbLoop.js';
 import { BasicCard } from './BasicCard.jsx';
 import { AnimateThis } from './AnimateThis.jsx';
+import { StickToCard } from './StickToCard.jsx';
 import { FadesCard } from './FadesCard.jsx';
 import { LayerOrderControls } from './LayerControls.jsx';
 import { IconPicker } from './IconPicker.jsx';
@@ -294,6 +295,7 @@ function GraphicEditor({ graphic }) {
 
       <LayerOrderControls id={id} idPrefix="graphic" />
       <AnimateThis target={{ type: 'graphic', id }} what="this graphic" />
+      <StickToCard kind="graphic" id={id} what="this graphic" />
       <BasicCard target={graphicBasicTarget(id)} idPrefix="gfx"
         hint="Drag it on the video to move it; the corners resize it and the top handle turns it." />
       <FadesCard target={layerFadesTarget('graphic', id)} idPrefix="gfx" />
