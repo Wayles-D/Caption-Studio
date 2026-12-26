@@ -25,7 +25,7 @@ import { startDrawingPath, stopDrawingPath, startDrawingShape } from '../js/comp
 import { seekTimeline } from '../js/timelineClock.js';
 import { appState } from '../js/state.js';
 import {
-  findNode, valueAt, isAnimated, hasKeyAt, toggleKey, setValue, animatedProps, neighbourKey,
+  findNode, valueAt, fillKind, setFillKind, isAnimated, hasKeyAt, toggleKey, setValue, animatedProps, neighbourKey,
   addNode, removeNode, duplicateNode, moveNodeOrder, setParent, setNodeFields, subtreeIds, defaultSpec, stopFollowing,
   ANIMATION_PRESETS, PRESET_GROUPS, CAMERA_PRESET_GROUP, applyAnimationPreset, TURN_INTO_OPTIONS, turnNodeInto, morphNodeInto, setShapeType, setTextAnim, textAnimLength, setRepeat, removeSoundMotion, setMotionBlur
 } from '../../shared/motionStudio/edit.js';
@@ -35,6 +35,7 @@ import { SOUND_TARGETS } from '../../shared/motionStudio/soundMotion.js';
 import { makeMoveWithSound, soundSourceLabel } from '../js/components/soundMotion.js';
 import { useSoundMotionChoice } from '../store/soundMotionStore.js';
 import { isClosedSpec } from '../../shared/motionStudio/paths.js';
+import { GRADIENT_LOOKS, MAX_GRADIENT_COLOURS, MIN_GRADIENT_COLOURS, gradientOfType, addGradientColour, removeGradientColour } from '../../shared/motionStudio/gradient.js';
 import { BLEND_MODES, BACKGROUND_DEFAULTS } from '../../shared/motionStudio/scene.js';
 import { motionTextFont, fontHasItalic } from '../../shared/motionStudio/textFont.js';
 import { listFontOptions } from '../../shared/fontRegistry.js';
@@ -56,7 +57,7 @@ const PROP_LABELS = {
   'transform.scaleY': 'Height stretch', 'transform.rotation': 'Turn', 'transform.skewX': 'Slant', 'transform.opacity': 'Opacity',
   'transform.anchorX': 'Pivot across', 'transform.anchorY': 'Pivot up and down',
   'transform.rotateX': 'Tilt', 'transform.rotateY': 'Turn sideways', 'transform.z': 'Depth', 'camera.perspective': 'Lens',
-  shape: 'Shape', 'fill.color': 'Fill colour', 'stroke.color': 'Outline colour', 'stroke.width': 'Outline width',
+  shape: 'Shape', 'fill.color': 'Fill colour', 'fill.gradient': 'Gradient', 'stroke.color': 'Outline colour', 'stroke.width': 'Outline width',
   'stroke.trimStart': 'Drawn from', 'stroke.trimEnd': 'Drawn to', 'stroke.trimOffset': 'Drawn offset',
   'text.content': 'Words', 'text.size': 'Text size', 'text.tracking': 'Letter spacing', 'text.lineHeight': 'Line height', 'text.color': 'Text colour',
   'media.w': 'Video width', 'media.h': 'Video height', 'follow.progress': 'Along the path',
@@ -537,7 +538,7 @@ export function PartCard({ layer, playhead }) {
             </>
           )}
           {(!spec || isClosedSpec(spec)) && node.visible !== false && (
-            <ShapeFill node={node} t={t} set={set} colour={colour} />
+            <ShapeFill key={`fill-${id}`} node={node} t={t} edit={edit} set={set} colour={colour} openField={openField} setOpenField={setOpenField} keyButton={key('fill.gradient')} />
           )}
         </div>
       )}
@@ -944,33 +945,109 @@ function MediaSource({ node, t, edit }) {
   );
 }
 
-/** A colour, the video, or a picture inside a closed shape. */
-function ShapeFill({ node, t, set, colour }) {
-  const media = valueAt(node, 'fill.media', t) || '';
-  const pictureId = motionPictureId(media);
-  const current = media === 'video' ? 'video' : pictureId ? 'picture' : 'colour';
-  const [want, setWant] = useState(current);
-  const showing = current !== 'colour' ? current : want;
+/** A colour, a gradient, the video, or a picture inside a closed shape. */
+function ShapeFill({ node, t, edit, set, colour, openField, setOpenField, keyButton }) {
+  const pictureId = motionPictureId(valueAt(node, 'fill.media', t) || '');
+  const current = fillKind(node, t);
+  // Picture is asked for before one is picked: nothing changes on the shape until then.
+  const [picking, setPicking] = useState(false);
+  const showing = picking ? 'picture' : current;
   return (
     <>
       <span className={`${GROUP_LABEL} mt-1`}>Fill with</span>
-      <Choice idPrefix="motion-fill-kind" label="Fill with" columns={3} value={showing}
-        options={[{ value: 'colour', label: 'Colour' }, { value: 'video', label: 'The video' }, { value: 'picture', label: 'A picture' }]}
+      <Choice idPrefix="motion-fill-kind" label="Fill with" columns={2} value={showing}
+        options={[{ value: 'colour', label: 'Colour' }, { value: 'gradient', label: 'Gradient' }, { value: 'video', label: 'The video' }, { value: 'picture', label: 'A picture' }]}
         onChoose={(v) => {
-          setWant(v);
-          if (v === 'colour' && current !== 'colour') set('fill.media', '');
-          if (v === 'video' && current !== 'video') set('fill.media', 'video');
+          setPicking(v === 'picture' && current !== 'picture');
+          if (v !== 'picture') edit((s) => setFillKind(s, node.id, v, t));
         }} />
       {showing === 'colour' && colour('fill.color', 'Fill colour')}
-      {showing === 'picture' && (
-        <MotionPicturePicker id="motion-fill-picture" value={pictureId} onPick={(item) => set('fill.media', motionPictureSource(item.assetId))} />
+      {showing === 'gradient' && (
+        <GradientFill value={valueAt(node, 'fill.gradient', t)} write={(g, o) => set('fill.gradient', g, o)}
+          openField={openField} setOpenField={setOpenField} keyButton={keyButton} />
       )}
-      {showing !== 'colour' && (
+      {showing === 'picture' && (
+        <MotionPicturePicker id="motion-fill-picture" value={pictureId}
+          onPick={(item) => { setPicking(false); set('fill.media', motionPictureSource(item.assetId)); }} />
+      )}
+      {(showing === 'video' || showing === 'picture') && (
         <Choice idPrefix="motion-fill-fit" label="Fit" columns={3} value={valueAt(node, 'fill.fit', t) || 'cover'}
           options={[{ value: 'cover', label: 'Fill' }, { value: 'contain', label: 'Fit' }, { value: 'stretch', label: 'Stretch' }]}
           onChoose={(v) => set('fill.fit', v)} />
       )}
     </>
+  );
+}
+
+const swatch = (colors) => ({ backgroundImage: `linear-gradient(90deg, ${colors.join(', ')})` });
+
+/**
+ * A shape's gradient (shared/motionStudio/gradient.js): looks to start from,
+ * straight or round, its 2 to 6 colours, which way it goes and whether it
+ * melts away at the edge. Its diamond keyframes all of it at once.
+ */
+function GradientFill({ value: g, write, openField, setOpenField, keyButton }) {
+  const patch = (p, o) => write({ ...g, ...p }, o);
+  const radial = g.type === 'radial';
+  const share = (v, fallback) => Math.round((Number.isFinite(v) ? v : fallback) * 100);
+  const hex = (c) => (/^#[0-9a-f]{6}/i.test(c) ? c.slice(0, 7).toUpperCase() : '#FFFFFF');
+  return (
+    <div className="flex flex-col gap-2.5" id="motion-gradient">
+      <div className="flex items-center gap-2">
+        <span aria-hidden="true" className="flex-1 h-6 rounded-[6px] border border-[var(--border-color)]" style={swatch(g.colors.map(hex))} />
+        {keyButton}
+      </div>
+      <div className="grid grid-cols-4 gap-1.5" role="group" aria-label="Gradient looks">
+        {GRADIENT_LOOKS.map((look) => (
+          <button key={look.id} type="button" data-gradient-look={look.id} title={look.label} aria-label={`${look.label} gradient`}
+            aria-pressed={look.colors.join() === g.colors.join()}
+            className="h-9 pointer-coarse:h-11 rounded-[6px] border-2 border-[var(--border-color)] cursor-pointer hover:border-[var(--border-color-hover)] aria-pressed:border-[var(--accent-color)] focus-visible:outline-2 focus-visible:outline-[var(--accent-color)]"
+            style={swatch(look.colors)} onClick={() => patch({ colors: look.colors.slice() })} />
+        ))}
+      </div>
+      <Choice idPrefix="motion-gradient-type" label="Gradient shape" columns={2} value={g.type === 'radial' ? 'radial' : 'linear'}
+        options={[{ value: 'linear', label: 'Straight' }, { value: 'radial', label: 'Round' }]}
+        onChoose={(v) => write(gradientOfType(g, v))} />
+      {g.colors.map((c, i) => (
+        // The list is only ever changed at a known place, so its position is its identity.
+        <div className="flex items-center gap-2" key={i}>
+          <div className="flex-1">
+            <ColorRow id={`motion-gradient-colour-${i + 1}`} label={`Colour ${i + 1}`} value={hex(c)} openField={openField} setOpenField={setOpenField}
+              apply={(v, o) => patch({ colors: g.colors.map((x, n) => (n === i ? v : x)) }, o)} />
+          </div>
+          {g.colors.length > MIN_GRADIENT_COLOURS && (
+            <button type="button" id={`motion-gradient-remove-${i + 1}`} aria-label={`Remove colour ${i + 1}`} title="Remove this colour"
+              className={`${SMALL_BTN} w-ctl px-0 inline-flex items-center justify-center`} onClick={() => write(removeGradientColour(g, i))}>
+              <Icon name="close" size={14} />
+            </button>
+          )}
+        </div>
+      ))}
+      <div className="flex flex-wrap gap-2">
+        {g.colors.length < MAX_GRADIENT_COLOURS && (
+          <button type="button" id="motion-gradient-add" className={`${SMALL_BTN} px-3 inline-flex items-center gap-1.5`} onClick={() => write(addGradientColour(g))}>
+            <Icon name="plus" size={14} /> Add a colour
+          </button>
+        )}
+        <button type="button" id="motion-gradient-flip" className={`${SMALL_BTN} px-3`} onClick={() => patch({ colors: g.colors.slice().reverse() })}>Flip</button>
+      </div>
+      {!radial && (
+        <GestureSlider id="motion-gradient-angle" label="Direction" value={Number.isFinite(g.angle) ? g.angle : 90} min={0} max={360} step={1}
+          format={(v) => `${Math.round(v)}°`} write={(v, o) => patch({ angle: v }, o)} />
+      )}
+      {radial && (
+        <>
+          <GestureSlider id="motion-gradient-radius" label="Reach" value={share(g.radius, 0.6)} min={5} max={150} step={1}
+            format={(v) => `${v}%`} write={(v, o) => patch({ radius: v / 100 }, o)} />
+          <GestureSlider id="motion-gradient-cx" label="Middle, across" value={share(g.cx, 0.5)} min={0} max={100} step={1}
+            format={(v) => `${v}%`} write={(v, o) => patch({ cx: v / 100 }, o)} />
+          <GestureSlider id="motion-gradient-cy" label="Middle, down" value={share(g.cy, 0.5)} min={0} max={100} step={1}
+            format={(v) => `${v}%`} write={(v, o) => patch({ cy: v / 100 }, o)} />
+        </>
+      )}
+      <Toggle id="motion-gradient-fade" label="Fade away at the end" on={!!g.fade} onChange={(on) => { const { fade, ...rest } = g; write(on ? { ...rest, fade: true } : rest); }} />
+      <p className={HINT}>{g.fade ? 'A round gradient that fades on a big circle looks like soft light.' : 'Its diamond animates the whole gradient: change the colours further along and they blend.'}</p>
+    </div>
   );
 }
 

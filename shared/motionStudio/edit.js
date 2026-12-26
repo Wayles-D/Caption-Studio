@@ -18,6 +18,7 @@
  * structural edit re-flattens the tree depth-first, so sibling order is
  * stacking order.
  */
+import { gradientFromColour } from './gradient.js';
 import { evaluateProp, isKeyframed, DEFAULT_KEY_EASING } from './props.js';
 import { evaluateScene, invert, apply, EFFECT_DEFAULTS } from './scene.js';
 import { boundsOfD, absolutePath } from './paths.js';
@@ -994,10 +995,37 @@ export function partSize(node, t = 0) {
   return { w: 0, h: 0 };
 }
 
+/**
+ * What fills a closed shape: 'colour', 'gradient', 'video' or 'picture'. One
+ * at a time, as the panel shows it (a picture or the video is drawn over both).
+ */
+export function fillKind(node, t = 0) {
+  const media = valueAt(node, 'fill.media', t) || '';
+  if (media) return media === 'video' ? 'video' : 'picture';
+  return valueAt(node, 'fill.gradient', t) ? 'gradient' : 'colour';
+}
+
+/**
+ * Fills a shape with one colour or a gradient, in place of what it had. Going
+ * to a gradient starts from the shape's own colour; coming back keeps the
+ * gradient's first colour. Copies nothing it does not need: the other kind goes.
+ */
+export function setFillKind(scene, id, kind, t = 0) {
+  const node = findNode(scene, id);
+  if (!node || node.kind !== 'shape' || !['colour', 'gradient', 'video'].includes(kind) || fillKind(node, t) === kind) return scene;
+  const colour = partColour(node, t) || '#FFFFFF';
+  return updateNode(scene, id, (old) => {
+    const { media, gradient, ...fill } = old.fill || {};
+    if (kind === 'video') return { ...old, fill: { ...(old.fill || {}), media: 'video' } };
+    if (kind === 'gradient') return { ...old, fill: { ...fill, gradient: gradient || gradientFromColour(colour) } };
+    return { ...old, fill: gradient ? { ...fill, color: colour } : fill };
+  });
+}
+
 /** The part's main colour at t (a shape's fill or outline, the words' colour), or null. */
 function partColour(node, t) {
   // An outline-only part (an icon, a line) has no fill of its own: its colour is its outline's.
-  const c = node.kind === 'shape' ? (node.fill ? valueAt(node, 'fill.color', t) : valueAt(node, 'stroke.color', t))
+  const c = node.kind === 'shape' ? (node.fill ? valueAt(node, 'fill.gradient', t)?.colors?.[0] ?? valueAt(node, 'fill.color', t) : valueAt(node, 'stroke.color', t))
     : node.kind === 'text' ? valueAt(node, 'text.color', t) : null;
   return typeof c === 'string' && /^#[0-9a-f]{6}$/i.test(c) ? c.toUpperCase() : null;
 }

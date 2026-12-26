@@ -16,6 +16,7 @@
  * The scene is authored in its own pixel size (scene.width × scene.height)
  * and fitted onto the canvas, so it looks the same at any resolution.
  */
+import { gradientFor } from './gradient.js';
 import { evaluateScene, pathLength, EFFECT_DEFAULTS, multiply, invert, IDENTITY } from './scene.js';
 import { copyTransform } from './repeat.js';
 import { blurMoments, blurNeeded, blurSteps, BLUR_FRAME } from './motionBlur.js';
@@ -33,7 +34,12 @@ export function drawMotionScene(ctx, scene, { width, height, time, sources = {} 
   const base = [k, 0, 0, k, (width - scene.width * k) / 2, (height - scene.height * k) / 2];
   ctx.save();
   // The backdrop first, over the whole scene, behind every part.
-  if (scene.background) drawBackground(ctx, scene.background, base[4], base[5], scene.width * k, scene.height * k, time, sources);
+  if (scene.background) {
+    // A scene's size is in whole pixels, so on a wide frame it can fall a hair short of
+    // the edges: a gap that small is filled. A frame of another shape keeps its bars.
+    const gx = base[4] <= 2 * k ? 0 : base[4]; const gy = base[5] <= 2 * k ? 0 : base[5];
+    drawBackground(ctx, scene.background, gx, gy, width - gx * 2, height - gy * 2, time, sources);
+  }
   if (!scene.nodes.length) { ctx.restore(); return; }
   const { resolved, roots } = evaluateScene(scene, time, sources);
   // Copies that wait behind a part (./repeat.js) see the scene at an earlier moment.
@@ -549,22 +555,6 @@ function drawShape(ctx, r, time, sources) {
     ctx.stroke(path);
     ctx.setLineDash([]);
   }
-}
-
-function gradientFor(ctx, g, b) {
-  const colors = Array.isArray(g.colors) && g.colors.length ? g.colors : ['#FFFFFF', '#000000'];
-  let grad;
-  if (g.type === 'radial') {
-    const cx = b.x + b.w * (g.cx ?? 0.5); const cy = b.y + b.h * (g.cy ?? 0.5);
-    grad = ctx.createRadialGradient(cx, cy, 0, b.x + b.w / 2, b.y + b.h / 2, Math.max(b.w, b.h) * (g.radius ?? 0.6));
-  } else {
-    const a = ((g.angle ?? 90) * Math.PI) / 180;
-    const cx = b.x + b.w / 2; const cy = b.y + b.h / 2;
-    const reach = (Math.abs(Math.cos(a)) * b.w + Math.abs(Math.sin(a)) * b.h) / 2;
-    grad = ctx.createLinearGradient(cx - Math.cos(a) * reach, cy - Math.sin(a) * reach, cx + Math.cos(a) * reach, cy + Math.sin(a) * reach);
-  }
-  colors.forEach((c, i) => grad.addColorStop(colors.length === 1 ? 0 : i / (colors.length - 1), c));
-  return grad;
 }
 
 function drawText(ctx, text, anim, time) {

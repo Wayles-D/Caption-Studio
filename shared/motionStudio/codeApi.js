@@ -36,7 +36,11 @@ SCENE CODE (builds the parts, run once when you press Run)
     x, y, scale, scaleX, scaleY, rotation, opacity, anchorX, anchorY, skewX
     rotateX (+ tips the top away), rotateY (+ swings the right side away), z (depth: + away, smaller; - closer)
     color (a shape's fill, or a text's colour)
-    fill: { color }   stroke: { color, width, trimStart, trimEnd, trimOffset }
+    fill: { color } or, for a gradient inside a shape,
+           fill: { gradient: { type: "linear", angle: 90, colors: ["#1E3CFF", "#FFC7A1", "#FF4A1C"] } } (2 to 6 colours;
+           angle 0 left to right, 90 top to bottom) or type: "radial" (from the middle out; cx, cy 0 to 1 move the middle,
+           radius 0.5 reaches the edge). fade: true melts it to nothing at its end: a circle filled so is a soft light.
+    stroke: { color, width, trimStart, trimEnd, trimOffset }
     mask: true (its shape cuts out its children)   matte: id (seen only inside that part)
     effects: { blur, glow, glowColor, shadowOpacity, shadowBlur, shadowX, shadowY, shadowColor }   (all can be keys)
     blend: "multiply" | "screen" | "overlay" | "soft-light" | "difference" | … (how it mixes with what is under it)

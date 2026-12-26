@@ -13,5 +13,7 @@ export { evaluateProp, keys, isKeyframed, normalizeKeys, DEFAULT_KEY_EASING } fr
 export { pathData, morphPath, specSize, boundsOfD } from './paths.js';
 export { createGlyphSource } from './glyphs.js';
 export { fullStopToBall, shapeReveal, appWindowClicks } from './recipes.js';
+export { FULL_SCENES, FULL_SCENE_FONT } from './fullScenes.js';
+export { gradientFor, GRADIENT_LOOKS, GRADIENT_DEFAULTS } from './gradient.js';
 export { loadMotionCode, motionCodeReady, onMotionCodeReady, runExpression, checkExpression, runSceneScript, codeProblem, onCodeProblems } from './code.js';
 export { MOTION_CODE_API, SCRIPT_EXAMPLES, EXPRESSION_EXAMPLES } from './codeApi.js';

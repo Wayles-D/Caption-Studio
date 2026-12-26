@@ -10,16 +10,18 @@ import { useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { subscribe, appState } from '../js/state.js';
 import * as motionLayers from '../js/components/motionLayers.js';
 import { loadLocalFontFace } from '../js/components/preview.js';
-import { MOTION_RECIPES, MOTION_RECIPE_IDS, createMotionLayer, drawMotionLayer, prepareMotionLayer } from '../../shared/motionLayer.js';
+import { MOTION_RECIPES, MOTION_RECIPE_IDS, createMotionLayer, drawMotionLayer, prepareMotionLayer, motionPictureId, motionPictureSource } from '../../shared/motionLayer.js';
+import { MotionPicturePicker } from './motionStudio/MotionPicturePicker.jsx';
 import { registerThumb, prepareThumbCanvas } from './thumbLoop.js';
 import { LayerOrderControls } from './LayerControls.jsx';
 import { openMotionStudio } from '../js/motionStudioRoute.js';
 import { useMotionStudioView } from '../store/motionStudioStore.js';
 import { Icon } from './Icon.jsx';
 import { BetaBadge } from './ui/BetaBadge.jsx';
-import { CARD, SECTION_TITLE, HINT, SECONDARY_BTN, PRIMARY_BTN, GROUP_LABEL, INPUT, ColorRow, TimeField, Choice } from './LayerInspectorControls.jsx';
+import { CARD, SECTION_TITLE, HINT, SECONDARY_BTN, PRIMARY_BTN, GROUP_LABEL, INPUT, SMALL_BTN, ColorRow, TimeField, Choice } from './LayerInspectorControls.jsx';
 
 const MAX_TEXT = 120;
+const MAX_FULL_SCENE_TEXT = 80;
 
 /**
  * A stand-in for "the video" on a gallery card: a soft two-tone picture with
@@ -52,7 +54,15 @@ function MotionThumb({ recipe }) {
     const sample = createMotionLayer({ recipe, start: 0, duration: def.duration });
     const video = standInVideo();
     prepareMotionLayer(sample, motionLayers.motionGlyphs);
-    return registerThumb((time) => {
+    // Only a card that can be seen draws, and each plays its whole motion on
+    // its own clock (the shared loop starts again after a couple of seconds).
+    let seen = true;
+    const watcher = typeof IntersectionObserver === 'function' ? new IntersectionObserver(([e]) => { seen = e.isIntersecting; }) : null;
+    watcher?.observe(canvas);
+    const began = performance.now();
+    const stop = registerThumb(() => {
+      if (!seen) return;
+      const time = (performance.now() - began) / 1000;
       const { ctx } = prepareThumbCanvas(canvas, 150, 84);
       const t = time % cycle;
       drawMotionLayer(ctx, sample, {
@@ -61,10 +71,30 @@ function MotionThumb({ recipe }) {
         media: (source) => (source === 'video' ? video(time) : null)
       });
     });
+    return () => { stop(); watcher?.disconnect(); };
   }, [recipe]);
   return (
     // A neutral dark stage in every colour mode, like the video behind a motion.
     <canvas ref={ref} aria-hidden="true" data-motion-thumb={recipe} className="block w-full h-[84px] rounded-[6px] bg-[linear-gradient(135deg,#1b1d24,#3a3f4b)]" />
+  );
+}
+
+/** A ready-made motion in the gallery: it plays, and a click adds it. */
+function RecipeCard({ recipe }) {
+  return (
+    <button
+      type="button" data-motion-recipe={recipe}
+      title={MOTION_RECIPES[recipe].description}
+      className="flex flex-col gap-1.5 p-1.5 rounded-[var(--radius-sm)] border border-[var(--border-color)] bg-transparent text-left cursor-pointer hover:border-[var(--accent-color)]"
+      onClick={() => {
+        if (!motionLayers.addMotionLayer(recipe)) return;
+        // Its settings open above the gallery: from a card further down they would be out of sight.
+        requestAnimationFrame(() => requestAnimationFrame(() => document.getElementById('motion-editor')?.scrollIntoView({ block: 'start' })));
+      }}
+    >
+      <MotionThumb recipe={recipe} />
+      <span className="text-[12px] font-semibold text-[var(--text-primary)] px-0.5">{MOTION_RECIPES[recipe].label}</span>
+    </button>
   );
 }
 
@@ -90,17 +120,7 @@ function Gallery() {
       <span className="flex items-center gap-2"><span className={SECTION_TITLE}>Add a motion</span><BetaBadge /></span>
       <p className={HINT}>Each one plays here as it will on your video. It goes in at the playhead.</p>
       <div className="grid grid-cols-2 gap-2">
-        {MOTION_RECIPE_IDS.map((recipe) => (
-          <button
-            key={recipe} type="button" data-motion-recipe={recipe}
-            title={MOTION_RECIPES[recipe].description}
-            className="flex flex-col gap-1.5 p-1.5 rounded-[var(--radius-sm)] border border-[var(--border-color)] bg-transparent text-left cursor-pointer hover:border-[var(--accent-color)]"
-            onClick={() => motionLayers.addMotionLayer(recipe)}
-          >
-            <MotionThumb recipe={recipe} />
-            <span className="text-[12px] font-semibold text-[var(--text-primary)] px-0.5">{MOTION_RECIPES[recipe].label}</span>
-          </button>
-        ))}
+        {MOTION_RECIPE_IDS.filter((id) => !MOTION_RECIPES[id].full).map((recipe) => <RecipeCard key={recipe} recipe={recipe} />)}
         {/* Stage 3: an empty scene, built part by part. */}
         <button
           type="button" data-motion-recipe="blank" title="An empty motion: add shapes, text and the video, then animate them."
@@ -135,17 +155,22 @@ function Gallery() {
           <span className="text-[12px] font-semibold text-[var(--text-primary)] px-0.5">Write it in code</span>
         </button>
       </div>
+      <span className={`${GROUP_LABEL} mt-1`}>Full scenes</span>
+      <p className={`${HINT} -mt-1`}>These cover the whole screen. Add one, then change its words, colours and pictures.</p>
+      <div className="grid grid-cols-2 gap-2" id="motion-full-scenes">
+        {MOTION_RECIPE_IDS.filter((id) => MOTION_RECIPES[id].full).map((recipe) => <RecipeCard key={recipe} recipe={recipe} />)}
+      </div>
       {codeError && <p role="alert" id="motion-code-add-error" className="text-[12px] text-[var(--error)] m-0">{codeError}</p>}
     </div>
   );
 }
 
 /** The recipe's words: written on Enter or when the field is left; never empty. */
-function TextField({ id, label, value, onCommit }) {
+function TextField({ id, label, value, onCommit, max = MAX_TEXT }) {
   const [draft, setDraft] = useState(null);
   const shown = draft ?? value;
   const error = draft != null && !draft.trim() ? 'Type at least one word.'
-    : draft != null && draft.length > MAX_TEXT ? `Keep it to ${MAX_TEXT} characters or fewer.` : null;
+    : draft != null && draft.length > max ? `Keep it to ${max} characters or fewer.` : null;
   const commit = () => {
     if (draft == null || error) return;
     if (draft !== value) onCommit(draft.trim());
@@ -199,15 +224,27 @@ export function RecipeSettingsCard({ layer }) {
       {def.fields.map((field) => {
         const fieldId = `motion-${field.key}`;
         if (field.type === 'text') {
-          return <TextField key={field.key} id={fieldId} label={field.label} value={layer.params[field.key]} onCommit={(v) => setParams({ [field.key]: v })} />;
+          return <TextField key={field.key} id={fieldId} label={field.label} value={layer.params[field.key]} max={def.full ? MAX_FULL_SCENE_TEXT : MAX_TEXT} onCommit={(v) => setParams({ [field.key]: v })} />;
         }
         if (field.type === 'choice') {
           return (
             <div key={field.key} className="flex flex-col gap-1.5">
               <span className={GROUP_LABEL}>{field.label}</span>
-              <Choice idPrefix={fieldId} label={field.label} columns={2} value={layer.params[field.key]}
+              <Choice idPrefix={fieldId} label={field.label} columns={field.columns || 2} value={layer.params[field.key]}
                 options={field.options.map(([value, label]) => ({ value, label }))}
                 onChoose={(v) => setParams({ [field.key]: v })} />
+            </div>
+          );
+        }
+        if (field.type === 'picture') {
+          const pictureId = motionPictureId(layer.params[field.key]);
+          return (
+            <div key={field.key} className="flex flex-col gap-1.5">
+              <span className={GROUP_LABEL}>{field.label}</span>
+              <MotionPicturePicker id={fieldId} value={pictureId}
+                onPick={(item) => setParams({ [field.key]: motionPictureSource(item.assetId), [`${field.key}Ratio`]: item.width > 0 && item.height > 0 ? item.width / item.height : 1 })} />
+              {pictureId && <button type="button" id={`${fieldId}-none`} className={`${SMALL_BTN} px-3 self-start`} onClick={() => setParams({ [field.key]: '' })}>Take the picture out</button>}
+              {field.hint && <p className={HINT}>{field.hint}</p>}
             </div>
           );
         }

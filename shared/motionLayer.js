@@ -13,7 +13,7 @@
  * One draw for the preview and the export: drawMotionLayer(ctx, layer, …).
  * The scene's clock is the layer's own: 0 at the layer's start.
  */
-import { normalizeScene, sceneMotionSpans, drawMotionScene, fullStopToBall, shapeReveal, appWindowClicks } from './motionStudio/index.js';
+import { normalizeScene, sceneMotionSpans, drawMotionScene, fullStopToBall, shapeReveal, appWindowClicks, FULL_SCENES, FULL_SCENE_FONT } from './motionStudio/index.js';
 import { MAX_SCRIPT_LENGTH } from './motionStudio/code.js';
 
 export const DEFAULT_MOTION_DURATION = 5;
@@ -21,13 +21,17 @@ const MIN_DURATION = 0.1;
 // Scenes are authored 1080 wide and as tall as the canvas's shape asks.
 const SCENE_WIDTH = 1080;
 
+// A line on a full scene (each is sized to fit the screen, so a paragraph would be tiny).
+const FULL_SCENE_MAX_TEXT = 80;
+
 const HEX = /^#[0-9a-f]{6}$/i;
 const colour = (v, fallback) => (typeof v === 'string' && HEX.test(v) ? v.toUpperCase() : fallback);
 const text = (v, fallback, max = 120) => (typeof v === 'string' && v.trim() ? v.slice(0, max) : fallback);
 
 /**
  * The ready-made motions. `fields` is what the inspector offers, in order —
- * each { key, label, type: 'text' | 'colour' | 'choice', options? }.
+ * each { key, label, type: 'text' | 'colour' | 'choice' | 'picture', options?, hint? }.
+ * `full`: it covers the whole screen (the gallery lists those on their own).
  */
 export const MOTION_RECIPES = {
   ball: {
@@ -68,7 +72,8 @@ export const MOTION_RECIPES = {
       color: colour(p.color, d.color),
       backdrop: colour(p.backdrop, d.backdrop)
     }),
-    build: (p, { width, height }) => shapeReveal({ ...p, width, height })
+    build: (p, { width, height }) => shapeReveal({ ...p, width, height }),
+    showsVideo: true
   },
   clicks: {
     label: 'Pointer clicks in a window',
@@ -91,6 +96,24 @@ export const MOTION_RECIPES = {
     build: (p, { width, height }) => appWindowClicks({ ...p, items: itemList(p.items), width, height })
   }
 };
+// The full scenes (V2.9.84, ./motionStudio/fullScenes.js): each field carries its own starting value.
+Object.entries(FULL_SCENES).forEach(([id, def]) => {
+  const { fields, build, ...rest } = def;
+  MOTION_RECIPES[id] = {
+    ...rest, ...FULL_SCENE_FONT, full: true, usesGlyphs: true, fields,
+    defaults: Object.fromEntries(fields.map((f) => [f.key, f.value])),
+    normalize: (p, d) => Object.fromEntries(fields.flatMap((f) => {
+      const v = p[f.key];
+      if (f.type === 'text') return [[f.key, text(v, d[f.key], FULL_SCENE_MAX_TEXT)]];
+      if (f.type === 'colour') return [[f.key, colour(v, d[f.key])]];
+      if (f.type === 'choice') return [[f.key, f.options.some(([o]) => o === v) ? v : d[f.key]]];
+      // A picture, and its shape (wide or tall), which the scene is laid out by.
+      const id = motionPictureId(v);
+      return [[f.key, id ? v : ''], [`${f.key}Ratio`, id && Number(p[`${f.key}Ratio`]) > 0 ? Number(p[`${f.key}Ratio`]) : 1]];
+    })),
+    build: (p, o) => build({ ...p, ...o })
+  };
+});
 // A comma-separated list as up to five labels.
 function itemList(v) { return String(v || '').split(',').map((s) => s.trim().slice(0, 24)).filter(Boolean).slice(0, 5); }
 export const MOTION_RECIPE_IDS = Object.keys(MOTION_RECIPES);
@@ -225,7 +248,7 @@ export function motionLayerUsesCode(layer) {
 /** Whether the layer's scene shows the video itself (the export then pulls its frames). */
 export function motionLayerShowsVideo(layer) {
   if (!layer || layer.enabled === false) return false;
-  if (layer.recipe === 'reveal') return true;
+  if (MOTION_RECIPES[layer.recipe]?.showsVideo) return true;
   const scene = layer.scene;
   return !!scene?.nodes?.some((n) => n.media?.source === 'video' || n.fill?.media === 'video');
 }
@@ -255,6 +278,8 @@ export function motionLayerPictureAssets(layers) {
   const ids = new Set();
   (layers || []).forEach((layer) => {
     if (!layer || layer.enabled === false) return;
+    // A ready-made motion's own pictures (its settings; its scene is built when drawn).
+    (MOTION_RECIPES[layer.recipe]?.fields || []).forEach((f) => { const id = f.type === 'picture' && motionPictureId(layer.params?.[f.key]); if (id) ids.add(id); });
     [...sourcesOf(layer.scene?.background?.picture)].forEach((src) => { const id = motionPictureId(src); if (id) ids.add(id); });
     (layer.scene?.nodes || []).forEach((nd) => {
       [...sourcesOf(nd.media?.source), ...sourcesOf(nd.fill?.media)].forEach((src) => {
