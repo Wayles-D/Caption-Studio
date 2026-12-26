@@ -122,6 +122,8 @@ export const MOTION_RECIPE_IDS = Object.keys(MOTION_RECIPES);
 
 const finite = (v, fallback) => (Number.isFinite(Number(v)) ? Number(v) : fallback);
 
+const MAX_PLAN_LENGTH = 12000;
+
 export function normalizeMotionLayer(raw) {
   if (!raw || typeof raw !== 'object') return null;
   const scene = raw.scene && typeof raw.scene === 'object' ? normalizeScene(raw.scene) : null;
@@ -142,7 +144,10 @@ export function normalizeMotionLayer(raw) {
     scene: recipe ? null : scene,
     // The code the scene was built from (Stage 4), kept so it can be changed
     // and run again. Never run when drawing: the scene it made is what draws.
-    ...(!recipe && typeof raw.script === 'string' && raw.script.trim() ? { script: raw.script.slice(0, MAX_SCRIPT_LENGTH) } : {})
+    ...(!recipe && typeof raw.script === 'string' && raw.script.trim() ? { script: raw.script.slice(0, MAX_SCRIPT_LENGTH) } : {}),
+    // The plan it was made from (Describe it, V2.9.86), so asking again changes it.
+    // Only ever data: ./motionStudio/ai/plan.js checks it whenever it is used.
+    ...(raw.plan && typeof raw.plan === 'object' && !Array.isArray(raw.plan) && JSON.stringify(raw.plan).length <= MAX_PLAN_LENGTH ? { plan: raw.plan } : {})
   };
 }
 

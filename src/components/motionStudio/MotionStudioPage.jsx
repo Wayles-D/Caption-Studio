@@ -24,6 +24,7 @@ import { usePlayheadTime } from '../../lib/usePlayheadTime.js';
 import { PartsCard, PartCard, BackgroundCard } from '../MotionParts.jsx';
 import { ScriptCard, PartCodeCard } from '../MotionCode.jsx';
 import { AiCard } from '../MotionAi.jsx';
+import { DescribeBox } from '../MotionDescribe.jsx';
 import { MotionTimingCard } from '../MotionInspector.jsx';
 import { LayerOrderControls } from '../LayerControls.jsx';
 import { ThemeButton } from '../Toolbar.jsx';
@@ -152,7 +153,7 @@ function ReadyMadeNote({ layer }) {
 /** What the left column shows for a tab. */
 export function StudioLeftBody({ layer, tab }) {
   if (!layer.scene) return <ReadyMadeNote layer={layer} />;
-  if (tab === 'ai') return <AiCard key={`ai-${layer.id}`} layer={layer} />;
+  if (tab === 'ai') return <>{layer.plan && <DescribeBox key={`describe-${layer.id}`} layer={layer} />}<AiCard key={`ai-${layer.id}`} layer={layer} /></>;
   if (tab === 'code') return <ScriptCard key={`script-${layer.id}`} layer={layer} />;
   return <PartsCard layer={layer} />;
 }

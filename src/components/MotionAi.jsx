@@ -125,7 +125,7 @@ export function AiServiceSettings({ idPrefix = 'motion-ai', showErrors = false }
 }
 
 /** A running request: progress text with the seconds counting, and Stop. */
-function useAiJob() {
+export function useAiJob() {
   const [job, setJob] = useState(null); // { text, started }
   const [, tick] = useState(0);
   const timer = useRef(null);

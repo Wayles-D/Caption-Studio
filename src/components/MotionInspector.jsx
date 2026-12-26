@@ -17,6 +17,7 @@ import { LayerOrderControls } from './LayerControls.jsx';
 import { openMotionStudio } from '../js/motionStudioRoute.js';
 import { useMotionStudioView } from '../store/motionStudioStore.js';
 import { Icon } from './Icon.jsx';
+import { DescribeBox } from './MotionDescribe.jsx';
 import { BetaBadge } from './ui/BetaBadge.jsx';
 import { CARD, SECTION_TITLE, HINT, SECONDARY_BTN, PRIMARY_BTN, GROUP_LABEL, INPUT, SMALL_BTN, ColorRow, TimeField, Choice } from './LayerInspectorControls.jsx';
 
@@ -120,7 +121,9 @@ function Gallery() {
   return (
     <div className={CARD} id="motion-gallery">
       <span className="flex items-center gap-2"><span className={SECTION_TITLE}>Add a motion</span><BetaBadge /></span>
-      <p className={HINT}>Each one plays here as it will on your video. It goes in at the playhead.</p>
+      <DescribeBox />
+      <span className={`${GROUP_LABEL} mt-1`}>Or pick one</span>
+      <p className={`${HINT} -mt-1`}>Each one plays here as it will on your video. It goes in at the playhead.</p>
       <div className="grid grid-cols-2 gap-2">
         {MOTION_RECIPE_IDS.filter((id) => !MOTION_RECIPES[id].full && !MOTION_RECIPES[id].effect).map((recipe) => <RecipeCard key={recipe} recipe={recipe} />)}
         {/* Stage 3: an empty scene, built part by part. */}
@@ -134,7 +137,7 @@ function Gallery() {
         </button>
         {/* Stage 5: an empty motion, with the Ask AI box ready. */}
         <button
-          type="button" data-motion-recipe="ai" title="Describe a motion in your own words and your own AI builds it."
+          type="button" data-motion-recipe="ai" title="Describe a motion and your own AI service writes its code: more freedom, with your own key."
           className="flex flex-col gap-1.5 p-1.5 rounded-[var(--radius-sm)] border border-dashed border-[var(--border-color-hover)] bg-transparent text-left cursor-pointer hover:border-[var(--accent-color)]"
           onClick={() => {
             openStudioOn(motionLayers.addBlankMotion().id, 'ai');
@@ -142,7 +145,7 @@ function Gallery() {
           }}
         >
           <span className="flex items-center justify-center w-full h-[84px] rounded-[6px] text-[var(--text-secondary)]"><Icon name="braces" size={28} strokeWidth={1.6} /></span>
-          <span className="text-[12px] font-semibold text-[var(--text-primary)] px-0.5">Describe it to AI</span>
+          <span className="text-[12px] font-semibold text-[var(--text-primary)] px-0.5">Use your own AI</span>
         </button>
         {/* Stage 4: a motion built by code (the first example, ready to change). */}
         <button
@@ -286,6 +289,7 @@ function MotionEditor({ layer }) {
       </MotionTimingCard>
       <p className={`${HINT} -mt-1 px-1`}>Build its parts, animate them on a full timeline, write code or ask AI, all on its own page. Double-click the motion on the timeline to open it too.</p>
       {/* A ready-made motion's quick settings stay here, for a fast change without opening the Studio (which opens it as its parts). */}
+      {layer.plan && <DescribeBox key={`describe-${layer.id}`} layer={layer} />}
       <RecipeSettingsCard layer={layer} />
       <LayerOrderControls id={layer.id} idPrefix="motion" />
     </>
