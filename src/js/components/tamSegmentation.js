@@ -55,6 +55,7 @@ import { getLayerStack } from './layerStack.js';
 import { useFollowStore } from '../../store/followStore.js';
 import { getTimelineTime, sourceTimeAt, pictureSourceAt, isPictureBlankAt, getPictureSegments } from '../timelineClock.js';
 import { isModelGpuOff, rememberModelGpuOff } from '../objects/gpuPreference.js';
+import { matteFrame, releaseMattePool } from '../objects/mattePool.js';
 
 /** The encoder's input square (tamWorker.js resizes every frame to this). */
 const INPUT = 1024;
@@ -127,6 +128,7 @@ function releaseWorkerNow() {
   idleTimer = null;
   if (worker) { worker.terminate(); worker = null; }
   releaseFrameVideo();
+  releaseMattePool();
 }
 
 // --- The frames come from a PRIVATE video ----------------------------------------
@@ -263,6 +265,7 @@ function exclusive(job) {
       return await job(video);
     } finally {
       releaseWorker();
+      releaseMattePool();
       if (preview) {
         await seek(preview, wasAt);
         if (!wasPaused) preview.play().catch(() => {});
@@ -291,7 +294,19 @@ async function runSpan(video, { box, point = null, ranges, boxTime, fps, grid, m
 
   const rows = new Map();
   let done = 0;
-  let perFrame = null;
+  // The fine edges still being worked out (mattePool.js): the follow model
+  // does not wait for them, the job does, before it returns.
+  const pending = [];
+  // Where the time goes, step by step (the speed readout, V2.9.81).
+  const spent = { seek: 0, pixels: 0, follow: 0, crop: 0, matte: 0, frames: 0, matted: 0, backend: null };
+  liveSpeed = spent;
+  const jobStart = performance.now();
+  const lap = (key, since) => { spent[key] += performance.now() - since; return performance.now(); };
+  const progress = () => {
+    done += 1;
+    const elapsed = (performance.now() - jobStart) / 1000;
+    onFrame?.({ done, total, secondsLeft: Math.max(0, Math.round((elapsed / done) * (total - done))) });
+  };
   const runLeg = async (times) => {
     let lastBox = box;
     for (let i = 0; i < times.length; i++) {
@@ -301,16 +316,20 @@ async function runSpan(video, { box, point = null, ranges, boxTime, fps, grid, m
       // memory), but its result is already stored.
       const duplicate = rows.has(time);
       if (duplicate && i > 0) continue;
+      let at = performance.now();
       await seek(video, time);
+      at = lap('seek', at);
       const pixels = framePixels(video, scratch);
-      const frameStart = performance.now();
+      at = lap('pixels', at);
       const reply = await ask(
         i === 0
           ? { op: 'prompt', models: modelUrls(), pixels, box, point, margin, gridWidth: grid.width, gridHeight: grid.height }
           : { op: 'track', pixels, margin, gridWidth: grid.width, gridHeight: grid.height },
         [pixels.buffer]
       );
-      perFrame = (performance.now() - frameStart) / 1000;
+      at = lap('follow', at);
+      spent.frames += 1;
+      spent.backend = reply.backend || spent.backend;
       if (duplicate) continue;
       // The model's own belief it still sees the object. Below zero it is
       // telling us the object is gone — stored as hidden (see holdShortGaps
@@ -318,16 +337,8 @@ async function runSpan(video, { box, point = null, ranges, boxTime, fps, grid, m
       const seen = reply.box && reply.score > MIN_OBJECT_SCORE;
       const confidence = seen ? Math.max(0, Math.min(1, reply.iou)) : 0;
       if (seen) lastBox = reply.box;
-      // The fine edge, on the frame's own pixels round where it was found.
-      let mask = seen ? reply.alpha : null;
-      if (seen && matteGrid) {
-        const rgba = cropPixels(video, reply.box, margin, matteGrid, matteCanvas);
-        const matted = await ask({ op: 'matte', url: MATTE_MODEL_URL, rgba, width: matteGrid.width, height: matteGrid.height, coarse: reply.alpha, coarseWidth: grid.width, coarseHeight: grid.height }, [rgba.buffer]);
-        mask = matted.alpha;
-        perFrame = (performance.now() - frameStart) / 1000;
-      }
       const stored = matteGrid || grid;
-      rows.set(time, {
+      const row = {
         keyframe: {
           time,
           confidence: +confidence.toFixed(3),
@@ -335,24 +346,63 @@ async function runSpan(video, { box, point = null, ranges, boxTime, fps, grid, m
           state: seen ? 'tracked' : 'uncertain',
           ...(seen ? {} : { hidden: true })
         },
-        mask: seen ? mask : new Uint8Array(stored.width * stored.height),
+        // A matted frame gets its fine edge when the pool answers (below).
+        mask: seen ? reply.alpha : new Uint8Array(stored.width * stored.height),
         // The track's box IS the mask's own bounds — the silhouette's
         // account of where it is; the whole reason there is no tracker.
         sample: { time, box: { ...lastBox }, confidence: seen ? confidence : 0.1, state: seen ? 'tracked' : 'uncertain' }
-      });
-      done += 1;
-      onFrame?.({ done, total, secondsLeft: Math.max(0, Math.round((total - done) * (perFrame ?? 3))) });
+      };
+      rows.set(time, row);
+      if (seen && matteGrid) {
+        // The fine edge, on the frame's own pixels round where it was found:
+        // cropped NOW (the private video moves on next), worked out in the pool.
+        const rgba = cropPixels(video, reply.box, margin, matteGrid, matteCanvas);
+        at = lap('crop', at);
+        const coarse = reply.alpha;
+        const message = { url: MATTE_MODEL_URL, rgba, width: matteGrid.width, height: matteGrid.height, coarse, coarseWidth: grid.width, coarseHeight: grid.height };
+        const edge = matteFrame(message, [rgba.buffer]).then((matted) => {
+          row.mask = matted.alpha;
+          spent.matte += matted.ms;
+          spent.matted += 1;
+          progress();
+        });
+        edge.catch(() => {}); // seen by Promise.all below, not reported twice
+        pending.push(edge);
+      } else {
+        progress();
+      }
     }
     return true;
   };
+  // A job that stops early still lets its in-flight edges settle quietly.
+  const settle = () => Promise.allSettled(pending);
 
   await ask({ op: 'reset' });
-  if (!(await runLeg(forwardTimes))) return null;
+  if (!(await runLeg(forwardTimes))) { await settle(); return null; }
   if (backwardTimes.length > 1) {
     await ask({ op: 'reset' });
-    if (!(await runLeg(backwardTimes))) return null;
+    if (!(await runLeg(backwardTimes))) { await settle(); return null; }
   }
+  const followDone = performance.now();
+  // Any edge that failed fails the job, as a failed follow step does.
+  await Promise.all(pending);
+  spent.edgeWait = performance.now() - followDone;
+  if (cancelled) return null;
+  lastSpeed = { ...spent, total: performance.now() - jobStart, video: { width: video.videoWidth, height: video.videoHeight }, matteGrid, grid };
+  // The readout under the control that ran this job (FollowSpeedNote.jsx).
+  const store = useFollowStore.getState();
+  store.setSpeed({ ownerId: store.job?.layerId ?? null, frames: rows.size, seconds: lastSpeed.total / 1000, chip: spent.backend === 'gpu' ? 'gpu' : 'cpu' });
   return rows;
+}
+
+/** The step-by-step timings of the last cut-out job (ms), or null. */
+let lastSpeed = null;
+let liveSpeed = null;
+export function getLiveSpeed() {
+  return liveSpeed;
+}
+export function getLastFollowSpeed() {
+  return lastSpeed;
 }
 
 const isSeen = (row) => !row.keyframe.hidden;

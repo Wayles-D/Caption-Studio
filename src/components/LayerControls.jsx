@@ -11,7 +11,8 @@ import { appState, subscribe } from '../js/state.js';
 import * as layerStack from '../js/components/layerStack.js';
 import * as occlusion from '../js/components/occlusion.js';
 import * as tamSeg from '../js/components/tamSegmentation.js';
-import { SELECT, TimeField, PRIMARY_BTN, Slider, SECONDARY_BTN, ICON_BTN } from './LayerInspectorControls.jsx';
+import { SELECT, TimeField, PRIMARY_BTN, Slider, SECONDARY_BTN, ICON_BTN, HINT } from './LayerInspectorControls.jsx';
+import { FollowSpeedNote, progressText } from './FollowSpeedNote.jsx';
 import { MAX_OCCLUSION_GROW, MAX_OCCLUSION_FEATHER } from '../../shared/objects/occlusion.js';
 
 // The Slider's undo contract (one step per drag) over a relationship's edge.
@@ -27,7 +28,6 @@ import { Icon } from './Icon.jsx';
 
 const CARD = 'bg-[var(--bg-card)] border border-[var(--border-color)] rounded-[var(--radius-md)] p-4 flex flex-col gap-3';
 const SECTION_TITLE = 'text-[13px] font-semibold tracking-[-0.01em] text-[var(--text-primary)]';
-const HINT = 'text-[12px] text-[var(--text-muted)] m-0';
 
 function useStackRerender() {
   const [, force] = useState(0);
@@ -96,15 +96,14 @@ export function BehindSubjectControl({ id, idPrefix }) {
   const title = idPrefix !== 'layers' && <span className={SECTION_TITLE}>Behind a subject</span>;
 
   if (myJob) {
-    const counts = myJob.total ? `${myJob.done} of ${myJob.total}` : 'starting';
-    const left = myJob.secondsLeft != null ? ` — about ${myJob.secondsLeft}s left` : '';
+    const counts = progressText(myJob);
     return (
       <div className={wrap} id={`${idPrefix}-behind-busy`}>
         {title}
         <p className={HINT} id={`${idPrefix}-behind-progress`} role="status">
           {myJob.kind === 'find' ? 'Looking for the person…' : myJob.kind === 'extend'
-            ? `Covering the new part of the clip behind ${myJob.label}… ${counts}${left}`
-            : `Following ${myJob.label}… ${counts}${left}`}
+            ? `Covering the new part of the clip behind ${myJob.label}… ${counts}`
+            : `Following ${myJob.label}… ${counts}`}
         </p>
         <button type="button" id={`${idPrefix}-behind-cancel`} className={SECONDARY_BTN} onClick={() => tamSeg.cancelTamSegmentation()}>
           Cancel
@@ -140,6 +139,7 @@ export function BehindSubjectControl({ id, idPrefix }) {
           <p className="text-[12.5px] leading-snug text-[var(--text-primary)] m-0" id={`${idPrefix}-behind-note`}>
             Behind <b className="font-semibold">{relation.label}</b> from {relation.start.toFixed(1)}s to {relation.end.toFixed(1)}s.
           </p>
+          <FollowSpeedNote ownerId={id} id={`${idPrefix}-behind-speed`} />
           <label className="flex items-center gap-2 text-[12px] text-[var(--text-secondary)] cursor-pointer">
             <input
               type="checkbox"

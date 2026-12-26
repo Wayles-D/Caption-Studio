@@ -196,6 +196,8 @@ test('the dropdown: "follow them now" does the whole job from one choice', async
     { timeout: 420000, intervals: [2000] }
   ).toBe(true);
   await expect(page.locator('#shape-behind-progress')).toHaveCount(0);
+  // How long it took, in plain words, under the control (V2.9.81).
+  await expect(page.locator('#shape-behind-speed')).toHaveText(/^Done in .+: \d+ frames, about .+ each, using this device’s graphics chip\.$/);
 
   // And the pixels agree: hidden where he is, present beside him.
   for (const dt of [0.3, 0.9]) {
@@ -394,7 +396,13 @@ test('a big word goes behind the person already followed: no click, the follow g
   }, [T0, truth('olive', T0, 'segment')]);
   expect(trackKey).not.toBeNull();
   const barId = await addBar(page);
-  await page.evaluate(([id, key]) => window.__occlusion.setLayerBehind(id, key), [barId, trackKey]);
+  // The bar keeps its own time (as in the first test): otherwise, running
+  // past the followed part, it starts its own follow 0.7 s later, and the big
+  // word below would race it and find the follow busy.
+  await page.evaluate(([id, key]) => {
+    const r = window.__occlusion.setLayerBehind(id, key);
+    window.__occlusion.updateOcclusion(r.id, { followsLayer: false }, { recordHistory: false });
+  }, [barId, trackKey]);
   expect(await page.evaluate(() => window.__occlusion.lastBehindPerson())).toBe(trackKey);
 
   // A caption whose keyword is said AFTER the followed stretch.

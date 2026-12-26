@@ -9,7 +9,9 @@
  *             looked first: 'none' or 'several' (shared/objects/follow.js);
  *   job     — { layerId, kind: 'find'|'follow'|'extend', label, done, total,
  *             secondsLeft } while frames are being processed;
- *   problem — { layerId, message } — plain words when it went wrong.
+ *   problem — { layerId, message } — plain words when it went wrong;
+ *   speed   — { ownerId, frames, seconds, chip } — how long the last job took
+ *             (V2.9.81), shown under the control that ran it.
  *
  * Session state only: none of it is part of the project.
  */
@@ -19,6 +21,8 @@ export const useFollowStore = create((set) => ({
   picking: null,
   job: null,
   problem: null,
+  speed: null,
+  setSpeed: (speed) => set({ speed }),
   setPicking: (picking) => set({ picking }),
   setJob: (job) => set({ job }),
   setProblem: (problem) => set({ problem })

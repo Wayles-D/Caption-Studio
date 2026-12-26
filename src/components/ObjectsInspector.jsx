@@ -39,11 +39,9 @@ function FineEdgeControl({ effect }) {
   const record = track ? segmentation.getSegmentationFor(effect.trackKey, track) : null;
   const fine = !!record?.config?.matte;
   if (job) {
-    const counts = job.total ? `${job.done} of ${job.total}` : 'starting';
-    const left = job.secondsLeft != null ? ` — about ${job.secondsLeft}s left` : '';
     return (
       <div className="flex flex-col gap-1.5" id="object-fine-edge-busy">
-        <p className={HINT} role="status" id="object-fine-edge-progress">Sharpening the edge… {counts}{left}</p>
+        <p className={HINT} role="status" id="object-fine-edge-progress">Sharpening the edge… {progressText(job)}</p>
         <button type="button" className={BTN} id="object-fine-edge-cancel" onClick={() => tamSeg.cancelTamSegmentation()}>Cancel</button>
       </div>
     );
@@ -58,12 +56,14 @@ function FineEdgeControl({ effect }) {
           ? 'This uses the fine edge: hair and fingers are kept.'
           : 'Follows you again over this effect’s time with a finer model, so hair and fingers keep their edge. Slower, and best for a silhouette.'}
       </p>
+      <FollowSpeedNote ownerId={effect.id} id="object-fine-edge-speed" />
       {problem && <p className="text-[12px] text-[var(--text-primary)] m-0" role="alert">{problem}</p>}
     </div>
   );
 }
 import * as imageLayers from '../js/components/imageLayers.js';
-import { SELECT, SELECT_INLINE, SECONDARY_BTN, SMALL_BTN, choiceChip, Slider as SharedSlider, Toggle, ColorRow, TimeField } from './LayerInspectorControls.jsx';
+import { SELECT, SELECT_INLINE, SECONDARY_BTN, SMALL_BTN, choiceChip, Slider as SharedSlider, Toggle, ColorRow, TimeField, HINT } from './LayerInspectorControls.jsx';
+import { FollowSpeedNote, progressText } from './FollowSpeedNote.jsx';
 import { getSourceTime, seekSource } from '../js/timelineClock.js';
 import { usePlayheadTime } from '../lib/usePlayheadTime.js';
 import { effectAtTime, hasEffectKeyframes } from '../../shared/objects/effectKeyframes.js';
@@ -402,7 +402,6 @@ function EffectsSection() {
 
 const CARD = 'bg-[var(--bg-card)] border border-[var(--border-color)] rounded-[var(--radius-md)] p-4 flex flex-col gap-3';
 const SECTION_TITLE = 'text-[13px] font-semibold tracking-[-0.01em] text-[var(--text-primary)]';
-const HINT = 'text-[12px] text-[var(--text-muted)] m-0';
 const BTN = `${SECONDARY_BTN} flex-1`;
 const ROW = `w-full text-left px-3 py-2 rounded-[var(--radius-sm)] border cursor-pointer transition-colors duration-150
   bg-[var(--bg-input)] flex items-center justify-between gap-2 text-[12px]`;

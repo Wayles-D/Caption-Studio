@@ -31,7 +31,7 @@ if (import.meta.env.DEV) {
   import('./js/debug/hangWatch.js').then((m) => m.installHangWatch());
   // Gate 0 for the occlusion rebuild: window.__benchTam() reports what one
   // frame of the video segmenter costs on this machine's GPU.
-  import('./js/debug/tamBench.js').then((m) => { window.__benchTam = m.benchTam; });
+  import('./js/debug/tamBench.js').then((m) => { window.__benchTam = m.benchTam; window.__benchMatte = m.benchMatte; });
   // Drives the video segmenter over a span of the preview video, before any
   // of it is wired into the editor: await __tamTry({ start, seconds, fps }).
   import('./js/debug/tamTry.js').then((m) => { window.__tamTry = m.tamTry; });
