@@ -15,7 +15,8 @@
  * prepareGraphicsRender the one-pass export uses), fingerprints every chunk,
  * and composites the changed ones one at a time, below normal priority. A new
  * edit cancels the pass — the chunk being rendered is abandoned — and a new
- * pass starts from the newer project.
+ * pass starts from the newer project. Passes run one at a time, and wait while
+ * an export runs (WHOSE TURN IT IS, below).
  *
  * Export (renderFromChunks) brings the cache up to date with the exported
  * project at normal priority — nothing to do when the background got there
@@ -24,6 +25,7 @@
  *
  * Chunks are video only, no audio, at the video's fixed frame rate.
  */
+import { EXPORT_AUDIO } from './exportAudio.js';
 import crypto from 'crypto';
 import fs from 'fs';
 import os from 'os';
@@ -42,6 +44,44 @@ const CHUNK_SECONDS = 10;
 
 /** baseName → { dir, want, doneKey, draining, passKey, chunks: Map<index, {hash, file}>, plan, proc, failed, drawing } */
 const jobs = new Map();
+
+/**
+ * WHOSE TURN IT IS (V2.9.83). Every project's background pass used to run at
+ * once, on the same thread an export draws on: an export someone was waiting
+ * for shared the server with the unfinished background work of every project
+ * edited lately, and took several times as long. Now exports go first: while
+ * one runs, background passes wait (one already drawing stops, and starts
+ * again afterwards), and background passes run one at a time.
+ */
+const exporting = new Set(); // one entry per export waiting for its chunks
+const passes = new Set();    // { job, want, stop } — the passes running now
+let waiters = [];
+const turnsChanged = () => { const list = waiters; waiters = []; list.forEach((go) => go()); };
+
+/** Waits for this project's turn and takes it: its pass, or null when the project was let go of. */
+async function takeTurn(job) {
+  while (job.want && !job.want.urgent && (exporting.size || passes.size)) {
+    await new Promise((go) => { waiters.push(go); });
+  }
+  const want = job.want;
+  if (!want) return null;
+  const pass = { job, want, stopped: false, stop() {
+    pass.stopped = true;
+    // Stopping reaches the drawing too: its next progress report throws.
+    if (job.drawing?.key === want.key) job.drawing.progress.cancelled = true;
+    try { job.proc?.kill('SIGKILL'); } catch { /* already gone */ }
+  } };
+  // In the same step as the check above: everyone waiting wakes at once, and
+  // only the first may find the turn free.
+  passes.add(pass);
+  job.passKey = want.key;
+  return pass;
+}
+
+/** Stops the background passes of other projects: an export needs the machine. */
+function giveWayTo(job) {
+  for (const pass of passes) if (pass.job !== job && !pass.want.urgent) pass.stop();
+}
 
 const sha1 = (data) => crypto.createHash('sha1').update(data).digest('hex');
 
@@ -115,8 +155,9 @@ export function requestPrerender(baseName, { videoPath, words, styles, exportSiz
   job.failed = null;
   // The pass in hand is for an older project: stop its chunk now.
   if (job.passKey && job.passKey !== key) {
-    try { job.proc?.kill('SIGKILL'); } catch { /* already gone */ }
+    for (const pass of passes) if (pass.job === job) pass.stop();
   }
+  turnsChanged();
   drain(job);
 }
 
@@ -131,18 +172,23 @@ function drain(job) {
     await null;
     try {
       while (job.want && job.doneKey !== job.want.key && job.failed?.key !== job.want.key) {
-        const want = job.want;
-        job.passKey = want.key;
+        const pass = await takeTurn(job);
+        if (!pass) break;
+        const { want } = pass;
         try {
-          await runPass(job, want);
+          await runPass(job, want, pass);
           if (job.want?.key === want.key) job.doneKey = want.key;
         } catch (err) {
           // Cancelled by a newer project: the loop picks that one up. Anything
           // else is a real failure — recorded, and the export renders in one pass.
-          if (job.want?.key === want.key) {
+          // Stopped to give way to an export: it starts again on its turn.
+          if (job.want?.key === want.key && !pass.stopped) {
             job.failed = { key: want.key, message: err.message };
             console.error(`[RenderCache] Background render failed: ${err.message}`);
           }
+        } finally {
+          passes.delete(pass);
+          turnsChanged();
         }
       }
     } finally {
@@ -288,12 +334,13 @@ function adoptAndSweep(job, chunks, keepFramesDir) {
 }
 
 /** One pass: draw the frames, fingerprint every chunk, render the changed ones. */
-async function runPass(job, want) {
-  const cancelled = () => job.want?.key !== want.key;
+async function runPass(job, want, pass) {
+  const cancelled = () => pass.stopped || job.want?.key !== want.key;
   const passStart = Date.now();
   fs.mkdirSync(job.dir, { recursive: true });
   const framesDir = path.join(job.dir, `frames-${Date.now()}`);
   try {
+    if (cancelled()) throw new Error('cancelled');
     // The drawing's own count, for an export waiting on this pass (renderFromChunks).
     job.drawing = { key: want.key, progress: localProgress() };
     const prepared = await runInProgress(job.drawing.progress, () => prepareGraphicsRender(want.videoPath, want.words, want.styles, framesDir, {
@@ -357,6 +404,10 @@ export async function renderFromChunks(baseName, { videoPath, words, styles, exp
     requestPrerender(baseName, { videoPath, words, styles, exportSize, dir });
   }
   job.want.urgent = true;
+  const turn = { job };
+  exporting.add(turn);
+  giveWayTo(job);
+  turnsChanged(); // this project's own pass, if it was waiting
   // Swept while idle: the export brings the chunks back rather than giving up on them.
   forgetIfSwept(job);
   // A chunk already rendering for this project: up to normal priority now.
@@ -386,6 +437,9 @@ export async function renderFromChunks(baseName, { videoPath, words, styles, exp
     await (progressJob ? Promise.race([drain(job), progressJob.whenCancelled]) : drain(job));
   } finally {
     if (watch) clearInterval(watch);
+    exporting.delete(turn);
+    if (job.want?.key === key && progressJob?.cancelled) job.want.urgent = false;
+    turnsChanged();
   }
   if (progressJob?.cancelled) throw new ExportCancelled();
   if (job.doneKey !== key) return false; // failed, or a newer project arrived meanwhile
@@ -421,9 +475,9 @@ function joinChunks(files, videoPath, plan, outputPath, progressJob = null) {
       ...(stages.length ? ['-filter_complex', stages.join(';')] : []),
       '-map', '1:v',
       ...(audioMix
-        ? ['-map', audioMix.outputLabel, '-c:a', 'aac', '-b:a', '192k', '-ar', '48000', '-ac', '2']
+        ? ['-map', audioMix.outputLabel, ...EXPORT_AUDIO, '-ar', '48000', '-ac', '2']
         : pieces
-          ? (editAudio ? ['-map', '[aedit]', '-c:a', 'aac', '-b:a', '192k', '-ar', '48000', '-ac', '2'] : [])
+          ? (editAudio ? ['-map', '[aedit]', ...EXPORT_AUDIO, '-ar', '48000', '-ac', '2'] : [])
           : ['-map', '0:a?', '-c:a', 'copy']),
       '-c:v', 'copy',
       '-t', plan.duration.toFixed(6),
@@ -447,7 +501,8 @@ export function dropRenderCache(baseName) {
   const job = jobs.get(baseName);
   if (!job) return;
   job.want = null;
-  try { job.proc?.kill('SIGKILL'); } catch { /* gone */ }
+  for (const pass of passes) if (pass.job === job) pass.stop();
+  turnsChanged();
   jobs.delete(baseName);
   fs.rm(job.dir, { recursive: true, force: true }, () => {});
 }

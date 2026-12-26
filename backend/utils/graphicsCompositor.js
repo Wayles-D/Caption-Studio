@@ -6,6 +6,7 @@
  * visual decision (font, color, position, shadow, outline, word timing) was
  * already baked into the PNGs; this file only places them in time and space.
  */
+import { EXPORT_AUDIO } from './exportAudio.js';
 import { spawn } from 'child_process';
 import fs from 'fs';
 import path from 'path';
@@ -882,9 +883,9 @@ export function compositeGraphicsCaptionTrack(inputVideoPath, segments, outputPa
       // to copy). AAC 192k stereo is the safe, universally-playable choice for
       // an MP4 and is well above transparent for speech plus effects.
       ...(renderWindow ? [] : audioMix
-        ? ['-map', audioMix.outputLabel, '-c:a', 'aac', '-b:a', '192k', '-ar', '48000', '-ac', '2']
+        ? ['-map', audioMix.outputLabel, ...EXPORT_AUDIO, '-ar', '48000', '-ac', '2']
         : pieces
-          ? (editAudio ? ['-map', '[aedit]', '-c:a', 'aac', '-b:a', '192k', '-ar', '48000', '-ac', '2'] : [])
+          ? (editAudio ? ['-map', '[aedit]', ...EXPORT_AUDIO, '-ar', '48000', '-ac', '2'] : [])
           : ['-map', '0:a?', '-c:a', 'copy']),
       ...encoderArgs,
       outputPath

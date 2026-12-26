@@ -111,8 +111,8 @@ export function createFrameWriter({ concurrency = DEFAULT_CONCURRENCY } = {}) {
     },
     /** Saves `canvas` to `file` as a PNG in the background; the canvas is the writer's again once saved. */
     write(canvas, file) {
+      countFrame(); // throws once the render was stopped
       inFlight += 1;
-      countFrame();
       const key = keyOf(canvas.width, canvas.height);
       const giveBack = () => {
         if (!free.has(key)) free.set(key, []);

@@ -102,6 +102,8 @@ export function reportProgress(patch, job = currentProgressJob()) {
 /** One more frame written (a detail shown beside the parts count). */
 export function countFrame(job = currentProgressJob()) {
   if (!job) return;
+  // A long part is one count but many frames: stop between them too (V2.9.83).
+  if (job.cancelled) throw new ExportCancelled();
   job.state.frames += 1;
   emit(job);
 }

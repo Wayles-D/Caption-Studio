@@ -1,3 +1,4 @@
+import { EXPORT_AUDIO } from './exportAudio.js';
 import { spawn } from 'child_process';
 import path from 'path';
 import fs from 'fs';
@@ -223,7 +224,7 @@ export function burnSubtitles(inputVideoPath, assPath, outputPath, options = {})
 
     const audioInputArgs = audioMix ? audioMix.inputArgs : [];
     const audioOutputArgs = audioMix
-      ? ['-map', audioMix.outputLabel, '-c:a', 'aac', '-b:a', '192k', '-ar', '48000', '-ac', '2']
+      ? ['-map', audioMix.outputLabel, ...EXPORT_AUDIO, '-ar', '48000', '-ac', '2']
       : ['-map', '0:a?', '-c:a', 'copy'];
 
     let args;
