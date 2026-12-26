@@ -26,6 +26,8 @@
  * overlaps the pieces and would shorten the sound against the picture.
  */
 
+import { ON_FILE_CLOCK } from './soundClock.js';
+
 /** The fade at each cut, in seconds. */
 export const CUT_FADE_SECONDS = 0.01;
 
@@ -147,7 +149,7 @@ export function audioJoinStages(pieces, inputIndex, outLabel, crossfades = []) {
   // every sample timed by its count — exactly what is heard — and only then
   // split into the pieces.
   const branches = pieces.map((_, i) => `[asrc${i}]`).join('');
-  const stages = [`[${inputIndex}:a]aresample=async=1:first_pts=0,asetpts=N/SR/TB,asplit=${pieces.length}${branches}`];
+  const stages = [`[${inputIndex}:a]${ON_FILE_CLOCK},asetpts=N/SR/TB,asplit=${pieces.length}${branches}`];
   pieces.forEach((p, i) => {
     const speed = p.speed > 0 ? p.speed : 1;
     // Played on past its cut when the next join crossfades (in the file's time).

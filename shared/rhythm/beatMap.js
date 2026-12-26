@@ -33,7 +33,8 @@
  */
 
 /** Bump when the analysis changes: maps from an older analyser are re-made, never trusted. */
-export const ANALYZER_VERSION = 2;
+// 3 (V2.9.79): the video's sound is read on the file's own clock; maps of it made before ran early.
+export const ANALYZER_VERSION = 3;
 
 export const BEAT_TYPES = ['beat', 'downbeat'];
 

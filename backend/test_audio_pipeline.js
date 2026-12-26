@@ -34,6 +34,7 @@ import {
 import { resolveEventTimestamps, buildSystemPrompt, buildResponseSchema, encodeTranscriptForModel, parseRetryAfterMs } from './services/keywordAnalysisService.js';
 import { selectDirectedMoments, resolveDirectedPlacement, resolveRunDurations, isStructuralMomentType, MICRO_MAX_DURATION } from '../shared/sfxDirection.js';
 import { buildAudioMixGraph, SOUNDS_DIR, resolveAudioAssetPath } from './utils/audioMixFilter.js';
+import { ON_FILE_CLOCK } from './utils/soundClock.js';
 
 console.log('--- Starting Caption Studio Audio Timeline Verification ---');
 
@@ -566,7 +567,8 @@ const quieter = buildAudioMixGraph(
   { duration: 10, hasSourceAudio: true, firstInputIndex: 2 }
 );
 assert.ok(quieter, 'A changed video level alone is enough to require the mix');
-assert.ok(quieter.filterStages.join('\n').includes('[0:a]volume=0.4000'), 'The video level is applied to the source audio');
+// On the file's own clock first (V2.9.79, utils/soundClock.js), then the level.
+assert.ok(quieter.filterStages.join('\n').includes('[0:a]' + ON_FILE_CLOCK + ',volume=0.4000'), 'The video level is applied to the source audio, on its own clock');
 
 // Muting drops the input entirely rather than mixing a stream scaled to zero.
 const mutedGraph = buildAudioMixGraph(

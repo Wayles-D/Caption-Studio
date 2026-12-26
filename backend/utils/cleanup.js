@@ -35,7 +35,10 @@ export function cleanupJobAssets(baseName) {
     path.join(outputDir, `${baseName}.wav`),
     path.join(transcriptsDir, `${baseName}.json`),
     path.join(subtitlesDir, `${baseName}.ass`),
-    path.join(outputDir, `${baseName}_captioned.mp4`)
+    path.join(outputDir, `${baseName}_captioned.mp4`),
+    // The cached loudness and analysis sound (audioEnergy.js).
+    path.join(outputDir, `${baseName}_energy.json`),
+    path.join(outputDir, `${baseName}_sound.wav`)
   ];
 
   // Graphics-renderer scratch PNGs (see graphicsExport.js's

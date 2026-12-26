@@ -3,6 +3,7 @@ import path from 'path';
 import fs from 'fs';
 import ffmpegPath from 'ffmpeg-static';
 import { buildAudioMixGraph } from './audioMixFilter.js';
+import { ON_FILE_CLOCK } from './soundClock.js';
 
 /**
  * Format bytes into MB.
@@ -83,6 +84,9 @@ export function extractAudio(inputPath, outputPath, options = {}) {
     // -y            Overwrite output files without asking
     // -i inputPath  Input file
     // -vn           Disable video recording/output
+    // -af           On the file's own clock (soundClock.js): word times are
+    //               then where the player, the export and pause detection
+    //               hear them, even when the file's sound starts late or skips
     // -acodec pcm_s16le Force 16-bit PCM codec
     // -ar 16000     Set audio sample rate to 16000 Hz
     // -ac 1         Set audio channels to 1 (mono)
@@ -90,6 +94,7 @@ export function extractAudio(inputPath, outputPath, options = {}) {
       '-y',
       '-i', inputPath,
       '-vn',
+      '-af', ON_FILE_CLOCK,
       '-acodec', 'pcm_s16le',
       '-ar', '16000',
       '-ac', '1',

@@ -24,6 +24,7 @@ import { projectBeatMap, nextBeat, previousBeat, nearestBeat, beatContext, snapT
 import { getAudioTrackDuration } from '../../../shared/audioTimeline.js';
 
 const ANALYSIS_RATE = 22050;
+const API_BASE_URL = import.meta.env.VITE_API_URL || 'http://localhost:5000';
 const DEBOUNCE_MS = 400;
 
 function getVideo() {
@@ -39,7 +40,11 @@ export function resolveRhythmSource() {
     const src = video?.currentSrc || video?.src;
     if (!src || !(video.duration > 0)) return null;
     const videoId = appState.baseName || (appState.uploadedFile?.demo ? 'demo' : appState.uploadedFile?.name) || 'video';
-    const source = { kind: 'video', videoId, duration: video.duration, url: src, label: 'Video sound' };
+    // On the server: its sound on the file's own clock (V2.9.79), so beats sit
+    // where the player and the export hear them; else the file itself.
+    const onServer = appState.baseName && !appState.uploadedFile?.demo;
+    const url = onServer ? `${API_BASE_URL}/api/upload/sound/${encodeURIComponent(appState.baseName)}` : src;
+    const source = { kind: 'video', videoId, duration: video.duration, url, fallbackUrl: onServer ? src : null, label: 'Video sound' };
     return { ...source, key: rhythmSourceKey(source) };
   };
   const trackSource = (track) => {
@@ -162,9 +167,11 @@ function getWorker() {
 
 /** Mono PCM at the analysis rate, decoded by the browser (OfflineAudioContext needs no user gesture). */
 /** The audio at `url` as one channel at the analysis rate (also used by motion that follows the sound). */
-export async function decodeMono(url) {
-  const res = await fetch(url);
-  if (!res.ok) throw new Error(`could not load the audio (HTTP ${res.status})`);
+export async function decodeMono(url, fallbackUrl = null) {
+  let res = await fetch(url).catch(() => null);
+  // The server's copy missing (an original no longer there): the file itself.
+  if ((!res || !res.ok) && fallbackUrl) res = await fetch(fallbackUrl);
+  if (!res || !res.ok) throw new Error(`could not load the audio (HTTP ${res?.status ?? 'none'})`);
   const data = await res.arrayBuffer();
   const Ctor = window.OfflineAudioContext || window.webkitOfflineAudioContext;
   if (!Ctor) throw new Error('this browser cannot decode audio');
@@ -212,7 +219,7 @@ export async function ensureRhythmAnalysis({ force = false } = {}) {
   const job = (async () => {
     setStatus('analyzing', source.key);
     try {
-      const { samples, sampleRate } = await decodeMono(source.url);
+      const { samples, sampleRate } = await decodeMono(source.url, source.fallbackUrl);
       // Stored under the key it is LOOKED UP by — the same audio, as the
       // project knows it — so it is found again next time.
       const key = source.key;

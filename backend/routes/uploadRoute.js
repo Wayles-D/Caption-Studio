@@ -2,7 +2,7 @@ import { Router } from 'express';
 import path from 'path';
 import { uploadVideo, uploadAudio, uploadImage, uploadClip } from '../utils/multerConfig.js';
 import { analyzeLists } from '../services/listAnalysisService.js';
-import { uploadAndExtractAudio, transcribeVideo, workspaceCleanup, regenerateCaptions, uploadAudioAsset, analyzeContent, sessionStatus, restoreVideo, restoreAudio, uploadImageAsset, serveImageAsset, restoreImage, uploadClipAsset, serveClipAsset, restoreClip, proxyStatus, videoInfo, prerender, audioEnergy } from '../controllers/uploadController.js';
+import { uploadAndExtractAudio, transcribeVideo, workspaceCleanup, regenerateCaptions, uploadAudioAsset, analyzeContent, sessionStatus, restoreVideo, restoreAudio, uploadImageAsset, serveImageAsset, restoreImage, uploadClipAsset, serveClipAsset, restoreClip, proxyStatus, videoInfo, prerender, audioEnergy, analysisSound } from '../controllers/uploadController.js';
 import { streamProgress, cancelExport } from '../utils/exportProgress.js';
 
 const router = Router();
@@ -71,6 +71,8 @@ router.get('/proxy/:baseName', proxyStatus);
 router.get('/info/:baseName', videoInfo);
 // The recording's loudness, for silence detection (V2.5.0).
 router.get('/energy/:baseName', audioEnergy);
+// The recording's sound on the file's own clock, for beats and sound motion (V2.9.79).
+router.get('/sound/:baseName', analysisSound);
 // The project as it stands, rendered in the background so Export only joins.
 router.post('/prerender', prerender);
 

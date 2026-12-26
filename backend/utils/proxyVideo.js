@@ -14,6 +14,15 @@
  * THE PROXY: H.264 (every browser), long side at most 1920, rotation BAKED IN
  * (no tag left for a player to apply twice), AAC audio, faststart.
  *
+ * THE SOUND ON THE FILE'S CLOCK (V2.9.79): a browser plays a file's sound
+ * samples one after another and ignores where its timestamps skip or drift
+ * (measured in Chrome: a beep stamped 2.37 s heard at 2.07 s after a phone's
+ * 0.3 s recording hiccup), while the export, the word times and the pause
+ * finder go by the timestamps (soundClock.js). Every proxy's sound is put on
+ * the file's clock, and a video the browser could play as it is still gets a
+ * quick copy (picture copied untouched, sound re-timed) when its sound strays
+ * by more than a frame — so what is heard while editing is what is exported.
+ *
  * TWO ENCODERS, tried in order:
  *   1. Intel Quick Sync, entirely on the GPU — decode, rotate, scale, encode.
  *      Measured on a real 3.5-minute 4K iPhone clip: 61 seconds.
@@ -30,6 +39,7 @@
 import fs from 'fs';
 import { spawn } from 'child_process';
 import ffmpegPath from 'ffmpeg-static';
+import { ON_FILE_CLOCK, SOUND_CLOCK_TOLERANCE, soundClockStray } from './soundClock.js';
 
 /** The proxy's long side. Plenty for an editing preview; 4K stays in the original. */
 export const PROXY_LONG_SIDE = 1920;
@@ -103,7 +113,7 @@ function run(args, onSpawn) {
   });
 }
 
-const AUDIO = ['-c:a', 'aac', '-b:a', '128k'];
+const AUDIO = ['-af', ON_FILE_CLOCK, '-c:a', 'aac', '-b:a', '128k'];
 /**
  * A keyframe every 30 frames (V2.5.0). The encoders' own default spaces them
  * seconds apart, and a seek has to decode from the keyframe before it — so
@@ -155,7 +165,7 @@ function proxyOnCpu(input, output, info, onSpawn) {
  */
 export async function makeExportSource(input, output, info) {
   const t0 = Date.now();
-  const audio = info.hasAudio ? ['-c:a', 'aac', '-b:a', '192k'] : ['-an'];
+  const audio = info.hasAudio ? ['-af', ON_FILE_CLOCK, '-c:a', 'aac', '-b:a', '192k'] : ['-an'];
   const { w, h } = storedTargetSize(info);
   if (gpuWorthTrying()) {
     try {
@@ -201,6 +211,16 @@ let gpuFailedAt = 0;
 const gpuWorthTrying = () => !gpuDisabled && Date.now() - gpuFailedAt > GPU_RETRY_MINUTES * 60 * 1000;
 
 /**
+ * A browser-safe video whose sound strays from its clock (V2.9.79): the
+ * picture copied as it is (seconds, not minutes), the sound re-timed.
+ */
+export async function makeSoundOnClockCopy(input, output, { onSpawn } = {}) {
+  const t0 = Date.now();
+  await run(['-hide_banner', '-loglevel', 'error', '-y', '-i', input, '-map', '0:v:0', '-map', '0:a:0', '-c:v', 'copy', ...AUDIO, ...CONTAINER, output], onSpawn);
+  return { engine: 'copy', seconds: +((Date.now() - t0) / 1000).toFixed(1) };
+}
+
+/**
  * Makes the proxy. Resolves to { engine: 'gpu'|'cpu', seconds }.
  * Partial output from a failed attempt is removed before the next one.
  */
@@ -233,11 +253,14 @@ export function startProxyJob(baseName, input, output) {
   (async () => {
     try {
       const info = await probeVideo(input);
-      if (!needsProxy(info)) {
+      const stray = info.hasAudio ? await soundClockStray(input).catch(() => 0) : 0;
+      const soundOff = stray > SOUND_CLOCK_TOLERANCE;
+      if (!needsProxy(info) && !soundOff) {
         job.status = 'not-needed';
         return;
       }
-      const result = await makeProxy(input, output, info);
+      if (soundOff) console.log(`[Proxy] [${baseName}] The sound strays ${stray}s from the file's clock: played on it.`);
+      const result = needsProxy(info) ? await makeProxy(input, output, info) : await makeSoundOnClockCopy(input, output);
       Object.assign(job, { status: 'ready', ...result });
       console.log(`[Proxy] [${baseName}] Ready in ${result.seconds}s on the ${result.engine.toUpperCase()}.`);
     } catch (err) {

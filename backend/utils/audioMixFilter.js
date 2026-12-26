@@ -29,6 +29,7 @@
 import { volumeExpression } from '../../shared/audioKeyframes.js';
 import { clipHasTone, clipToneSamples, sampleTone, toneAt, toneStages, NEUTRAL_TONE } from '../../shared/soundTone.js';
 import { videoSoundClipAt } from '../../shared/videoSound.js';
+import { ON_FILE_CLOCK } from './soundClock.js';
 
 /**
  * A clip's tone (V2.9.61, shared/soundTone.js) on its own clock: the same
@@ -183,7 +184,9 @@ export function buildAudioMixGraph(audioTimeline, { duration, hasSourceAudio, fi
   // scaled to zero — same result, one less stream for ffmpeg to decode.
   const includeSourceAudio = hasSourceAudio && !video.muted;
   if (includeSourceAudio) {
-    const sourceChain = [];
+    // The file's own sound (an uncut video): on its own clock first, as the
+    // edited one already is (editedSource.js) — see soundClock.js.
+    const sourceChain = sourceLabel === '[0:a]' ? [ON_FILE_CLOCK] : [];
     if (Math.abs(video.volume - 1) > 1e-3) sourceChain.push(`volume=${video.volume.toFixed(4)}`);
     // Its parts on the Video sound lane (V2.9.25, shared/videoSound.js): one
     // level curve over the timeline — each part's volume, keyframes and

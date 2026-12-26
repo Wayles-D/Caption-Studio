@@ -12,7 +12,7 @@ import { tryRenderCaptionsWithGraphics, graphicsFramesDirFor, getLastGraphicsFai
 import { startProxyJob, getProxyJob, probeVideo, PROXY_LONG_SIDE } from '../utils/proxyVideo.js';
 import { requestPrerender, renderFromChunks, prerenderStatus, renderCacheDirFor } from '../utils/renderCache.js';
 import { prepareEditedFallback } from '../utils/editedFallback.js';
-import { cachedEnergy } from '../utils/audioEnergy.js';
+import { cachedEnergy, cachedAnalysisSound } from '../utils/audioEnergy.js';
 
 /**
  * After an ASS fallback burn: puts the project's text elements (overlays,
@@ -893,6 +893,31 @@ export async function audioEnergy(req, res) {
     return res.status(200).json({ success: true, ...energy });
   } catch (err) {
     console.error(`[Energy] [${baseName}] ${err.message}`);
+    return res.status(500).json({ success: false, message: 'The sound of this video could not be read.' });
+  }
+}
+
+/**
+ * GET /api/upload/sound/:baseName — the original's sound, mono, on the file's
+ * own clock (V2.9.79; backend/utils/audioEnergy.js cachedAnalysisSound), for
+ * the editor's beat and sound-motion analysis, so its times are the ones the
+ * player and the export use. 404 when the original is not on the server (the
+ * editor then decodes the video itself).
+ */
+export async function analysisSound(req, res) {
+  const { baseName } = req.params;
+  if (!isValidJobId(baseName)) {
+    return res.status(400).json({ success: false, message: 'Not a valid job ID.' });
+  }
+  const uploadsDir = path.join(__dirname, '../uploads');
+  const original = ['.mp4', '.mov', '.webm'].map((ext) => path.join(uploadsDir, baseName + ext)).find((f) => fs.existsSync(f));
+  if (!original) return res.status(404).json({ success: false, message: 'The original video is not on the server right now.' });
+  try {
+    const file = await cachedAnalysisSound(original, path.join(outputDir, `${baseName}_sound.wav`));
+    res.type('audio/wav');
+    return res.sendFile(path.resolve(file));
+  } catch (err) {
+    console.error(`[Sound] [${baseName}] ${err.message}`);
     return res.status(500).json({ success: false, message: 'The sound of this video could not be read.' });
   }
 }
