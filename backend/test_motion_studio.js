@@ -16,7 +16,7 @@ import path from 'path';
 import { fileURLToPath } from 'url';
 import { createCanvas, Path2D } from '@napi-rs/canvas';
 import {
-  normalizeScene, evaluateScene, drawMotionScene, keys, createGlyphSource, fullStopToBall, shapeReveal, pointAlong, morphPath, pathData
+  normalizeScene, evaluateScene, drawMotionScene, keys, createGlyphSource, fullStopToBall, shapeReveal, pointAlong, morphPath, pathData, boundsOfD
 } from '../shared/motionStudio/index.js';
 
 if (typeof globalThis.Path2D !== 'function') globalThis.Path2D = Path2D;
@@ -223,6 +223,15 @@ console.log('  morph, parenting, follow-path, trim, mask, springs, safe data');
   ok(motionTextFont({ font: 'Anton', italic: false, weight: 700 }).family === 'Anton', 'a one-face font: its regular face');
   ok(motionCanvasFont({ font: 'PP Editorial New', italic: true, weight: 700 }, 50).startsWith('italic 700 50px "PP Editorial New"'), 'the canvas font asks for italic');
   ok(fontHasItalic('PP Editorial New') && !fontHasItalic('Anton'), 'italic offered only where there is one');
+}
+
+{
+  console.log('  a rounded rectangle is measured as it is, not as a square (V2.9.82)');
+  const size = (spec) => { const b = boundsOfD(pathData(spec)); return [Math.round(b.x), Math.round(b.y), Math.round(b.w), Math.round(b.h)].join(); };
+  ok(size({ type: 'rect', w: 654, h: 1416, r: 72 }) === '-327,-708,654,1416', 'a tall rounded rectangle keeps its width');
+  ok(size({ type: 'rect', w: 1440, h: 898, r: 20 }) === '-720,-449,1440,898', 'a wide one keeps its height');
+  ok(size({ type: 'rect', w: 300, h: 900 }) === '-150,-450,300,900', 'square corners as before');
+  ok(size({ type: 'ellipse', w: 200, h: 80 }) === '-100,-40,200,80', 'an ellipse as before');
 }
 
 console.log(`\n✓ Motion Studio: ${checks} checks passed${FRAMES ? ` (frames in ${FRAMES})` : ''}`);
