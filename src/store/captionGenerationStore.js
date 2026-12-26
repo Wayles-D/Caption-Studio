@@ -11,6 +11,12 @@
  *
  * Every Captions panel reads the same status from here, so a generation
  * started in one panel shows its progress in all of them.
+ *
+ * CHOSEN, NOT MADE (V2.9.80): before there are captions, tapping a look in
+ * Templates only CHOOSES it (`chosen`); nothing is made until the person
+ * presses "Make captions" on the card. Browsing the looks on a phone used to
+ * start the captions on the first tap, words appearing on a video they only
+ * meant to watch.
  */
 import { create } from 'zustand';
 import { appState, updateState, getStyleParams } from '../js/state.js';
@@ -21,6 +27,7 @@ import { applyCaptionTemplate, applyEditStyle } from '../js/components/captionTe
 import { getCaptionTemplate } from '../../shared/captionTemplates.js';
 import { getEditStyle } from '../../shared/editStyles.js';
 import { ensureServerHasProjectFiles } from '../js/projectPersistence.js';
+import { applyUserStyle } from '../js/components/userStyles.js';
 
 const API_BASE_URL = import.meta.env.VITE_API_URL || 'http://localhost:5000';
 
@@ -46,6 +53,25 @@ export const useCaptionGenerationStore = create((set, get) => ({
   lookLabel: null,
   /** A plain sentence for the person, when status is 'error'. */
   error: null,
+  /** The look picked for the captions to come: { kind: 'template'|'style'|'mine', id, label } or null. */
+  chosen: null,
+
+  /** Chooses (or, chosen again, un-chooses) the look the captions will be made in. Makes nothing. */
+  choose(look) {
+    const same = get().chosen && look && get().chosen.kind === look.kind && get().chosen.id === look.id;
+    set({ chosen: same || !look ? null : look });
+  },
+
+  /** Makes the captions in the chosen look (plain when none is chosen). */
+  async makeChosen() {
+    const look = get().chosen;
+    if (look?.kind === 'mine') {
+      const result = applyUserStyle(look.id);
+      if (!result) return false;
+      return get().generate({ lookLabel: look.label });
+    }
+    return get().generate(look?.kind === 'style' ? { style: look.id } : look?.kind === 'template' ? { template: look.id } : {});
+  },
 
   /**
    * Makes the captions. `template` (an id from shared/captionTemplates.js) is
@@ -53,11 +79,11 @@ export const useCaptionGenerationStore = create((set, get) => ({
    * project's current caption style. `style` (an id from shared/editStyles.js)
    * puts a whole edit style on instead. Resolves to whether captions were made.
    */
-  async generate({ template = null, style = null } = {}) {
+  async generate({ template = null, style = null, lookLabel: named = null } = {}) {
     if (get().status === 'working') return false;
     const baseName = appState.baseName;
     if (!canGenerateCaptions()) return false;
-    const lookLabel = getEditStyle(style)?.label || getCaptionTemplate(template)?.label || null;
+    const lookLabel = getEditStyle(style)?.label || getCaptionTemplate(template)?.label || named || null;
     set({ status: 'working', lookLabel, error: null });
     try {
       // A reopened project: the server may have cleared its copy of the
@@ -86,6 +112,7 @@ export const useCaptionGenerationStore = create((set, get) => ({
       captureCaptionEventsFromPhrases(data.phrases || [], { force: true });
       if (style) applyEditStyle(style);
       else if (template) applyCaptionTemplate(template);
+      set({ chosen: null });
       // The SAME analysis pass that tagged the keywords reported what the
       // speech is doing; the editor's own mapping decides which sound, if
       // any, each moment gets (honours the Auto Sound Effects switch).
@@ -109,5 +136,8 @@ export const useCaptionGenerationStore = create((set, get) => ({
   },
 
   /** Clears an error or "no speech" note (the person dismissed it). */
-  reset() { set({ status: 'idle', lookLabel: null, error: null }); }
+  reset() { set({ status: 'idle', lookLabel: null, error: null }); },
+
+  /** A new video: nothing chosen, nothing showing. */
+  clear() { set({ status: 'idle', lookLabel: null, error: null, chosen: null }); }
 }));

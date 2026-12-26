@@ -150,7 +150,7 @@ function RenameForm({ style, onDone }) {
 }
 
 /** The "Your styles" card. `onPick(id)` applies one; `LookCard` draws each. */
-export function YourStyles({ LookCard, disabled, onPick }) {
+export function YourStyles({ LookCard, disabled, onPick, isOn = null }) {
   const styles = useUserStyles();
   const mine = useMyStyle();
   const [renaming, setRenaming] = useState(null);
@@ -173,7 +173,7 @@ export function YourStyles({ LookCard, disabled, onPick }) {
         <div className="grid grid-cols-2 gap-2" role="radiogroup" aria-label="Your styles">
           {styles.map((s) => (
             <UserStyleCard
-              key={s.id} style={s} LookCard={LookCard} on={s.id === mine} disabled={disabled}
+              key={s.id} style={s} LookCard={LookCard} on={isOn ? isOn(s.id) : s.id === mine} disabled={disabled}
               onPick={() => onPick(s.id)} onRename={setRenaming} onAskDelete={setAsking}
             />
           ))}

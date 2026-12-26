@@ -130,41 +130,47 @@ function LookCard({ look, on, disabled, onPick, corner = null, ...data }) {
 export function TemplatesPanel() {
   const current = useSyncExternalStore((onChange) => subscribe('captionTemplate', onChange), () => appState.captionTemplate || null);
   const style = useSyncExternalStore((onChange) => subscribe('editStyle', onChange), () => appState.editStyle || null);
-  // No captions yet (V2.9.36): a template click MAKES them, in that template.
+  // No captions yet: a tap only CHOOSES the look (V2.9.80); the card's
+  // "Make captions" makes them in it. Browsing never starts them.
   const needsCaptions = useNeedsCaptions();
   const generating = useCaptionGenerationStore((st) => st.status === 'working');
+  const chosen = useCaptionGenerationStore((st) => st.chosen);
+  const choose = (kind, id, label) => useCaptionGenerationStore.getState().choose({ kind, id, label });
   const pick = (id) => {
-    if (needsCaptions) { useCaptionGenerationStore.getState().generate({ template: id }); return; }
+    if (needsCaptions) { choose('template', id, CAPTION_TEMPLATES.find((t) => t.id === id)?.label || 'this template'); return; }
     if (applyCaptionTemplate(id)) replayCaption();
   };
   const pickStyle = (id) => {
-    if (needsCaptions) { useCaptionGenerationStore.getState().generate({ style: id }); return; }
+    if (needsCaptions) { choose('style', id, STYLE_LOOKS.find((l) => l.id === id)?.label || 'this style'); return; }
     if (applyEditStyle(id)) replayCaption();
   };
-  // One of your own (V2.9.59): its settings first, then the captions are made in it.
+  // One of your own (V2.9.59): its settings are put on when the captions are made.
   const mine = useMyStyle();
   const myStyles = useUserStyles();
   const pickMine = (id) => {
     const style = getUserStyle(id);
+    if (needsCaptions) { choose('mine', id, style?.name || 'your style'); return; }
     const result = applyUserStyle(id);
     window.dispatchEvent(new CustomEvent('bhynd:toast', { detail: appliedMessage(style, result) }));
-    if (!result) return;
-    if (needsCaptions) useCaptionGenerationStore.getState().generate();
-    else replayCaption();
+    if (result) replayCaption();
   };
+  // Which card shows as picked: the chosen look while there are no captions;
+  // else the one already on (a project started in your style shows it).
+  const isApplied = (kind, id) => (kind === 'mine' ? id === mine : kind === 'style' ? !mine && id === style : !mine && !style && id === current);
+  const isOn = (kind, id) => (needsCaptions && chosen ? chosen.kind === kind && chosen.id === id : isApplied(kind, id));
   // FAVOURITES (V2.9.59): the starred looks of every kind, first.
   const favTemplates = useFavouriteIds('template');
   const favStyles = useFavouriteIds('edit-style');
   const favMine = useFavouriteIds('my-style');
   const starred = [
     ...favMine.map((id) => myStyles.find((s) => s.id === id)).filter(Boolean).map((s) => (
-      <UserStyleCard key={`m:${s.id}`} style={s} LookCard={LookCard} on={s.id === mine} disabled={generating} onPick={() => pickMine(s.id)} menu={false} data-my-style={undefined} data-favourite-card={`my-style:${s.id}`} />
+      <UserStyleCard key={`m:${s.id}`} style={s} LookCard={LookCard} on={isOn('mine', s.id)} disabled={generating} onPick={() => pickMine(s.id)} menu={false} data-my-style={undefined} data-favourite-card={`my-style:${s.id}`} />
     )),
     ...favStyles.map((id) => STYLE_LOOKS.find((l) => l.id === id)).filter(Boolean).map((look) => (
-      <LookCard key={`s:${look.id}`} look={look} on={!mine && look.id === style} disabled={generating} onPick={() => pickStyle(look.id)} corner={<FavouriteStar kind="edit-style" id={look.id} name={look.label} />} data-favourite-card={`edit-style:${look.id}`} />
+      <LookCard key={`s:${look.id}`} look={look} on={isOn('style', look.id)} disabled={generating} onPick={() => pickStyle(look.id)} corner={<FavouriteStar kind="edit-style" id={look.id} name={look.label} />} data-favourite-card={`edit-style:${look.id}`} />
     )),
     ...favTemplates.map((id) => CAPTION_TEMPLATES.find((t) => t.id === id)).filter(Boolean).map((t) => (
-      <LookCard key={`t:${t.id}`} look={t} on={!mine && !style && t.id === current} disabled={generating} onPick={() => pick(t.id)} corner={<FavouriteStar kind="template" id={t.id} name={t.label} />} data-favourite-card={`template:${t.id}`} />
+      <LookCard key={`t:${t.id}`} look={t} on={isOn('template', t.id)} disabled={generating} onPick={() => pick(t.id)} corner={<FavouriteStar kind="template" id={t.id} name={t.label} />} data-favourite-card={`template:${t.id}`} />
     ))
   ];
   return (
@@ -175,17 +181,17 @@ export function TemplatesPanel() {
           <FavouritesRow count={starred.length}>{starred}</FavouritesRow>
         </div>
       )}
-      <YourStyles LookCard={LookCard} disabled={generating} onPick={pickMine} />
+      <YourStyles LookCard={LookCard} disabled={generating} onPick={pickMine} isOn={(id) => isOn('mine', id)} />
       {/* EDIT STYLES (V2.9.46): captions, camera and cuts together. */}
       <div className={CARD} id="edit-styles">
         <span className={SECTION_TITLE}>Edit styles</span>
         <p className={HINT}>One click edits the whole video: captions, sounds, a camera that moves on what you say, and what happens at your cuts.</p>
         <div className="grid grid-cols-2 gap-2" role="radiogroup" aria-label="Edit styles">
           {STYLE_LOOKS.map((look) => (
-            <LookCard key={look.id} look={look} on={!mine && look.id === style} disabled={generating} onPick={() => pickStyle(look.id)} data-edit-style={look.id} corner={<FavouriteStar kind="edit-style" id={look.id} name={look.label} />} />
+            <LookCard key={look.id} look={look} on={isOn('style', look.id)} disabled={generating} onPick={() => pickStyle(look.id)} data-edit-style={look.id} corner={<FavouriteStar kind="edit-style" id={look.id} name={look.label} />} />
           ))}
         </div>
-        {style && <p className={HINT} id="edit-style-applied">Applied to the whole video. Undo puts your previous look back.</p>}
+        {style && !needsCaptions && <p className={HINT} id="edit-style-applied">Applied to the whole video. Undo puts your previous look back.</p>}
         {style && <CameraMoves />}
       </div>
       <div className={CARD} id="templates-panel">
@@ -193,10 +199,10 @@ export function TemplatesPanel() {
         <p className={HINT}>One click styles every caption in your video — layout, type, motion, keyword marks and gentle sounds. Change anything afterwards in the other Captions tools.</p>
         <div className="grid grid-cols-2 gap-2" role="radiogroup" aria-label="Caption templates">
           {CAPTION_TEMPLATES.map((template) => (
-            <LookCard key={template.id} look={template} on={!mine && !style && template.id === current} disabled={generating} onPick={() => pick(template.id)} data-template={template.id} corner={<FavouriteStar kind="template" id={template.id} name={template.label} />} />
+            <LookCard key={template.id} look={template} on={isOn('template', template.id)} disabled={generating} onPick={() => pick(template.id)} data-template={template.id} corner={<FavouriteStar kind="template" id={template.id} name={template.label} />} />
           ))}
         </div>
-        {current && !style && <p className={HINT} id="template-applied">Applied to every caption. Undo puts your previous look back.</p>}
+        {current && !style && !needsCaptions && <p className={HINT} id="template-applied">Applied to every caption. Undo puts your previous look back.</p>}
         {/* Its sounds, changed right here (V2.7.2): on/off, the whoosh, which gentle sounds. */}
         {current && (
           <div className="flex flex-col gap-2 p-3 rounded-[var(--radius-sm)] border border-[var(--border-color)] bg-[var(--bg-input)]" id="template-sounds">

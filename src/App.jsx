@@ -1189,7 +1189,7 @@ export function App() {
     cancelProxyWait();
     // Its automatic sounds start from this device's default (V2.9.58).
     startNewProjectSounds();
-    useCaptionGenerationStore.getState().reset();
+    useCaptionGenerationStore.getState().clear();
     setPreviewNotice(null);
     setHomeOpen(false);
 

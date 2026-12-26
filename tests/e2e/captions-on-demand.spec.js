@@ -69,11 +69,26 @@ test('plain captions: one click makes them in the current style', async ({ page 
   await expect(page.getByText('Captions added.')).toBeVisible();
 });
 
-test('a template click makes the captions in that template', async ({ page }) => {
-  await importVideo(page);
+test('a template click only chooses it; the button makes the captions in it', async ({ page }) => {
+  const sent = [];
+  await importVideo(page, { transcribeBody: sent });
   await showTool(page, 'Templates');
   await expect(page.locator('#generate-captions-templates')).toBeVisible();
+  // Browsing looks makes nothing (V2.9.80): the person may just be watching.
   await page.locator('[data-template="headline"]').click();
+  await expect(page.locator('[data-template="headline"]')).toHaveAttribute('aria-checked', 'true');
+  await page.waitForTimeout(800);
+  expect(sent.length).toBe(0);
+  expect(await wordCount(page)).toBe(0);
+  // Tapping the chosen look again un-chooses it.
+  await page.locator('[data-template="headline"]').click();
+  await expect(page.locator('[data-template="headline"]')).toHaveAttribute('aria-checked', 'false');
+  await expect(page.locator('#generate-captions-chosen-t')).toHaveCount(0);
+  await page.locator('[data-template="headline"]').click();
+  const make = page.locator('#generate-captions-chosen-t');
+  await expect(make).toContainText('Make captions in Headline');
+  expect(sent.length).toBe(0);
+  await make.click();
   await expect(page.locator('#generate-captions-status')).toContainText('Making your captions in Headline');
   await expect(page.locator('#generate-captions-templates')).toHaveCount(0, { timeout: 10000 });
   expect(await wordCount(page)).toBe(WORDS.length);

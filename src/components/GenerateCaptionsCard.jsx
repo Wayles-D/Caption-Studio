@@ -4,8 +4,8 @@
  * where the person makes them, when they are ready (after watching and
  * cutting), the way CapCut does:
  *
- *   - in Templates: click any template below to make the captions in it, or
- *     "Plain captions" for the current caption style;
+ *   - in Templates: tap a look below to CHOOSE it (V2.9.80: a tap no longer
+ *     makes them), then "Make captions in <look>"; or "Plain captions";
  *   - in the other Captions tools: "Plain captions", or "Choose a template",
  *     which opens Templates.
  *
@@ -31,7 +31,7 @@ export function useNeedsCaptions() {
 
 export function GenerateCaptionsCard({ inTemplates = false, framed = false }) {
   const needs = useNeedsCaptions();
-  const { status, lookLabel, error, generate, reset } = useCaptionGenerationStore();
+  const { status, lookLabel, error, generate, reset, chosen, makeChosen, choose } = useCaptionGenerationStore();
   if (!needs) return null;
   const working = status === 'working';
 
@@ -42,9 +42,11 @@ export function GenerateCaptionsCard({ inTemplates = false, framed = false }) {
         Add captions
       </span>
       <p className={HINT}>
-        {inTemplates
-          ? 'Your video has no captions yet. Pick a style or template below to make them in it, or start with plain captions.'
-          : 'Your video has no captions yet. Make them from what is said, as plain captions or in a template.'}
+        {chosen
+          ? `Chosen: ${chosen.label}. Your captions are made in it when you press the button.`
+          : inTemplates
+            ? 'Your video has no captions yet. Tap a look below to choose it, then make your captions. Nothing is made until you press a button.'
+            : 'Your video has no captions yet. Make them from what is said when you are ready, as plain captions or in a template.'}
       </p>
 
       {working ? (
@@ -54,7 +56,12 @@ export function GenerateCaptionsCard({ inTemplates = false, framed = false }) {
         </p>
       ) : (
         <div className="flex flex-col gap-2">
-          <button type="button" className={`${PRIMARY_BTN} w-full`} id={inTemplates ? 'generate-captions-plain-t' : 'generate-captions-plain'} onClick={() => generate()}>
+          {chosen && (
+            <button type="button" className={`${PRIMARY_BTN} w-full`} id={inTemplates ? 'generate-captions-chosen-t' : 'generate-captions-chosen'} onClick={() => makeChosen()}>
+              Make captions in {chosen.label}
+            </button>
+          )}
+          <button type="button" className={`${chosen ? SECONDARY_BTN : PRIMARY_BTN} w-full`} id={inTemplates ? 'generate-captions-plain-t' : 'generate-captions-plain'} onClick={() => { choose(null); generate(); }}>
             Plain captions
           </button>
           {!inTemplates && (
