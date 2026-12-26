@@ -21,7 +21,6 @@ import { BetaBadge } from './ui/BetaBadge.jsx';
 import { CARD, SECTION_TITLE, HINT, SECONDARY_BTN, PRIMARY_BTN, GROUP_LABEL, INPUT, SMALL_BTN, ColorRow, TimeField, Choice } from './LayerInspectorControls.jsx';
 
 const MAX_TEXT = 120;
-const MAX_FULL_SCENE_TEXT = 80;
 
 /**
  * A stand-in for "the video" on a gallery card: a soft two-tone picture with
@@ -40,6 +39,9 @@ function standInVideo() {
     return { image: canvas, width: 320, height: 180 };
   };
 }
+
+/** One for every card (./render.js keeps its scratch canvases by it). */
+const createCanvas = (w, h) => Object.assign(document.createElement('canvas'), { width: w, height: h });
 
 /** A gallery card playing its recipe. */
 function MotionThumb({ recipe }) {
@@ -67,7 +69,7 @@ function MotionThumb({ recipe }) {
       const t = time % cycle;
       drawMotionLayer(ctx, sample, {
         canvasWidth: canvas.width, canvasHeight: canvas.height, time: Math.min(t, def.duration - 0.001),
-        glyphs: motionLayers.motionGlyphs,
+        glyphs: motionLayers.motionGlyphs, createCanvas,
         media: (source) => (source === 'video' ? video(time) : null)
       });
     });
@@ -120,7 +122,7 @@ function Gallery() {
       <span className="flex items-center gap-2"><span className={SECTION_TITLE}>Add a motion</span><BetaBadge /></span>
       <p className={HINT}>Each one plays here as it will on your video. It goes in at the playhead.</p>
       <div className="grid grid-cols-2 gap-2">
-        {MOTION_RECIPE_IDS.filter((id) => !MOTION_RECIPES[id].full).map((recipe) => <RecipeCard key={recipe} recipe={recipe} />)}
+        {MOTION_RECIPE_IDS.filter((id) => !MOTION_RECIPES[id].full && !MOTION_RECIPES[id].effect).map((recipe) => <RecipeCard key={recipe} recipe={recipe} />)}
         {/* Stage 3: an empty scene, built part by part. */}
         <button
           type="button" data-motion-recipe="blank" title="An empty motion: add shapes, text and the video, then animate them."
@@ -154,6 +156,11 @@ function Gallery() {
           </span>
           <span className="text-[12px] font-semibold text-[var(--text-primary)] px-0.5">Write it in code</span>
         </button>
+      </div>
+      <span className={`${GROUP_LABEL} mt-1`}>Particles and effects</span>
+      <p className={`${HINT} -mt-1`}>These go over your video: confetti, snow, words that burst apart, neon and more.</p>
+      <div className="grid grid-cols-2 gap-2" id="motion-effect-scenes">
+        {MOTION_RECIPE_IDS.filter((id) => MOTION_RECIPES[id].effect).map((recipe) => <RecipeCard key={recipe} recipe={recipe} />)}
       </div>
       <span className={`${GROUP_LABEL} mt-1`}>Full scenes</span>
       <p className={`${HINT} -mt-1`}>These cover the whole screen. Add one, then change its words, colours and pictures.</p>
@@ -224,7 +231,7 @@ export function RecipeSettingsCard({ layer }) {
       {def.fields.map((field) => {
         const fieldId = `motion-${field.key}`;
         if (field.type === 'text') {
-          return <TextField key={field.key} id={fieldId} label={field.label} value={layer.params[field.key]} max={def.full ? MAX_FULL_SCENE_TEXT : MAX_TEXT} onCommit={(v) => setParams({ [field.key]: v })} />;
+          return <TextField key={field.key} id={fieldId} label={field.label} value={layer.params[field.key]} max={def.maxText || MAX_TEXT} onCommit={(v) => setParams({ [field.key]: v })} />;
         }
         if (field.type === 'choice') {
           return (

@@ -20,6 +20,7 @@ import * as motionLayers from '../js/components/motionLayers.js';
 import { appState } from '../js/state.js';
 import { findNode, valueAt, setCode, codeOf, codedProps } from '../../shared/motionStudio/edit.js';
 import { checkExpression, codeProblem, onCodeProblems, MAX_EXPRESSION_LENGTH, MAX_SCRIPT_LENGTH } from '../../shared/motionStudio/code.js';
+import { LOOKS } from '../../shared/motionStudio/looks.js';
 import { MOTION_CODE_API, SCRIPT_EXAMPLES, EXPRESSION_EXAMPLES } from '../../shared/motionStudio/codeApi.js';
 import { useMotionCodeStore, useDraft, scriptDraftKey, expressionDraftKey } from '../store/motionCodeStore.js';
 import { ConfirmDialog } from './ui/ConfirmDialog.jsx';
@@ -231,10 +232,14 @@ const SETTINGS = [
   { path: 'text.color', fits: 'colour', kinds: ['text'], note: 'A colour like "#FF3366".' },
   { path: 'media.w', fits: 'number', kinds: ['media'], note: 'Pixels.' },
   { path: 'media.h', fits: 'number', kinds: ['media'], note: 'Pixels.' },
+  ...LOOKS.map((l) => ({ path: `looks.${l.id}`, fits: 'number', look: l.id, note: l.unit === '%' ? '0 is none, 1 is all of it.' : 'Pixels.' })),
+  { path: 'shatter.amount', fits: 'number', shatter: true, note: '0 is whole, 1 is broken up and gone.' },
   { path: 'follow.progress', fits: 'number', follows: true, note: '0 is the start of the path, 1 its end.' }
 ];
 const settingOf = (path) => SETTINGS.find((s) => s.path === path) || { path, fits: 'number', note: '' };
-const settingsFor = (node) => SETTINGS.filter((s) => (!s.kinds || s.kinds.includes(node.kind)) && (!s.follows || node.follow?.target));
+const settingsFor = (node) => SETTINGS.filter((s) => (!s.kinds || s.kinds.includes(node.kind)) && (!s.follows || node.follow?.target)
+  // An effect's setting is offered once the part has that effect.
+  && (!s.look || node.looks?.[s.look] !== undefined) && (!s.shatter || node.shatter));
 const examplesFor = (fits) => EXPRESSION_EXAMPLES.filter((x) => x.fits === fits);
 export const codeFieldId = (path) => `motion-code-${path.replace(/\./g, '-')}`;
 const fieldId = codeFieldId;

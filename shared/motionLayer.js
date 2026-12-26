@@ -13,7 +13,7 @@
  * One draw for the preview and the export: drawMotionLayer(ctx, layer, …).
  * The scene's clock is the layer's own: 0 at the layer's start.
  */
-import { normalizeScene, sceneMotionSpans, drawMotionScene, fullStopToBall, shapeReveal, appWindowClicks, FULL_SCENES, FULL_SCENE_FONT } from './motionStudio/index.js';
+import { normalizeScene, sceneMotionSpans, drawMotionScene, fullStopToBall, shapeReveal, appWindowClicks, FULL_SCENES, EFFECT_SCENES, FULL_SCENE_FONT } from './motionStudio/index.js';
 import { MAX_SCRIPT_LENGTH } from './motionStudio/code.js';
 
 export const DEFAULT_MOTION_DURATION = 5;
@@ -31,7 +31,8 @@ const text = (v, fallback, max = 120) => (typeof v === 'string' && v.trim() ? v.
 /**
  * The ready-made motions. `fields` is what the inspector offers, in order —
  * each { key, label, type: 'text' | 'colour' | 'choice' | 'picture', options?, hint? }.
- * `full`: it covers the whole screen (the gallery lists those on their own).
+ * `full`: it covers the whole screen; `effect`: particles and special effects
+ * (the gallery lists each of those on their own). `maxText`: the longest line.
  */
 export const MOTION_RECIPES = {
   ball: {
@@ -96,11 +97,12 @@ export const MOTION_RECIPES = {
     build: (p, { width, height }) => appWindowClicks({ ...p, items: itemList(p.items), width, height })
   }
 };
-// The full scenes (V2.9.84, ./motionStudio/fullScenes.js): each field carries its own starting value.
-Object.entries(FULL_SCENES).forEach(([id, def]) => {
+// The full scenes (V2.9.84, ./motionStudio/fullScenes.js) and the effects ones (V2.9.85,
+// ./motionStudio/effectScenes.js): each field carries its own starting value.
+[...Object.entries(FULL_SCENES).map((e) => [...e, { full: true }]), ...Object.entries(EFFECT_SCENES).map((e) => [...e, { effect: true }])].forEach(([id, def, section]) => {
   const { fields, build, ...rest } = def;
   MOTION_RECIPES[id] = {
-    ...rest, ...FULL_SCENE_FONT, full: true, usesGlyphs: true, fields,
+    ...rest, ...FULL_SCENE_FONT, ...section, maxText: FULL_SCENE_MAX_TEXT, usesGlyphs: true, fields,
     defaults: Object.fromEntries(fields.map((f) => [f.key, f.value])),
     normalize: (p, d) => Object.fromEntries(fields.flatMap((f) => {
       const v = p[f.key];

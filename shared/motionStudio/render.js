@@ -26,6 +26,9 @@ import { evaluateProp } from './props.js';
 import { boundsOfD, outlinesOf } from './paths.js';
 import { textUnits, unitStates } from './textAnim.js';
 import { motionCanvasFont } from './textFont.js';
+import { drawParticles } from './particles.js';
+import { looksAt, looksReach, raysReach, applyLooks } from './looks.js';
+import { shatterAt, drawPieces as drawShattered } from './shatter.js';
 
 /** Draws `scene` at scene time `time` onto `ctx` (a width × height canvas). */
 export function drawMotionScene(ctx, scene, { width, height, time, sources = {} }) {
@@ -45,7 +48,7 @@ export function drawMotionScene(ctx, scene, { width, height, time, sources = {} 
   // Copies that wait behind a part (./repeat.js) see the scene at an earlier moment.
   const moments = new Map([[time, resolved]]);
   // pre: a 2D matrix in the scene's plane before a part's own place (copies); null = none.
-  const env = { scene, alpha: 1, pre: null, copying: new Set(), blurring: false, at: (t) => { if (!moments.has(t)) moments.set(t, evaluateScene(scene, t, sources).resolved); return moments.get(t); } };
+  const env = { scene, alpha: 1, pre: null, copying: new Set(), styled: new Set(), blurring: false, at: (t) => { if (!moments.has(t)) moments.set(t, evaluateScene(scene, t, sources).resolved); return moments.get(t); } };
   inDepthOrder(resolved, roots).forEach((id) => drawNode(ctx, resolved, id, base, time, sources, env));
   ctx.restore();
 }
@@ -87,6 +90,7 @@ function inDepthOrder(resolved, ids) {
 function drawNode(ctx, resolved, id, base, time, sources, env) {
   const r = resolved.get(id);
   if (!r) return;
+  if (sources.canvas && !env.styled.has(id) && styledNow(r)) { drawStyled(ctx, resolved, id, base, time, sources, env); return; }
   if (r.node.motionBlur && !env.blurring && sources.canvas && blurNeeded(env.scene, id, r.node.motionBlur, time)) { drawBlurred(ctx, id, base, time, sources, env); return; }
   if (r.node.repeat && !env.copying.has(id)) { drawCopies(ctx, resolved, id, base, time, sources, env); return; }
   const drawsChildren = r.visible || r.helperParent;
@@ -114,7 +118,7 @@ function drawNode(ctx, resolved, id, base, time, sources, env) {
     else {
       setM(ctx, screen.m);
       ctx.globalAlpha = r.opacity * env.alpha;
-      paintPart(ctx, r, styled, time, sources);
+      paintPart(ctx, r, styled, time, sources, env);
       ctx.globalAlpha = 1;
     }
   }
@@ -128,13 +132,14 @@ function drawNode(ctx, resolved, id, base, time, sources, env) {
   ctx.restore();
 }
 
-const PAINTED = new Set(['shape', 'text', 'media']);
+const PAINTED = new Set(['shape', 'text', 'media', 'particles']);
 /** The part's own drawing, with its glow, in the matrix and alpha already set. */
-function paintPart(ctx, r, styled, time, sources) {
+function paintPart(ctx, r, styled, time, sources, env = null) {
   const paint = () => {
     if (r.node.kind === 'shape' && r.d) drawShape(ctx, r, time, sources);
     else if (r.node.kind === 'text' && r.text) drawText(ctx, r.text, r.textAnim, time);
     else if (r.node.kind === 'media' && r.media) drawMedia(ctx, r.media, time, sources);
+    else if (r.node.kind === 'particles') drawParticles(ctx, r.node.particles, time, r.node.particles.leave && env && !r.world3 ? leftBehind(r, env) : null);
   };
   // A glow is a soft copy behind it, in its colour, before the shadow pass.
   if (styled?.glow) {
@@ -144,6 +149,83 @@ function paintPart(ctx, r, styled, time, sources) {
     ctx.restore();
   }
   paint();
+}
+
+/**
+ * Pieces left behind (./particles.js `leave`): for the moment one was made,
+ * the way from where the part was then to where it is now. Moments are taken
+ * at most 60 across a piece's life, so a long trail stays cheap.
+ */
+function leftBehind(r, env) {
+  const back = invert(r.world);
+  const step = Math.max(1 / 60, r.node.particles.life / 60);
+  const seen = new Map();
+  return (born) => {
+    const i = Math.round(born / step);
+    if (!seen.has(i)) { const was = env.at(Math.round(i * step * 1e6) / 1e6).get(r.node.id); seen.set(i, was?.world ? multiply(back, was.world) : null); }
+    return seen.get(i);
+  };
+}
+
+// --- Special effects and breaking apart (V2.9.85) ---------------------------------------------
+
+const styledNow = (r) => !!(r.looks && looksAt(r.looks)) || !!(r.shatter && shatterAt(r.shatter));
+/** A playing preview works its effects out on at most this many pixels, then draws them at full size. */
+const PLAYING_PIXELS = 360000;
+
+/** Whether anything in this part paints outside its own outline at this moment (so the whole frame is used). */
+function spills(resolved, id, depth = 0) {
+  const r = resolved.get(id);
+  if (!r || depth > 64) return false;
+  if (r.node.motionBlur || r.node.kind === 'particles' || (depth > 0 && styledNow(r))) return true;
+  return (r.children || []).some((c) => spills(resolved, c, depth + 1));
+}
+
+/**
+ * A part (and everything inside it) with special effects (./looks.js), broken
+ * apart (./shatter.js), or both: drawn on its own, worked on, and laid on the
+ * frame through whatever it sits inside, in its own blend.
+ */
+function drawStyled(ctx, resolved, id, base, time, sources, env) {
+  const r = resolved.get(id);
+  if (!(r.visible || r.helperParent)) return;
+  const looks = looksAt(r.looks); const shatter = shatterAt(r.shatter);
+  if (shatter?.amount >= 1 || looks?.dissolve >= 1) return;
+  const W = ctx.canvas.width; const H = ctx.canvas.height;
+  const inner = { ...env, styled: new Set(env.styled).add(id) };
+  const kb = env.pre ? multiply(base, env.pre) : base;
+  const k = Math.hypot(kb[0], kb[1]);
+  const found = spills(resolved, id) ? null : paintBox(ctx, resolved, id, base, inner);
+  if (found && !(found.x1 > found.x0)) return;
+  let { x0, y0, x1, y1 } = found || { x0: 0, y0: 0, x1: W, y1: H };
+  const middle = found ? [(x0 + x1) / 2, (y0 + y1) / 2] : [W / 2, H / 2];
+  if (found && looks) {
+    const pad = looksReach(looks) * k; const rx = raysReach(looks) * (x1 - x0) * 0.6; const ry = raysReach(looks) * (y1 - y0) * 0.6;
+    x0 -= pad + rx; x1 += pad + rx; y0 -= pad + ry; y1 += pad + ry;
+  }
+  // Pieces can come from just off the frame; anything else is only needed where it shows.
+  const over = shatter ? 0.5 : 0;
+  x0 = Math.floor(Math.max(-W * over, x0)); y0 = Math.floor(Math.max(-H * over, y0)); x1 = Math.ceil(Math.min(W * (1 + over), x1)); y1 = Math.ceil(Math.min(H * (1 + over), y1));
+  if (x1 <= x0 || y1 <= y0) return;
+  const q = sources.blurCap && looks ? Math.min(1, Math.sqrt(PLAYING_PIXELS / ((x1 - x0) * (y1 - y0)))) : 1;
+  const w = Math.max(1, Math.ceil((x1 - x0) * q)); const h = Math.max(1, Math.ceil((y1 - y0) * q));
+  // Effects inside effects each have canvases of their own.
+  const level = env.styled.size;
+  const own = scratch(sources, w, h, `style${level}`, true); const oc = own.getContext('2d', { willReadFrequently: true });
+  oc.save();
+  oc.setTransform(1, 0, 0, 1, 0, 0); oc.globalAlpha = 1; oc.globalCompositeOperation = 'source-over'; oc.filter = 'none';
+  oc.clearRect(0, 0, w, h);
+  oc.beginPath(); oc.rect(0, 0, w, h); oc.clip();
+  drawNode(oc, resolved, id, multiply([q, 0, 0, q, -x0 * q, -y0 * q], base), time, sources, inner);
+  oc.restore();
+  if (looks) applyLooks(own, w, h, looks, { k: k * q, t: time, middle: [(middle[0] - x0) * q, (middle[1] - y0) * q], scratch: (slot) => scratch(sources, w, h, `look${level}${slot}`) });
+  ctx.save();
+  ctx.setTransform(1, 0, 0, 1, 0, 0);
+  ctx.globalAlpha = 1;
+  if (r.node.blend) ctx.globalCompositeOperation = r.node.blend;
+  if (shatter) drawShattered(ctx, own, w, h, { x0, y0, k, q, shatter });
+  else ctx.drawImage(own, 0, 0, w, h, x0, y0, w / q, h / q);
+  ctx.restore();
 }
 
 /** Where a part paints in its own space: its outline, picture or text box, and how far its stroke reaches. */
@@ -239,11 +321,11 @@ const mul3 = (p, q) => [
 
 /** Scratch canvases per caller, kept between frames: grown when needed, never shrunk. */
 const pools = new WeakMap();
-function scratch(sources, w, h, slot) {
+function scratch(sources, w, h, slot, read = false) {
   let pool = pools.get(sources.canvas);
   if (!pool) { pool = new Map(); pools.set(sources.canvas, pool); }
   let c = pool.get(slot);
-  if (!c || c.width < w || c.height < h) { c = sources.canvas(Math.max(w, c?.width || 0), Math.max(h, c?.height || 0)); pool.set(slot, c); }
+  if (!c || c.width < w || c.height < h) { c = sources.canvas(Math.max(w, c?.width || 0), Math.max(h, c?.height || 0)); pool.set(slot, c); if (read) c.getContext('2d', { willReadFrequently: true }); }
   return c;
 }
 
@@ -257,7 +339,7 @@ function scratch(sources, w, h, slot) {
 function paintBox(ctx, resolved, id, base, env, box = { x0: Infinity, y0: Infinity, x1: -Infinity, y1: -Infinity }, depth = 0) {
   const r = resolved.get(id);
   if (!r || depth > 64) return box;
-  if (r.node.repeat) return null;
+  if (r.node.repeat || (!env.styled.has(id) && styledNow(r))) return null;
   if (r.visible && r.opacity > 0 && PAINTED.has(r.node.kind)) {
     const lb = localBounds(ctx, r);
     if (!lb) return null;
@@ -283,7 +365,7 @@ function paintBox(ctx, resolved, id, base, env, box = { x0: Infinity, y0: Infini
  * shadow) or mixed in another way (a blend).
  */
 function drawsInOnePass(r) {
-  if (!r || r.children?.length || r.node.repeat || r.node.blend || r.node.mask || r.node.matte) return false;
+  if (!r || r.children?.length || r.looks || r.shatter || r.node.kind === 'particles' || r.node.repeat || r.node.blend || r.node.mask || r.node.matte) return false;
   const fx = r.effects ? { ...EFFECT_DEFAULTS, ...r.effects } : null;
   if (fx && (Number(fx.glow) > 0 || Number(fx.shadowOpacity) > 0)) return false;
   if (r.node.kind === 'shape') return !(r.fill && r.stroke && Number(r.stroke.width) > 0);

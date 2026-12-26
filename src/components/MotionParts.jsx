@@ -27,10 +27,15 @@ import { appState } from '../js/state.js';
 import {
   findNode, valueAt, fillKind, setFillKind, isAnimated, hasKeyAt, toggleKey, setValue, animatedProps, neighbourKey,
   addNode, removeNode, duplicateNode, moveNodeOrder, setParent, setNodeFields, subtreeIds, defaultSpec, stopFollowing,
-  ANIMATION_PRESETS, PRESET_GROUPS, CAMERA_PRESET_GROUP, applyAnimationPreset, TURN_INTO_OPTIONS, turnNodeInto, morphNodeInto, setShapeType, setTextAnim, textAnimLength, setRepeat, removeSoundMotion, setMotionBlur
+  ANIMATION_PRESETS, PRESET_GROUPS, CAMERA_PRESET_GROUP, applyAnimationPreset, TURN_INTO_OPTIONS, turnNodeInto, morphNodeInto, setShapeType, setTextAnim, textAnimLength, setRepeat, removeSoundMotion, setMotionBlur,
+  setLook, looksOn, setShatter, setParticles, setParticleLook
 } from '../../shared/motionStudio/edit.js';
 import { REPEAT_DEFAULTS } from '../../shared/motionStudio/repeat.js';
 import { BLUR_AMOUNTS, BLUR_QUALITIES, MOTION_BLUR_DEFAULTS } from '../../shared/motionStudio/motionBlur.js';
+import { LOOKS } from '../../shared/motionStudio/looks.js';
+import { SHATTER_STYLES, SHATTER_LIMITS } from '../../shared/motionStudio/shatter.js';
+import { PARTICLE_LOOKS, PARTICLE_LIMITS } from '../../shared/motionStudio/particles.js';
+import { getPlayheadTime } from '../js/components/textElements.js';
 import { SOUND_TARGETS } from '../../shared/motionStudio/soundMotion.js';
 import { makeMoveWithSound, soundSourceLabel } from '../js/components/soundMotion.js';
 import { useSoundMotionChoice } from '../store/soundMotionStore.js';
@@ -62,7 +67,9 @@ const PROP_LABELS = {
   'text.content': 'Words', 'text.size': 'Text size', 'text.tracking': 'Letter spacing', 'text.lineHeight': 'Line height', 'text.color': 'Text colour',
   'media.w': 'Video width', 'media.h': 'Video height', 'follow.progress': 'Along the path',
   'effects.blur': 'Blur', 'effects.shadowOpacity': 'Shadow strength', 'effects.shadowBlur': 'Shadow softness', 'effects.shadowX': 'Shadow across',
-  'effects.shadowY': 'Shadow down', 'effects.shadowColor': 'Shadow colour', 'effects.glow': 'Glow', 'effects.glowColor': 'Glow colour'
+  'effects.shadowY': 'Shadow down', 'effects.shadowColor': 'Shadow colour', 'effects.glow': 'Glow', 'effects.glowColor': 'Glow colour',
+  'shatter.amount': 'Broken apart',
+  ...Object.fromEntries(LOOKS.flatMap((l) => [[`looks.${l.id}`, l.label], ...(l.more || []).map((m) => [`looks.${m.key}`, m.label])]))
 };
 
 const BLEND_LABELS = { 'color-dodge': 'Colour dodge', 'color-burn': 'Colour burn', 'hard-light': 'Hard light', 'soft-light': 'Soft light', color: 'Colour' };
@@ -83,6 +90,7 @@ const ADD_OPTIONS = [
   { value: 'draw', label: 'Draw', icon: 'draw-path', kind: 'draw' },
   { value: 'text', label: 'Text', icon: 'text', kind: 'text' },
   { value: 'media', label: 'The video', icon: 'video', kind: 'media' },
+  { value: 'particles', label: 'Particles', icon: 'party', kind: 'particles' },
   { value: 'group', label: 'Group', icon: 'group', kind: 'group' },
   { value: 'camera', label: 'Camera', icon: 'camera', kind: 'camera' }
 ];
@@ -92,12 +100,13 @@ export function partIcon(node) {
   if (node.kind === 'text') return 'text';
   if (node.kind === 'media') return 'video';
   if (node.kind === 'camera') return 'camera';
+  if (node.kind === 'particles') return 'party';
   const type = (node.shape?.k ? node.shape.k[0].v : node.shape)?.type;
   if (node.visible === false && type === 'svg') return 'route';
   return SHAPE_OPTIONS.find((o) => o.value === type)?.icon || 'shapes';
 }
 
-export const KIND_LABELS = { group: 'Group', text: 'Text', media: 'Video', shape: 'Shape', camera: 'Camera' };
+export const KIND_LABELS = { group: 'Group', text: 'Text', media: 'Video', shape: 'Shape', camera: 'Camera', particles: 'Particles' };
 
 // --- Shared bits ---------------------------------------------------------------------------
 
@@ -277,7 +286,7 @@ function AddPartMenu({ layer, parentId }) {
     if (opt.kind === 'draw') { startDrawingShape(layer.id, parentId || null); return; }
     let id = null;
     motionLayers.editMotionScene(layer.id, (scene) => {
-      const r = addNode(scene, { kind: opt.kind, shapeType: opt.value, parent: parentId || null });
+      const r = addNode(scene, { kind: opt.kind, shapeType: opt.value, parent: parentId || null, at: editTime(layer, getPlayheadTime()) });
       id = r.id;
       return r.scene;
     });
@@ -411,6 +420,7 @@ export function PartCard({ layer, playhead }) {
   const nameOf = (nid) => findNode(scene, nid)?.name || nid;
   const followTarget = node.follow?.target ? findNode(scene, node.follow.target) : null;
   const drawing = appState.motionPathDrawing?.nodeId === id;
+  const wears = looksOn(node);
 
   return (
     <>
@@ -430,7 +440,7 @@ export function PartCard({ layer, playhead }) {
         </div>
         {outside && <p className={HINT} id="motion-part-outside">The playhead is outside this motion, so changes go to its nearest end.</p>}
         <TextRow id="motion-part-name" label="Name" required max={60} value={node.name} onCommit={(v) => edit((s) => setNodeFields(s, id, { name: v.trim() }))} />
-        {node.kind !== 'group' && node.kind !== 'camera' && (
+        {node.kind !== 'group' && node.kind !== 'camera' && node.kind !== 'particles' && (
           <SelectRow id="motion-part-turn-into" label="Turn it into" value=""
             options={[{ value: '', label: 'Pick what it becomes…' }, ...TURN_INTO_OPTIONS.filter((o) => o.value !== (node.kind === 'shape' ? `shape:${shapeType}` : node.kind))]}
             onChange={(v) => { if (v) edit((s) => turnNodeInto(s, id, v, t)); }} />
@@ -467,6 +477,8 @@ export function PartCard({ layer, playhead }) {
           </>
         )}
       </div>
+
+      {node.kind === 'particles' && <ParticlesCard key={`particles-${id}`} node={node} t={t} edit={edit} />}
 
       {/* One click, and the part moves: keyframes from the playhead, yours to change on the timeline. */}
       <div className={CARD} id="motion-part-animate">
@@ -562,6 +574,27 @@ export function PartCard({ layer, playhead }) {
           <p className={HINT}>{node.kind === 'group' ? 'On a group, every part inside it gets these.' : 'Every value here can be animated with its diamond.'}</p>
         </div>
       )}
+
+      {node.visible !== false && node.kind !== 'camera' && (
+        <div className={CARD} id="motion-part-looks">
+          <span className={SECTION_TITLE}>Special effects</span>
+          <p className={HINT}>Press one to put it on, press it again to take it off. Wear as many as you like.</p>
+          <div className="grid grid-cols-3 gap-1.5" role="group" aria-label="Special effects">
+            {LOOKS.map((l) => (
+              <PickButton key={l.id} data-look={l.id} title={l.hint} on={wears.includes(l)} onClick={() => edit((s) => setLook(s, id, l.id, !wears.includes(l)))}>{l.label}</PickButton>
+            ))}
+          </div>
+          {wears.map((l) => (
+            <div key={l.id} className="flex flex-col gap-2" id={`motion-look-${l.id}`}>
+              {num(`looks.${l.id}`, l.label, l.unit === '%' ? { unit: '%', scale: 100, min: 0, max: 100, digits: 0 } : { unit: 'px', min: 0, max: l.max, digits: 0 })}
+              {(l.more || []).map((m) => (m.colour ? colour(`looks.${m.key}`, m.label) : num(`looks.${m.key}`, m.label, { unit: m.unit, min: m.min, max: m.max, digits: 0 })))}
+            </div>
+          ))}
+          {node.kind === 'group' && <p className={HINT}>On a group, everything inside it is treated as one picture.</p>}
+        </div>
+      )}
+
+      {node.visible !== false && node.kind !== 'camera' && <ShatterCard node={node} t={t} edit={edit} num={num} />}
 
       {node.kind === 'shape' && node.visible !== false && (
         <div className={CARD} id="motion-part-outline">
@@ -659,6 +692,155 @@ export function PartCard({ layer, playhead }) {
  * opacity. Code and AI can animate both.
  */
 /** Morph into a letter or number: typed, checked as it is typed, then one press. */
+// --- Particles, special effects and breaking apart (V2.9.85) -----------------------------------
+
+/** A button that is one of several to pick, or to switch on and off. */
+function PickButton({ on, className = '', children, ...rest }) {
+  return (
+    <button type="button" aria-pressed={!!on}
+      className={`min-h-9 pointer-coarse:min-h-11 px-2 py-1 inline-flex items-center justify-center gap-1.5 rounded-[var(--radius-sm)] border bg-transparent text-[12px] font-medium leading-tight cursor-pointer
+        focus-visible:outline focus-visible:outline-2 focus-visible:outline-[var(--accent-color)]
+        ${on ? 'border-[var(--accent-color)] text-[var(--accent-color)]' : 'border-[var(--border-color)] text-[var(--text-primary)] hover:border-[var(--border-color-hover)]'} ${className}`} {...rest}>
+      {children}
+    </button>
+  );
+}
+
+const PIECE_SHAPES = [
+  { value: 'paper', label: 'Paper' }, { value: 'dot', label: 'Dot' }, { value: 'soft', label: 'Soft' }, { value: 'streak', label: 'Streak' },
+  { value: 'star', label: 'Star' }, { value: 'heart', label: 'Heart' }, { value: 'bubble', label: 'Bubble' }, { value: 'square', label: 'Square' }
+];
+
+/**
+ * Confetti, sparks, snow (shared/motionStudio/particles.js): a look to start
+ * from, its colours, and how it comes; the rest is under "More settings".
+ * One Undo a change.
+ */
+function ParticlesCard({ node, t, edit }) {
+  const [openField, setOpenField] = useState(null);
+  const [more, setMore] = useState(false);
+  const p = node.particles;
+  const change = (patch, o) => edit((s) => setParticles(s, node.id, patch), o);
+  const field = (key, label, o = {}) => {
+    const scale = o.scale ?? 1;
+    return (
+      <NumberField key={key} id={`motion-particles-${key}`} label={label} unit={o.unit || ''} min={o.min ?? 0} max={o.max ?? 10000} digits={o.digits ?? 0}
+        value={p[key] * scale} onCommit={(v) => change({ [key]: v / scale })} />
+    );
+  };
+  const burst = p.mode === 'burst';
+  const here = Math.round(t * 100) / 100;
+  return (
+    <div className={CARD} id="motion-part-particles">
+      <span className={SECTION_TITLE}>What it throws</span>
+      <div className="grid grid-cols-3 gap-1.5" role="group" aria-label="Ready looks">
+        {PARTICLE_LOOKS.map((l) => (
+          <PickButton key={l.id} data-particle-look={l.id} className="flex-col !gap-1 py-2" on={l.settings.shape === p.shape && l.settings.angle === p.angle && l.settings.mode === p.mode && l.settings.spread === p.spread}
+            onClick={() => edit((s) => setParticleLook(s, node.id, l.id))}>
+            <Icon name={l.icon} size={16} /> {l.label}
+          </PickButton>
+        ))}
+      </div>
+      {p.colors.map((c, i) => (
+        // Only ever changed at a known place, so its position is its identity.
+        <div className="flex items-center gap-2" key={i}>
+          <div className="flex-1">
+            <ColorRow id={`motion-particles-colour-${i + 1}`} label={`Colour ${i + 1}`} value={c} openField={openField} setOpenField={setOpenField}
+              apply={(v, o) => change({ colors: p.colors.map((x, n) => (n === i ? v : x)) }, o)} />
+          </div>
+          {p.colors.length > 1 && (
+            <button type="button" id={`motion-particles-remove-${i + 1}`} aria-label={`Remove colour ${i + 1}`} title="Remove this colour"
+              className={`${SMALL_BTN} w-ctl px-0 inline-flex items-center justify-center`} onClick={() => change({ colors: p.colors.filter((_, n) => n !== i) })}>
+              <Icon name="close" size={14} />
+            </button>
+          )}
+        </div>
+      ))}
+      {p.colors.length < PARTICLE_LIMITS.colours && (
+        <button type="button" id="motion-particles-add-colour" className={`${SMALL_BTN} px-3 self-start inline-flex items-center gap-1.5`} onClick={() => change({ colors: [...p.colors, '#FFFFFF'] })}>
+          <Icon name="plus" size={14} /> Add a colour
+        </button>
+      )}
+      <Choice idPrefix="motion-particles-mode" label="How it comes" columns={2} value={p.mode}
+        options={[{ value: 'burst', label: 'All at once' }, { value: 'stream', label: 'Keeps coming' }]}
+        onChoose={(v) => change({ mode: v, count: v === 'burst' ? Math.min(PARTICLE_LIMITS.burst, p.count * 2) : Math.min(PARTICLE_LIMITS.rate, Math.ceil(p.count / 4)) })} />
+      {field('count', burst ? 'How many' : 'How many a second', { min: 1, max: burst ? PARTICLE_LIMITS.burst : PARTICLE_LIMITS.rate })}
+      {field('size', 'Size', { unit: 'px', min: 1, max: 1000 })}
+      {field('speed', 'Speed', { unit: 'px' })}
+      <GestureSlider id="motion-particles-angle" label="Direction" value={((p.angle % 360) + 360) % 360} min={0} max={359} step={1}
+        format={(v) => `${Math.round(v)}°`} write={(v, o) => change({ angle: v > 180 ? v - 360 : v }, o)} />
+      <p className={`${HINT} -mt-1`}>0 is right, 90 down, 180 left, 270 up.</p>
+      {field('spread', 'Spread', { unit: '°', max: 360 })}
+      {!(p.already && !burst) && (
+        <div className="flex items-end gap-2">
+          <div className="flex-1">{field('start', 'Starts at', { unit: 's', max: 36000, digits: 2 })}</div>
+          <button type="button" id="motion-particles-here" className={`${SMALL_BTN} px-3 shrink-0`} onClick={() => change({ start: here })}>Playhead</button>
+        </div>
+      )}
+      {burst && field('every', 'Again every (0 = once)', { unit: 's', max: 60, digits: 1 })}
+      {!burst && field('until', 'Stops at (0 = never)', { unit: 's', max: 36000, digits: 2 })}
+      {!burst && <Toggle id="motion-particles-already" label="Already going at the start" on={p.already} onChange={(on) => change({ already: on })} />}
+      <Toggle id="motion-particles-leave" label="Leave them behind as it moves" on={p.leave} onChange={(on) => change({ leave: on })} />
+      <button type="button" id="motion-particles-more" aria-expanded={more} className={`${SMALL_BTN} px-3 self-start inline-flex items-center gap-1.5`} onClick={() => setMore(!more)}>
+        <Icon name="sliders" size={14} /> {more ? 'Fewer settings' : 'More settings'}
+      </button>
+      {more && (
+        <>
+          <Choice idPrefix="motion-particles-shape" label="Each piece is" columns={4} value={p.shape} options={PIECE_SHAPES} onChoose={(v) => change({ shape: v })} />
+          {field('life', 'Each one lasts', { unit: 's', min: 0.1, max: 30, digits: 1 })}
+          {field('sizeEnd', 'Size at its end', { unit: '%', scale: 100, max: 1000 })}
+          {field('gravity', 'Falls (minus rises)', { unit: 'px', min: -10000 })}
+          {field('drag', 'Slows down', { max: 20, digits: 1 })}
+          {field('wander', 'Drifts about', { unit: 'px', max: 2000 })}
+          {field('spin', 'Spins', { unit: '°', max: 3600 })}
+          {field('vary', 'How different they are', { unit: '%', scale: 100, max: 100 })}
+          {field('areaW', 'Starts across', { unit: 'px' })}
+          {field('areaH', 'Starts down', { unit: 'px' })}
+          <Toggle id="motion-particles-twinkle" label="Twinkle" on={p.twinkle} onChange={(on) => change({ twinkle: on })} />
+          <button type="button" id="motion-particles-shuffle" className={`${SMALL_BTN} px-3 self-start inline-flex items-center gap-1.5`} onClick={() => change({ seed: p.seed + 1 })}>
+            <Icon name="shuffle" size={14} /> Shuffle them
+          </button>
+        </>
+      )}
+      <p className={HINT}>Drag its box on the video to say where they come from. Turn on Leave them behind and make it move, and it draws a trail.</p>
+    </div>
+  );
+}
+
+/** Broken into pieces (shared/motionStudio/shatter.js): how, how far, and how the pieces fly. */
+function ShatterCard({ node, t, edit, num }) {
+  const s0 = node.shatter;
+  const style = s0 ? valueAt(node, 'shatter.style', t) : 'none';
+  const plain = (key, label, o = {}) => num(`shatter.${key}`, label, { noKey: true, min: SHATTER_LIMITS[key][0], max: SHATTER_LIMITS[key][1], digits: 0, ...o });
+  return (
+    <div className={CARD} id="motion-part-shatter">
+      <span className={SECTION_TITLE}>Break apart</span>
+      <Choice idPrefix="motion-shatter-style" label="Break apart" columns={4} value={style}
+        options={[{ value: 'none', label: 'Whole' }, ...SHATTER_STYLES.map((x) => ({ value: x.id, label: x.label }))]}
+        onChoose={(v) => edit((s) => {
+          if (v === 'none') return setShatter(s, node.id, null);
+          const next = setShatter(s, node.id, v);
+          // Picked by hand: part-way broken, so there is something to see. Its keys, if any, stay.
+          return s0 ? next : setValue(next, node.id, 'shatter.amount', 0.3, t);
+        })} />
+      {s0 && (
+        <>
+          {num('shatter.amount', 'How far apart', { unit: '%', scale: 100, min: 0, max: 100, digits: 0 })}
+          {plain('pieces', 'About how many pieces')}
+          {plain('power', 'How far they fly', { unit: 'px' })}
+          {plain('gravity', 'Falls (minus rises)', { unit: 'px' })}
+          {plain('spin', 'Spins', { unit: '°' })}
+          <button type="button" id="motion-shatter-shuffle" className={`${SMALL_BTN} px-3 self-start inline-flex items-center gap-1.5`}
+            onClick={() => edit((s) => setValue(s, node.id, 'shatter.seed', (Number(valueAt(node, 'shatter.seed', t)) || 0) + 1, t))}>
+            <Icon name="shuffle" size={14} /> Shuffle the pieces
+          </button>
+        </>
+      )}
+      <p className={HINT}>{s0 ? '0% is whole and 100% is gone. Its diamond animates it.' : 'For one click, use Burst apart, Blow away, Come together or Form from dust under Animate it.'}</p>
+    </div>
+  );
+}
+
 // --- Copies of a part (V2.9.63) ---------------------------------------------------------------
 
 /**

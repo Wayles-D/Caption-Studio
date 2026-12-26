@@ -26,6 +26,9 @@ import { normalizeTextAnim, entryLength, textUnits, TEXT_ANIM_DEFAULTS, TEXT_ANI
 import { normalizeRepeat, REPEAT_DEFAULTS } from './repeat.js';
 import { soundKeyframes } from './soundMotion.js';
 import { normalizeMotionBlur, MOTION_BLUR_DEFAULTS } from './motionBlur.js';
+import { LOOKS, LOOK_DEFAULTS } from './looks.js';
+import { SHATTER_DEFAULTS, SHATTER_LOOKS } from './shatter.js';
+import { particlesFromLook, normalizeParticles } from './particles.js';
 import { CAMERA_DEFAULTS, planeHomography } from './space3d.js';
 import { projectPoint, perspectiveDistance } from '../transform3d.js';
 
@@ -42,7 +45,9 @@ const GROUP_DEFAULTS = {
   text: { content: '', font: 'Poppins', size: 64, weight: 700, color: '#FFFFFF', align: 'center', tracking: 0, lineHeight: 1.2 },
   media: { source: 'video', fit: 'cover' },
   follow: { progress: 0, orient: false },
-  effects: EFFECT_DEFAULTS
+  effects: EFFECT_DEFAULTS,
+  looks: LOOK_DEFAULTS,
+  shatter: SHATTER_DEFAULTS
 };
 
 // --- Paths ---------------------------------------------------------------------------------
@@ -93,7 +98,7 @@ export function hasKeyAt(node, path, t) {
 export function animatedProps(node) {
   if (!node) return [];
   const out = [];
-  ['transform', 'fill', 'stroke', 'text', 'media', 'follow', 'effects'].forEach((group) => {
+  ['transform', 'fill', 'stroke', 'text', 'media', 'follow', 'effects', 'looks', 'shatter'].forEach((group) => {
     Object.entries(node[group] || {}).forEach(([field, prop]) => {
       if (isKeyframed(prop)) out.push({ root: `${group}.${field}`, keys: prop.k.map((key) => ({ t: key.t, e: key.e || DEFAULT_KEY_EASING })) });
     });
@@ -250,6 +255,56 @@ export function setRepeat(scene, id, patch) {
   });
 }
 
+/** The special effects a part wears, in the panel's order (V2.9.85, ./looks.js). */
+export const looksOn = (node) => LOOKS.filter((l) => node?.looks?.[l.id] !== undefined || node?.code?.[`looks.${l.id}`]);
+
+/** Puts a special effect on a part at its starting strength, or takes it off with its keys, its code and its own settings. */
+export function setLook(scene, id, lookId, on) {
+  const def = LOOKS.find((l) => l.id === lookId);
+  if (!def) return scene;
+  return updateNode(scene, id, (nd) => {
+    const looks = { ...(nd.looks || {}) };
+    if (on) return { ...nd, looks: { ...looks, [lookId]: looks[lookId] ?? def.start } };
+    delete looks[lookId];
+    (def.more || []).forEach((m) => { delete looks[m.key]; });
+    const out = { ...nd, looks };
+    if (!Object.keys(looks).length) delete out.looks;
+    if (nd.code?.[`looks.${lookId}`]) { const code = { ...nd.code }; delete code[`looks.${lookId}`]; if (Object.keys(code).length) out.code = code; else delete out.code; }
+    return out;
+  });
+}
+
+/** Breaking a part apart (./shatter.js): a style to start from, or null to make it whole again. */
+export function setShatter(scene, id, style) {
+  return updateNode(scene, id, (nd) => {
+    const out = { ...nd };
+    if (!style) {
+      delete out.shatter;
+      if (nd.code?.['shatter.amount']) { const code = { ...nd.code }; delete code['shatter.amount']; if (Object.keys(code).length) out.code = code; else delete out.code; }
+      return out;
+    }
+    const k = Math.min(scene.width, scene.height) / 1080;
+    const look = { ...(SHATTER_LOOKS[style] || SHATTER_LOOKS.shards) };
+    look.power = Math.round(look.power * k); look.gravity = Math.round(look.gravity * k);
+    out.shatter = { ...SHATTER_DEFAULTS, ...(nd.shatter || {}), ...look };
+    return out;
+  });
+}
+
+/** A patch on a particles part's settings (./particles.js), kept safe. */
+export function setParticles(scene, id, patch) {
+  return updateNode(scene, id, (nd) => (nd.kind === 'particles' ? { ...nd, particles: normalizeParticles({ ...nd.particles, ...patch }) } : nd));
+}
+/** One of the ready looks (confetti, snow…) on a particles part: all its settings, and where it comes from. Its start, and anything keyed, stay. */
+export function setParticleLook(scene, id, lookId) {
+  const { particles, x, y } = particlesFromLook(lookId, scene);
+  const nd = findNode(scene, id);
+  if (nd?.kind !== 'particles') return scene;
+  const next = setParticles(scene, id, { ...particles, start: nd.particles.start });
+  if (nd.parent || isKeyframed(nd.transform.x) || isKeyframed(nd.transform.y) || nd.follow) return next;
+  return updateNode(next, id, (n) => ({ ...n, transform: { ...n.transform, x, y } }));
+}
+
 /**
  * Motion blur for a part (V2.9.64, ./motionBlur.js): a patch on its
  * setting (shutter, samples), or null to take it off.
@@ -403,7 +458,7 @@ function uniqueName(scene, base) {
 }
 
 const SHAPE_NAMES = { ellipse: 'Circle', rect: 'Square', star: 'Star', polygon: 'Hexagon', line: 'Line', icon: 'Icon' };
-const KIND_NAMES = { group: 'Group', text: 'Text', media: 'Video', camera: 'Camera' };
+const KIND_NAMES = { group: 'Group', text: 'Text', media: 'Video', camera: 'Camera', particles: 'Particles' };
 
 /** The shape a new part starts as. */
 export function defaultSpec(type, size = 240) {
@@ -424,7 +479,7 @@ export function defaultSpec(type, size = 240) {
  * 'group'. It goes on top of its siblings, in the middle of the screen (or of
  * its parent). Returns { scene, id }.
  */
-export function addNode(scene, { kind = 'shape', shapeType = 'ellipse', parent = null, colour = '#7C5CFF', name, icon } = {}) {
+export function addNode(scene, { kind = 'shape', shapeType = 'ellipse', parent = null, colour = '#7C5CFF', name, icon, look = 'confetti', at = 0 } = {}) {
   const iconName = shapeType === 'icon' && icon ? String(icon) : null;
   const base = name || (iconName ? iconName.replace(/([a-z0-9])([A-Z])/g, '$1 $2') : kind === 'shape' ? SHAPE_NAMES[shapeType] || 'Shape' : KIND_NAMES[kind] || 'Part');
   const id = uniqueId(scene, base);
@@ -443,6 +498,10 @@ export function addNode(scene, { kind = 'shape', shapeType = 'ellipse', parent =
     node.text = { ...GROUP_DEFAULTS.text, content: 'Your words', size: Math.round(scene.width * 0.08) };
   } else if (kind === 'media') {
     node.media = { source: 'video', w: Math.round(scene.width * 0.6), h: Math.round(scene.height * 0.34), fit: 'cover' };
+  } else if (kind === 'particles') {
+    const made = particlesFromLook(look, scene);
+    node.particles = { ...made.particles, start: made.particles.already ? 0 : Math.round(at * 100) / 100 };
+    if (!node.parent) { node.transform.x = made.x; node.transform.y = made.y; }
   } else if (kind === 'camera') {
     node.camera = { ...CAMERA_DEFAULTS };
   }
@@ -592,6 +651,10 @@ export function nodeFrame(scene, id, t, sources = {}) {
     box = { x: left, y: top - size * 0.8, w, h };
   } else if (r.node.kind === 'media' && r.media) {
     const w = Number(r.media.w) || scene.width; const h = Number(r.media.h) || scene.height;
+    box = { x: -w / 2, y: -h / 2, w, h };
+  } else if (r.node.kind === 'particles') {
+    // Where they come from: its box, big enough to take hold of.
+    const w = Math.max(80, r.node.particles.areaW); const h = Math.max(80, r.node.particles.areaH);
     box = { x: -w / 2, y: -h / 2, w, h };
   } else box = { x: -24, y: -24, w: 48, h: 48 };
   if (!(box.w > 0)) box = { ...box, x: box.x - 12, w: 24 };
@@ -834,6 +897,10 @@ export const ANIMATION_PRESETS = [
   { id: 'flip-in', label: 'Flip in', group: 'in' },
   { id: 'fly-in', label: 'Fly in from far', group: 'in' },
   { id: 'draw-on', label: 'Draw on', group: 'in', needs: 'stroke' },
+  { id: 'shards-in', label: 'Come together', group: 'in', needs: 'look' },
+  { id: 'dust-in', label: 'Form from dust', group: 'in', needs: 'look' },
+  { id: 'burn-in', label: 'Burn in', group: 'in', needs: 'look' },
+  { id: 'glitch-in', label: 'Glitch in', group: 'in', needs: 'look' },
   { id: 'fade-out', label: 'Fade out', group: 'out' },
   { id: 'sink-out', label: 'Sink out', group: 'out' },
   { id: 'slide-out', label: 'Slide out', group: 'out' },
@@ -841,6 +908,10 @@ export const ANIMATION_PRESETS = [
   { id: 'blur-out', label: 'Blur out', group: 'out' },
   { id: 'flip-out', label: 'Flip out', group: 'out' },
   { id: 'fly-out', label: 'Fly away', group: 'out' },
+  { id: 'shards-out', label: 'Burst apart', group: 'out', needs: 'look' },
+  { id: 'dust-out', label: 'Blow away', group: 'out', needs: 'look' },
+  { id: 'burn-out', label: 'Burn away', group: 'out', needs: 'look' },
+  { id: 'glitch-out', label: 'Glitch out', group: 'out', needs: 'look' },
   { id: 'pulse', label: 'Pulse', group: 'loop' },
   { id: 'float', label: 'Float', group: 'loop' },
   { id: 'spin', label: 'Spin', group: 'loop' },
@@ -884,7 +955,8 @@ export function applyAnimationPreset(scene, id, presetId, { t = 0, length = 5, d
   const preset = ANIMATION_PRESETS.find((p) => p.id === presetId);
   if (!node || !preset) return scene;
   const start = Math.max(0, Math.min(t, length - 0.05));
-  const end = Math.min(length, start + duration);
+  // Breaking up needs a moment longer than a fade to be seen.
+  const end = Math.min(length, start + (preset.needs === 'look' ? duration * 2 : duration));
   const now = (path) => Number(valueAt(node, path, start));
   const slide = Math.round(Math.min(scene.width, scene.height) * 0.18);
   let next = scene;
@@ -904,6 +976,16 @@ export function applyAnimationPreset(scene, id, presetId, { t = 0, length = 5, d
       case 'spin-in': pair('transform.rotation', now('transform.rotation') - 180, 'back-out'); pair('transform.scale', 0, 'back-out'); break;
       case 'blur-in': case 'blur-out': pair('effects.blur', 40); pair('transform.opacity', 0); break;
       case 'draw-on': two('stroke.trimEnd', 0, 1, 'cubic-in-out'); break;
+      case 'shards-in': case 'shards-out': case 'dust-in': case 'dust-out': {
+        const style = presetId.startsWith('dust') ? 'dust' : 'shards';
+        // Its pieces stay as they were set when it already breaks up this way.
+        if (node.shatter?.style !== style) next = setShatter(next, id, style);
+        // Keys for coming in and going out can both be there: whole in between.
+        two('shatter.amount', into ? 1 : 0, into ? 0 : 1, into ? 'cubic-out' : 'cubic-in');
+        break;
+      }
+      case 'burn-in': case 'burn-out': two('looks.dissolve', into ? 1 : 0, into ? 0 : 1, 'linear'); break;
+      case 'glitch-in': case 'glitch-out': two('looks.glitch', into ? 1 : 0, into ? 0 : 1, 'linear'); pair('transform.opacity', 0, into ? 'expo-out' : 'expo-in'); break;
       case 'flip-in': pair('transform.rotateY', now('transform.rotateY') - 90, 'back-out'); pair('transform.opacity', 0, 'expo-out'); break;
       case 'flip-out': pair('transform.rotateY', now('transform.rotateY') + 90, 'back-in'); pair('transform.opacity', 0, 'expo-in'); break;
       case 'fly-in': pair('transform.z', now('transform.z') + scene.width * 3, 'expo-out'); pair('transform.opacity', 0); break;

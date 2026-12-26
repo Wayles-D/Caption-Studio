@@ -39,7 +39,7 @@ function inLines(words, n, wide) {
 }
 
 /** The biggest setting of `str` within maxW × maxH, up to `max` px, in up to `lines` lines. */
-function fit(glyphs, str, maxW, max, { lines = 1, maxH = Infinity } = {}) {
+export function fit(glyphs, str, maxW, max, { lines = 1, maxH = Infinity } = {}) {
   const words = String(str).trim().split(/\s+/).slice(0, 24);
   const wide = (s) => widthOf(glyphs, s);
   let best = null;
@@ -63,7 +63,7 @@ function lettersOf(glyphs, word, size, cx, track = TRACK) {
 // --- Parts ----------------------------------------------------------------------------------
 
 /** A text part whose words sit round (x, y) (y is their middle, not their baseline). */
-const say = (id, name, set, x, y, color, { anim, transform = {}, ...rest } = {}) => ({
+export const say = (id, name, set, x, y, color, { anim, transform = {}, ...rest } = {}) => ({
   id, name, kind: 'text', ...rest,
   transform: { x, y: y + set.size * 0.35, ...transform },
   text: { content: set.content, font: FONT, size: set.size, weight: WEIGHT, color, align: 'center', tracking: TRACK, lineHeight: 1.08 },

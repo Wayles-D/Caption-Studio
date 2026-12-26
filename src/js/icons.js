@@ -6,7 +6,7 @@
  * An icon is decoration: the word beside it, or the button's accessible name,
  * carries the meaning.
  */
-import { Star, Music, CaseSensitive, Eye, EyeOff, Diamond, DiamondPlus, DiamondMinus, Play, Check, Share, Download, CircleAlert, Square, ArrowUp, ArrowDown, ChevronUp, ChevronDown, X, StepBack, StepForward, ChevronLeft, ChevronRight, Plus, CopyPlus, ClipboardCopy, ClipboardPaste, Images, Image, Film, Upload, ArrowLeftRight, PanelLeftClose, PanelLeftOpen, Pause, Trash2, LoaderCircle, EllipsisVertical, Circle, Hexagon, Minus, Type, Video, Group, Route, PenLine, Layers, Shapes, Spline, Braces, CodeXml, BookOpen, RotateCcw, ArrowLeft, Undo2, Redo2, Repeat, ZoomIn, ZoomOut, SkipBack, Clapperboard, Copy, Sparkles, SlidersHorizontal, Palette, Sun, Contrast, Droplet, Pipette, Aperture, ChartSpline, FileUp, Save, Blend, MoveHorizontal, Captions, LayoutTemplate, Grid3x3, Magnet, Pencil, Shuffle, Camera, Heart, MousePointer2, AppWindow, WandSparkles, Vibrate, Zap, Link, Pin, Scan, ListChecks } from 'lucide';
+import { Star, Music, CaseSensitive, Eye, EyeOff, Diamond, DiamondPlus, DiamondMinus, Play, Check, Share, Download, CircleAlert, Square, ArrowUp, ArrowDown, ChevronUp, ChevronDown, X, StepBack, StepForward, ChevronLeft, ChevronRight, Plus, CopyPlus, ClipboardCopy, ClipboardPaste, Images, Image, Film, Upload, ArrowLeftRight, PanelLeftClose, PanelLeftOpen, Pause, Trash2, LoaderCircle, EllipsisVertical, Circle, Hexagon, Minus, Type, Video, Group, Route, PenLine, Layers, Shapes, Spline, Braces, CodeXml, BookOpen, RotateCcw, ArrowLeft, Undo2, Redo2, Repeat, ZoomIn, ZoomOut, SkipBack, Clapperboard, Copy, Sparkles, SlidersHorizontal, Palette, Sun, Contrast, Droplet, Pipette, Aperture, ChartSpline, FileUp, Save, Blend, MoveHorizontal, Captions, LayoutTemplate, Grid3x3, Magnet, Pencil, Shuffle, Camera, Heart, MousePointer2, AppWindow, WandSparkles, Vibrate, Zap, Link, Pin, Scan, ListChecks, PartyPopper, Snowflake, CloudRain, Cloud, Flame, Bomb } from 'lucide';
 
 export const ICONS = {
   keyword: Star,
@@ -94,6 +94,13 @@ export const ICONS = {
   studio: Clapperboard,
   copy: Copy,
   sparkles: Sparkles,
+  // Particles and breaking apart (V2.9.85)
+  party: PartyPopper,
+  snowflake: Snowflake,
+  rain: CloudRain,
+  cloud: Cloud,
+  flame: Flame,
+  shatter: Bomb,
   sliders: SlidersHorizontal,
   // Colour grading (V2.9.33)
   palette: Palette,

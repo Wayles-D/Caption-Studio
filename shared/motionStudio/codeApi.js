@@ -27,10 +27,12 @@ Runs on every frame. Its last line is the answer that gets drawn.
             text.lineHeight (times the size, 1.2 default; lines come from a line break in the words)  follow.progress (0–1)  shape
             effects.blur  effects.glow  effects.shadowOpacity (0–1)  effects.shadowBlur  effects.shadowX  effects.shadowY
             effects.shadowColor  effects.glowColor
+            looks.glitch  looks.liquid  looks.ripple  looks.neon  looks.rays  looks.grain  looks.lines  looks.dissolve (0–1)
+            looks.split  looks.pixels  looks.dots  looks.outline (pixels)  shatter.amount (0 whole – 1 gone)
   A number setting must get a number; a colour setting a colour like "#FF3366"; text gets text.
 
 SCENE CODE (builds the parts, run once when you press Run)
-  shape({ ... })   text({ ... })   group({ ... })   video({ ... })   camera({ ... })   each returns the part's id
+  shape({ ... })   text({ ... })   group({ ... })   video({ ... })   camera({ ... })   particles({ ... })   each returns the part's id
   Settings you can give any part:
     name, parent (an id from earlier), in, out (seconds it is on screen)
     x, y, scale, scaleX, scaleY, rotation, opacity, anchorX, anchorY, skewX
@@ -43,7 +45,14 @@ SCENE CODE (builds the parts, run once when you press Run)
     stroke: { color, width, trimStart, trimEnd, trimOffset }
     mask: true (its shape cuts out its children)   matte: id (seen only inside that part)
     effects: { blur, glow, glowColor, shadowOpacity, shadowBlur, shadowX, shadowY, shadowColor }   (all can be keys)
+    looks: { glitch, liquid, ripple, neon, rays, grain, lines, dissolve (0 to 1), split, pixels, dots, outline (pixels),
+             neonColor, outlineColor, dissolveColor, rippleSize }   special effects, any together, strengths can be keys
+    shatter: { amount: keys([[2, 0], [3.2, 1, "cubic-in"]]), style: "shards" | "squares" | "dust", pieces, power, gravity, spin }
+             amount 0 is whole, 1 is flown apart and gone; run it 1 to 0 and the pieces come together. Works on groups too.
     blend: "multiply" | "screen" | "overlay" | "soft-light" | "difference" | … (how it mixes with what is under it)
+    textAnim: { in: { style: "rise", by: "letter" | "word", order: "start" | "middle" | "random", start, each, gap }, out: { … } }
+             text only, letters or words one after another; styles: fade rise drop slide pop spin blur type
+    repeat: { count, layout: "line" | "circle" | "grid", x, y, radius, rotate, scale, fade, delay }   copies   motionBlur: true
     follow: { target: id, progress, orient: true }   roll: true
     code: { "transform.y": "value + sin(time * 4) * 40" }   property code, as above
   Shapes:  circle(size)  ellipse(w, h)  rect(w, h, corner)  star(points, size, inner)
@@ -52,6 +61,12 @@ SCENE CODE (builds the parts, run once when you press Run)
            outline: give it stroke: { color, width } (width about size / 12), not a fill.
   Text:    text({ text: "Hello", size: 96, weight: 700, font: "Poppins", align: "center", color: "#FFFFFF" })
   Video:   video({ x: width / 2, y: height / 2, w: width, h: height }) shows the video, playing.
+  Particles: particles({ look: "confetti", x, y, start: 0.5 }) throws out many small pieces. Looks: confetti, sparks, fireworks,
+           snow, rain, smoke, embers, dust, stars, hearts, bubbles, trail. Change any of: colors (up to 6), shape ("paper" "dot" "soft"
+           "streak" "star" "heart" "bubble" "square"), mode ("burst" all at once, or "stream"), count (how many, or how many a second),
+           every (a burst again every n seconds), until, already (in full flow from the start), life, size, sizeEnd (times), speed,
+           angle (-90 up), spread, gravity, drag, wander, spin, areaW, areaH (where they start), twinkle, leave (they stay behind as it moves).
+           These are plain values, not keys. Do not build confetti from many shapes: use this.
   Camera:  camera({ x, y, z, rotateX, rotateY, rotation, perspective }) — one per motion, never drawn: it looks at
            (x, y); z pushes it in (+ closer); rotateX / rotateY / rotation tilt, turn and roll it round that point;
            perspective 0 (flat) to 100 (wide lens). Any of them can be keys: a camera that glides or pushes in.

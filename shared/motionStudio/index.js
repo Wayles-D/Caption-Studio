@@ -8,11 +8,15 @@
 export { normalizeScene, evaluateScene, sceneMotionSpans, pointAlong, pathLength, NODE_KINDS } from './scene.js';
 export { drawMotionScene } from './render.js';
 export { normalizeMotionBlur, blurMoments, blurNeeded, blurSteps, BLUR_AMOUNTS, BLUR_QUALITIES, MOTION_BLUR_DEFAULTS } from './motionBlur.js';
+export { normalizeParticles, particlesFromLook, liveParticles, particleState, particleSpan, PARTICLE_LOOKS, PARTICLE_SHAPES, PARTICLE_LIMITS } from './particles.js';
+export { LOOKS, LOOK_DEFAULTS, looksAt } from './looks.js';
+export { SHATTER_STYLES, SHATTER_DEFAULTS, SHATTER_LOOKS, shatterAt } from './shatter.js';
 export { normalizeTextAnim, textUnits, unitStates, unitDelays, entryLength, textAnimSpans, TEXT_ANIM_STYLES, TEXT_ANIM_ORDERS, TEXT_ANIM_BY, TEXT_ANIM_DEFAULTS, TEXT_ANIM_GAPS } from './textAnim.js';
 export { evaluateProp, keys, isKeyframed, normalizeKeys, DEFAULT_KEY_EASING } from './props.js';
 export { pathData, morphPath, specSize, boundsOfD } from './paths.js';
 export { createGlyphSource } from './glyphs.js';
 export { fullStopToBall, shapeReveal, appWindowClicks } from './recipes.js';
+export { EFFECT_SCENES } from './effectScenes.js';
 export { FULL_SCENES, FULL_SCENE_FONT } from './fullScenes.js';
 export { gradientFor, GRADIENT_LOOKS, GRADIENT_DEFAULTS } from './gradient.js';
 export { loadMotionCode, motionCodeReady, onMotionCodeReady, runExpression, checkExpression, runSceneScript, codeProblem, onCodeProblems } from './code.js';

@@ -12,7 +12,7 @@
  *               `angle` degrees (180 = top to bottom), or a picture 'image:<assetId>' (V2.9.34);
  *                                    absent = see-through, the video shows behind
  *   node  = {
- *     id, name, kind: 'group' | 'shape' | 'text' | 'media' | 'camera',
+ *     id, name, kind: 'group' | 'shape' | 'text' | 'media' | 'camera' | 'particles',
  *     parent: id | null,
  *     in, out,                          seconds of scene time it is on screen (optional)
  *     visible: false                    a helper (a motion path) that is never drawn
@@ -32,6 +32,9 @@
  *     repeat: { count, layout, … }      drawn as copies in a line, circle or grid, each
  *                                       able to wait behind the last (./repeat.js, V2.9.63)
  *     motionBlur: { shutter, samples }  fast moves leave a soft streak (./motionBlur.js, V2.9.64)
+ *     particles: { shape, colors, … }   particles nodes: confetti, sparks, snow (./particles.js, V2.9.85)
+ *     looks:  { glitch, neon, … }       special effects, as many as you like (./looks.js, V2.9.85)
+ *     shatter: { amount, style, … }     broken into pieces that fly off or come together (./shatter.js, V2.9.85)
  *     soundBase: { 'transform.scale': 1 }   the value a property moves from when it was
  *                                       made to move with the sound (V2.9.63)
  *     media:  { source, w, h, fit }     media nodes: 'video' (the video, playing) or 'image:<assetId>'
@@ -54,6 +57,9 @@ import { runExpression, MAX_EXPRESSION_LENGTH } from './code.js';
 import { normalizeTextAnim, textUnits, textAnimSpans } from './textAnim.js';
 import { normalizeRepeat, repeatTail } from './repeat.js';
 import { normalizeMotionBlur } from './motionBlur.js';
+import { normalizeParticles, particleSpan } from './particles.js';
+import { LOOK_DEFAULTS, LOOKS, looksMove } from './looks.js';
+import { SHATTER_DEFAULTS } from './shatter.js';
 import { TRANSFORM_3D_DEFAULTS, CAMERA_DEFAULTS, I4, mul4, local3, sceneIs3d, viewFor } from './space3d.js';
 
 /** The properties code can drive: a group's field ('transform.x', 'fill.color') or the whole shape. */
@@ -64,7 +70,8 @@ export const CODE_PROPERTIES = [
   'fill.color', 'stroke.color', 'stroke.width', 'stroke.trimStart', 'stroke.trimEnd', 'stroke.trimOffset',
   'text.content', 'text.size', 'text.weight', 'text.color', 'text.font', 'text.align', 'text.tracking', 'text.lineHeight',
   'media.w', 'media.h', 'follow.progress', 'follow.orient', 'shape',
-  'effects.blur', 'effects.shadowOpacity', 'effects.shadowBlur', 'effects.shadowX', 'effects.shadowY', 'effects.glow', 'effects.shadowColor', 'effects.glowColor'
+  'effects.blur', 'effects.shadowOpacity', 'effects.shadowBlur', 'effects.shadowX', 'effects.shadowY', 'effects.glow', 'effects.shadowColor', 'effects.glowColor',
+  ...LOOKS.map((l) => `looks.${l.id}`), 'shatter.amount'
 ];
 const CODE_SET = new Set(CODE_PROPERTIES);
 export const CODE_PATH = { test: (path) => CODE_SET.has(path) };
@@ -79,7 +86,7 @@ function cleanCode(raw) {
   return Object.keys(out).length ? out : null;
 }
 
-export const NODE_KINDS = ['group', 'shape', 'text', 'media', 'camera'];
+export const NODE_KINDS = ['group', 'shape', 'text', 'media', 'camera', 'particles'];
 
 /**
  * EFFECTS on a part (V2.9.33), every one animatable: a blur, a drop shadow
@@ -137,6 +144,9 @@ export function normalizeScene(raw) {
       ...(nd.fill ? { fill: cleanGroup(nd.fill) } : {}),
       ...(nd.stroke ? { stroke: cleanGroup(nd.stroke, { color: '#FFFFFF', width: 4, trimStart: 0, trimEnd: 1, trimOffset: 0 }) } : {}),
       ...(nd.effects && typeof nd.effects === 'object' ? { effects: cleanGroup(nd.effects, EFFECT_DEFAULTS) } : {}),
+      ...(nd.kind === 'particles' ? { particles: normalizeParticles(nd.particles) } : {}),
+      ...(nd.looks && typeof nd.looks === 'object' && nd.kind !== 'camera' ? { looks: cleanGroup(nd.looks) } : {}),
+      ...(nd.shatter && typeof nd.shatter === 'object' && nd.kind !== 'camera' ? { shatter: cleanGroup(nd.shatter, SHATTER_DEFAULTS) } : {}),
       ...(BLEND_MODES.includes(nd.blend) && nd.blend !== 'normal' ? { blend: nd.blend } : {}),
       ...(nd.mask ? { mask: true } : {}),
       ...(typeof nd.matte === 'string' && nd.matte ? { matte: nd.matte } : {}),
@@ -240,7 +250,7 @@ export function evaluateScene(scene, t, sources = {}) {
   const propOf = (nd, path, at) => {
     const [group, field] = path.split('.');
     const raw = path === 'shape' ? nd.shape : nd[group]?.[field];
-    const base = raw === undefined ? (group === 'transform' ? TRANSFORM_DEFAULTS[field] ?? TRANSFORM_3D_DEFAULTS[field] : group === 'camera' ? CAMERA_DEFAULTS[field] : undefined) : evaluateProp(raw, at, morph);
+    const base = raw === undefined ? (group === 'transform' ? TRANSFORM_DEFAULTS[field] ?? TRANSFORM_3D_DEFAULTS[field] : group === 'camera' ? CAMERA_DEFAULTS[field] : group === 'looks' ? LOOK_DEFAULTS[field] : group === 'shatter' ? SHATTER_DEFAULTS[field] : undefined) : evaluateProp(raw, at, morph);
     return coded(nd, path, base, at);
   };
   function lookup(ref, path, at) {
@@ -328,6 +338,8 @@ export function evaluateScene(scene, t, sources = {}) {
       textAnim: nd.textAnim || null,
       media: groupAt(nd, 'media'),
       effects: groupAt(nd, 'effects'),
+      looks: groupAt(nd, 'looks'),
+      shatter: groupAt(nd, 'shatter'),
       children: []
     };
     resolved.set(nd.id, r);
@@ -373,7 +385,9 @@ export function sceneMotionSpans(scene) {
     else if (v && typeof v === 'object' && !Array.isArray(v)) Object.values(v).forEach(visit);
   };
   scene.nodes.forEach((nd) => {
-    visit(nd.camera); visit(nd.transform); visit(nd.shape); visit(nd.fill); visit(nd.stroke); visit(nd.text); visit(nd.follow); visit(nd.effects);
+    visit(nd.camera); visit(nd.transform); visit(nd.shape); visit(nd.fill); visit(nd.stroke); visit(nd.text); visit(nd.follow); visit(nd.effects); visit(nd.looks); visit(nd.shatter);
+    if (nd.kind === 'particles') { const s = particleSpan(nd.particles); spans.push({ start: Math.max(nd.in ?? 0, s.start), end: Math.min(nd.out ?? Infinity, s.end) }); }
+    if (looksMove(nd.looks)) spans.push({ start: nd.in ?? 0, end: nd.out ?? Infinity });
     if (nd.media?.source === 'video') spans.push({ start: nd.in ?? 0, end: nd.out ?? Infinity, video: true });
     if (nd.code) spans.push({ start: nd.in ?? 0, end: nd.out ?? Infinity });
     if (nd.textAnim) spans.push(...textAnimSpans(nd.textAnim, mostUnits(nd)));

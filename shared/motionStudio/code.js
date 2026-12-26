@@ -200,7 +200,7 @@ function __add(kind, spec) {
   var transform = Object.assign({}, spec.transform || {});
   TRANSFORM_KEYS.forEach(function (k) { if (spec[k] !== undefined) transform[k] = spec[k]; });
   node.transform = transform;
-  ['in', 'out', 'visible', 'shape', 'fill', 'stroke', 'mask', 'matte', 'media', 'follow', 'roll', 'code', 'effects', 'blend'].forEach(function (k) { if (spec[k] !== undefined) node[k] = spec[k]; });
+  ['in', 'out', 'visible', 'shape', 'fill', 'stroke', 'mask', 'matte', 'media', 'follow', 'roll', 'code', 'effects', 'blend', 'looks', 'shatter', 'repeat', 'textAnim', 'motionBlur'].forEach(function (k) { if (spec[k] !== undefined) node[k] = spec[k]; });
   if (kind === 'text') {
     var t = Object.assign({}, typeof spec.text === 'object' ? spec.text : {});
     if (typeof spec.text === 'string') t.content = spec.text;
@@ -211,6 +211,13 @@ function __add(kind, spec) {
     node.fill = Object.assign({}, node.fill || {}, { color: spec.color });
   }
   if (kind === 'camera') node.camera = { perspective: spec.perspective !== undefined ? spec.perspective : (spec.camera && spec.camera.perspective !== undefined ? spec.camera.perspective : 50) };
+  if (kind === 'particles') {
+    var p = Object.assign({}, spec.particles || {});
+    ['look', 'colors', 'mode', 'count', 'every', 'start', 'until', 'already', 'life', 'size', 'sizeEnd', 'speed', 'angle', 'spread', 'gravity', 'drag', 'wander', 'spin', 'areaW', 'areaH', 'vary', 'twinkle', 'leave', 'seed'].forEach(function (k) { if (spec[k] !== undefined) p[k] = spec[k]; });
+    if (typeof spec.shape === 'string') p.shape = spec.shape;
+    delete node.shape;
+    node.particles = p;
+  }
   if (kind === 'video') node.media = Object.assign({ source: 'video', fit: 'cover' }, node.media || {}, spec.w ? { w: spec.w } : {}, spec.h ? { h: spec.h } : {});
   if (kind === 'shape' && !node.shape) node.shape = { type: 'ellipse', w: 200, h: 200 };
   __nodes.push(node);
@@ -220,6 +227,7 @@ function shape(spec) { return __add('shape', spec); }
 function text(spec) { return __add('text', spec); }
 function group(spec) { return __add('group', spec); }
 function video(spec) { return __add('video', spec); }
+function particles(spec) { return __add('particles', Object.assign({ x: width / 2, y: height / 2 }, spec || {})); }
 function camera(spec) {
   if (__nodes.some(function (n) { return n.kind === 'camera'; })) throw new Error('A motion has one camera: change the one you made instead of making another.');
   spec = Object.assign({ x: width / 2, y: height / 2 }, spec || {});

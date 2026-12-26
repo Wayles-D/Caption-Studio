@@ -18,34 +18,61 @@ Runs on every frame. Its last line is the answer that gets drawn.
   prop(name, setting, at?)   another part's setting, e.g. prop("Ball", "transform.x"); "at" is a time (default: now)
 
   Settings: transform.x  transform.y  transform.scale  transform.scaleX  transform.scaleY  transform.rotation (degrees)
+            transform.rotateX  transform.rotateY (3D tilts, degrees)  transform.z (depth, + away)  camera.perspective (0–100)
             transform.opacity (0–1)  transform.skewX  fill.color  stroke.color  stroke.width
-            stroke.trimStart  stroke.trimEnd (0–1)  text.content  text.size  text.color  follow.progress (0–1)  shape
+            stroke.trimStart  stroke.trimEnd (0–1)  text.content  text.size  text.color  text.tracking (letter spacing, share of the size: 0.1 = 10%)
+            text.lineHeight (times the size, 1.2 default; lines come from a line break in the words)  follow.progress (0–1)  shape
             effects.blur  effects.glow  effects.shadowOpacity (0–1)  effects.shadowBlur  effects.shadowX  effects.shadowY
             effects.shadowColor  effects.glowColor
+            looks.glitch  looks.liquid  looks.ripple  looks.neon  looks.rays  looks.grain  looks.lines  looks.dissolve (0–1)
+            looks.split  looks.pixels  looks.dots  looks.outline (pixels)  shatter.amount (0 whole – 1 gone)
   A number setting must get a number; a colour setting a colour like "#FF3366"; text gets text.
 
 SCENE CODE (builds the parts, run once when you press Run)
-  shape({ ... })   text({ ... })   group({ ... })   video({ ... })   each returns the part's id
+  shape({ ... })   text({ ... })   group({ ... })   video({ ... })   camera({ ... })   particles({ ... })   each returns the part's id
   Settings you can give any part:
     name, parent (an id from earlier), in, out (seconds it is on screen)
     x, y, scale, scaleX, scaleY, rotation, opacity, anchorX, anchorY, skewX
+    rotateX (+ tips the top away), rotateY (+ swings the right side away), z (depth: + away, smaller; - closer)
     color (a shape's fill, or a text's colour)
-    fill: { color }   stroke: { color, width, trimStart, trimEnd, trimOffset }
+    fill: { color } or, for a gradient inside a shape,
+           fill: { gradient: { type: "linear", angle: 90, colors: ["#1E3CFF", "#FFC7A1", "#FF4A1C"] } } (2 to 6 colours;
+           angle 0 left to right, 90 top to bottom) or type: "radial" (from the middle out; cx, cy 0 to 1 move the middle,
+           radius 0.5 reaches the edge). fade: true melts it to nothing at its end: a circle filled so is a soft light.
+    stroke: { color, width, trimStart, trimEnd, trimOffset }
     mask: true (its shape cuts out its children)   matte: id (seen only inside that part)
     effects: { blur, glow, glowColor, shadowOpacity, shadowBlur, shadowX, shadowY, shadowColor }   (all can be keys)
+    looks: { glitch, liquid, ripple, neon, rays, grain, lines, dissolve (0 to 1), split, pixels, dots, outline (pixels),
+             neonColor, outlineColor, dissolveColor, rippleSize }   special effects, any together, strengths can be keys
+    shatter: { amount: keys([[2, 0], [3.2, 1, "cubic-in"]]), style: "shards" | "squares" | "dust", pieces, power, gravity, spin }
+             amount 0 is whole, 1 is flown apart and gone; run it 1 to 0 and the pieces come together. Works on groups too.
     blend: "multiply" | "screen" | "overlay" | "soft-light" | "difference" | … (how it mixes with what is under it)
+    textAnim: { in: { style: "rise", by: "letter" | "word", order: "start" | "middle" | "random", start, each, gap }, out: { … } }
+             text only, letters or words one after another; styles: fade rise drop slide pop spin blur type
+    repeat: { count, layout: "line" | "circle" | "grid", x, y, radius, rotate, scale, fade, delay }   copies   motionBlur: true
     follow: { target: id, progress, orient: true }   roll: true
     code: { "transform.y": "value + sin(time * 4) * 40" }   property code, as above
   Shapes:  circle(size)  ellipse(w, h)  rect(w, h, corner)  star(points, size, inner)
            polygon(sides, size)  line(x1, y1, x2, y2)  path("M0,0 L100,0 …")  letter("A", size, font)
+           icon("Heart", size)  an icon from the library (Lucide names: "Rocket", "MousePointer2", "Clock" …), drawn as an
+           outline: give it stroke: { color, width } (width about size / 12), not a fill.
   Text:    text({ text: "Hello", size: 96, weight: 700, font: "Poppins", align: "center", color: "#FFFFFF" })
   Video:   video({ x: width / 2, y: height / 2, w: width, h: height }) shows the video, playing.
+  Particles: particles({ look: "confetti", x, y, start: 0.5 }) throws out many small pieces. Looks: confetti, sparks, fireworks,
+           snow, rain, smoke, embers, dust, stars, hearts, bubbles, trail. Change any of: colors (up to 6), shape ("paper" "dot" "soft"
+           "streak" "star" "heart" "bubble" "square"), mode ("burst" all at once, or "stream"), count (how many, or how many a second),
+           every (a burst again every n seconds), until, already (in full flow from the start), life, size, sizeEnd (times), speed,
+           angle (-90 up), spread, gravity, drag, wander, spin, areaW, areaH (where they start), twinkle, leave (they stay behind as it moves).
+           These are plain values, not keys. Do not build confetti from many shapes: use this.
+  Camera:  camera({ x, y, z, rotateX, rotateY, rotation, perspective }) — one per motion, never drawn: it looks at
+           (x, y); z pushes it in (+ closer); rotateX / rotateY / rotation tilt, turn and roll it round that point;
+           perspective 0 (flat) to 100 (wide lens). Any of them can be keys: a camera that glides or pushes in.
            To see it only inside a shape: video({ ..., matte: shapeId }) — the shape cuts it out, and the video stays still while the shape moves.
+           (A shape with mask: true cuts out its children instead, and they move with it.)
   Background: background("#101018") puts a colour behind every part; background("#000000", 0.5) at half opacity.
            Both can be keys: background(keys([[0, "#000000"], [2, "#1E3A8A"]])). Without it the video shows behind.
            backgroundGradient("#0F172A", "#7C3AED", 135) a gradient from one colour to another; the angle in
            degrees (180 = top to bottom, 90 = left to right); every value can be keys; a 4th value is the opacity.
-           (A shape with mask: true cuts out its children instead, and they move with it.)
   Animate any setting with keys:   y: keys([[0, 1200], [0.6, 960, "back-out"]])   — [time, value, curve]
   Positions: x 0 is the left edge, y 0 the top; the middle is (width / 2, height / 2).
   print(…) writes a line under the code, to check values.
@@ -62,7 +89,6 @@ HELPERS (both kinds of code)
   seed(n)                 a different set of random numbers
   loop(period)            time going 0 → period, over and over;  pingpong(period) goes there and back
   hsl(hue, sat, light)  rgb(r, g, b)  mix(colourA, colourB, p)   colours
-
 ```
 
 ## Property code examples
