@@ -2158,7 +2158,9 @@ function attachClipPointerHandlers(el, clip, kind, mode) {
   // timeline scrolled under it, so it slid the opposite way to the finger.
   const byFinger = (e) => e.pointerType === 'touch' && mode === 'move';
   // Selecting this clip (a mouse: on press; a finger: on a tap or once picked up, so a swipe across the timeline selects nothing).
-  const selectThis = () => {
+  // `reveal`: its panel comes up too (App.jsx) — on a click, and on a phone on a TAP
+  // (V2.9.77); not when a long press picks it up to move it.
+  const selectThis = (reveal = true) => {
     // Pressing a clip moves on from any selected keyframe: Delete now means the clip.
     setSelectedKeyframe(null);
     // ...and from a selected list (V2.9.5).
@@ -2195,7 +2197,7 @@ function attachClipPointerHandlers(el, clip, kind, mode) {
       captionEvents.selectCaptionEvent(null);
     }
     // ...and its panel comes up, even if it was already selected (App.jsx).
-    window.dispatchEvent(new CustomEvent('bhynd:clip-clicked', { detail: { kind, id: clip.id } }));
+    if (reveal) window.dispatchEvent(new CustomEvent('bhynd:clip-clicked', { detail: { kind, id: clip.id } }));
   };
   el.addEventListener('pointerdown', (e) => {
     e.stopPropagation();
@@ -2246,7 +2248,7 @@ function attachClipPointerHandlers(el, clip, kind, mode) {
         if (dragClip !== press || !press.pending) return;
         // Picked up: it lifts, the phone ticks, and from here the finger moves the clip, not the timeline.
         press.pending = false;
-        if (!press.group) selectThis();
+        if (!press.group) selectThis(false);
         el.classList.add('is-lifted');
         try { el.setPointerCapture(e.pointerId); } catch { /* the finger already left */ }
         try { navigator.vibrate?.(12); } catch { /* no vibration here */ }

@@ -154,6 +154,38 @@ test('Select picks several clips by tapping; Done keeps them selected', async ({
   await expect(select).toHaveAttribute('aria-pressed', 'false');
 });
 
+// V2.9.77: a tap on a clip opens its panel in the bottom sheet, as a click does on a
+// computer; a press-and-hold that picks the clip up to move it does not.
+test('a tap on a clip opens its panel; picking it up to move it does not', async ({ page }) => {
+  await setup(page);
+  const sheetTitle = () => page.evaluate(() => document.querySelector('[role="dialog"] h2, .mobile-sheet-title')?.textContent?.trim() || null);
+  // A scene made from a caption: its panel has "Back to caption".
+  const id = await page.evaluate(() => window.__textElements.convertCaptionToTextElement(window.__appState.captionEvents[2].id, 'interlude').id);
+  await page.evaluate(() => window.__updateState({ selectedTextElementId: null }, { recordHistory: false }));
+  const clip = page.locator(`[data-clip-id="${id}"]`);
+  await clip.scrollIntoViewIfNeeded();
+  await clip.tap();
+  await expect(page.locator('#textel-back-to-caption')).toBeVisible();
+  // Closed, then a press-and-hold: the clip is picked up, no panel opens.
+  await page.getByRole('button', { name: /close/i }).first().tap();
+  await expect(page.locator('#textel-back-to-caption')).toBeHidden();
+  const box = await clip.boundingBox();
+  const cdp = await page.context().newCDPSession(page);
+  const x = box.x + box.width / 2; const y = box.y + box.height / 2;
+  await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x, y }] });
+  await page.waitForTimeout(700);
+  await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+  await page.waitForTimeout(400);
+  await expect(page.locator('#textel-back-to-caption')).toBeHidden();
+  // A caption's tap opens the caption text panel.
+  const cap = await page.evaluate(() => window.__appState.captionEvents[0].id);
+  await page.evaluate(() => window.__timelineClock.seekTimeline(0.4));
+  await page.waitForTimeout(400);
+  await page.locator(`.timeline-text-clip.is-transcript[data-clip-id="${cap}"]`).tap();
+  await expect(page.getByText('Caption Mode')).toBeVisible();
+  expect(await sheetTitle()).not.toBe('');
+});
+
 test.describe('with a mouse', () => {
   test.use({ viewport: { width: 1400, height: 900 }, hasTouch: false, isMobile: false });
   test('a mouse keeps the moving playhead and no Select button', async ({ page }) => {

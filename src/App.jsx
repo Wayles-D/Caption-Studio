@@ -1033,10 +1033,17 @@ export function App() {
     const PANEL_FOR_CLIP = { image: 'image-layer', shape: 'shape-layer', graphic: 'graphic-layer', motion: 'motion-layer', effect: 'objects', caption: 'typography', audio: 'audio' };
     const reveal = (e) => {
       const { kind, id } = e.detail || {};
-      if (!isDesktopRef.current || desktopSidePanelRef.current === 'layers') return;
       const panel = kind === 'text'
         ? ((appState.textElements || []).find((el) => el.id === id)?.layout ? 'layouts' : 'text-overlay')
         : PANEL_FOR_CLIP[kind] || PANEL_FOR_CLIP.audio;
+      // A PHONE (V2.9.77): a tap on a clip opens its panel in the bottom sheet,
+      // as a click does in the side panel on a computer — the clip's own
+      // controls one tap away instead of hunting through the tool bar.
+      if (!isDesktopRef.current) {
+        if (MOBILE_TOOLS.some((t) => t.key === panel)) { setMobileActivePanel(panel); setMobileOptionsOpen(false); }
+        return;
+      }
+      if (desktopSidePanelRef.current === 'layers') return;
       if (desktopSidePanelRef.current !== panel) setDesktopSidePanel(panel);
     };
     window.addEventListener('bhynd:clip-clicked', reveal);
