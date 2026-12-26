@@ -4535,8 +4535,15 @@ body.light-theme { --auth-error: #C62828; }
 @media (pointer: coarse) {
   .timeline-text-clip:not(.selected) .timeline-text-clip-handle,
   .timeline-audio-clip:not(.selected) .timeline-audio-clip-handle { pointer-events: none; }
-  .timeline-playhead { pointer-events: auto; touch-action: none; }
-  .timeline-playhead::after { content: ""; position: absolute; top: 0; bottom: 0; left: -13px; width: 28px; }
+  /* V2.9.75: the playhead is taken by its HEAD only, a 44px grip over the
+     ruler: its line no longer catches a swipe across the lanes. */
+  .timeline-playhead { pointer-events: none; touch-action: none; }
+  .timeline-playhead::before { top: 0; left: -8px; width: 17px; height: 15px; }
+  .timeline-playhead::after { content: ""; position: absolute; top: 0; height: 40px; left: -22px; width: 44px; pointer-events: auto; }
+  /* ...and a finger on the ruler or the video strip scrolls the timeline like
+     any lane (timelinePanel.js taps and long-presses there). */
+  .timeline-ruler,
+  .timeline-filmstrip-track { touch-action: pan-y; }
 }
 
 /* LANDSCAPE ON A PHONE OR A FOLDABLE (V2.9.15): a short, wide screen. Stacked

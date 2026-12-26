@@ -1937,6 +1937,8 @@ const CLIP_DRAG_THRESHOLD_PX = 3;
 // picks it up to drag; moving more than the slop first is a scroll instead.
 const LONG_PRESS_MS = 350;
 const LONG_PRESS_SLOP_PX = 10;
+// A finger that moves less than this between press and lift is a tap, not a swipe.
+const TAP_SLOP_PX = 8;
 
 /** Removes every clip from a lane track, leaving its in-strip "+" button in place. */
 function clearClips(track) {
@@ -3518,13 +3520,23 @@ function refreshVideoSoundLane(duration) {
     el.title = part.muted
       ? 'This part of your video is silenced — Delete brings its sound back. Shift+Delete cuts this stretch out, picture and voice.'
       : 'Your video\'s own sound — S splits it at the playhead, Delete silences this part (nothing moves), Shift+Delete cuts this stretch out, picture and voice. Its level, fades and volume keyframes are in the Audio panel.';
-    el.addEventListener('pointerdown', (e) => {
-      e.stopPropagation();
+    const pick = (clientX) => {
       videoSound.selectVideoSound(part.id);
       const rect = track.getBoundingClientRect();
-      const t = ((e.clientX - rect.left) / Math.max(1, rect.width)) * duration;
+      const t = ((clientX - rect.left) / Math.max(1, rect.width)) * duration;
       if (Number.isFinite(t)) seekTimeline(Math.max(part.start, Math.min(part.end - 1e-3, t)));
+    };
+    // A finger picks it on a TAP (V2.9.75): a swipe that starts here scrolls
+    // the timeline and leaves the playhead and the selection alone.
+    let tap = null;
+    el.addEventListener('pointerdown', (e) => {
+      e.stopPropagation();
+      if (e.pointerType === 'touch') { tap = { x: e.clientX, y: e.clientY }; return; }
+      pick(e.clientX);
     });
+    el.addEventListener('pointermove', (e) => { if (tap && Math.hypot(e.clientX - tap.x, e.clientY - tap.y) > TAP_SLOP_PX) tap = null; });
+    el.addEventListener('pointerup', (e) => { if (tap) pick(e.clientX); tap = null; });
+    el.addEventListener('pointercancel', () => { tap = null; });
     track.appendChild(el);
   });
 }
@@ -4360,7 +4372,7 @@ export function initTimelinePanel(container, options = {}) {
   let pan = null;
   let glide = 0;
   const ownsGesture = (target) => {
-    if (target.closest('.timeline-lane-gutter, .timeline-ruler-gutter, .timeline-filmstrip-gutter')) return true;
+    if (target.closest('.timeline-lane-gutter, .timeline-ruler-gutter, .timeline-filmstrip-gutter, .timeline-playhead')) return true;
     for (let n = target; n && n !== els.scroll; n = n.parentElement) {
       if (getComputedStyle(n).touchAction === 'none') return true;
     }
@@ -4375,7 +4387,7 @@ export function initTimelinePanel(container, options = {}) {
   }, true);
   els.scroll.addEventListener('pointermove', (e) => {
     if (!pan || e.pointerId !== pan.id) return;
-    if (clipLifted() || draggingListMark) { pan = null; return; }
+    if (clipLifted() || draggingListMark || pieceMove || piecePress?.lifted) { pan = null; return; }
     if (!pan.active) {
       const dx = e.clientX - pan.x;
       if (Math.abs(dx) < 8 || Math.abs(dx) < Math.abs(e.clientY - pan.y)) return;
@@ -4431,18 +4443,33 @@ export function initTimelinePanel(container, options = {}) {
   };
 
   let scrubbing = false;
+  // A FINGER on the ruler (V2.9.75) is like a finger anywhere on the timeline:
+  // a swipe scrolls it, a tap puts the playhead there. Scrubbing is the
+  // playhead's head. (It used to scrub, so the timeline only scrolled from
+  // the lanes further down.) A mouse still scrubs on press.
+  let rulerTap = null;
   els.ruler.addEventListener('pointerdown', (e) => {
+    if (e.pointerType === 'touch') { rulerTap = { x: e.clientX, y: e.clientY }; return; }
     scrubbing = true;
     els.ruler.setPointerCapture(e.pointerId);
     scrub(e.clientX);
   });
-  els.ruler.addEventListener('pointermove', (e) => { if (scrubbing) scrub(e.clientX); });
-  els.ruler.addEventListener('pointerup', () => { scrubbing = false; });
+  els.ruler.addEventListener('pointermove', (e) => {
+    if (rulerTap && Math.hypot(e.clientX - rulerTap.x, e.clientY - rulerTap.y) > TAP_SLOP_PX) rulerTap = null;
+    if (scrubbing) scrub(e.clientX);
+  });
+  els.ruler.addEventListener('pointerup', (e) => {
+    if (rulerTap) scrub(e.clientX);
+    rulerTap = null;
+    scrubbing = false;
+  });
+  els.ruler.addEventListener('pointercancel', () => { rulerTap = null; scrubbing = false; });
 
-  // THE PLAYHEAD ITSELF (V2.9.15): on a touch screen its line can be taken
-  // anywhere down the timeline and dragged — not only on the ruler or the
-  // video strip. A finger swiping elsewhere still scrolls (and a tap still
-  // puts the playhead there).
+  // THE PLAYHEAD ITSELF (V2.9.15): on a touch screen it is dragged by its
+  // head, a 44px grip on the ruler (V2.9.75: it used to be its whole line,
+  // which caught swipes across the lanes and moved the playhead instead of
+  // scrolling). A finger swiping anywhere else scrolls; a tap puts the
+  // playhead there.
   const playheadEl = document.getElementById('timeline-playhead');
   let playheadDrag = null;
   if (playheadEl) {
@@ -4522,7 +4549,30 @@ export function initTimelinePanel(container, options = {}) {
     piecesSignature = '';
     videoEditing.moveVideoSegment(m.seg.id, m.to);
   };
+  // A FINGER on the video strip (V2.9.75), as on every lane: a swipe scrolls
+  // the timeline, a tap puts the playhead there and picks that piece, and a
+  // press-and-hold on the selected piece picks it up to move it — the same
+  // long press that moves a clip. (A finger used to scrub, so the strip, the
+  // biggest thing on the timeline, never scrolled it.)
+  let piecePress = null;
+  const endPiecePress = () => { if (piecePress) clearTimeout(piecePress.timer); piecePress = null; };
   els.filmstripTrack.addEventListener('pointerdown', (e) => {
+    if (e.pointerType === 'touch') {
+      endPiecePress();
+      const seg = pieceUnder(e.clientX);
+      const press = { id: e.pointerId, x: e.clientX, y: e.clientY, lifted: false, timer: 0 };
+      if (seg && seg.id === appState.selectedVideoSegmentId && getPictureSegments().length > 1) {
+        press.timer = setTimeout(() => {
+          if (piecePress !== press) return;
+          press.lifted = true;
+          try { els.filmstripTrack.setPointerCapture(press.id); } catch { /* the finger already left */ }
+          try { navigator.vibrate?.(12); } catch { /* no vibration here */ }
+          beginPieceMove(seg, press.x);
+        }, LONG_PRESS_MS);
+      }
+      piecePress = press;
+      return;
+    }
     filmstripDownX = e.clientX;
     els.filmstripTrack.setPointerCapture(e.pointerId);
     // Touching the video strip selects the video as the keyframe/properties
@@ -4544,8 +4594,15 @@ export function initTimelinePanel(container, options = {}) {
     filmstripScrubbing = true;
     scrubFilmstrip(e.clientX);
   });
+  // Once a piece is picked up, the finger must not also scroll the timeline.
+  els.filmstripTrack.addEventListener('touchmove', (e) => { if (pieceMove) e.preventDefault(); }, { passive: false });
   els.filmstripTrack.addEventListener('pointermove', (e) => {
     if (pieceMove) { dragPieceMove(e.clientX); return; }
+    if (piecePress) {
+      // Moved before the long press: a scroll. Let the timeline have it.
+      if (!piecePress.lifted && Math.hypot(e.clientX - piecePress.x, e.clientY - piecePress.y) > LONG_PRESS_SLOP_PX) endPiecePress();
+      return;
+    }
     if (pendingMove && filmstripDownX != null && Math.abs(e.clientX - filmstripDownX) >= CLIP_DRAG_THRESHOLD_PX) {
       beginPieceMove(pendingMove, filmstripDownX);
       pendingMove = null;
@@ -4555,6 +4612,7 @@ export function initTimelinePanel(container, options = {}) {
     if (filmstripScrubbing) scrubFilmstrip(e.clientX);
   });
   els.filmstripTrack.addEventListener('pointercancel', () => {
+    endPiecePress();
     if (pieceMove) {
       const m = pieceMove;
       pieceMove = null;
@@ -4566,6 +4624,19 @@ export function initTimelinePanel(container, options = {}) {
     filmstripDownX = null;
   });
   els.filmstripTrack.addEventListener('pointerup', (e) => {
+    if (piecePress) {
+      const press = piecePress;
+      endPiecePress();
+      if (pieceMove) { endPieceMove(); return; }
+      if (press.lifted) return;
+      // A tap: the video is what Keyframe and the panel act on, the playhead goes there, and that piece is picked.
+      keyframeEngine.selectVideoTarget();
+      audioTimeline.selectClip(null);
+      scrubFilmstrip(e.clientX);
+      const seg = pieceUnder(e.clientX);
+      if (seg) videoEditing.selectVideoSegment(seg.id);
+      return;
+    }
     filmstripScrubbing = false;
     if (pieceMove) { endPieceMove(); filmstripDownX = null; return; }
     if (pendingMove) { pendingMove = null; scrubFilmstrip(e.clientX); }

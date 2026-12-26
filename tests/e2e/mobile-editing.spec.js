@@ -145,7 +145,11 @@ test('on a phone the lane names fold to icons by default; the corner button open
   expect(await gutter()).toBe('68px');
 });
 
-test('a finger on the ruler moves the playhead without scrolling the timeline; on empty lanes a swipe scrolls and a tap moves the playhead; no bounce', async ({ page }) => {
+// V2.9.75: a finger on the ruler is like a finger on any lane — a swipe
+// scrolls, a tap moves the playhead (the playhead is dragged by its head;
+// timeline-touch-swipe.spec.js). It used to scrub, so the top of the
+// timeline never scrolled.
+test('a finger on the ruler: a swipe scrolls and a tap moves the playhead; on empty lanes the same; no bounce', async ({ page }) => {
   await setup(page);
   // Zoomed in, so the timeline is wider than the screen and can scroll.
   for (let i = 0; i < 3; i++) await page.locator('#timeline-zoom-in').tap();
@@ -154,15 +158,24 @@ test('a finger on the ruler moves the playhead without scrolling the timeline; o
   const scrollX = () => page.evaluate(() => document.getElementById('timeline-scroll').scrollLeft);
   expect(await page.evaluate(() => getComputedStyle(document.getElementById('timeline-scroll')).overscrollBehaviorX)).toBe('none');
 
-  // Drag along the ruler: the playhead follows, the timeline stays.
+  // A tap on the ruler: the playhead goes there, the timeline stays.
   const ruler = await page.locator('#timeline-ruler').boundingBox();
   const scroll0 = await scrollX();
   // (Zoomed, the ruler starts off the left of the screen: touch a point that is on it AND on screen.)
-  await touch.swipe(140, ruler.y + ruler.height / 2, 120, 0);
+  await page.touchscreen.tap(260, ruler.y + ruler.height / 2);
   await page.waitForTimeout(250);
   const afterRuler = await now();
   expect(afterRuler).toBeGreaterThan(0.2);
   expect(await scrollX()).toBe(scroll0);
+  // A swipe along the ruler scrolls the timeline; the playhead stays.
+  await page.evaluate(() => { document.getElementById('timeline-scroll').scrollLeft = 0; });
+  await page.waitForTimeout(250);
+  await touch.swipe(300, ruler.y + ruler.height / 2, -150, 0);
+  await page.waitForTimeout(400);
+  expect(await now()).toBeCloseTo(afterRuler, 2);
+  expect(await scrollX()).toBeGreaterThan(50);
+  await page.evaluate((v) => { document.getElementById('timeline-scroll').scrollLeft = v; }, scroll0);
+  await page.waitForTimeout(250);
 
   // A swipe on empty lane space scrolls the timeline; the playhead stays.
   const lane = await page.locator('#timeline-text-track').boundingBox();

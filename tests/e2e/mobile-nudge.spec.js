@@ -197,7 +197,9 @@ test('on a computer Up / Down move what is selected (Shift: 10 px); Left / Right
   await expect.poll(async () => (await style()).customPosY).toBeCloseTo(sUp.customPosY, 4);
 });
 
-test('on a packed caption row a swipe scrolls and trims nothing; the playhead line drags from any row', async ({ browser }) => {
+// V2.9.75: the playhead is dragged by its HEAD on the ruler; its line down the
+// lanes lets a swipe through to scroll (it used to catch the swipe).
+test('on a packed caption row a swipe scrolls and trims nothing; the playhead drags by its head, and its line lets a swipe through', async ({ browser }) => {
   const { ctx, page, touch } = await phone(browser);
   await page.evaluate(() => {
     const words = Array.from({ length: 24 }, (_, i) => ({ word: `W${i}`, start: i * 0.45, end: i * 0.45 + 0.4, wordIndex: i }));
@@ -221,13 +223,28 @@ test('on a packed caption row a swipe scrolls and trims nothing; the playhead li
   expect(await scroll.evaluate((el) => el.scrollLeft)).toBeGreaterThan(left0 + 80);
   expect(await page.evaluate(() => JSON.stringify(window.__appState.captionEvents.map((e) => [e.start, e.end])))).toBe(events0);
 
-  // The playhead's line, taken on the caption row and dragged right.
+  // The playhead's line on the caption row: a swipe there scrolls, the playhead stays.
   await seek(page, 2);
   await page.waitForTimeout(600);
   const t0 = await page.evaluate(() => document.getElementById('preview-video').currentTime);
   const ph = await page.locator('#timeline-playhead').boundingBox();
   const row = await page.locator('.timeline-text-clip.is-transcript').first().boundingBox();
-  const py = row.y + row.height / 2; const px = ph.x + ph.width / 2;
+  const left1 = await scroll.evaluate((el) => el.scrollLeft);
+  {
+    const lx = ph.x + ph.width / 2; const ly = row.y + row.height / 2;
+    await touch('touchStart', lx, ly);
+    for (let i = 1; i <= 10; i++) { await touch('touchMove', lx - i * 15, ly); await page.waitForTimeout(16); }
+    await touch('touchEnd');
+    await page.waitForTimeout(1200);
+  }
+  expect(Math.abs(await scroll.evaluate((el) => el.scrollLeft) - left1)).toBeGreaterThan(60);
+  expect(await page.evaluate(() => document.getElementById('preview-video').currentTime)).toBeCloseTo(t0, 1);
+  // Its head, on the ruler, dragged right: the playhead follows.
+  await seek(page, 2);
+  await page.waitForTimeout(600);
+  const ph2 = await page.locator('#timeline-playhead').boundingBox();
+  const ruler = await page.locator('#timeline-ruler').boundingBox();
+  const py = ruler.y + 10; const px = ph2.x + ph2.width / 2;
   await touch('touchStart', px, py);
   for (let i = 1; i <= 8; i++) { await touch('touchMove', px + i * 12, py); await page.waitForTimeout(16); }
   await touch('touchEnd');
