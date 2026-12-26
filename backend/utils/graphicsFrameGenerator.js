@@ -25,7 +25,7 @@ import { createCanvas } from '@napi-rs/canvas';
 import { createFrameWriter } from './frameCanvas.js';
 import { getCSSPreviewFromConfig } from '../../shared/captionConfig.js';
 import { drawCaptionWith3d, measureRollingStackFrameForExport, canDrawCaptionFrame, isGraphicsRendererDefault, drawCaptionFrameForExport, drawRollingStackFrameForExport, measureSentenceFrameForExport } from '../../shared/captionGraphics.js';
-import { drawWithTransform3d, drawWithHomography } from '../../shared/transform3d.js';
+import { drawWithTransform3d, drawWithHomography, textOptsAtScale } from '../../shared/transform3d.js';
 import { buildRollingStackWindowSlices } from '../../shared/rollingStack.js';
 import { resolvePhraseParams, resolveWordOverride, getPhraseTransformKey, phraseFadeSpans } from '../../shared/captionTransform.js';
 import { motionsFromParams, motionsFromWordOverride, motionActiveSpans } from '../../shared/motion/motion.js';
@@ -920,16 +920,16 @@ async function buildRunSegments(entries, params, canvasWidth, canvasHeight, vide
           ? textElementPinPlacement(element, start, measureSentenceFrameForExport(c, frame), canvasWidth, canvasHeight)
           : null;
         if (pinned) {
-          drawWithHomography(c, pinned.h, { bounds: pinned.bounds, canvasWidth, canvasHeight, createOffscreenCanvas: frame.createOffscreenCanvas },
-            (cc) => drawCaptionFrameForExport(cc, frame));
+          drawWithHomography(c, pinned.h, { bounds: pinned.bounds, canvasWidth, canvasHeight, createOffscreenCanvas: frame.createOffscreenCanvas, scalable: true },
+            (cc, k) => drawCaptionFrameForExport(cc, textOptsAtScale(frame, k)));
           return;
         }
         const t3d = resolveTextElementTransform3d(element, elementParams, start);
         const flatBox = t3d ? measureSentenceFrameForExport(c, frame) : null;
         if (t3d && flatBox) {
           const { pivot, bounds } = textElement3dPlacement(t3d, flatBox, canvasWidth);
-          drawWithTransform3d(c, t3d, { pivot, bounds, canvasWidth, canvasHeight, createOffscreenCanvas: frame.createOffscreenCanvas },
-            (cc) => drawCaptionFrameForExport(cc, frame));
+          drawWithTransform3d(c, t3d, { pivot, bounds, canvasWidth, canvasHeight, createOffscreenCanvas: frame.createOffscreenCanvas, scalable: true },
+            (cc, k) => drawCaptionFrameForExport(cc, textOptsAtScale(frame, k)));
         } else if (!t3d) {
           drawCaptionFrameForExport(c, frame);
         }

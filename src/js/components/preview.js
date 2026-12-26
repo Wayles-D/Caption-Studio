@@ -24,7 +24,7 @@ import { isCutEffectScene } from '../../../shared/cutEffects.js';
 import { resolvePhraseParams } from '../../../shared/captionTransform.js';
 import { getActiveTextElements, textElementToPhrase, resolveTextElementParams, orderForCompositing, resolveTextElementTransform3d, textElement3dPlacement, textElementPinPlacement } from '../../../shared/textElement.js';
 import { paintScene } from '../../../shared/scene.js';
-import { drawWithTransform3d, drawWithHomography } from '../../../shared/transform3d.js';
+import { drawWithTransform3d, drawWithHomography, textOptsAtScale } from '../../../shared/transform3d.js';
 import { initVideoCanvasControls } from './videoCanvasControls.js';
 import { initCompositionView, drawnVideoTransform } from './compositionView.js';
 // The video's colour (V2.9.27): the one SVG filter every drawing of the video shares.
@@ -369,8 +369,8 @@ function paintTextElementText(ctx, element, currentTime, baseStyleParams, preppe
     const pinned = textElementPinPlacement(element, currentTime, flatBox, prepped.targetW, prepped.targetH);
     if (pinned) {
       const h = drawWithHomography(ctx, pinned.h, {
-        bounds: pinned.bounds, canvasWidth: prepped.targetW, canvasHeight: prepped.targetH, createOffscreenCanvas: makeOffscreenCanvas
-      }, (c) => drawCaptionFrame(c, { ...frame, createOffscreenCanvas: makeOffscreenCanvas, clearCanvas: false }));
+        bounds: pinned.bounds, canvasWidth: prepped.targetW, canvasHeight: prepped.targetH, createOffscreenCanvas: makeOffscreenCanvas, scalable: true
+      }, (c, k) => drawCaptionFrame(c, textOptsAtScale({ ...frame, createOffscreenCanvas: makeOffscreenCanvas, clearCanvas: false }, k)));
       return { id: element.id, box: { ...flatBox, homography: h } };
     }
   }
@@ -380,8 +380,8 @@ function paintTextElementText(ctx, element, currentTime, baseStyleParams, preppe
     if (!flatBox) return null;
     const { pivot, bounds } = textElement3dPlacement(t3d, flatBox, prepped.targetW);
     const h = drawWithTransform3d(ctx, t3d, {
-      pivot, bounds, canvasWidth: prepped.targetW, canvasHeight: prepped.targetH, createOffscreenCanvas: makeOffscreenCanvas
-    }, (c) => drawCaptionFrame(c, { ...frame, createOffscreenCanvas: makeOffscreenCanvas, clearCanvas: false }));
+      pivot, bounds, canvasWidth: prepped.targetW, canvasHeight: prepped.targetH, createOffscreenCanvas: makeOffscreenCanvas, scalable: true
+    }, (c, k) => drawCaptionFrame(c, textOptsAtScale({ ...frame, createOffscreenCanvas: makeOffscreenCanvas, clearCanvas: false }, k)));
     return { id: element.id, box: { ...flatBox, homography: h } };
   }
   drawCaptionFrame(ctx, { ...frame, createOffscreenCanvas: makeOffscreenCanvas, clearCanvas: false });

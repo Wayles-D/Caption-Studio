@@ -35,7 +35,7 @@
  */
 import { createClipId } from './audioTimeline.js';
 import { STYLE_KEYFRAME_PROPERTIES, TEXT_STYLE_KEYFRAME_PROPERTIES, KEYFRAME_INHERIT, resolveAnimatableField, shiftKeyframeTimes, normalizeKeyframeList } from './keyframes.js';
-import { resolveTransform3d, pivotFor, rotatedBounds, transform3dField } from './transform3d.js';
+import { resolveTransform3d, pivotFor, transform3dField, textProjectionBounds } from './transform3d.js';
 import { pinField, pinHomographyAt, pinSpans } from './objects/pin.js';
 import { evaluateMotions, motionsFromParams } from './motion/motion.js';
 import { normalizeSceneBackground, normalizeSceneTransition } from './scene.js';
@@ -299,7 +299,7 @@ export function textElement3dPlacement(t3d, box, canvasWidth) {
   const placed = { centerX: box.centerX, centerY: box.centerY, width: box.width, height: box.height, rotationDeg: box.rotationDeg || 0 };
   return {
     pivot: pivotFor(t3d, placed),
-    bounds: rotatedBounds(placed, Math.max(box.height * 1.5, canvasWidth * 0.08))
+    bounds: textProjectionBounds(box, canvasWidth)
   };
 }
 
@@ -313,8 +313,7 @@ export function textElementPinPlacement(element, time, box, canvasWidth, canvasH
   if (!element?.pin || !box) return null;
   const h = pinHomographyAt(element.pin, time, box, canvasWidth, canvasHeight);
   if (!h) return null;
-  const placed = { centerX: box.centerX, centerY: box.centerY, width: box.width, height: box.height, rotationDeg: box.rotationDeg || 0 };
-  return { h, bounds: rotatedBounds(placed, Math.max(box.height * 1.5, canvasWidth * 0.08)) };
+  return { h, bounds: textProjectionBounds(box, canvasWidth) };
 }
 
 /** Where a pinned text element moves — what the exporter samples frame by frame. */

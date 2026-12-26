@@ -223,6 +223,40 @@ export function cssMatrix3d(h, originX, originY, cssScale) {
   return `matrix3d(${[e[0], e[3], 0, e[6], e[1], e[4], 0, e[7], 0, 0, 1, 0, e[2], e[5], 0, e[8]].map(n).join(',')})`;
 }
 
+/** The box round the pixels a drawing actually covers (alpha > 0); null when it covers none. */
+function drawnBox(data, sw, sh) {
+  let x0 = sw, y0 = sh, x1 = -1, y1 = -1;
+  for (let y = 0; y < sh; y++) {
+    const row = y * sw * 4;
+    for (let x = 0; x < sw; x++) {
+      if (data[row + x * 4 + 3]) {
+        if (x < x0) x0 = x;
+        if (x > x1) x1 = x;
+        if (y < y0) y0 = y;
+        y1 = y;
+      }
+    }
+  }
+  return x1 < 0 ? null : { x0, y0, x1, y1 };
+}
+
+/** The source-px footprint of one destination px at (x, y), via the inverse's Jacobian: above 1 the projection shrinks the drawing there. */
+function footprintAt(inv, x, y) {
+  const p = projectPoint(inv, x, y), px = projectPoint(inv, x + 1, y), py = projectPoint(inv, x, y + 1);
+  if (!p || !px || !py) return 1;
+  return Math.max(Math.hypot(px.x - p.x, px.y - p.y), Math.hypot(py.x - p.x, py.y - p.y));
+}
+
+/** Most samples per px each way (V2.9.78): 16 per px where the drawing is squeezed hardest. */
+export const MAX_SAMPLE_GRID = 4;
+/** Sample offsets inside one px: an n×n grid (n = 1 is the centre). */
+const GRIDS = Array.from({ length: MAX_SAMPLE_GRID }, (_, k) => {
+  const n = k + 1;
+  const out = [];
+  for (let j = 0; j < n; j++) for (let i = 0; i < n; i++) out.push([(i + 0.5) / n, (j + 0.5) / n]);
+  return out;
+});
+
 /**
  * Draws a FLAT drawing through a homography: `src` holds the flat pixels of
  * the region (srcX, srcY) of the canvas (canvas px); the projected result is
@@ -231,30 +265,22 @@ export function cssMatrix3d(h, originX, originY, cssScale) {
  * Per destination pixel the source point is found through the inverse
  * homography and sampled bilinearly — exact perspective, no seams, the same
  * arithmetic in the browser and in Node. Where the projection squeezes the
- * drawing hard (a floor seen at a steep angle), each pixel averages a 2×2
- * grid of samples so far-away text does not shimmer.
+ * drawing (a floor seen at a steep angle, or a drawing made larger than it
+ * shows), each pixel averages an n×n grid of samples, n following how hard
+ * that row is squeezed (V2.9.78), so far-away text does not shimmer.
+ * `drawn` / `source`: the drawn box and pixels, when the caller already has them.
  */
-export function projectCanvasRegion(ctx, src, srcX, srcY, h, { canvasWidth, canvasHeight, createOffscreenCanvas }) {
+export function projectCanvasRegion(ctx, src, srcX, srcY, h, { canvasWidth, canvasHeight, createOffscreenCanvas, drawn: knownBox = null, source: knownSource = null }) {
   const sw = src.width, sh = src.height;
   const inv = invertHomography(h);
   if (!inv) return;
 
-  const source = src.getContext('2d').getImageData(0, 0, sw, sh).data;
+  const source = knownSource || src.getContext('2d').getImageData(0, 0, sw, sh).data;
   // Only where the flat drawing actually has pixels: the region handed in is
   // generous (shadows, slides), and every destination px costs a sample.
-  let cx0 = sw, cy0 = sh, cx1 = -1, cy1 = -1;
-  for (let y = 0; y < sh; y++) {
-    const row = y * sw * 4;
-    for (let x = 0; x < sw; x++) {
-      if (source[row + x * 4 + 3]) {
-        if (x < cx0) cx0 = x;
-        if (x > cx1) cx1 = x;
-        if (y < cy0) cy0 = y;
-        cy1 = y;
-      }
-    }
-  }
-  if (cx1 < 0) return;
+  const box = knownBox || drawnBox(source, sw, sh);
+  if (!box) return;
+  const { x0: cx0, y0: cy0, x1: cx1, y1: cy1 } = box;
   // Only the part actually drawn has to land in front of the camera: the
   // region handed in may reach past a pinned floor's horizon (V2.9.70). A
   // drawing folded past edge-on (a corner behind the camera) draws nothing
@@ -272,19 +298,18 @@ export function projectCanvasRegion(ctx, src, srcX, srcY, h, { canvasWidth, canv
   const image = octx.createImageData(dw, dh);
   const dst = image.data;
 
-  // How much the projection shrinks the drawing at its most squeezed corner:
-  // the source-px footprint of one destination px, via the inverse's Jacobian.
-  const footprint = (x, y) => {
-    const p = projectPoint(inv, x, y), px = projectPoint(inv, x + 1, y), py = projectPoint(inv, x, y + 1);
-    if (!p || !px || !py) return 1;
-    return Math.max(Math.hypot(px.x - p.x, px.y - p.y), Math.hypot(py.x - p.x, py.y - p.y));
+  // A homography's squeeze changes smoothly and is largest at a row's ends,
+  // so one grid per row, sized from its two ends, follows it closely.
+  const gridFor = (Y) => {
+    const squeeze = Math.max(footprintAt(inv, minX, Y), footprintAt(inv, maxX, Y));
+    const n = Math.max(1, Math.min(MAX_SAMPLE_GRID, Math.ceil(squeeze - 0.25)));
+    return GRIDS[n - 1];
   };
-  const squeeze = Math.max(...drawn.map((c) => footprint(c.x, c.y)));
-  const offsets = squeeze > 1.5 ? [[0.25, 0.25], [0.75, 0.25], [0.25, 0.75], [0.75, 0.75]] : [[0.5, 0.5]];
-  const share = 1 / offsets.length;
 
   const [i0, i1, i2, i3, i4, i5, i6, i7, i8] = inv;
   for (let y = 0; y < dh; y++) {
+    const offsets = gridFor(minY + y + 0.5);
+    const share = 1 / offsets.length;
     for (let x = 0; x < dw; x++) {
       let r = 0, g = 0, b = 0, a = 0;
       for (let s = 0; s < offsets.length; s++) {
@@ -331,42 +356,136 @@ export function projectCanvasRegion(ctx, src, srcX, srcY, h, { canvasWidth, canv
  * flat, in canvas px, as it always has; `bounds` is where that flat drawing
  * can reach (canvas px, generous — shadows, strokes). With no 3D in force it
  * simply draws onto `ctx`. Otherwise it draws into a scratch canvas of that
- * region and projects it.
+ * region and projects it. `scalable`: see drawWithHomography.
  */
-export function drawWithTransform3d(ctx, t3d, { pivot, bounds, canvasWidth, canvasHeight, createOffscreenCanvas }, draw) {
+export function drawWithTransform3d(ctx, t3d, { pivot, bounds, canvasWidth, canvasHeight, createOffscreenCanvas, scalable = false }, draw) {
   if (!t3d || !createOffscreenCanvas) {
-    draw(ctx);
+    draw(ctx, 1);
     return null;
   }
-  return drawWithHomography(ctx, homographyFor(t3d, pivot, canvasWidth), { bounds, canvasWidth, canvasHeight, createOffscreenCanvas }, draw);
+  return drawWithHomography(ctx, homographyFor(t3d, pivot, canvasWidth), { bounds, canvasWidth, canvasHeight, createOffscreenCanvas, scalable }, draw);
 }
+
+/** Largest the flat drawing is made, px across times px down (V2.9.78). */
+export const MAX_FLAT_PIXELS = 8e6;
+/** Most the flat drawing is enlarged before it is projected (V2.9.78). */
+export const MAX_FLAT_SCALE = 4;
+
+/**
+ * How many times larger than flat the homography shows a drawing at its most
+ * enlarged point among `points` (canvas px; points behind the camera
+ * skipped): the forward Jacobian's longer column.
+ */
+export function magnificationOf(h, points) {
+  let most = 0;
+  points.forEach(([x, y]) => {
+    const p = projectPoint(h, x, y), px = projectPoint(h, x + 1, y), py = projectPoint(h, x, y + 1);
+    if (!p || !px || !py) return;
+    most = Math.max(most, Math.hypot(px.x - p.x, px.y - p.y), Math.hypot(py.x - p.x, py.y - p.y));
+  });
+  return most;
+}
+
+/**
+ * The scale the flat drawing is made at (V2.9.78): as large as the
+ * projection shows it, so pinned or tilted text stays sharp where it comes
+ * closer instead of a 1× drawing being enlarged, within MAX_FLAT_SCALE and
+ * the MAX_FLAT_PIXELS budget. 1 where the projection only shrinks it.
+ */
+export function flatScaleFor(h, { x0, y0, x1, y1 }) {
+  const mx = (x0 + x1) / 2, my = (y0 + y1) / 2;
+  const m = magnificationOf(h, [[x0, y0], [x1, y0], [x1, y1], [x0, y1], [mx, my], [mx, y0], [mx, y1], [x0, my], [x1, my]]);
+  let k = Math.max(1, Math.min(MAX_FLAT_SCALE, Math.ceil(m - 0.1)));
+  const area = (x1 - x0) * (y1 - y0);
+  while (k > 1 && area * k * k > MAX_FLAT_PIXELS) k -= 1;
+  return k;
+}
+
+/** How many times the region may be pushed out when the drawing reaches its edge (V2.9.78). */
+const MAX_REGION_GROWS = 2;
 
 /**
  * Draws flat, then maps the drawing through the homography `h` (canvas px
  * to canvas px) — the 3D tilt above, and a layer pinned into a tracked
  * surface (./objects/pin.js). Returns `h`, or null when it drew flat.
+ *
+ * Nothing is cut off (V2.9.78): when the drawing reaches an edge of `bounds`
+ * (a wide glow, a big pop-in, a word dragged far) that edge is pushed out
+ * and the drawing made again.
+ *
+ * `scalable` (V2.9.78): `draw(ctx, k)` can draw the whole picture k times
+ * larger, as if the canvas were k times the size with every length scaled
+ * with it (text: canvasWidth and canvasHeight times k). The flat drawing is
+ * then made at the scale the projection enlarges it to (flatScaleFor), so it
+ * stays sharp. Without it `draw(ctx)` draws at 1×, as before. A context
+ * scale is not used for this: canvas shadow blurs and offsets ignore it.
  */
-export function drawWithHomography(ctx, h, { bounds, canvasWidth, canvasHeight, createOffscreenCanvas }, draw) {
+export function drawWithHomography(ctx, h, { bounds, canvasWidth, canvasHeight, createOffscreenCanvas, scalable = false }, draw) {
   if (!h || !createOffscreenCanvas) {
-    draw(ctx);
+    draw(ctx, 1);
     return null;
   }
-  const x0 = Math.floor(Math.max(-canvasWidth, bounds.x));
-  const y0 = Math.floor(Math.max(-canvasHeight, bounds.y));
-  const x1 = Math.ceil(Math.min(2 * canvasWidth, bounds.x + bounds.width));
-  const y1 = Math.ceil(Math.min(2 * canvasHeight, bounds.y + bounds.height));
+  const lowX = -canvasWidth, lowY = -canvasHeight, highX = 2 * canvasWidth, highY = 2 * canvasHeight;
+  let x0 = Math.floor(Math.max(lowX, bounds.x));
+  let y0 = Math.floor(Math.max(lowY, bounds.y));
+  let x1 = Math.ceil(Math.min(highX, bounds.x + bounds.width));
+  let y1 = Math.ceil(Math.min(highY, bounds.y + bounds.height));
   if (x1 <= x0 || y1 <= y0) return null;
-  const flat = createOffscreenCanvas(x1 - x0, y1 - y0);
-  const fctx = flat.getContext('2d');
-  fctx.translate(-x0, -y0);
   // The flat drawing carries the target's opacity, as drawing on ctx would.
-  fctx.globalAlpha = ctx.globalAlpha;
-  draw(fctx);
   const alpha = ctx.globalAlpha;
-  ctx.globalAlpha = 1;
-  projectCanvasRegion(ctx, flat, x0, y0, h, { canvasWidth, canvasHeight, createOffscreenCanvas });
-  ctx.globalAlpha = alpha;
-  return h;
+  for (let grows = 0; ; grows += 1) {
+    const k = scalable ? flatScaleFor(h, { x0, y0, x1, y1 }) : 1;
+    const fw = Math.ceil((x1 - x0) * k), fh = Math.ceil((y1 - y0) * k);
+    const flat = createOffscreenCanvas(fw, fh);
+    const fctx = flat.getContext('2d');
+    fctx.translate(-x0 * k, -y0 * k);
+    fctx.globalAlpha = alpha;
+    draw(fctx, k);
+    const source = fctx.getImageData(0, 0, fw, fh).data;
+    const drawn = drawnBox(source, fw, fh);
+    if (!drawn) return h;
+    // Touching an edge that can still move out: the drawing was cut there.
+    const left = drawn.x0 === 0 && x0 > lowX;
+    const top = drawn.y0 === 0 && y0 > lowY;
+    const right = drawn.x1 === fw - 1 && x1 < highX;
+    const bottom = drawn.y1 === fh - 1 && y1 < highY;
+    if ((left || top || right || bottom) && grows < MAX_REGION_GROWS) {
+      // At least half the canvas a time: a drawing cut once is usually far bigger.
+      const growX = Math.ceil(Math.max(x1 - x0, canvasWidth / 2));
+      const growY = Math.ceil(Math.max(y1 - y0, canvasHeight / 2));
+      if (left) x0 = Math.max(lowX, x0 - growX);
+      if (top) y0 = Math.max(lowY, y0 - growY);
+      if (right) x1 = Math.min(highX, x1 + growX);
+      if (bottom) y1 = Math.min(highY, y1 + growY);
+      continue;
+    }
+    // Flat px (u, v) sit at canvas px (x0 + u / k, y0 + v / k).
+    const hk = mul(h, [1 / k, 0, x0, 0, 1 / k, y0, 0, 0, 1]);
+    ctx.globalAlpha = 1;
+    projectCanvasRegion(ctx, flat, 0, 0, hk, { canvasWidth, canvasHeight, createOffscreenCanvas, drawn, source });
+    ctx.globalAlpha = alpha;
+    return h;
+  }
+}
+
+/**
+ * Where a text block's flat drawing can reach before it is projected: its
+ * measured box grown for outline, glow, shadow and pop-in. One rule for
+ * captions and text elements, tilted or pinned; drawWithHomography pushes it
+ * out further should the drawing still reach its edge.
+ */
+export function textProjectionBounds(box, canvasWidth) {
+  const placed = { centerX: box.centerX, centerY: box.centerY, width: box.width, height: box.height, rotationDeg: box.rotationDeg || 0 };
+  return rotatedBounds(placed, Math.max(box.height * 1.5, box.width * 0.25, canvasWidth * 0.08));
+}
+
+/**
+ * The same text drawing options for a picture `k` times larger (V2.9.78):
+ * every length follows the canvas size, so this is all a text drawing needs
+ * to be drawn sharp for drawWithHomography's `scalable`.
+ */
+export function textOptsAtScale(opts, k) {
+  return k === 1 ? opts : { ...opts, canvasWidth: opts.canvasWidth * k, canvasHeight: opts.canvasHeight * k };
 }
 
 /** A rotated box's axis-aligned bounds, grown by `margin` px on every side. */

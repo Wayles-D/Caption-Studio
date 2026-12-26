@@ -60,7 +60,7 @@ import { applyMotionToCanvas } from './motion/canvas.js';
 import { evaluateTextMotion, textMotionShowsEarly, textMotionHasLetters, evaluateTextMotionLetters, hasTextMotion, evaluateTextMotionExtras } from './motion/textMotion.js';
 import { keywordMarkIsBehind, keywordMarkProgress, drawKeywordMark } from './motion/keywordMarks.js';
 import { wordMotionParams, wordMark, wordMotionOwn } from './motion/wordMotion.js';
-import { drawWithTransform3d, resolveTransform3d, pivotFor, rotatedBounds } from './transform3d.js';
+import { drawWithTransform3d, resolveTransform3d, pivotFor, textProjectionBounds, textOptsAtScale } from './transform3d.js';
 import { wordInLayer, isBaseLayer } from './wordBlend.js';
 import { resolveTextCurve, curvePoint } from './textCurve.js';
 import { resolveKeywordIcon, keywordIconProgress, drawKeywordIcon } from './motion/keywordIcons.js';
@@ -1745,13 +1745,15 @@ export function drawCaptionWith3d(ctx, opts, draw, measure) {
   const box = measure(ctx, opts);
   if (!box) return null;
   const placed = { centerX: box.centerX, centerY: box.centerY, width: box.width, height: box.height, rotationDeg: box.rotationDeg || 0 };
+  // Drawn as large as the tilt shows it (V2.9.78), so it stays sharp.
   return drawWithTransform3d(ctx, t3d, {
     pivot: pivotFor(t3d, placed),
-    bounds: rotatedBounds(placed, Math.max(box.height * 1.5, opts.canvasWidth * 0.08)),
+    bounds: textProjectionBounds(box, opts.canvasWidth),
     canvasWidth: opts.canvasWidth,
     canvasHeight: opts.canvasHeight,
-    createOffscreenCanvas: opts.createOffscreenCanvas
-  }, (c) => draw(c, { ...opts, clearCanvas: false }));
+    createOffscreenCanvas: opts.createOffscreenCanvas,
+    scalable: true
+  }, (c, k) => draw(c, textOptsAtScale({ ...opts, clearCanvas: false }, k)));
 }
 
 /**
