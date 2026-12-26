@@ -30,7 +30,8 @@ import {
   MIN_TEXT_ELEMENT_DURATION,
   DEFAULT_TEXT_ELEMENT_DURATION,
   DEFAULT_INTERLUDE_DURATION,
-  shiftTextElementAnimation
+  shiftTextElementAnimation,
+  activeTiming
 } from '../../../shared/textElement.js';
 import {
   KEYFRAME_PROPERTIES,
@@ -49,8 +50,8 @@ import {
 } from '../../../shared/keyframes.js';
 import { transform3dPatch, keyframeSnapshot3d } from './transform3dEdit.js';
 import { normalizeTextCurve, defaultCurveAmount } from '../../../shared/textCurve.js';
-import { getTimelineTime, getTimelineDuration, timelineSpanAt } from '../timelineClock.js';
-import { placeCardWords, captionsBackFrom } from '../../../shared/cardWords.js';
+import { getTimelineTime, getTimelineDuration, timelineSpanAt, sourceTimeAt } from '../timelineClock.js';
+import { placeCardWords, captionsBackFrom, holdsTimedWords, neighbourCaption, withCaption } from '../../../shared/cardWords.js';
 import { normalizeSceneTransition } from '../../../shared/scene.js';
 
 // Property -> the element style field holding its STATIC (un-keyframed)
@@ -354,8 +355,10 @@ export function restoreCaptionFromTextElement(id) {
   const words = appState.words || [];
   // A word card was several captions: every one comes back — only the words this element
   // still holds, once it was cut or trimmed (V2.9.74, shared/cardWords.js).
-  const back = captionsBackFrom(element, words) || [{ event, transform: source.transform }, ...(source.more || []).map((m) => ({ event: normalizeCaptionEvent(m.event), transform: m.transform }))].filter((b) => b.event);
-  const backIds = new Set(back.map((b) => b.event.id));
+  const heldElsewhere = new Set(getTextElements().filter((el) => el.id !== id).flatMap((el) => (holdsTimedWords(el) ? activeTiming(el).map((t) => t.wordIndex) : [])));
+  const back = captionsBackFrom(element, words, appState.captionEvents || [], heldElsewhere) || [{ event, transform: source.transform }, ...(source.more || []).map((m) => ({ event: normalizeCaptionEvent(m.event), transform: m.transform }))].filter((b) => b.event);
+  // ...and the pieces of them a trim had already given back are joined in (they come back whole).
+  const backIds = new Set(back.flatMap((b) => [b.event.id, ...(b.replaces || [])]));
   const nextEvents = [...(appState.captionEvents || []).filter((e) => !backIds.has(e.id)), ...back.map((b) => b.event)].sort((a, b) => a.start - b.start);
   const nextTransforms = { ...(appState.captionTransforms || {}) };
   back.forEach((b) => { if (b.transform) nextTransforms[captionOverrideKey(b.event.id)] = b.transform; });
@@ -447,6 +450,24 @@ export function moveTextElement(id, start, options) {
   // Its animation moves with it — its keyframes, its words' keyframes and its
   // animation origin (shared/textElement.js's shiftTextElementAnimation).
   const animation = shiftTextElementAnimation(element, delta);
+  // Made from captions (V2.9.76): moving it moves its words in the transcript too, the
+  // way moving a caption does (captionEvents.js's moveCaptionEventTo) — so its words are
+  // "said" where the card now is, and a later trim, cut or Back to caption keeps them
+  // there. Written once, when the move is let go (a drag previews the card alone).
+  const wordPatch = delta && options?.recordHistory !== false ? movedCardWords(element, delta) : null;
+  if (wordPatch) {
+    const nextElements = getTextElements().map((el) => (el.id === id ? normalizeTextElement({ ...el, start: nextStart, end: nextStart + duration, ...animation }) : el));
+    const soundEvents = linked.size ? (appState.soundEvents || []).map((e) => (linked.has(e.id)
+      ? { ...e, startTime: Math.max(0, videoDuration > 0 ? Math.min(videoDuration, e.startTime + delta) : e.startTime + delta), userModified: e.source === 'ai' ? true : e.userModified }
+      : e)).sort((a, b) => a.startTime - b.startTime) : appState.soundEvents;
+    updateState({
+      textElements: nextElements.sort((a, b) => a.start - b.start),
+      words: wordPatch,
+      phrases: resolveCaptionPhrases(wordPatch, appState.captionEvents || []),
+      ...(linked.size ? { soundEvents } : {})
+    }, { recordHistory: options?.recordHistory ?? true });
+    return getTextElement(id);
+  }
   if (!linked.size || !delta) return updateTextElement(id, { start: nextStart, end: nextStart + duration, ...animation }, options);
 
   // Linked sounds ride along by the same amount — in the SAME write as the
@@ -460,6 +481,83 @@ export function moveTextElement(id, start, options) {
     : e)).sort((a, b) => a.startTime - b.startTime);
   updateState({ textElements: nextElements.sort((a, b) => a.start - b.start), soundEvents }, { recordHistory: options?.recordHistory ?? true });
   return nextElements.find((el) => el.id === id);
+}
+
+/**
+ * The transcript with a caption-made element's words moved by `delta` seconds of
+ * timeline, each to where the timeline then plays it in the recording. Null when
+ * it holds no timed words, or nothing moved.
+ */
+function movedCardWords(element, delta, words = appState.words || []) {
+  if (!holdsTimedWords(element)) return null;
+  const next = words.slice();
+  let moved = false;
+  (element.timing || []).forEach((t) => {
+    const w = words[t.wordIndex];
+    const said = w ? timelineSpanAt(Number(w.start), Number(w.end)) : null;
+    if (!said) return;
+    const start = sourceTimeAt(said.start + delta);
+    if (!Number.isFinite(start)) return;
+    next[t.wordIndex] = { ...w, start, end: start + (Number(w.end) - Number(w.start)) };
+    moved = true;
+  });
+  return moved ? next : null;
+}
+
+/**
+ * After several clips were dragged together (written with history off): the
+ * caption-made elements among them carry their words to where they now are,
+ * as a single one does on its own move. `before` is the text list before the
+ * drag. Written with history off too; the drag's one Undo takes it in.
+ */
+export function carryCardWordsAfterGroupMove(before, ids) {
+  const was = new Map((before || []).map((el) => [el.id, el]));
+  let words = null;
+  ids.forEach((id) => {
+    const from = was.get(id);
+    const now = getTextElement(id);
+    if (!from || !now || Math.abs(now.start - from.start) < 1e-6) return;
+    // Each element's words onto the last one's result.
+    const next = movedCardWords(from, now.start - from.start, words || appState.words || []);
+    if (next) words = next;
+  });
+  if (words) updateState({ words, phrases: resolveCaptionPhrases(words, appState.captionEvents || []) }, { recordHistory: false });
+}
+
+/**
+ * The caption next to a caption-made element (a word card, scene or overlay),
+ * 'before' or 'after' it on the Captions lane — for its "Add the caption" buttons.
+ */
+export function captionNextTo(id, side) {
+  const element = getTextElement(id);
+  return element ? neighbourCaption(element, side, { captionEvents: appState.captionEvents || [], spanAt: timelineSpanAt }) : null;
+}
+
+/**
+ * ADD THE CAPTION BEFORE / AFTER (V2.9.76): a caption-made element takes in the
+ * caption next to it — its words, still timed to the voice, and its span — and
+ * that caption leaves the Captions lane. One Undo. `patch` (e.g. a refitted
+ * type size) is written in the same step.
+ */
+export function addCaptionNextTo(id, side, patch = null) {
+  const element = getTextElement(id);
+  const events = appState.captionEvents || [];
+  const neighbour = element ? neighbourCaption(element, side, { captionEvents: events, spanAt: timelineSpanAt }) : null;
+  if (!neighbour) return null;
+  const transforms = migrateCaptionTransformKeys(appState.captionTransforms || {}, events);
+  const key = captionOverrideKey(neighbour.event.id);
+  const placed = withCaption(element, neighbour, transforms[key] || null, { words: appState.words || [], captionEvents: events, spanAt: timelineSpanAt });
+  if (!placed) return null;
+  const grown = patch ? normalizeTextElement({ ...placed.element, ...patch, style: { ...placed.element.style, ...(patch.style || {}) } }) : placed.element;
+  const nextTransforms = { ...transforms };
+  delete nextTransforms[key];
+  updateState({
+    textElements: getTextElements().map((el) => (el.id === id ? grown : el)).sort((a, b) => a.start - b.start),
+    captionEvents: placed.captionEvents,
+    phrases: resolveCaptionPhrases(appState.words || [], placed.captionEvents),
+    captionTransforms: nextTransforms
+  }, { recordHistory: true });
+  return getTextElement(id);
 }
 
 /**

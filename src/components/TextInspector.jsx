@@ -40,7 +40,7 @@ import { PinToSurfaceCard } from './PinToSurfaceCard.jsx';
 import { textBasicTarget, textFadesTarget } from '../js/components/basicTransform.js';
 import { FadesCard } from './FadesCard.jsx';
 import { CurveCard } from './CurveCard.jsx';
-import { CardLooks } from './WordCards.jsx';
+import { CardLooks, AddCaptionButtons } from './WordCards.jsx';
 import { SceneBackground, SceneTransition } from './SceneCard.jsx';
 import { current3d } from '../js/components/transform3dEdit.js';
 import { getPropertyTrack } from '../../shared/keyframes.js';
@@ -874,6 +874,7 @@ Text you place and time yourself. A <b>caption</b> sits on the Captions lane and
                 <p className={HINT}>
                   Made from a caption — its words keep their spoken timing, so the highlight and word animations run as they did on the caption.
                 </p>
+                <AddCaptionButtons element={selected} />
                 <button
                   type="button" id="textel-back-to-caption" className={SECONDARY_BTN}
                   title="Put the caption back on the Captions lane, with its edits, and remove this"

@@ -2002,7 +2002,8 @@ body.light-theme .phone-frame.is-playing {
 
 .timeline-text-clip.is-transcript:hover .timeline-caption-convert,
 .timeline-text-clip.is-transcript:focus-within .timeline-caption-convert,
-.timeline-text-clip.is-transcript.selected .timeline-caption-convert {
+.timeline-text-clip.is-transcript.selected .timeline-caption-convert,
+.timeline-text-clip.is-transcript.is-multi-selected .timeline-caption-convert {
   display: inline-flex;
 }
 
@@ -3150,6 +3151,26 @@ body.light-theme .phone-frame.is-playing {
   grid-template-columns: var(--tl-gutter) 1fr;
 }
 
+/* Controls only a finger needs (V2.9.76: Select several), hidden where a mouse and keyboard are the main way in. */
+@media (hover: hover) and (pointer: fine) {
+  .timeline-touch-only { display: none; }
+}
+
+/* THE PLAYHEAD IN THE MIDDLE (V2.9.76, touch screens; timelinePanel.js):
+   half a screen of room before the start and after the end of every row, so
+   the start and the end can both slide under the middle. The lane names stay
+   pinned on the left over the room at the start. */
+.timeline-scroll.is-centred .timeline-ruler-row,
+.timeline-scroll.is-centred .timeline-lane,
+.timeline-scroll.is-centred .timeline-filmstrip-row {
+  box-sizing: border-box;
+  column-gap: var(--tl-edge-room, 0px);
+  padding-right: var(--tl-edge-room, 0px);
+}
+/* The timeline moves, not the playhead: its head is a marker, and a swipe
+   over it scrubs like a swipe anywhere else. */
+.timeline-scroll.is-centred .timeline-playhead::after { pointer-events: none; }
+
 .timeline-header {
   min-height: 48px;
   margin: 0 -16px;
@@ -4231,6 +4252,7 @@ body.light-theme .timeline-history-btn.timeline-delete-btn { --delete-colour: #C
 .timeline-history-btn.timeline-edit-btn:not(:disabled) { color: var(--text-primary); }
 .timeline-history-btn.timeline-edit-btn:hover:not(:disabled) { border-color: var(--accent-color); }
 .timeline-history-btn.timeline-lock-btn[aria-pressed="true"] { color: var(--accent-color); border-color: var(--accent-color); }
+.timeline-history-btn.timeline-edit-btn[aria-pressed="true"] { background: var(--accent-color); color: var(--bg-primary, var(--bg-raised)); border-color: var(--accent-color); }
 /* Phones: the buttons alone, no words (each keeps its accessible name). The
    row slides sideways when they still do not all fit (.timeline-playback-wrap):
    Duplicate, Copy edits and Paste edits (V2.9.25) joined Delete and Lock, and

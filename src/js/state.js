@@ -88,7 +88,13 @@ const UNDO_TRACKED_KEYS = [
   // Which audio the rhythm is read from (the analysis itself is not undoable — see below).
   ...RHYTHM_DOCUMENT_KEYS,
   // The object the user picked as their target (the detections themselves are not undoable).
-  ...OBJECT_DOCUMENT_KEYS
+  ...OBJECT_DOCUMENT_KEYS,
+  // The words' timing (V2.9.76): moving a caption, or a word card, moves its
+  // words, so Undo has to put them back WITH the captions — it restored the
+  // caption but left its words where they had been moved, out of sync. The
+  // phrases are the captions' words resolved, kept in step with both.
+  'words',
+  'phrases'
 ];
 
 /**

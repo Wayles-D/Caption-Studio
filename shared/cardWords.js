@@ -97,18 +97,23 @@ export function placeCardWords(element, { start = element.start, end = element.e
   const inCaptions = new Set(captionEvents.flatMap((e) => e.wordIndices || []));
   // The card's own words, in the order they are said: those it holds, and those it gave back.
   const own = [...new Set(sources.flatMap((e) => e.wordIndices))].filter((i) => held.has(i) || inCaptions.has(i));
-  // Its words' clock: unchanged by a trim of its head (they stay where they are said).
+  // Its words' clock: unchanged by a trim of its head (they stay where they are
+  // said). Lengthened before it, the clock starts at the new start and every
+  // word's offset grows by as much, so each still shows when it is said.
   const origin = originOf(element);
+  const base = Math.min(origin, start);
+  const lift = origin - base;
   const keep = [];
   const giveBack = new Set();
   own.forEach((i) => {
     const w = words[i];
     const said = w ? spanAt(Number(w.start), Number(w.end)) : null;
-    if (!said) { if (held.has(i)) keep.push(held.get(i)); return; } // cut out of the video: left as it was
+    const mine = held.has(i) ? { ...held.get(i), offset: held.get(i).offset + lift } : null;
+    if (!said) { if (mine) keep.push(mine); return; } // cut out of the video: left as it was
     if (said.start >= start - EPS && said.start < end - EPS) {
-      keep.push(held.get(i) || {
+      keep.push(mine || {
         word: String(w.word ?? w.text ?? '').trim(),
-        offset: Math.max(0, said.start - origin),
+        offset: Math.max(0, said.start - base),
         duration: Math.max(0.01, said.end - said.start),
         wordIndex: i,
         isKeyword: !!w.isKeyword,
@@ -117,7 +122,7 @@ export function placeCardWords(element, { start = element.start, end = element.e
     } else giveBack.add(i);
   });
   // Anything it held that is not one of its source words (none, normally) stays.
-  timing.forEach((t) => { if (!own.includes(t.wordIndex)) keep.push(t); });
+  timing.forEach((t) => { if (!own.includes(t.wordIndex)) keep.push({ ...t, offset: t.offset + lift }); });
   keep.sort((a, b) => a.offset - b.offset);
 
   // The Captions lane: the card's words taken off it, then those it gives back
@@ -147,33 +152,79 @@ export function placeCardWords(element, { start = element.start, end = element.e
     ...element,
     start,
     end,
-    // The head trimmed: its words keep their clock, so they stay where they are said.
-    ...(start !== element.start && !Number.isFinite(element.timeOrigin) ? { timeOrigin: element.start } : {}),
-    ...(sameWords ? {} : half(element, keep))
+    // Its words' clock, when it is not its start (a trimmed head, the second half of a cut).
+    ...(Number.isFinite(element.timeOrigin) || base !== start ? { timeOrigin: base } : {}),
+    ...(sameWords && !lift ? {} : half(element, keep))
   });
   const lanesSame = lane.length === captionEvents.length && lane.every((e, k) => e === captionEvents[k]);
-  return { element: next, captionEvents: lane, changed: !sameWords || !lanesSame };
+  return { element: next, captionEvents: lane, changed: !sameWords || !lanesSame || lift > 0 };
 }
 
 /**
- * "Back to caption": the captions that come back for an element — only the
- * words it still holds, grouped as the captions they came from (a whole one
- * as itself, with its own edits). Null when its words are not timed captions
- * any more (typed over): then every source caption comes back whole, as before.
+ * "Back to caption": the captions that come back for an element — the words it
+ * still holds, grouped as the captions they came from. Pieces of those same
+ * captions already back on the Captions lane (given back by a trim) are joined
+ * in, so a caption comes back WHOLE, as itself, with its own edits, rather than
+ * in pieces. Each entry: { event, transform, replaces } — `replaces` the ids
+ * of the lane pieces it takes the place of. Null when its words are not timed
+ * captions any more (typed over): then every source caption comes back whole,
+ * as before. `heldElsewhere`: the words other elements show (the other half of
+ * a cut) — those stay there; any other word of its captions (one hidden from
+ * the card, say) comes back with them.
  */
-export function captionsBackFrom(element, words = []) {
+export function captionsBackFrom(element, words = [], captionEvents = [], heldElsewhere = new Set()) {
   if (!holdsTimedWords(element)) return null;
   const held = new Set(activeTiming(element).map((t) => t.wordIndex));
   const src = element.source;
   const entries = [{ event: src.event, transform: src.transform }, ...(src.more || [])];
   return entries.map(({ event, transform }) => {
-    const mine = (event.wordIndices || []).filter((i) => held.has(i));
-    if (!mine.length) return null;
-    if (mine.length === event.wordIndices.length) return { event: normalizeCaptionEvent(event), transform: transform || null };
+    const all = event.wordIndices || [];
+    const inSource = new Set(all);
+    const pieces = captionEvents.filter((e) => e.wordIndices?.length && e.wordIndices.every((i) => inSource.has(i)));
+    const onLane = new Set(pieces.flatMap((e) => e.wordIndices));
+    const mine = all.filter((i) => held.has(i) || onLane.has(i) || !heldElsewhere.has(i));
+    if (!all.some((i) => held.has(i))) return null;
+    const replaces = pieces.map((e) => e.id);
+    if (mine.length === all.length) return { event: normalizeCaptionEvent(event), transform: transform || null, replaces };
     const times = mine.map((i) => words[i]).filter(Boolean);
     return {
       event: normalizeCaptionEvent({ start: Math.min(...times.map((w) => Number(w.start))), end: Math.max(...times.map((w) => Number(w.end))), wordIndices: mine, enabled: event.enabled !== false }),
-      transform: transform || null
+      transform: transform || null,
+      replaces
     };
   }).filter((b) => b && b.event);
+}
+
+/**
+ * The caption next to an element made from captions, on the Captions lane:
+ * the nearest one that ends before it starts ('before') or starts after it
+ * ends ('after'). { event, span } or null. Its words can then be taken in
+ * with withCaption.
+ */
+export function neighbourCaption(element, side, { captionEvents = [], spanAt = (s, e) => ({ start: s, end: e }) } = {}) {
+  if (!holdsTimedWords(element)) return null;
+  const placed = captionEvents.map((event) => ({ event, span: spanAt(event.start, event.end) })).filter((x) => x.span);
+  if (side === 'before') {
+    return placed.filter((x) => x.span.end <= element.start + 0.05).sort((a, b) => b.span.end - a.span.end)[0] || null;
+  }
+  return placed.filter((x) => x.span.start >= element.end - 0.05).sort((a, b) => a.span.start - b.span.start)[0] || null;
+}
+
+/**
+ * The element grown to take in a caption (its neighbour, from neighbourCaption):
+ * the caption becomes one of its sources, it reaches over the caption's span,
+ * and its words come off the Captions lane into it, still timed to the voice.
+ * Returns placeCardWords' { element, captionEvents, changed }.
+ */
+export function withCaption(element, neighbour, transform, { words = [], captionEvents = [], spanAt } = {}) {
+  if (!neighbour || !holdsTimedWords(element)) return null;
+  const src = element.source;
+  const grown = { ...element, source: { ...src, more: [...(src.more || []), { event: { ...neighbour.event }, transform: transform || null }] } };
+  return placeCardWords(grown, {
+    start: Math.min(element.start, neighbour.span.start),
+    end: Math.max(element.end, neighbour.span.end),
+    words,
+    captionEvents,
+    spanAt
+  });
 }

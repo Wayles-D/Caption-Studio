@@ -145,49 +145,45 @@ test('on a phone the lane names fold to icons by default; the corner button open
   expect(await gutter()).toBe('68px');
 });
 
-// V2.9.75: a finger on the ruler is like a finger on any lane — a swipe
-// scrolls, a tap moves the playhead (the playhead is dragged by its head;
-// timeline-touch-swipe.spec.js). It used to scrub, so the top of the
-// timeline never scrolled.
-test('a finger on the ruler: a swipe scrolls and a tap moves the playhead; on empty lanes the same; no bounce', async ({ page }) => {
+// V2.9.76: on a phone the playhead stays in the MIDDLE and the timeline
+// slides under it (timeline-touch-swipe.spec.js): a swipe anywhere — the
+// ruler or a lane — scrubs the video, and a tap brings that moment to the
+// middle. (V2.9.75 and before: the ruler scrubbed and only the lower lanes
+// scrolled.) The page itself never scrolls or bounces.
+test('a finger on the ruler or a lane: a swipe scrubs under the fixed playhead, a tap brings that moment to the middle; no bounce', async ({ page }) => {
   await setup(page);
   // Zoomed in, so the timeline is wider than the screen and can scroll.
   for (let i = 0; i < 3; i++) await page.locator('#timeline-zoom-in').tap();
   const touch = await finger(page);
   const now = () => page.evaluate(() => document.getElementById('preview-video').currentTime);
   const scrollX = () => page.evaluate(() => document.getElementById('timeline-scroll').scrollLeft);
+  const playheadX = () => page.evaluate(() => document.getElementById('timeline-playhead').getBoundingClientRect().left);
   expect(await page.evaluate(() => getComputedStyle(document.getElementById('timeline-scroll')).overscrollBehaviorX)).toBe('none');
+  const middle = await playheadX();
 
-  // A tap on the ruler: the playhead goes there, the timeline stays.
+  // A swipe along the ruler: the timeline slides, the video follows, the playhead stays put.
   const ruler = await page.locator('#timeline-ruler').boundingBox();
-  const scroll0 = await scrollX();
-  // (Zoomed, the ruler starts off the left of the screen: touch a point that is on it AND on screen.)
-  await page.touchscreen.tap(260, ruler.y + ruler.height / 2);
-  await page.waitForTimeout(250);
-  const afterRuler = await now();
-  expect(afterRuler).toBeGreaterThan(0.2);
-  expect(await scrollX()).toBe(scroll0);
-  // A swipe along the ruler scrolls the timeline; the playhead stays.
-  await page.evaluate(() => { document.getElementById('timeline-scroll').scrollLeft = 0; });
-  await page.waitForTimeout(250);
+  const t0 = await now();
+  const s0 = await scrollX();
   await touch.swipe(300, ruler.y + ruler.height / 2, -150, 0);
-  await page.waitForTimeout(400);
-  expect(await now()).toBeCloseTo(afterRuler, 2);
-  expect(await scrollX()).toBeGreaterThan(50);
-  await page.evaluate((v) => { document.getElementById('timeline-scroll').scrollLeft = v; }, scroll0);
-  await page.waitForTimeout(250);
+  await page.waitForTimeout(600);
+  expect(await scrollX()).toBeGreaterThan(s0 + 50);
+  expect(await now()).toBeGreaterThan(t0 + 0.2);
+  expect(Math.abs((await playheadX()) - middle)).toBeLessThan(3);
 
-  // A swipe on empty lane space scrolls the timeline; the playhead stays.
+  // The same on a lane.
+  const t1 = await now();
   const lane = await page.locator('#timeline-text-track').boundingBox();
   await touch.swipe(300, lane.y + lane.height / 2, -150, 0);
-  await page.waitForTimeout(400);
-  expect(await now()).toBeCloseTo(afterRuler, 2);
-  expect(await scrollX()).toBeGreaterThan(scroll0);
+  await page.waitForTimeout(600);
+  expect(await now()).toBeGreaterThan(t1 + 0.2);
+  expect(Math.abs((await playheadX()) - middle)).toBeLessThan(3);
 
-  // A tap there puts the playhead where it was tapped.
-  const lane2 = await page.locator('#timeline-text-track').boundingBox();
-  await page.touchscreen.tap(300, lane2.y + lane2.height / 2);
-  await page.waitForTimeout(250);
-  expect(Math.abs((await now()) - afterRuler)).toBeGreaterThan(0.1);
+  // A tap to the left of the playhead goes back to that moment, brought to the middle.
+  const t2 = await now();
+  await page.touchscreen.tap(middle - 60, lane.y + lane.height / 2);
+  await page.waitForTimeout(400);
+  expect(await now()).toBeLessThan(t2 - 0.1);
+  expect(Math.abs((await playheadX()) - middle)).toBeLessThan(3);
   expect(await pageScroll(page)).toEqual([0, 0, 0]);
 });

@@ -4,7 +4,7 @@
  * a card's look changed whole, in one.
  */
 import { appState } from '../state.js';
-import { captionsToScene, getTextElement, updateTextElement } from './textElements.js';
+import { captionsToScene, getTextElement, updateTextElement, captionNextTo, addCaptionNextTo } from './textElements.js';
 import { loadLocalFontFace } from './preview.js';
 import { getTimelineTime, seekTimeline } from '../timelineClock.js';
 import { PHONE_FRAME_CSS_WIDTH } from '../../../shared/captionGraphics.js';
@@ -93,4 +93,27 @@ export async function applyCardLook(id, lookId) {
 export function cardLookOf(element) {
   const bg = JSON.stringify(normalizeSceneBackground(element?.background));
   return WORD_CARD_LOOKS.find((l) => JSON.stringify(normalizeSceneBackground(l.background)) === bg && l.style.fontFamily === element.style?.fontFamily && l.style.activeWordColor === element.style?.activeWordColor)?.id || null;
+}
+
+/** The words of the caption next to a caption-made element, for its button's label ('' when there is none). */
+export function captionTextNextTo(id, side) {
+  const n = captionNextTo(id, side);
+  return n ? n.event.wordIndices.map((i) => String(appState.words?.[i]?.word ?? '').trim()).filter(Boolean).join(' ') : '';
+}
+
+/**
+ * "Add the caption before / after" (V2.9.76): the card takes in the caption next
+ * to it. A card still in one of its looks has its type refitted, so the longer
+ * text still fits the frame (in the same Undo); a size the person chose is kept.
+ */
+export async function addCaptionToCard(id, side) {
+  const element = getTextElement(id);
+  const more = captionTextNextTo(id, side);
+  if (!element || !more) return null;
+  let patch = null;
+  if (element.kind === 'interlude' && cardLookOf(element)) {
+    const text = side === 'before' ? `${more} ${element.text}` : `${element.text} ${more}`;
+    patch = { style: { fontSize: await cardFontSize(text, element.style) } };
+  }
+  return addCaptionNextTo(id, side, patch);
 }

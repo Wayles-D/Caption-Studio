@@ -198,3 +198,39 @@ test('dragging a card\'s end edge on the timeline: the captions carry on where i
   expect((await said(page)).all).toEqual([0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11]);
   await expect(page.locator('#timeline-captions-track .timeline-text-clip.is-transcript')).toHaveCount(4);
 });
+
+test('Add the caption after / before: the card takes in the caption next to it, one Undo each', async ({ page }) => {
+  await setup(page);
+  await fromMenu(page, 1); // "right before it"
+  const after = page.locator('#textel-add-caption-after');
+  await expect(after).toContainText('finally starts working.');
+  await after.click();
+  await expect.poll(async () => (await cards(page))[0].text).toBe('right before it finally starts working.');
+  await page.locator('#textel-add-caption-before').click();
+  await expect.poll(async () => (await cards(page))[0].text).toBe('most people quit right before it finally starts working.');
+  expect((await said(page)).all).toEqual([0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11]);
+  // Every word still shows when it is said.
+  const card = (await cards(page))[0];
+  const origin = Number.isFinite(card.timeOrigin) ? card.timeOrigin : card.start;
+  expect(card.timing.map((t) => +(origin + t.offset).toFixed(2))).toEqual([2, 2.4, 2.8, 3.2, 3.6, 4, 4.4, 4.8, 5.2]);
+  await page.getByRole('button', { name: 'Undo (Ctrl+Z)' }).click();
+  await expect.poll(async () => (await cards(page))[0].text).toBe('right before it finally starts working.');
+});
+
+test('moving a card moves its words with it, as moving a caption does', async ({ page }) => {
+  await setup(page);
+  await fromMenu(page, 1); // "right before it", said at 3.2
+  const id = (await cards(page))[0].id;
+  await page.evaluate((i) => window.__textElements.moveTextElement(i, 6.2), id);
+  const moved = await page.evaluate(() => window.__appState.words.slice(3, 6).map((w) => +w.start.toFixed(2)));
+  expect(moved).toEqual([6.2, 6.6, 7]);
+  // One Undo puts the card AND its words back (it used to leave the words moved).
+  await page.getByRole('button', { name: 'Undo (Ctrl+Z)' }).click();
+  await expect.poll(() => page.evaluate(() => window.__appState.words.slice(3, 6).map((w) => +w.start.toFixed(2)))).toEqual([3.2, 3.6, 4]);
+  await page.getByRole('button', { name: 'Redo (Ctrl+Y)' }).click();
+  await expect.poll(() => page.evaluate(() => window.__appState.words.slice(3, 6).map((w) => +w.start.toFixed(2)))).toEqual([6.2, 6.6, 7]);
+  // Trimmed after the move, it keeps the words now said inside it.
+  await page.evaluate((i) => window.__textElements.trimTextElement(i, 'end', 6.9), id);
+  await expect.poll(async () => (await cards(page))[0].text).toBe('right before');
+  expect((await said(page)).all).toEqual([0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11]);
+});

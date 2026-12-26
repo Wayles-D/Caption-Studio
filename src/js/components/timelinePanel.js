@@ -89,6 +89,18 @@ function refFromClip(target) {
   return makeRef('text', id);
 }
 
+// SELECT SEVERAL BY FINGER (V2.9.76): a finger has no Shift key, and a long
+// press on a clip picks it up to move it — so on a touch screen the timeline
+// has a Select button. While it is on, each tap on a clip adds it to the
+// selection or takes it out, and Group, Lock, Delete, Duplicate and a word
+// card made from captions act on all of them.
+let pickSeveral = false;
+let refreshPickSeveral = () => {};
+function setPickSeveral(on) {
+  pickSeveral = !!on;
+  refreshPickSeveral();
+}
+
 // Locked clips show a lock; clips in a multi-selection are outlined (V2.9.8).
 // Lanes rebuild only when their data changes, so this pass runs on its own,
 // a few times a second, and only touches a clip whose state changed.
@@ -241,7 +253,8 @@ function applyDefaultZoomOnce(duration) {
   defaultZoom = defaultZoomFor(duration);
   applyTimelineZoom(defaultZoom);
   // Start at the start, not wherever the centre anchor put the view.
-  setScrollLeft(0);
+  if (centredPlayhead()) centreOnTime(getTimelineTime());
+  else setScrollLeft(0);
 }
 // The lane-name column. Its width is responsive (168px on laptops, narrower
 // on tablets and phones — see --tl-gutter in style.css), so it is read from
@@ -252,6 +265,20 @@ function gutterPx() {
   return Number.isFinite(v) && v > 0 ? v : TIMELINE_GUTTER_FALLBACK_PX;
 }
 let timelineZoom = 1;
+
+// THE PLAYHEAD STAYS IN THE MIDDLE ON A TOUCH SCREEN (V2.9.76), as phone
+// editors do it (CapCut, VN, InShot): the timeline slides under a fixed
+// playhead, so swiping it IS scrubbing the video, and playing slides it along.
+// Each end has half a screen of room, so the start and the end can both reach
+// the middle. A mouse keeps the moving playhead. Decided by the device's main
+// pointer, so a laptop with a touch screen stays as it was.
+const coarsePointer = typeof window !== 'undefined' && window.matchMedia ? window.matchMedia('(pointer: coarse)') : null;
+const centredPlayhead = () => !!coarsePointer?.matches;
+let edgeRoom = 0; // the room at each end, px (half the visible track when centred)
+// While a finger (or its glide) moves the timeline, it leads: the follow does
+// not pull the timeline back to where the video's seek has got to.
+let fingerScrubUntil = 0;
+const fingerScrubbing = () => performance.now() < fingerScrubUntil;
 
 /**
  * Sizes every row for the current zoom, anchored so the same instant stays
@@ -277,22 +304,29 @@ function applyTimelineZoom(nextZoom, anchorClientX = null) {
   // supposed to fit the panel exactly.
   const viewportTrack = Math.max(1, els.scroll.clientWidth - gutterPx());
   const anchorX = anchorClientX == null ? scrollRect.left + scrollRect.width / 2 : anchorClientX;
+  const roomBefore = edgeRoom;
+  const roomAfter = centredPlayhead() ? Math.round(viewportTrack / 2) : 0;
 
   // The timeline position under the anchor, as a fraction of the track, BEFORE
   // the resize — so zooming feels like it happens around that point rather
   // than yanking the view back to wherever the scroll happened to be.
   const beforeTrackWidth = viewportTrack * timelineZoom;
-  const beforeOffset = els.scroll.scrollLeft + (anchorX - scrollRect.left) - gutterPx();
+  const beforeOffset = els.scroll.scrollLeft + (anchorX - scrollRect.left) - gutterPx() - roomBefore;
   const anchorFraction = beforeTrackWidth > 0 ? beforeOffset / beforeTrackWidth : 0;
 
   timelineZoom = clamped;
-  const rowWidth = gutterPx() + viewportTrack * clamped;
+  edgeRoom = roomAfter;
+  const rowWidth = gutterPx() + 2 * edgeRoom + viewportTrack * clamped;
   els.scroll.style.setProperty('--timeline-row-width', `${rowWidth}px`);
+  els.scroll.style.setProperty('--tl-edge-room', `${edgeRoom}px`);
+  els.scroll.classList.toggle('is-centred', centredPlayhead());
 
   const afterTrackWidth = viewportTrack * clamped;
-  const desired = (anchorFraction * afterTrackWidth) - (anchorX - scrollRect.left) + gutterPx();
+  const desired = (anchorFraction * afterTrackWidth) - (anchorX - scrollRect.left) + gutterPx() + edgeRoom;
   // A deliberate scroll the follow must not mistake for the user taking over.
   setScrollLeft(Math.max(0, desired));
+  // Centred: the playhead's moment stays in the middle, whatever the zoom.
+  if (centredPlayhead()) centreOnTime(getTimelineTime());
 
   if (els.zoomLevel) els.zoomLevel.textContent = zoomLabel(clamped);
   if (els.zoomOutBtn) els.zoomOutBtn.disabled = clamped <= TIMELINE_ZOOM_MIN;
@@ -370,6 +404,14 @@ function followPlayhead(contentX, force = false) {
   const scroll = els?.scroll;
   if (!scroll) return;
   const maxScroll = scroll.scrollWidth - scroll.clientWidth;
+  // Centred: the timeline always slides so the playhead's moment is in the
+  // middle — playing, after a tap, after a seek — unless a finger is moving it.
+  if (centredPlayhead()) {
+    if (fingerScrubbing()) return;
+    const middle = gutterPx() + edgeRoom;
+    setScrollLeft(Math.max(0, Math.min(maxScroll, contentX - middle)));
+    return;
+  }
   // Fitted timeline — the whole clip is on screen, so there is nothing to
   // follow and no scrollbar to move.
   if (maxScroll <= 1) return;
@@ -400,6 +442,22 @@ function followPlayhead(contentX, force = false) {
   // Scrolled by hand since the last frame, its event not in yet: leave it there.
   if (!isOwnScroll()) { autoFollow = false; return; }
   setScrollLeft(Math.max(0, Math.min(maxScroll, contentX - anchor)));
+}
+
+/** Centred: slides the timeline so moment `t` is under the playhead in the middle. */
+function centreOnTime(t) {
+  const duration = getVideo() ? getTimelineDuration() : 0;
+  if (!els?.scroll || !(duration > 0)) return;
+  const trackWidth = Math.max(1, els.scroll.clientWidth - gutterPx()) * timelineZoom;
+  setScrollLeft(Math.max(0, timeToX(Math.max(0, Math.min(duration, t)), trackWidth, duration)));
+}
+
+/** Centred: the moment under the playhead in the middle, from where the timeline is scrolled. */
+function timeAtMiddle() {
+  const duration = getVideo() ? getTimelineDuration() : 0;
+  if (!els?.scroll || !(duration > 0)) return null;
+  const trackWidth = Math.max(1, els.scroll.clientWidth - gutterPx()) * timelineZoom;
+  return xToTime(Math.max(0, Math.min(trackWidth, els.scroll.scrollLeft)), trackWidth, duration);
 }
 
 /** Re-arms following and pulls the playhead into view — after play or a seek. */
@@ -593,6 +651,33 @@ function buildDom(container, options) {
   splitBtn.innerHTML = '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="6" cy="6" r="3" /><circle cx="6" cy="18" r="3" /><path d="M8.12 8.12 12 12" /><path d="M20 4 8.12 15.88" /><path d="M14.8 14.8 20 20" /></svg>';
   splitBtn.addEventListener('click', () => splitSelectedAtPlayhead(getTimelineTime()));
   playbackRow.appendChild(splitBtn);
+
+  // SELECT SEVERAL (touch screens only; see pickSeveral above).
+  const selectBtn = document.createElement('button');
+  selectBtn.type = 'button';
+  selectBtn.className = 'timeline-history-btn timeline-edit-btn timeline-touch-only';
+  selectBtn.id = 'timeline-select-btn';
+  selectBtn.addEventListener('click', () => {
+    if (!pickSeveral) {
+      // What is already selected is the first of the several.
+      const first = getSelectedRefs();
+      if (first.length === 1) toggleRefInSelection(first[0], { includeLocked: true });
+    }
+    setPickSeveral(!pickSeveral);
+  });
+  refreshPickSeveral = () => {
+    const count = multiRefs().length || getSelectedRefs().length;
+    selectBtn.innerHTML = `${iconSvg(pickSeveral ? 'check' : 'select-several', { size: 14 })}<span class="timeline-delete-label">${pickSeveral ? (count ? `Done (${count})` : 'Done') : 'Select'}</span>`;
+    const label = pickSeveral ? 'Stop selecting several — tap clips to add or remove them' : 'Select several clips: tap each one';
+    selectBtn.title = label;
+    selectBtn.setAttribute('aria-label', label);
+    selectBtn.setAttribute('aria-pressed', String(pickSeveral));
+    selectBtn.classList.toggle('active', pickSeveral);
+  };
+  refreshPickSeveral();
+  useMultiSelectStore.subscribe(() => refreshPickSeveral());
+  onSelectionChange(() => refreshPickSeveral());
+  playbackRow.appendChild(selectBtn);
 
   // DELETE what is selected (deleteSelection.js) — the Delete key's own
   // action, as a button: a phone has no Delete key. Greyed out, and named
@@ -2199,13 +2284,19 @@ function attachClipPointerHandlers(el, clip, kind, mode) {
     clearTimeout(dragClip.timer);
     el.classList.remove('is-lifted');
     // A finger's tap (let go before the long press): select it now.
-    if (dragClip.pending && e.type === 'pointerup') selectThis();
+    if (dragClip.pending && e.type === 'pointerup') {
+      const ref = pickSeveral ? refFromClip(el) : null;
+      if (ref) toggleRefInSelection(ref, { includeLocked: true });
+      else selectThis();
+    }
     // The final position is committed as ONE history entry; every intermediate
     // move during the drag was recorded with recordHistory:false, so undo
     // steps back over the whole gesture rather than one pointermove of it.
     if (dragClip.moved && dragClip.group) {
       // Several moved together: the result, as one Undo.
       applyClipDrag(e.clientX, el, { recordHistory: false });
+      // Word cards among them take their words along (V2.9.76), inside the same Undo.
+      textElements.carryCardWordsAfterGroupMove(dragClip.groupBefore?.values?.textElements, dragClip.group.filter((m) => m.kind === 'text').map((m) => m.id));
       commitAsOneUndo(dragClip.groupBefore);
       dragClip.group.forEach((m) => { const other = clipElementFor(m.kind, m.id); if (other) clearDragDecoration(other); });
     } else if (dragClip.moved) {
@@ -4327,6 +4418,7 @@ export function initTimelinePanel(container, options = {}) {
   // being dragged to a new height.
   const onResize = () => refreshTimelineZoom();
   window.addEventListener('resize', onResize);
+  coarsePointer?.addEventListener?.('change', onResize);
   const panelObserver = typeof ResizeObserver === 'function'
     ? new ResizeObserver(() => refreshTimelineZoom())
     : null;
@@ -4341,6 +4433,16 @@ export function initTimelinePanel(container, options = {}) {
   const onScroll = () => {
     if (isOwnScroll()) return;
     const video = getVideo();
+    // Centred: the person slid the timeline, so the video goes to the moment
+    // now under the playhead — swiping is scrubbing (playback pauses, as it
+    // does in every phone editor).
+    if (centredPlayhead()) {
+      fingerScrubUntil = performance.now() + 250;
+      if (video && !video.paused && !video.ended) video.pause();
+      const t = timeAtMiddle();
+      if (t != null) seekTimeline(t);
+      return;
+    }
     if (video && !video.paused && !video.ended) autoFollow = false;
   };
   els.scroll.addEventListener('scroll', onScroll, { passive: true });
@@ -4809,6 +4911,7 @@ export function initTimelinePanel(container, options = {}) {
     // rebuilds the DOM, so a stale observer would go on measuring a detached
     // element and a stale video listener would call into a dead panel.
     window.removeEventListener('resize', onResize);
+    coarsePointer?.removeEventListener?.('change', onResize);
     panelObserver?.disconnect();
     els.scroll.removeEventListener('wheel', onWheel);
     els.scroll.removeEventListener('scroll', onScroll);

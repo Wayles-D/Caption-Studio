@@ -112,6 +112,13 @@ test('dragging a caption retimes it, and takes its words with it', async ({ page
   // this is what let captions become editable without touching a renderer.
   const ph = await phrases(page);
   expect(ph[0].start).toBeCloseTo(after.start, 2);
+
+  // V2.9.76: one Undo puts the caption AND its words back (it used to leave
+  // the words moved, so the highlight ran ahead of or behind the voice).
+  await page.getByRole('button', { name: 'Undo (Ctrl+Z)' }).click();
+  await expect.poll(async () => (await events(page))[0].start).toBeCloseTo(before.start, 3);
+  const undone = await words(page);
+  [0, 1, 2].forEach((i) => expect(undone[i].start).toBeCloseTo(beforeWords[i].start, 3));
 });
 
 test('trimming an edge changes how long it shows, without moving its words', async ({ page }) => {

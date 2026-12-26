@@ -5,7 +5,7 @@
 import { useEffect, useState } from 'react';
 import { WORD_CARD_LOOKS } from '../../shared/wordCards.js';
 import { resolveFontFace } from '../../shared/fontRegistry.js';
-import { applyCardLook, cardLookOf, cardSentenceFor, makeWordCard } from '../js/components/wordCards.js';
+import { applyCardLook, cardLookOf, cardSentenceFor, makeWordCard, captionTextNextTo, addCaptionToCard } from '../js/components/wordCards.js';
 import { loadLocalFontFace } from '../js/components/preview.js';
 import { CARD, SECTION_TITLE, HINT, SMALL_BTN } from './LayerInspectorControls.jsx';
 
@@ -61,6 +61,34 @@ export function WordCardButton({ wordIndex }) {
         Make it a word card
       </button>
       {problem && <p className={HINT} role="alert">That caption is hidden or cut out of the video, so there is nothing to show.</p>}
+    </div>
+  );
+}
+
+/**
+ * "Add the caption before / after" (V2.9.76), on anything made from captions: the
+ * one-tap way to grow it by the caption next to it — what Shift-click does with a
+ * keyboard, for a finger. Each button names the words it would add; one Undo each.
+ */
+export function AddCaptionButtons({ element }) {
+  const before = captionTextNextTo(element.id, 'before');
+  const after = captionTextNextTo(element.id, 'after');
+  if (!before && !after) return null;
+  const short = (t) => (t.length > 28 ? `${t.slice(0, 27)}…` : t);
+  return (
+    <div className="flex flex-col gap-1.5" id="textel-add-caption">
+      {before && (
+        <button type="button" id="textel-add-caption-before" className={`${SMALL_BTN} px-3 text-left truncate`}
+          title={`Take in the caption before it: “${before}”`} onClick={() => addCaptionToCard(element.id, 'before')}>
+          Add the caption before: “{short(before)}”
+        </button>
+      )}
+      {after && (
+        <button type="button" id="textel-add-caption-after" className={`${SMALL_BTN} px-3 text-left truncate`}
+          title={`Take in the caption after it: “${after}”`} onClick={() => addCaptionToCard(element.id, 'after')}>
+          Add the caption after: “{short(after)}”
+        </button>
+      )}
     </div>
   );
 }
