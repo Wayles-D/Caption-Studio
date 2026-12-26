@@ -52,7 +52,7 @@ export function WordCardButton({ wordIndex }) {
   return (
     <div className="flex flex-col gap-1.5" id="word-card-make">
       <p className={HINT}>
-        Show the whole sentence full screen, each word as you say it: <b>“{text}”</b>
+        Show this caption full screen, each word as you say it: <b>“{text}”</b>
       </p>
       <button
         type="button" id="word-to-card" className={`${SMALL_BTN} px-3`}
@@ -60,7 +60,7 @@ export function WordCardButton({ wordIndex }) {
       >
         Make it a word card
       </button>
-      {problem && <p className={HINT} role="alert">That sentence is hidden or cut out of the video, so there is nothing to show.</p>}
+      {problem && <p className={HINT} role="alert">That caption is hidden or cut out of the video, so there is nothing to show.</p>}
     </div>
   );
 }

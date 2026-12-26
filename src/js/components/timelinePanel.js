@@ -3321,8 +3321,8 @@ function openCaptionConvertMenu(anchor, captionEventId) {
   heading.textContent = 'Turn caption into';
   el.appendChild(heading);
   [
-    // V2.9.48: its whole sentence, dressed (src/js/components/wordCards.js).
-    { kind: 'card', label: 'Word card', hint: 'The whole sentence, full screen' },
+    // V2.9.48: the caption (V2.9.74: or the captions selected with it), dressed (src/js/components/wordCards.js).
+    { kind: 'card', label: 'Word card', hint: 'This caption, full screen' },
     { kind: 'interlude', label: 'Scene', hint: 'Full-frame card, audio keeps playing' },
     { kind: 'overlay', label: 'Text overlay', hint: 'Free text over the video' },
     // V2.9.30: its words on a ready-made graphic, picked from the gallery.

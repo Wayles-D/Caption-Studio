@@ -29,6 +29,7 @@
  */
 import { appState, updateState } from '../state.js';
 import { normalizeTextElement } from '../../../shared/textElement.js';
+import { splitTimingAt } from '../../../shared/cardWords.js';
 import { normalizeImageLayer } from '../../../shared/imageLayer.js';
 import { normalizeShapeLayer } from '../../../shared/shapeLayer.js';
 import { normalizeGraphicLayer } from '../../../shared/graphicLayer.js';
@@ -173,15 +174,20 @@ export function splitClip(kind, id, time) {
   // An image's or shape's keyframes count from its start (V2.9.0): the later
   // half's are moved back by the cut, so each stays where it was on the timeline.
   const keyframes = kind === 'image' || kind === 'shape' || kind === 'graphic' || kind === 'effect' ? shiftForNewStart(item, time) : {};
-  const right = spec.normalize({ ...JSON.parse(JSON.stringify(item)), id: newId(spec.prefix), start: time, timeOrigin: origin, ...keyframes, ...(edgeFades ? { fadeIn: 0 } : {}), ...(item.layout ? { layout: { ...item.layout, in: 0 } } : {}) });
+  // Words timed to the voice (made from captions, V2.9.74, shared/cardWords.js): each half
+  // keeps only the words said on its side of the cut, so none shows twice.
+  const words = kind === 'text' ? splitTimingAt(item, time) : null;
+  const right = spec.normalize({ ...JSON.parse(JSON.stringify(item)), id: newId(spec.prefix), start: time, timeOrigin: origin, ...keyframes, ...(edgeFades ? { fadeIn: 0 } : {}), ...(item.layout ? { layout: { ...item.layout, in: 0 } } : {}), ...(words ? words.right : {}) });
   if (!left || !right) return null;
+  const leftHalf = words ? spec.normalize({ ...left, ...words.left }) : left;
+  if (!leftHalf) return null;
   const next = list.slice();
-  next.splice(index, 1, left, right);
+  next.splice(index, 1, leftHalf, right);
   // The new half sits directly above the original in the layer stack, so the
   // two halves stay neighbours rather than the copy jumping to the top.
   const stackPatch = KINDS[kind].key === 'objectEffects' ? {} : placeAboveInLayerOrder(right.id, left.id);
   updateState({ [spec.key]: next, ...stackPatch }, { recordHistory: true });
-  return { left, right };
+  return { left: leftHalf, right };
 }
 
 /** The clip of this kind the user means right now — the selected one. */

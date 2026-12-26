@@ -14,7 +14,7 @@ import { resolveCaptionPhrases } from '../../../shared/captionEvent.js';
 import { captionOverrideKey, migrateCaptionTransformKeys } from '../../../shared/captionTransform.js';
 import { breakWordOutOfCaption } from './captionEvents.js';
 import { getPlayheadTime } from './textElements.js';
-import { getTimelineDuration } from '../timelineClock.js';
+import { getTimelineDuration, timelineSpanAt } from '../timelineClock.js';
 import { routeLayerEdit, shiftForNewStart } from '../../../shared/layerKeyframes.js';
 
 const MIN_DURATION = 0.1;
@@ -181,11 +181,15 @@ export function convertCaptionToGraphic(captionEventId, kind, { recordHistory = 
   const transforms = migrateCaptionTransformKeys(appState.captionTransforms || {}, events);
   const key = captionOverrideKey(event.id);
   const own = transforms[key] || null;
+  // Where the caption plays on the EDITED timeline (V2.9.74: it used the
+  // recording's own time, so after a cut the graphic landed off its words).
+  const span = timelineSpanAt(event.start, event.end);
+  if (!span) return null;
   const graphic = graphicFromCaption({
     kind,
     words: event.wordIndices.map((i) => words[i]?.word ?? words[i]?.text ?? ''),
-    start: event.start,
-    end: event.end,
+    start: span.start,
+    end: span.end,
     ...captionPlace(own)
   });
   if (!graphic) return null;

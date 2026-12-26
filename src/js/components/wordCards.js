@@ -10,7 +10,8 @@ import { getTimelineTime, seekTimeline } from '../timelineClock.js';
 import { PHONE_FRAME_CSS_WIDTH } from '../../../shared/captionGraphics.js';
 import { resolveFontFace } from '../../../shared/fontRegistry.js';
 import { normalizeSceneBackground } from '../../../shared/scene.js';
-import { WORD_CARD_LOOKS, getWordCardLook, sentenceCaptions, fitCardFontSize } from '../../../shared/wordCards.js';
+import { WORD_CARD_LOOKS, getWordCardLook, fitCardFontSize } from '../../../shared/wordCards.js';
+import { multiRefs } from '../../store/multiSelectStore.js';
 
 const LAST_LOOK_KEY = 'bhynd.wordCardLook';
 
@@ -22,11 +23,19 @@ function rememberLook(id) {
   try { localStorage.setItem(LAST_LOOK_KEY, id); } catch { /* storage unavailable: the first look next time */ }
 }
 
-/** The caption a word is in, and the words its card would carry (for a button's label). */
+/**
+ * The captions a card is made from, and the words it would carry (for a button's
+ * label): the caption tapped — and, when several captions are selected together
+ * with it, all of them (V2.9.74; it used to reach out to the whole sentence, so
+ * tapping one caption of three took all three).
+ */
 export function cardSentenceFor({ captionEventId = null, wordIndex = null }) {
   const events = appState.captionEvents || [];
   const event = captionEventId ? events.find((e) => e.id === captionEventId) : events.find((e) => (e.wordIndices || []).includes(wordIndex));
-  const captions = event ? sentenceCaptions(events, appState.words, event.id) : [];
+  const picked = new Set(multiRefs().filter((r) => r.startsWith('caption:')).map((r) => r.slice('caption:'.length)));
+  const captions = !event ? [] : picked.has(event.id)
+    ? events.filter((e) => picked.has(e.id)).sort((a, b) => a.start - b.start)
+    : [event];
   return { captions, text: captions.flatMap((e) => e.wordIndices).map((i) => String(appState.words?.[i]?.word ?? '').trim()).filter(Boolean).join(' ') };
 }
 
@@ -51,7 +60,7 @@ async function cardFontSize(text, style) {
 }
 
 /**
- * The sentence round a caption (or round a word) as a card. Resolves to the
+ * The caption (or the captions selected with it) as a card. Resolves to the
  * new element, or null when there is nothing to show (cut away, all hidden).
  */
 export async function makeWordCard(target, lookId = null) {

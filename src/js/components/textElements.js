@@ -50,6 +50,7 @@ import {
 import { transform3dPatch, keyframeSnapshot3d } from './transform3dEdit.js';
 import { normalizeTextCurve, defaultCurveAmount } from '../../../shared/textCurve.js';
 import { getTimelineTime, getTimelineDuration, timelineSpanAt } from '../timelineClock.js';
+import { placeCardWords, captionsBackFrom } from '../../../shared/cardWords.js';
 import { normalizeSceneTransition } from '../../../shared/scene.js';
 
 // Property -> the element style field holding its STATIC (un-keyframed)
@@ -351,8 +352,9 @@ export function restoreCaptionFromTextElement(id) {
   const event = normalizeCaptionEvent(source.event);
   if (!event) return null;
   const words = appState.words || [];
-  // A word card was several captions: every one comes back.
-  const back = [{ event, transform: source.transform }, ...(source.more || []).map((m) => ({ event: normalizeCaptionEvent(m.event), transform: m.transform }))].filter((b) => b.event);
+  // A word card was several captions: every one comes back — only the words this element
+  // still holds, once it was cut or trimmed (V2.9.74, shared/cardWords.js).
+  const back = captionsBackFrom(element, words) || [{ event, transform: source.transform }, ...(source.more || []).map((m) => ({ event: normalizeCaptionEvent(m.event), transform: m.transform }))].filter((b) => b.event);
   const backIds = new Set(back.map((b) => b.event.id));
   const nextEvents = [...(appState.captionEvents || []).filter((e) => !backIds.has(e.id)), ...back.map((b) => b.event)].sort((a, b) => a.start - b.start);
   const nextTransforms = { ...(appState.captionTransforms || {}) };
@@ -469,10 +471,25 @@ export function trimTextElement(id, edge, timelineTime, options) {
   const element = getTextElement(id);
   if (!element) return null;
   const t = clampToTimeline(timelineTime);
-  if (edge === 'start') {
-    return updateTextElement(id, { start: Math.min(t, element.end - MIN_TEXT_ELEMENT_DURATION) }, options);
+  const span = edge === 'start'
+    ? { start: Math.min(t, element.end - MIN_TEXT_ELEMENT_DURATION), end: element.end }
+    : { start: element.start, end: Math.max(t, element.start + MIN_TEXT_ELEMENT_DURATION) };
+  // Made from captions (V2.9.74, shared/cardWords.js): on the committed trim, the words now
+  // outside it go back to the Captions lane and its own words inside it come back to it, so
+  // every spoken word stays on screen, shown once. While dragging, only its span changes.
+  if (options?.recordHistory !== false) {
+    const placed = placeCardWords(element, { ...span, words: appState.words || [], captionEvents: appState.captionEvents || [], spanAt: timelineSpanAt });
+    if (placed?.changed) {
+      updateState({
+        textElements: getTextElements().map((el) => (el.id === id ? placed.element : el)).sort((a, b) => a.start - b.start),
+        captionEvents: placed.captionEvents,
+        phrases: resolveCaptionPhrases(appState.words || [], placed.captionEvents)
+      }, { recordHistory: true });
+      return getTextElement(id);
+    }
+    if (placed) return updateTextElement(id, { start: placed.element.start, end: placed.element.end, ...(Number.isFinite(placed.element.timeOrigin) ? { timeOrigin: placed.element.timeOrigin } : {}) }, options);
   }
-  return updateTextElement(id, { end: Math.max(t, element.start + MIN_TEXT_ELEMENT_DURATION) }, options);
+  return updateTextElement(id, span, options);
 }
 
 export function setTextElementEnabled(id, enabled) {

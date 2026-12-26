@@ -439,7 +439,7 @@ export function textElementFromCaption({ kind = 'interlude', event, words, trans
  * timing no longer describes it, and the element falls back to showing every
  * word for its whole span — what a typed element does.
  */
-function activeTiming(element) {
+export function activeTiming(element) {
   const timing = element.timing;
   if (!Array.isArray(timing) || !timing.length) return null;
   const tokens = String(element.text || '').split(/\s+/).filter(Boolean);
