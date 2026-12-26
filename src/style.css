@@ -3156,21 +3156,6 @@ body.light-theme .phone-frame.is-playing {
   .timeline-touch-only { display: none; }
 }
 
-/* THE PLAYHEAD IN THE MIDDLE (V2.9.76, touch screens; timelinePanel.js):
-   half a screen of room before the start and after the end of every row, so
-   the start and the end can both slide under the middle. The lane names stay
-   pinned on the left over the room at the start. */
-.timeline-scroll.is-centred .timeline-ruler-row,
-.timeline-scroll.is-centred .timeline-lane,
-.timeline-scroll.is-centred .timeline-filmstrip-row {
-  box-sizing: border-box;
-  column-gap: var(--tl-edge-room, 0px);
-  padding-right: var(--tl-edge-room, 0px);
-}
-/* The timeline moves, not the playhead: its head is a marker, and a swipe
-   over it scrubs like a swipe anywhere else. */
-.timeline-scroll.is-centred .timeline-playhead::after { pointer-events: none; }
-
 .timeline-header {
   min-height: 48px;
   margin: 0 -16px;

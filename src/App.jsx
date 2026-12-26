@@ -1221,8 +1221,9 @@ export function App() {
 
       updateState({
         baseName: data.baseName,
-        words: data.words || [],
-        phrases: data.phrases || [],
+        // An import never shows captions (V2.9.82), whatever the server sent.
+        words: [],
+        phrases: [],
         renderedVideoPath: data.renderedVideoPath,
         isProcessing: false,
         isLoaded: true
@@ -1232,7 +1233,7 @@ export function App() {
       // see shared/captionEvent.js. `force` because this is a brand new
       // transcript: whatever caption list a previous video left behind
       // addresses word indices that no longer mean anything.
-      captionEventsApi.captureCaptionEventsFromPhrases(data.phrases || [], { force: true });
+      captionEventsApi.captureCaptionEventsFromPhrases([], { force: true });
 
       // A new project in the library, keeping THIS video for reopening later.
       // Awaited: the proxy saved shortly after must land in this project.
@@ -1246,13 +1247,12 @@ export function App() {
       if (data.proxy && data.proxy.status !== 'not-needed') followProxyFor(data.baseName);
 
       // Captions are not made on import (V2.9.36): watch, cut, then add them
-      // from Captions. A server that transcribed anyway (an old one) still
-      // hands its words over above, and nothing is lost.
-      updateState({ visualSuggestions: data.visualSuggestions || [] }, { recordHistory: false });
-      if ((data.words || []).length) applySemanticEvents(data.contentEvents || []);
-      showToast((data.words || []).length
-        ? 'Video imported with captions.'
-        : 'Video imported. Watch it and cut it, then add captions from Captions when you are ready.');
+      // from Captions. A server that transcribed anyway (one still running an
+      // older version) has its words kept aside until the person asks for
+      // captions (V2.9.82); they used to appear on the video by themselves.
+      updateState({ visualSuggestions: [] }, { recordHistory: false });
+      if ((data.words || []).length) useCaptionGenerationStore.getState().hold(data.baseName, data);
+      showToast('Video imported. Watch it and cut it, then add captions from Captions when you are ready.');
       // Transcript chips rebuild reactively inside RightInspector's own
       // effect (keyed on the `words` field this updateState call just set).
     } catch (err) {

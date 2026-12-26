@@ -110,3 +110,42 @@ test('a failed transcription keeps the video and says so in plain words', async 
   await expect(page.locator('#generate-captions').getByRole('button', { name: 'Plain captions' })).toBeVisible();
   expect(await wordCount(page)).toBe(0);
 });
+
+// V2.9.82: a server still running an older version makes captions during the
+// import whatever it is asked. They must not appear by themselves; asking for
+// captions then uses them at once.
+test('a server that sends words with the import: none appear until captions are asked for', async ({ page }) => {
+  await page.setViewportSize({ width: 1400, height: 900 });
+  const asked = [];
+  await page.route('**/api/upload', async (route) => {
+    const res = await route.fetch();
+    await route.fulfill({ response: res, json: { ...(await res.json()), words: WORDS, phrases: PHRASES, contentEvents: [{ type: 'reveal', time: 1, wordIndex: 2 }] } });
+  });
+  await page.route('**/api/upload/transcribe', (route) => { asked.push(1); return route.fulfill({ status: 404, contentType: 'application/json', body: '{}' }); });
+  await page.goto(APP_URL);
+  await page.locator('#video-file-input').setInputFiles('public/demo-video.mp4');
+  await expect(page.locator('#state-video')).toHaveClass(/active/, { timeout: 60 * 1000 });
+  await page.waitForTimeout(800);
+  expect(await wordCount(page)).toBe(0);
+  expect(await page.evaluate(() => (window.__captionEvents.getCaptionEvents() || []).length)).toBe(0);
+  expect(await page.evaluate(() => (window.__appState.soundEffects || window.__appState.audioTimeline?.clips || []).length)).toBe(0);
+  await showTool(page, 'Text');
+  await page.locator('#generate-captions').getByRole('button', { name: 'Plain captions' }).click();
+  await expect.poll(() => wordCount(page)).toBe(WORDS.length);
+  expect(asked.length).toBe(0);
+});
+
+test('the importing words can be read in the light theme', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  let release; const gate = new Promise((r) => { release = r; });
+  await page.route('**/api/upload', async (route) => { await gate; await route.continue(); });
+  await page.goto(APP_URL);
+  await page.evaluate(() => document.body.classList.add('light-theme'));
+  await page.locator('#video-file-input').setInputFiles('public/demo-video.mp4');
+  await expect(page.locator('#preview-processing-title')).toBeVisible();
+  for (const id of ['title', 'text']) {
+    const rgb = await page.locator(`#preview-processing-${id}`).evaluate((el) => getComputedStyle(el).color.match(/\d+/g).slice(0, 3).map(Number));
+    expect(Math.min(...rgb)).toBeGreaterThan(150);
+  }
+  release();
+});
