@@ -20,6 +20,7 @@ import {
   useMediaImports, useMediaThumbs
 } from '../js/components/mediaLibrary.js';
 import { pressMediaTile, listenForFileDrops } from '../js/components/mediaDrag.js';
+import { openCutout, canCutOut } from '../js/components/pictureCutout.js';
 import { drawWaveform } from '../js/components/audioWaveform.js';
 import { getComposition } from '../js/components/compositionView.js';
 import { create } from 'zustand';
@@ -87,7 +88,7 @@ function Tile({ item, used }) {
       aria-label={`${name}. Drag it onto the video or the timeline, or press Enter to add it at the playhead.`}
       ref={(el) => { if (el) ensureMediaThumb(item); }}
       // A press on the play button can still become a drag (it is most of a sound's tile); + and the bin cannot.
-      onPointerDown={(e) => { if (!e.target.closest('.media-add, .media-remove, .media-role')) pressMediaTile(item, e, thumbRef.current); }}
+      onPointerDown={(e) => { if (!e.target.closest('.media-add, .media-remove, .media-cut, .media-role')) pressMediaTile(item, e, thumbRef.current); }}
       onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); placeMediaItem(item); } }}
     >
       <div className="media-thumb" ref={thumbRef} onPointerMove={item.kind === 'video' ? scrub : undefined} onPointerLeave={item.kind === 'video' ? unscrub : undefined}>
@@ -107,6 +108,12 @@ function Tile({ item, used }) {
         <button type="button" className="media-add" aria-label={`Add ${item.name} at the playhead`} title="Add at the playhead" onClick={add}>
           <Icon name="plus" size={14} />
         </button>
+        {canCutOut(item) && (
+          <button type="button" className="media-cut" aria-label={`Cut out the background of ${item.name}`} title="Cut out the background" onClick={(e) => { e.stopPropagation(); openCutout({ item }); }}
+            onKeyDown={(e) => e.stopPropagation()}>
+            <Icon name="cutout" size={14} />
+          </button>
+        )}
         {canRemove && (
           <button type="button" className="media-remove" aria-label={`Take ${item.name} out of Media`} title="Take out of Media" onClick={(e) => { e.stopPropagation(); removeMediaItem(item.id); }}>
             <Icon name="trash" size={12} />

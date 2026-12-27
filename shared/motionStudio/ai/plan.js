@@ -53,7 +53,8 @@ const OWN_PLACE = PARTICLE_LOOKS.filter((l) => l.settings.already).map((l) => l.
 
 // --- What the AI is told ---------------------------------------------------------------------
 
-const settingsOf = (id) => MOTION_RECIPES[id].fields.filter((f) => f.type !== 'picture').map((f) => (f.type === 'choice' ? `${f.key}:${f.options.map(([v]) => v).join('/')}` : f.key));
+// Pictures are named another way, and how a scene hands over to the next is for whoever lines scenes up.
+const settingsOf = (id) => MOTION_RECIPES[id].fields.filter((f) => !['picture', 'pictures'].includes(f.type) && f.key !== 'flow').map((f) => (f.type === 'choice' ? `${f.key}:${f.options.map(([v]) => v).join('/')}` : f.key));
 
 export function planSystemPrompt() {
   const ready = MOTION_RECIPE_IDS.map((id) => `${id}(${settingsOf(id).join(', ')}) ${MOTION_RECIPES[id].description}`).join('\n');

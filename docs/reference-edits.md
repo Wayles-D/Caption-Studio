@@ -66,22 +66,36 @@ feel filmed, by the same few habits in all six:
 | One word on torn paper over a picture, circled or underlined by hand | "Torn paper word" (V2.9.87) |
 | The footage on an old television or computer | "Old TV" (V2.9.87) |
 | Colour drains from everything but the subject | In "Step into a picture"; Focus flash for the video |
+| Pictures cut out of their background, with or without a paper edge | "Cut out the background", on any picture (V2.9.90) |
 | Darker edges, dust, texture on every surface | In every story scene |
 | A line chart that draws itself, a counter | Graphics |
 
-Still missing, in the order that would help most:
+What was missing after that batch, and where it stands:
 
-1. **Cutting the background out of a picture** in the app. Almost every shot in these
-   edits is a cut-out; today the picture has to be cut out somewhere else first. The
-   models that cut a person out of the video are already here.
-2. **Moving from scene to scene**: the end of one flows into the next (a fast zoom, a
-   spin, a circle opening, paper torn away). Today a story scene swings in, but the one
-   before it just ends.
-3. **Words that wait for the voice**: these scenes play at their own speed; the edits
-   land each word as it is said. A voice made with ElevenLabs (V2.9.88) already
-   comes with the time of every word, kept in Media as `voiceWords` for this.
-4. **From a script to a set of scenes** ("Describe it" for a whole story).
-5. Paper that crumples and unfolds; a camera that travels through one big set.
+1. **Moving from scene to scene**: the 3D scenes hand over to each other, the camera
+   leaving one as it arrives in the next (V2.9.91). The older story scenes still just end.
+2. **Words that wait for the voice**: done (V2.9.91), below.
+3. **From a script to a set of scenes**: done (V2.9.91), below.
+4. Paper that crumples and unfolds; a camera that travels through one big set. Not yet.
+
+**A story from a script (V2.9.91).** "Make a story" (Home, or the Studio panel) takes a
+script, a voice (ElevenLabs, a recording, or none) and pictures. It splits the script into
+scenes, chooses a few words of each for the screen, puts a picture where its file name is
+said, and shows the list so any of it can be changed before it is built. One Undo takes it
+all back. It can start with no video at all, wide, tall or square. Rules: `shared/story.js`.
+
+**Following the voice (V2.9.91).** A scene with "Follow the voice" on brings each word in as
+it is said, and stays with the voice when either is moved. Times come from the voice
+service, the captions, or, for a plain recording, its pauses (then they are close, not
+exact). Rules: `shared/motionStudio/voice.js`.
+
+**3D scenes (V2.9.91).** Pictures that stand on a floor and turn as they slide in, with a
+reflection; a walk past a row of them; a still that starts to move; a cut-out in front of a
+big word; words standing in the room; a screen; a wall of pictures; a quiet ending. Flat
+pictures in a real 3D space with a real camera: the back of a person in a photo cannot be
+shown. `shared/motionStudio/spaceScenes.js`.
+
+Proof: `backend/test_story.js`, `tests/e2e/story.spec.js`.
 
 **Sound (V2.9.88).** A voice-over, sound effects and music are made from plain words on
 the person's own ElevenLabs account ("Make it with ElevenLabs" in the Audio panel, "Make

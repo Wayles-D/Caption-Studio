@@ -3,6 +3,7 @@ import path from 'path';
 import { uploadVideo, uploadAudio, uploadImage, uploadClip } from '../utils/multerConfig.js';
 import { analyzeLists } from '../services/listAnalysisService.js';
 import { uploadAndExtractAudio, transcribeVideo, workspaceCleanup, regenerateCaptions, uploadAudioAsset, analyzeContent, sessionStatus, restoreVideo, restoreAudio, uploadImageAsset, serveImageAsset, restoreImage, uploadClipAsset, serveClipAsset, restoreClip, proxyStatus, videoInfo, prerender, audioEnergy, analysisSound } from '../controllers/uploadController.js';
+import { blankCanvas } from '../utils/blankCanvas.js';
 import { streamProgress, cancelExport } from '../utils/exportProgress.js';
 
 const router = Router();
@@ -149,6 +150,13 @@ router.post('/audio', uploadAudio.single('audio'), uploadAudioAsset);
  * @access  Public
  */
 router.post('/analyze-content', analyzeContent);
+
+/**
+ * @route   POST /api/upload/blank
+ * @desc    An empty canvas to start on with no video of your own (V2.9.91): { width, height, seconds } -> a plain black MP4
+ * @access  Public
+ */
+router.post('/blank', blankCanvas);
 
 export default router;
 

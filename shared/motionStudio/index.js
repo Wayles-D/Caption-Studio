@@ -18,6 +18,8 @@ export { createGlyphSource } from './glyphs.js';
 export { fullStopToBall, shapeReveal, appWindowClicks } from './recipes.js';
 export { EFFECT_SCENES } from './effectScenes.js';
 export { FULL_SCENES, FULL_SCENE_FONT } from './fullScenes.js';
+export { SPACE_SCENES, SPACE_SCENE_FONT, ROOMS } from './spaceScenes.js';
+export { followVoice, timesFor, cue, heardDuring, cleanHeard, plainWord } from './voice.js';
 export { STORY_SCENES, STORY_SCENE_FONT } from './storyScenes.js';
 export { gradientFor, GRADIENT_LOOKS, GRADIENT_DEFAULTS } from './gradient.js';
 export { loadMotionCode, motionCodeReady, onMotionCodeReady, runExpression, checkExpression, runSceneScript, codeProblem, onCodeProblems } from './code.js';

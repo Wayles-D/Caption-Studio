@@ -1,0 +1,138 @@
+/**
+ * Stories from a script, 3D scenes and following the voice (V2.9.91):
+ * shared/story.js, shared/motionStudio/voice.js, spaceScenes.js, drawn as the
+ * export draws them.
+ */
+import assert from 'node:assert/strict';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+import canvasPkg from '@napi-rs/canvas';
+import { scriptWords, readingTimes, timesFromVoice, timesFromPauses, speechSpans, splitBeats, planStory, storyScenes, keyWords, bigWord } from '../shared/story.js';
+import { timesFor, followVoice, cue, LEAD } from '../shared/motionStudio/voice.js';
+import { SPACE_SCENES, ROOMS } from '../shared/motionStudio/index.js';
+import { createMotionLayer, normalizeMotionLayer, drawMotionLayer, motionLayerScene, motionLayerPictureAssets, motionLayerShowsVideo, motionPictureSource } from '../shared/motionLayer.js';
+import { exportGlyphs } from './utils/motionGlyphs.js';
+
+const { createCanvas, GlobalFonts, Path2D } = canvasPkg;
+globalThis.Path2D = Path2D;
+const fonts = path.join(path.dirname(fileURLToPath(import.meta.url)), 'fonts');
+['InstrumentSansNarrow-Regular.ttf', 'InstrumentSansNarrow-Bold.ttf'].forEach((f) => GlobalFonts.registerFromPath(path.join(fonts, f)));
+[400, 700].forEach((w) => exportGlyphs.readySync('Instrument Sans Narrow', w));
+
+let passed = 0;
+const ok = (is, name) => check(name, () => assert.ok(is, name));
+const check = (name, fn) => { fn(); passed += 1; console.log(`  ok  ${name}`); };
+
+const SCRIPT = `[thoughtful] For centuries, artists painted horses galloping… but nobody really knew what happened.
+
+Then, in 1878, a photographer named Eadweard Muybridge decided to find out.
+
+He set up twelve cameras along a racetrack in California. All four hooves left the ground at once.
+
+And just like that, still pictures could bring movement to life.`;
+const words = scriptWords(SCRIPT); const times = readingTimes(words);
+const pic = (name, width = 1600, height = 900, more = {}) => ({ assetId: name, name, width, height, ...more });
+const run = Array.from({ length: 6 }, (_, i) => pic(`run ${i + 1}.png`, 600, 400));
+
+console.log('Story: the script');
+check('notes to the voice are never words', () => { assert.equal(words[0].word, 'For'); assert.ok(!words.some((w) => /thoughtful|\[/.test(w.word))); });
+check('a lone dash joins the word before it', () => assert.deepEqual(scriptWords('one — two').map((w) => w.word), ['one—', 'two']));
+check('nothing said, nothing planned', () => { assert.deepEqual(scriptWords(' [calm] \n\n … '), []); assert.deepEqual(planStory({ words: [], times: [] }), []); });
+check('scenes hold every word once, in order, at a watchable length', () => {
+  const beats = splitBeats(words, times); assert.equal(beats[0].from, 0); assert.equal(beats.at(-1).to, words.length);
+  beats.slice(1).forEach((b, i) => assert.equal(b.from, beats[i].to));
+  beats.forEach((b) => assert.ok(times[b.to - 1].e - times[b.from].t < 8));
+});
+check('words on screen are always words that are said, in order', () => {
+  planStory({ words, times }).forEach((b) => assert.ok(b.said.toLowerCase().replace(/[^\w ]/g, '').includes(b.line.toLowerCase().replace(/[^\w ]/g, '')), `${b.line} / ${b.said}`));
+});
+check('a line never ends on a small word, and keeps numbers', () => {
+  assert.equal(keyWords('He set up twelve cameras along a racetrack in California.'.split(' ')), 'Twelve cameras along a racetrack');
+  assert.equal(bigWord('Then, in 1878,'.split(' ')), '1878'); assert.equal(bigWord('a photographer named Eadweard Muybridge'.split(' ')), 'Muybridge');
+});
+
+console.log('Story: when each word is said');
+const voice = words.map((w, i) => ({ word: w.word, start: 1 + i * 0.4, end: 1.3 + i * 0.4 }));
+check('times come from the voice, word by word', () => timesFromVoice(words, voice).forEach((t, i) => assert.ok(Math.abs(t.t - voice[i].start) < 1e-9)));
+check('a word the voice left out sits between its neighbours', () => {
+  const t = timesFromVoice(words, voice.filter((_, i) => i !== 5)); assert.ok(t[5].t >= t[4].t && t[5].e <= t[6].t + 1e-9);
+});
+check('a voice saying something else is refused', () => assert.equal(timesFromVoice(words, 'cooking rice takes water salt and patience today'.split(' ').map((word, i) => ({ word, start: i, end: i + 1 }))), null));
+check('a recording with no words: pauses land on the sentences', () => {
+  // Spoken at a steady pace with a gap after each sentence and comma.
+  const spans = []; const truth = []; let t = 0.5; let s = t;
+  words.forEach(({ word }) => { const long = (1.4 + word.replace(/\W/g, '').length) * 0.06; truth.push(t); t += long; if (/[.,…]$/.test(word)) { spans.push({ s, e: t }); t += /[.…]$/.test(word) ? 0.6 : 0.3; s = t; } });
+  const got = timesFromPauses(words, spans); const worst = Math.max(...got.map((g, i) => Math.abs(g.t - truth[i]))); assert.ok(worst < 0.25, `worst ${worst}`);
+});
+check('speech is found over a quiet room, silence is not', () => {
+  const levels = [...Array(50).fill(0.002), ...Array(50).fill(0.2), ...Array(30).fill(0.003), ...Array(40).fill(0.15)]; const spans = speechSpans(levels, 0.02);
+  assert.equal(spans.length, 2); assert.ok(Math.abs(spans[0].s - 1) < 0.03 && Math.abs(spans[1].s - 2.6) < 0.03); assert.deepEqual(speechSpans(Array(50).fill(0), 0.02), []);
+});
+
+console.log('Story: pictures');
+const plan = planStory({ words, times, pictures: [pic('Eadweard Muybridge.jpg', 700, 1000), pic('Horse painting.jpg'), ...run] });
+check('a picture goes where its name is said', () => { assert.ok(plan.find((b) => b.pictures[0]?.name === 'Eadweard Muybridge.jpg').said.includes('Muybridge')); assert.ok(plan.find((b) => b.pictures[0]?.name === 'Horse painting.jpg').said.includes('painted horses')); });
+check('a run of pictures is walked past, then moves', () => { assert.ok(plan.find((b) => b.kind === 'photoWalk').said.includes('cameras')); assert.ok(plan.find((b) => b.kind === 'comeAlive').said.includes('movement')); assert.deepEqual(plan.find((b) => b.kind === 'photoWalk').pictures.map((p) => p.name), run.map((p) => p.name)); });
+check('a cut-out stands before one big word', () => { const b = planStory({ words, times, pictures: [pic('Muybridge.png', 700, 900, { cutFrom: {} })] }).find((x) => x.kind === 'standOut'); assert.equal(b.line, '1878'); });
+check('scenes follow one another with no gap, then the ending', () => {
+  const scenes = storyScenes(plan, { ending: 'Made by me', source: (p) => motionPictureSource(p.assetId) });
+  scenes.slice(1).forEach((s, i) => assert.ok(Math.abs(s.start - scenes[i].end) < 1e-9)); assert.equal(scenes[0].start, 0); assert.equal(scenes.at(-1).recipe, 'quietEnd'); assert.equal(scenes.at(-1).params.line, 'Made by me');
+  assert.equal(scenes[0].params.flow, 'out'); assert.equal(scenes[1].params.flow, 'both');
+});
+
+console.log('Following the voice');
+const heard = 'then in the end all four hooves left the ground at once'.split(' ').map((w, i) => ({ w, t: i * 0.5, e: i * 0.5 + 0.4 }));
+check('words are found as said, commas and capitals aside', () => assert.deepEqual(timesFor('All four hooves, left', heard), [2, 2.5, 3, 3.5]));
+check('the best run wins over an earlier common word', () => assert.deepEqual(timesFor('the ground', heard), [4, 4.5]));
+check('words not said keep the scene\'s own timing', () => { assert.equal(timesFor('something else entirely', heard), null); assert.equal(cue('something else entirely', heard, 0.7), 0.7); });
+check('each word of a scene comes in at its moment', () => {
+  const scene = { nodes: [{ id: 'a', kind: 'text', text: { content: 'All four\nhooves' }, textAnim: { in: { style: 'rise', by: 'word', start: 0, gap: 0.1, each: 0.5 } } }, { id: 'b', kind: 'shape' }] };
+  const out = followVoice(scene, heard); assert.deepEqual(out.nodes[0].textAnim.in.at, [2 - LEAD, 2.5 - LEAD, 3 - LEAD]); assert.equal(out.nodes[1], scene.nodes[1]); assert.equal(followVoice(scene, []), scene);
+});
+check('a motion keeps what it heard, and only when it follows', () => {
+  const l = normalizeMotionLayer({ recipe: 'wordsStand', start: 0, end: 6, params: { line: 'All four hooves' }, follow: true, heard }); assert.equal(l.heard.length, heard.length); assert.equal(normalizeMotionLayer({ ...l, follow: false }).heard, undefined);
+  const node = motionLayerScene(l, { canvasWidth: 640, canvasHeight: 360, glyphs: exportGlyphs }).nodes.find((n) => n.id === 'line'); assert.ok(Math.abs(node.textAnim.in.at[0] - 1.9) < 1e-6);
+});
+
+console.log('3D scenes');
+const card = createCanvas(300, 200); { const c = card.getContext('2d'); c.fillStyle = '#ff0000'; c.fillRect(0, 0, 300, 200); }
+const draw = (layer, time, W, H) => { const c = createCanvas(W, H); drawMotionLayer(c.getContext('2d'), layer, { canvasWidth: W, canvasHeight: H, time, glyphs: exportGlyphs, createCanvas: (w, h) => createCanvas(w, h), media: () => ({ image: card, width: 300, height: 200 }) }); return c.getContext('2d').getImageData(0, 0, W, H).data; };
+const isRed = (d, i) => d[i] > 200 && d[i + 1] < 60 && d[i + 2] < 60;
+const source = motionPictureSource('abc123'); const pictured = { picture: source, pictureRatio: 1.5, front: source, frontRatio: 1.5, pictures: [source, source, source], picturesRatio: 1.5 };
+for (const [id, def] of Object.entries(SPACE_SCENES)) {
+  check(`${def.label}: fills every frame, wide and tall, short and long, in every room`, () => {
+    [[320, 180], [180, 320], [240, 240]].forEach(([W, H]) => [1.2, def.duration, 11].forEach((duration, q) => {
+      const l = createMotionLayer({ recipe: id, duration, params: { ...pictured, look: Object.keys(ROOMS)[q], flow: 'both' } });
+      [0, duration / 2, duration - 0.02].forEach((t) => { const d = draw(l, t, W, H); for (let i = 3; i < d.length; i += 4 * 17) assert.equal(d[i], 255, `${id} ${W}x${H} at ${t}: a hole`); });
+    }));
+  });
+}
+check('a picture that has settled can be seen, beside the words and not under them', () => {
+  const l = createMotionLayer({ recipe: 'photoSlide', params: { ...pictured, line: 'Beside it', under: '' } }); const d = draw(l, 3, 640, 360); let left = 640; let red = 0;
+  for (let y = 0; y < 360; y++) for (let x = 0; x < 640; x++) if (isRed(d, (y * 640 + x) * 4)) { red += 1; left = Math.min(left, x); }
+  assert.ok(red > 12000, `${red}`); let ink = 0; for (let y = 0; y < 300; y++) for (let x = 0; x < 640; x++) { const i = (y * 640 + x) * 4; if (d[i] < 60 && d[i + 1] < 60) { ink = Math.max(ink, x); } } assert.ok(ink > 50 && ink < left - 10, `words to ${ink}, picture from ${left}`);
+});
+check('the pictures they show are kept for the export', () => assert.deepEqual(motionLayerPictureAssets([createMotionLayer({ recipe: 'photoWalk', params: { pictures: [motionPictureSource('one'), motionPictureSource('two')] } })]).map((a) => a.assetId), ['one', 'two']));
+check('a screen shows the video only when asked to', () => { assert.equal(motionLayerShowsVideo(createMotionLayer({ recipe: 'screenShow', params: { shows: 'video' } })), true); assert.equal(motionLayerShowsVideo(createMotionLayer({ recipe: 'screenShow' })), false); });
+check('a line may be left out, the main one may not', () => { const { params } = createMotionLayer({ recipe: 'photoSlide', params: { line: '  ', under: '' } }); assert.equal(params.under, ''); assert.ok(params.line); });
+
+{
+  // Only words, said late: the picture before stays until just before them, and nothing overlaps.
+  const plan = [{ kind: 'photoSlide', line: 'A boat', pictures: [], start: 0, end: 3 }, { kind: 'wordsStand', line: 'Nobody knew', pictures: [], start: 3, end: 7 }, { kind: 'wordsStand', line: 'The end', pictures: [], start: 7, end: 9 }];
+  const heard = [{ w: 'but', t: 3.2, e: 3.4 }, { w: 'nobody', t: 5, e: 5.4 }, { w: 'knew', t: 5.5, e: 6 }, { w: 'the', t: 7.2, e: 7.3 }, { w: 'end', t: 7.4, e: 7.9 }];
+  const out = storyScenes(plan, { source: () => '', heard });
+  ok(Math.abs(out[1].start - 4.45) < 0.01 && out[0].end === out[1].start && out[1].end === 7 && out[2].start === 7, 'an empty room does not wait for its words');
+  ok(storyScenes(plan, { source: () => '' })[1].start === 3, 'with no voice, scenes stay as planned');
+}
+{
+  // A long answer: spaces first, then the same JSON; a late failure carries its status.
+  const { keepAnswering } = await import('./utils/longAnswer.js'); const http = await import('http');
+  const ask = (work) => new Promise((resolve) => { const srv = http.createServer((q, res) => { res.status = (c) => { res.statusCode = c; return res; }; res.json = (b) => { res.end(JSON.stringify(b)); return res; }; work(res, keepAnswering(res, () => res.status(500).json({ quick: true }), 20)); }).listen(0, async () => { const r = await fetch(`http://localhost:${srv.address().port}`); const text = await r.text(); srv.close(); resolve({ code: r.status, text, body: JSON.parse(text) }); }); });
+  const wait = (ms) => new Promise((r) => { setTimeout(r, ms); });
+  const good = await ask(async (res) => { await wait(90); res.status(200).json({ success: true }); });
+  ok(good.code === 200 && /^ +\{/.test(good.text) && good.body.success && !('lateStatus' in good.body), 'a long answer is kept alive and reads the same');
+  ok((await ask(async (res) => { await wait(90); res.status(499).json({ success: false }); })).body.lateStatus === 499, 'a late refusal says its status');
+  ok((await ask(async (res, a) => { await wait(90); a.next(new Error('x')); })).body.lateStatus === 500, 'a late failure is still an answer');
+  ok((await ask(async (res) => { res.status(400).json({ success: false }); })).code === 400, 'a quick refusal is as it was');
+}
+console.log(`\nStory, 3D scenes and voice: ${passed} checks passed.`);

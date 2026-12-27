@@ -93,6 +93,7 @@ function drawNode(ctx, resolved, id, base, time, sources, env) {
   if (sources.canvas && !env.styled.has(id) && styledNow(r)) { drawStyled(ctx, resolved, id, base, time, sources, env); return; }
   if (r.node.motionBlur && !env.blurring && sources.canvas && blurNeeded(env.scene, id, r.node.motionBlur, time)) { drawBlurred(ctx, id, base, time, sources, env); return; }
   if (r.node.repeat && !env.copying.has(id)) { drawCopies(ctx, resolved, id, base, time, sources, env); return; }
+  if (sources.canvas && env.soft !== id && onlySoft(resolved, r)) { if (drawSoft(ctx, resolved, id, base, time, sources, env)) return; }
   const drawsChildren = r.visible || r.helperParent;
   if (!drawsChildren) return;
   ctx.save();
@@ -112,7 +113,7 @@ function drawNode(ctx, resolved, id, base, time, sources, env) {
   const projected = !!screen.h && paints;
   // Effects and blending: a group passes them to every part inside it.
   const k = projected ? null : scalesOf(screen, r, base, env);
-  const styled = projected ? null : applyLook(ctx, r, k.world, k.scene);
+  const styled = projected || env.soft === id ? null : applyLook(ctx, r, k.world, k.scene, !!sources.canvas);
   if (r.visible && r.opacity > 0 && paints) {
     if (projected) drawProjected(ctx, r, screen.h, base, time, sources, env);
     else {
@@ -133,13 +134,55 @@ function drawNode(ctx, resolved, id, base, time, sources, env) {
 }
 
 const PAINTED = new Set(['shape', 'text', 'media', 'particles']);
+
+/** Whether a part is blurred and nothing else is asked of it or of what is inside it (V2.9.91). */
+function onlySoft(resolved, r) {
+  const fx = r.effects;
+  if (!(Number(fx?.blur) > 0) || Number(fx.shadowOpacity) > 0 || Number(fx.glow) > 0) return false;
+  if (r.node.blend || r.node.mask || r.node.matte || !(r.visible || r.helperParent)) return false;
+  const plain = (id, depth) => {
+    const c = resolved.get(id);
+    return !c || (depth < 64 && !c.effects && !c.node.blend && !c.node.motionBlur && !c.node.repeat && !styledNow(c) && c.node.kind !== 'particles' && (c.children || []).every((x) => plain(x, depth + 1)));
+  };
+  return r.node.kind !== 'particles' && (r.children || []).every((id) => plain(id, 0));
+}
+
+/**
+ * A soft part drawn sharp on a canvas just big enough, then softened once.
+ * Softening as it is drawn costs a whole frame for every letter of a line.
+ * False when where it paints cannot be said, so it is drawn the other way.
+ */
+function drawSoft(ctx, resolved, id, base, time, sources, env) {
+  const r = resolved.get(id); const screen = screenOf(resolved, r, base, env);
+  if (screen.h) return false;
+  if (resolved.view) screen.depth = true;
+  const blur = Number(r.effects.blur) * scalesOf(screen, r, base, env).world;
+  if (!(blur > 0.05)) return false;
+  const box = paintBox(ctx, resolved, id, base, env);
+  if (!box) return false;
+  const W = ctx.canvas.width; const H = ctx.canvas.height; const reach = Math.ceil(blur * 3) + 2;
+  const x0 = Math.floor(Math.max(-reach, box.x0 - 2)); const y0 = Math.floor(Math.max(-reach, box.y0 - 2)); const x1 = Math.ceil(Math.min(W + reach, box.x1 + 2)); const y1 = Math.ceil(Math.min(H + reach, box.y1 + 2));
+  if (!(x1 > x0) || !(y1 > y0)) return true;
+  const w = x1 - x0; const h = y1 - y0;
+  const own = scratch(sources, w, h, `soft${env.blurring ? 'B' : ''}`); const oc = own.getContext('2d');
+  oc.save(); oc.setTransform(1, 0, 0, 1, 0, 0); oc.globalAlpha = 1; oc.globalCompositeOperation = 'source-over'; oc.filter = 'none';
+  oc.clearRect(0, 0, w, h); oc.beginPath(); oc.rect(0, 0, w, h); oc.clip();
+  drawNode(oc, resolved, id, multiply([1, 0, 0, 1, -x0, -y0], base), time, sources, { ...env, soft: id });
+  oc.restore();
+  ctx.save(); ctx.setTransform(1, 0, 0, 1, 0, 0); ctx.globalAlpha = 1;
+  ctx.beginPath(); ctx.rect(Math.max(0, x0 - reach), Math.max(0, y0 - reach), Math.min(W, x1 + reach) - Math.max(0, x0 - reach), Math.min(H, y1 + reach) - Math.max(0, y0 - reach)); ctx.clip();
+  ctx.filter = `blur(${blur.toFixed(2)}px)`;
+  ctx.drawImage(own, 0, 0, w, h, x0, y0, w, h);
+  ctx.restore();
+  return true;
+}
 /** The part's own drawing, with its glow, in the matrix and alpha already set. */
 function paintPart(ctx, r, styled, time, sources, env = null) {
-  const paint = () => {
-    if (r.node.kind === 'shape' && r.d) drawShape(ctx, r, time, sources);
-    else if (r.node.kind === 'text' && r.text) drawText(ctx, r.text, r.textAnim, time);
-    else if (r.node.kind === 'media' && r.media) drawMedia(ctx, r.media, time, sources);
-    else if (r.node.kind === 'particles') drawParticles(ctx, r.node.particles, time, r.node.particles.leave && env && !r.world3 ? leftBehind(r, env) : null);
+  const paint = (to = ctx) => {
+    if (r.node.kind === 'shape' && r.d) drawShape(to, r, time, sources);
+    else if (r.node.kind === 'text' && r.text) drawText(to, r.text, r.textAnim, time);
+    else if (r.node.kind === 'media' && r.media) drawMedia(to, r.media, time, sources);
+    else if (r.node.kind === 'particles') drawParticles(to, r.node.particles, time, r.node.particles.leave && env && !r.world3 ? leftBehind(r, env) : null);
   };
   // A glow is a soft copy behind it, in its colour, before the shadow pass.
   if (styled?.glow) {
@@ -148,6 +191,8 @@ function paintPart(ctx, r, styled, time, sources, env = null) {
     paint(); paint();
     ctx.restore();
   }
+  const { cast } = styled || {};
+  if (cast && !castShadow(ctx, r, cast, paint, sources)) { ctx.shadowColor = cast.color; ctx.shadowBlur = cast.blur; ctx.shadowOffsetX = cast.x; ctx.shadowOffsetY = cast.y; }
   paint();
 }
 
@@ -299,7 +344,7 @@ function drawProjected(ctx, r, h, base, time, sources, env) {
   const w = Math.max(1, Math.ceil((x1 - x0) * s)); const hh = Math.max(1, Math.ceil((y1 - y0) * s));
   const flat = sources.canvas(w, hh);
   const fc = flat.getContext('2d');
-  const styled = applyLook(fc, r, s, s / Math.max(1e-9, Math.hypot(r.world[0], r.world[1])));
+  const styled = applyLook(fc, r, s, s / Math.max(1e-9, Math.hypot(r.world[0], r.world[1])), true);
   fc.globalCompositeOperation = 'source-over';
   setM(fc, [s, 0, 0, s, -x0 * s, -y0 * s]);
   fc.globalAlpha = r.opacity * env.alpha;
@@ -310,8 +355,46 @@ function drawProjected(ctx, r, h, base, time, sources, env) {
   ctx.setTransform(1, 0, 0, 1, 0, 0);
   ctx.globalAlpha = 1;
   if (r.node.blend) ctx.globalCompositeOperation = r.node.blend;
-  projectCanvasRegion(ctx, flat, 0, 0, H, { canvasWidth: ctx.canvas.width, canvasHeight: ctx.canvas.height, createOffscreenCanvas: sources.canvas });
+  if (!drawTurned(ctx, flat, w, hh, H)) projectCanvasRegion(ctx, flat, 0, 0, H, { canvasWidth: ctx.canvas.width, canvasHeight: ctx.canvas.height, createOffscreenCanvas: sources.canvas });
   ctx.restore();
+}
+/**
+ * A plane turned only one way (rotateY seen by a level camera, or rotateX
+ * alone) keeps its columns (or rows) straight, so each one-pixel strip of the
+ * frame is one strip of the flat drawing, stretched: exact, and many times
+ * quicker than working out every pixel (V2.9.91). False when it is turned
+ * both ways, or passes behind the camera: then every pixel is worked out.
+ */
+function drawTurned(ctx, flat, w, h, H) {
+  const even = (v, by) => Math.abs(v) < 1e-7 * Math.max(1e-6, Math.abs(by));
+  const upright = Math.abs(H[1]) * h < 0.02 * Math.abs(H[8]) && Math.abs(H[7]) * h < 1e-5 * Math.abs(H[8]);
+  const level = Math.abs(H[3]) * w < 0.02 * Math.abs(H[8]) && Math.abs(H[6]) * w < 1e-5 * Math.abs(H[8]);
+  if ((!upright && !level) || even(H[8], 1)) return false;
+  // Along: the way the strips follow each other; across: the length of one.
+  const [n, len, size] = upright ? [w, h, ctx.canvas.width] : [h, w, ctx.canvas.height];
+  const [a, c, g, i] = upright ? [H[0], H[2], H[6], H[8]] : [H[4], H[5], H[7], H[8]];
+  const [p, q, o] = upright ? [H[3], H[4], H[5]] : [H[1], H[0], H[2]];
+  if (!(i > 0) || !(g * n + i > 0)) return false;
+  const e0 = c / i; const e1 = (a * n + c) / (g * n + i); const lo = Math.max(0, Math.min(e0, e1)); const hi = Math.min(size, Math.max(e0, e1));
+  const back = (x) => Math.max(0, Math.min(n, (c - i * x) / (g * x - a)));
+  const alpha = ctx.globalAlpha;
+  // How far its long edges climb across one strip decides how wide a strip can be: under a third of a pixel, no step shows.
+  const edge = (x, end) => { const u = back(x); return (p * u + end * q * len + o) / (g * u + i); };
+  const climb = hi - lo > 2 ? Math.max(...[lo, hi - 1].flatMap((x) => [0, 1].map((end) => Math.abs(edge(x + 1, end) - edge(x, end))))) : 1;
+  const step = Math.max(1, Math.min(6, Math.floor(0.3 / Math.max(climb, 1e-6))));
+  let next;
+  for (let x = Math.floor(lo); x < hi; x = next) {
+    // The first and last pixels on their own, so the edge of the plane stays smooth.
+    next = x < lo + 1 ? x + 1 : Math.max(x + 1, Math.min(x + step, Math.ceil(hi) - 1));
+    const from = Math.max(lo, x); const to = Math.min(hi, next); if (to - from < 1e-3) continue;
+    const u0 = back(from); const u1 = back(to); const u = (u0 + u1) / 2; const z = g * u + i; const s0 = Math.min(u0, u1); const sw = Math.max(0.01, Math.abs(u1 - u0));
+    const y0 = (p * u + o) / z; const y1 = (p * u + q * len + o) / z;
+    // A strip that only part covers its pixel (the plane's edge) shows that much.
+    const wide = next - x; ctx.globalAlpha = alpha * ((to - from) / wide);
+    if (upright) ctx.drawImage(flat, s0, 0, sw, len, x, y0, wide, y1 - y0); else ctx.drawImage(flat, 0, s0, len, sw, y0, x, y1 - y0, wide);
+  }
+  ctx.globalAlpha = alpha;
+  return true;
 }
 const mul3 = (p, q) => [
   p[0] * q[0] + p[1] * q[3] + p[2] * q[6], p[0] * q[1] + p[1] * q[4] + p[2] * q[7], p[0] * q[2] + p[1] * q[5] + p[2] * q[8],
@@ -496,7 +579,8 @@ function rgba(hex, a) {
 
 /** Sets blur, shadow and blend for a node; returns what else it needs (a glow pass), or null. */
 // kWorld: pixels per unit of the part's own space (its blur); kScene: per scene unit (shadow and glow).
-function applyLook(ctx, r, kWorld, kScene) {
+// small: a wide shadow may be drawn small and stretched (castShadow) instead of by the canvas.
+function applyLook(ctx, r, kWorld, kScene, small = false) {
   const blend = r.node.blend;
   const fx = r.effects ? { ...EFFECT_DEFAULTS, ...r.effects } : null;
   if (!blend && !fx) return null;
@@ -505,15 +589,49 @@ function applyLook(ctx, r, kWorld, kScene) {
   const blur = Math.max(0, Number(fx.blur) || 0) * kWorld;
   if (blur > 0.05) ctx.filter = `blur(${blur.toFixed(2)}px)`;
   const opacity = Math.max(0, Math.min(1, Number(fx.shadowOpacity) || 0));
-  if (opacity > 0) {
-    const kb = kScene;
+  const kb = kScene; let cast = null;
+  if (small && opacity > 0 && !blend && !(blur > 0.05) && r.node.kind !== 'group' && (Number(fx.shadowBlur) || 0) * kb > 12) {
+    cast = { color: rgba(fx.shadowColor, opacity), blur: Number(fx.shadowBlur) * kb, x: (Number(fx.shadowX) || 0) * kb, y: (Number(fx.shadowY) || 0) * kb };
+  } else if (opacity > 0) {
     ctx.shadowColor = rgba(fx.shadowColor, opacity);
     ctx.shadowBlur = Math.max(0, Number(fx.shadowBlur) || 0) * kb;
     ctx.shadowOffsetX = (Number(fx.shadowX) || 0) * kb;
     ctx.shadowOffsetY = (Number(fx.shadowY) || 0) * kb;
   }
   const glow = Math.max(0, Number(fx.glow) || 0);
-  return glow > 0 ? { glow: { blur: glow * kScene, color: rgba(fx.glowColor, 1) } } : {};
+  return { ...(cast ? { cast } : {}), ...(glow > 0 ? { glow: { blur: glow * kScene, color: rgba(fx.glowColor, 1) } } : {}) };
+}
+
+/**
+ * A wide soft shadow, drawn at a fraction of its size and stretched: it has no
+ * detail to lose, and softening it at full size is most of what a frame of
+ * large pictures costs (V2.9.91). False when it cannot be, so the canvas does it.
+ */
+function castShadow(ctx, r, cast, paint, sources) {
+  const m = ctx.getTransform?.(); const lb = localBounds(ctx, r);
+  if (!m || !lb) return false;
+  const W = ctx.canvas.width; const H = ctx.canvas.height; const soft = cast.blur * 1.5 + 4;
+  const xs = []; const ys = [];
+  for (const [x, y] of [[lb.b[0] - lb.pad, lb.b[1] - lb.pad], [lb.b[2] + lb.pad, lb.b[1] - lb.pad], [lb.b[0] - lb.pad, lb.b[3] + lb.pad], [lb.b[2] + lb.pad, lb.b[3] + lb.pad]]) { xs.push(m.a * x + m.c * y + m.e); ys.push(m.b * x + m.d * y + m.f); }
+  // What is far off the frame casts nothing onto it.
+  const x0 = Math.max(Math.min(...xs) - soft, -soft - Math.max(0, cast.x)); const x1 = Math.min(Math.max(...xs) + soft, W + soft - Math.min(0, cast.x));
+  const y0 = Math.max(Math.min(...ys) - soft, -soft - Math.max(0, cast.y)); const y1 = Math.min(Math.max(...ys) + soft, H + soft - Math.min(0, cast.y));
+  if (!(x1 > x0) || !(y1 > y0)) return true;
+  // Six pixels of softness are kept: enough that stretching it back does not show.
+  const q = 6 / cast.blur; const w = Math.max(1, Math.ceil((x1 - x0) * q)); const h = Math.max(1, Math.ceil((y1 - y0) * q));
+  const sharp = scratch(sources, w + 2, h + 2, 'cast'); const sc = sharp.getContext('2d'); const done = scratch(sources, w + 2, h + 2, 'cast-soft'); const dc = done.getContext('2d');
+  // Kept clear just past the edge too: stretching looks there.
+  sc.save(); sc.setTransform(1, 0, 0, 1, 0, 0); sc.globalAlpha = 1; sc.globalCompositeOperation = 'source-over'; sc.clearRect(0, 0, w + 2, h + 2);
+  sc.beginPath(); sc.rect(0, 0, w, h); sc.clip();
+  sc.save(); sc.setTransform(m.a * q, m.b * q, m.c * q, m.d * q, (m.e - x0) * q, (m.f - y0) * q); sc.globalAlpha = ctx.globalAlpha; paint(sc); sc.restore();
+  sc.globalCompositeOperation = 'source-in'; sc.fillStyle = cast.color; sc.fillRect(0, 0, w, h); sc.restore();
+  dc.save(); dc.setTransform(1, 0, 0, 1, 0, 0); dc.globalAlpha = 1; dc.globalCompositeOperation = 'source-over'; dc.clearRect(0, 0, w + 2, h + 2);
+  dc.beginPath(); dc.rect(0, 0, w, h); dc.clip();
+  dc.filter = `blur(${((cast.blur * q) / 2).toFixed(2)}px)`; dc.drawImage(sharp, 0, 0, w, h, 0, 0, w, h); dc.restore();
+  ctx.save(); ctx.setTransform(1, 0, 0, 1, 0, 0); ctx.globalAlpha = 1;
+  ctx.drawImage(done, 0, 0, w, h, x0 + cast.x, y0 + cast.y, w / q, h / q);
+  ctx.restore();
+  return true;
 }
 
 /** Parts inside a shape are not blurred or shadowed with it (only a group's parts are). */
@@ -709,11 +827,14 @@ function drawRun(ctx, str, x, y, track, outline) {
     ctx.fillText(str, x, y);
     return;
   }
-  let at = x;
+  // Each letter where the font sets it (what comes before it is measured whole, so a "T"
+  // still tucks over a "w"), plus the spacing: words keep the gap between them (V2.9.91).
+  let before = ''; let i = 0;
   for (const ch of str) {
+    const at = x + ctx.measureText(before + ch).width - ctx.measureText(ch).width + i++ * track;
     if (outline) ctx.strokeText(ch, at, y);
     ctx.fillText(ch, at, y);
-    at += ctx.measureText(ch).width + track;
+    before += ch;
   }
 }
 

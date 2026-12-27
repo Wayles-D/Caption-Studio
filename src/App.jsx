@@ -72,6 +72,7 @@ import { initMotionStudioRoute, closeMotionStudio, dropMotionStudio } from './js
 import { useMotionStudioStore } from './store/motionStudioStore.js';
 import { removeNode } from '../shared/motionStudio/edit.js';
 import * as graphicLayersApi from './js/components/graphicLayers.js';
+import { MAX_STORY_SECONDS } from '../shared/story.js';
 import * as motionLayersApi from './js/components/motionLayers.js';
 import { CanvasInspector } from './components/CanvasInspector.jsx';
 import { LayoutsPanel } from './components/LayoutsPanel.jsx';
@@ -102,6 +103,9 @@ import { videoUploadProblem } from '../shared/uploadLimits.js';
 import { followProxy, swapVideoSourceKeepingPlace, cancelProxyWait } from './js/proxyPlayback.js';
 import { TimelinePanel, readStoredTimelineHeight } from './components/TimelinePanel.jsx';
 import { PasteEditsSheet } from './components/PasteEditsSheet.jsx';
+import { CutoutSheet } from './components/CutoutSheet.jsx';
+import { StorySheet, BlankStart } from './components/StorySheet.jsx';
+import { openStory, blankCanvasFile } from './js/components/story.js';
 import { MediaPanel } from './components/MediaPanel.jsx';
 import { useMediaPanelStore, MEDIA_PANEL_WIDTH, MEDIA_RAIL_WIDTH, PANEL_GAP } from './store/mediaPanelStore.js';
 import * as objectClipboardApi from './js/components/objectClipboard.js';
@@ -927,7 +931,10 @@ export function App() {
   // uploads and applied once its captions exist — the tool open, the
   // template on every caption. Cleared once used, or by a plain New project.
   const startIntent = useRef(null);
+  // Starting with no video (V2.9.91): the shape is asked first, then the empty canvas comes in like any video.
+  const [blankOpen, setBlankOpen] = useState(false);
   const startNewProject = useCallback((intent = null) => {
+    if (intent?.blank) { setBlankOpen(true); return; }
     startIntent.current = intent;
     videoFileInputRef.current?.click();
   }, []);
@@ -935,6 +942,7 @@ export function App() {
     const intent = startIntent.current;
     startIntent.current = null;
     if (!intent) return;
+    if (intent.story) { openStory({ fresh: true }); return; }
     if (intent.template) applyCaptionTemplate(intent.template);
     // One of your own styles (V2.9.59): the new video opens dressed in it.
     if (intent.myStyle) applyUserStyle(intent.myStyle);
@@ -1263,6 +1271,13 @@ export function App() {
       showToast(`Upload failed: ${describeFetchError(err)}`);
     }
   }, [showToast, followProxyFor, projectCreated, applyStartIntent]);
+
+  const startBlank = useCallback(async (shape, { story }) => {
+    const file = await blankCanvasFile(shape, story ? MAX_STORY_SECONDS : 30);
+    startIntent.current = story ? { story: true } : null;
+    setBlankOpen(false);
+    await handleFileSelected(file);
+  }, [handleFileSelected]);
 
   const handleDemoVideo = useCallback(() => {
     updateState({
@@ -1869,6 +1884,9 @@ export function App() {
       />
 
       <PasteEditsSheet />
+      <StorySheet />
+      <BlankStart open={blankOpen} onClose={() => setBlankOpen(false)} onStart={startBlank} />
+      <CutoutSheet />
       <div
         id="app-toast"
         role="status"

@@ -98,5 +98,8 @@ export async function fetchJson(url, options = {}, timeoutMs = null) {
     throw err;
   }
 
-  return response.json();
+  const data = await response.json();
+  // A long answer that failed after its status had gone out (backend/utils/longAnswer.js).
+  if (data?.lateStatus >= 400) throw Object.assign(new Error(data.message || `Request failed with status ${data.lateStatus}`), { status: data.lateStatus });
+  return data;
 }

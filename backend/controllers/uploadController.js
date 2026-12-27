@@ -1,3 +1,4 @@
+import { keepAnswering } from '../utils/longAnswer.js';
 import fs from 'fs';
 import path from 'path';
 import { fileURLToPath } from 'url';
@@ -472,10 +473,11 @@ export async function regenerateCaptions(req, res, next) {
   // The app's id for following this export's progress (exportProgress.js).
   const progressId = isValidProgressId(req.body.progressId) ? req.body.progressId : null;
   if (!progressId) return regenerateCaptionsWithProgress(req, res, next, null);
-  await runWithProgress(progressId, () => regenerateCaptionsWithProgress(req, res, next, progressId));
+  const answer = keepAnswering(res, next);
+  await runWithProgress(progressId, () => regenerateCaptionsWithProgress(req, res, answer.next, progressId));
   // Refused before it began (a bad request, the job already running): the
   // stream still ends, with the outcome. A no-op once the export reported it.
-  finishProgress(progressId, { ok: res.statusCode < 400, error: 'The export could not start.' });
+  finishProgress(progressId, { ok: answer.status() < 400, error: 'The export could not start.' });
 }
 
 async function regenerateCaptionsWithProgress(req, res, next, progressId) {
@@ -681,7 +683,7 @@ async function regenerateCaptionsWithProgress(req, res, next, progressId) {
     if (error instanceof ExportCancelled || progressJob?.cancelled) {
       console.log(`[Regenerate] [${baseName}] Cancelled.`);
       if (progressId) finishProgress(progressId, { ok: false, error: 'cancelled' });
-      if (!res.headersSent) return res.status(499).json({ success: false, cancelled: true, message: 'The export was cancelled.' });
+      if (!res.writableEnded) return res.status(499).json({ success: false, cancelled: true, message: 'The export was cancelled.' });
       return undefined;
     }
     console.error(`[Regenerate] [${baseName}] Error: ${error.message}`);

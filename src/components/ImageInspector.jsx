@@ -16,8 +16,10 @@ import { PictureBurstMaker, BurstCard } from './PictureBurst.jsx';
 import { imageBasicTarget, imageAdjustTarget, resetImageAdjust, layerFadesTarget } from '../js/components/basicTransform.js';
 import { FadesCard } from './FadesCard.jsx';
 import { useEffect, useState } from 'react';
+import { Icon } from './Icon.jsx';
 import { appState, subscribe } from '../js/state.js';
 import * as imageLayers from '../js/components/imageLayers.js';
+import { cutOutLayer, originalOfLayer, putBackgroundBack } from '../js/components/pictureCutout.js';
 import { duplicateObject } from '../js/components/objectClipboard.js';
 import { ObjectMotionGallery } from './ObjectMotionGallery.jsx';
 import { LayerOrderControls } from './LayerControls.jsx';
@@ -82,6 +84,7 @@ function ImageEditor({ layer }) {
   const setBorder = (fields, opts) => imageLayers.patchImageLayer(id, 'border', fields, opts);
   const setShadow = (fields, opts) => imageLayers.patchImageLayer(id, 'shadow', fields, opts);
   const setGlass = (fields, opts) => imageLayers.patchImageLayer(id, 'glass', fields, opts);
+  const original = originalOfLayer(layer);
   const glass = layer.glass ? layer.glass : null;
 
   return (
@@ -100,6 +103,9 @@ function ImageEditor({ layer }) {
           <button type="button" id="img-duplicate" className={`${SECONDARY_BTN} flex-1`} onClick={() => duplicateObject('image', id)}>Duplicate</button>
           <button type="button" id="img-delete" className={`${SECONDARY_BTN} flex-1`} onClick={() => imageLayers.removeImageLayer(id)}>Delete</button>
         </div>
+        {!layer.animation && (original
+          ? <button type="button" id="img-background-back" className={SECONDARY_BTN} onClick={() => putBackgroundBack(id)}>Put the background back</button>
+          : <button type="button" id="img-cutout" className={`${SECONDARY_BTN} inline-flex items-center justify-center gap-2`} onClick={() => cutOutLayer(id)}><Icon name="cutout" size={15} />Cut out the background</button>)}
       </div>
 
       {layer.animation && <PlaybackCard layer={layer} />}

@@ -13,7 +13,7 @@
  * One draw for the preview and the export: drawMotionLayer(ctx, layer, …).
  * The scene's clock is the layer's own: 0 at the layer's start.
  */
-import { normalizeScene, sceneMotionSpans, drawMotionScene, fullStopToBall, shapeReveal, appWindowClicks, FULL_SCENES, EFFECT_SCENES, FULL_SCENE_FONT, STORY_SCENES, STORY_SCENE_FONT } from './motionStudio/index.js';
+import { normalizeScene, sceneMotionSpans, drawMotionScene, fullStopToBall, shapeReveal, appWindowClicks, FULL_SCENES, EFFECT_SCENES, FULL_SCENE_FONT, STORY_SCENES, STORY_SCENE_FONT, SPACE_SCENES, SPACE_SCENE_FONT, followVoice, cleanHeard } from './motionStudio/index.js';
 import { MAX_SCRIPT_LENGTH } from './motionStudio/code.js';
 
 export const DEFAULT_MOTION_DURATION = 5;
@@ -32,7 +32,8 @@ const text = (v, fallback, max = 120) => (typeof v === 'string' && v.trim() ? v.
  * The ready-made motions. `fields` is what the inspector offers, in order —
  * each { key, label, type: 'text' | 'colour' | 'choice' | 'picture', options?, hint? }.
  * `full`: it covers the whole screen; `story`: so do these, the moments a
- * story is told with; `effect`: particles and special effects (the gallery
+ * story is told with; `space`: 3D scenes, `fills`: it fits itself to its
+ * clip's length instead of being cut off; `effect`: particles and special effects (the gallery
  * lists each of those on their own). `maxText`: the longest line. `fonts`:
  * every face it is set in, when that is more than `font`.
  */
@@ -101,16 +102,21 @@ export const MOTION_RECIPES = {
 };
 // The story scenes (V2.9.87, ./motionStudio/storyScenes.js), the full scenes (V2.9.84, ./motionStudio/fullScenes.js) and the effects ones (V2.9.85,
 // ./motionStudio/effectScenes.js): each field carries its own starting value.
-[...Object.entries(STORY_SCENES).map((e) => [...e, { story: true, ...STORY_SCENE_FONT }]), ...Object.entries(FULL_SCENES).map((e) => [...e, { full: true }]), ...Object.entries(EFFECT_SCENES).map((e) => [...e, { effect: true }])].forEach(([id, def, section]) => {
+[...Object.entries(SPACE_SCENES).map((e) => [...e, { space: true, fills: true, ...SPACE_SCENE_FONT }]), ...Object.entries(STORY_SCENES).map((e) => [...e, { story: true, ...STORY_SCENE_FONT }]), ...Object.entries(FULL_SCENES).map((e) => [...e, { full: true }]), ...Object.entries(EFFECT_SCENES).map((e) => [...e, { effect: true }])].forEach(([id, def, section]) => {
   const { fields, build, ...rest } = def;
   MOTION_RECIPES[id] = {
     ...rest, ...FULL_SCENE_FONT, ...section, maxText: FULL_SCENE_MAX_TEXT, usesGlyphs: true, fields,
     defaults: Object.fromEntries(fields.map((f) => [f.key, f.value])),
     normalize: (p, d) => Object.fromEntries(fields.flatMap((f) => {
       const v = p[f.key];
+      if (f.type === 'text' && f.optional) return [[f.key, typeof v === 'string' ? v.trim().slice(0, FULL_SCENE_MAX_TEXT) : d[f.key]]];
       if (f.type === 'text') return [[f.key, text(v, d[f.key], FULL_SCENE_MAX_TEXT)]];
       if (f.type === 'colour') return [[f.key, colour(v, d[f.key])]];
       if (f.type === 'choice') return [[f.key, f.options.some(([o]) => o === v) ? v : d[f.key]]];
+      if (f.type === 'pictures') {
+        const list = (Array.isArray(v) ? v : []).filter(motionPictureId).slice(0, f.max);
+        return [[f.key, list], [`${f.key}Ratio`, list.length && Number(p[`${f.key}Ratio`]) > 0 ? Number(p[`${f.key}Ratio`]) : 0]];
+      }
       // A picture, and its shape (wide or tall), which the scene is laid out by.
       const id = motionPictureId(v);
       return [[f.key, id ? v : ''], [`${f.key}Ratio`, id && Number(p[`${f.key}Ratio`]) > 0 ? Number(p[`${f.key}Ratio`]) : 1]];
@@ -146,6 +152,8 @@ export function normalizeMotionLayer(raw) {
     recipe,
     params: def ? def.normalize(raw.params && typeof raw.params === 'object' ? raw.params : {}, def.defaults) : {},
     scene: recipe ? null : scene,
+    // It follows the voice (V2.9.91): what is said while it is on, in its own seconds (./motionStudio/voice.js).
+    ...(raw.follow === true ? { follow: true, heard: cleanHeard(raw.heard) } : {}),
     // The code the scene was built from (Stage 4), kept so it can be changed
     // and run again. Never run when drawing: the scene it made is what draws.
     ...(!recipe && typeof raw.script === 'string' && raw.script.trim() ? { script: raw.script.slice(0, MAX_SCRIPT_LENGTH) } : {}),
@@ -198,14 +206,18 @@ const scenes = new WeakMap();
  */
 export function motionLayerScene(layer, { canvasWidth, canvasHeight, glyphs } = {}) {
   if (!layer) return null;
-  if (layer.scene) return layer.scene;
+  if (layer.scene) {
+    if (!layer.follow || !layer.heard?.length) return layer.scene;
+    if (!scenes.has(layer)) scenes.set(layer, new Map([['heard', followVoice(layer.scene, layer.heard)]]));
+    return scenes.get(layer).get('heard');
+  }
   const def = MOTION_RECIPES[layer.recipe];
   if (!def || !motionLayerGlyphsReady(layer, glyphs)) return null;
   const size = motionSceneSize(canvasWidth, canvasHeight);
   const key = `${size.width}x${size.height}`;
   let byKey = scenes.get(layer);
   if (!byKey) { byKey = new Map(); scenes.set(layer, byKey); }
-  if (!byKey.has(key)) byKey.set(key, normalizeScene(def.build(layer.params, { ...size, glyphs })));
+  if (!byKey.has(key)) byKey.set(key, normalizeScene(followVoice(def.build(layer.params, { ...size, glyphs, seconds: layer.end - layer.start, heard: layer.follow ? layer.heard : null }), layer.follow ? layer.heard : null)));
   return byKey.get(key);
 }
 
@@ -259,7 +271,9 @@ export function motionLayerUsesCode(layer) {
 /** Whether the layer's scene shows the video itself (the export then pulls its frames). */
 export function motionLayerShowsVideo(layer) {
   if (!layer || layer.enabled === false) return false;
-  if (MOTION_RECIPES[layer.recipe]?.showsVideo) return true;
+  const shows = MOTION_RECIPES[layer.recipe]?.showsVideo;
+  // Some show it only when asked to: `showsVideo` names the setting.
+  if (shows) return shows === true || layer.params?.[shows] === 'video';
   const scene = layer.scene;
   return !!scene?.nodes?.some((n) => n.media?.source === 'video' || n.fill?.media === 'video');
 }
@@ -290,7 +304,7 @@ export function motionLayerPictureAssets(layers) {
   (layers || []).forEach((layer) => {
     if (!layer || layer.enabled === false) return;
     // A ready-made motion's own pictures (its settings; its scene is built when drawn).
-    (MOTION_RECIPES[layer.recipe]?.fields || []).forEach((f) => { const id = f.type === 'picture' && motionPictureId(layer.params?.[f.key]); if (id) ids.add(id); });
+    (MOTION_RECIPES[layer.recipe]?.fields || []).forEach((f) => { const id = f.type === 'picture' && motionPictureId(layer.params?.[f.key]); if (id) ids.add(id); if (f.type === 'pictures') (layer.params?.[f.key] || []).forEach((v) => ids.add(motionPictureId(v))); });
     [...sourcesOf(layer.scene?.background?.picture)].forEach((src) => { const id = motionPictureId(src); if (id) ids.add(id); });
     (layer.scene?.nodes || []).forEach((nd) => {
       [...sourcesOf(nd.media?.source), ...sourcesOf(nd.fill?.media)].forEach((src) => {

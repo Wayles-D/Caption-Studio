@@ -22,6 +22,9 @@ ort.env.wasm.numThreads = 1;
 ort.env.logLevel = 'error';
 
 let sessions = null;
+// The last picture looked at, when the caller names it (V2.9.90: cutting a picture
+// out asks about the same one many times; only the first look is slow).
+let seen = null; // { key, embeddings }
 let backend = null;
 // Why the GPU was not used, when it was not — reported with every result.
 let gpuNote = null;
@@ -37,6 +40,7 @@ let gpuFailed = false;
 async function fallBackToCpu(err) {
   forceCpu = true;
   gpuFailed = true;
+  seen = null; // half worked out on the GPU that failed
   gpuNote = `this device's GPU could not run the model (${err?.message || err}); using the CPU`;
   const old = sessions;
   sessions = null;
@@ -84,18 +88,20 @@ async function load(encoderUrl, decoderUrl) {
 }
 
 self.onmessage = async (e) => {
-  const { id, encoderUrl, decoderUrl, image, width, height, coords, labels, maskInput, origWidth, origHeight, refine } = e.data || {};
+  const { id, encoderUrl, decoderUrl, image, width, height, coords, labels, maskInput, origWidth, origHeight, refine, imageKey } = e.data || {};
   if (e.data?.noGpu) forceCpu = true;
   if (e.data?.simulateGpuFailure) simulateGpuFailure = true;
   try {
     const { encoder, decoder } = await load(encoderUrl, decoderUrl);
     if (simulateGpuFailure && backend === 'gpu') throw new Error('Failed to create a WebGPU compute pipeline (simulated)');
     const t0 = performance.now();
-    const { image_embeddings } = await encoder.run({ input_image: new ort.Tensor('float32', image, [height, width, 3]) });
+    const known = imageKey && seen?.key === imageKey ? seen.embeddings : null;
+    const { image_embeddings } = known ? { image_embeddings: known } : await encoder.run({ input_image: new ort.Tensor('float32', image, [height, width, 3]) });
     // The embeddings come back to the CPU for the decoder.
     const embeddings = image_embeddings.location && image_embeddings.location !== 'cpu'
       ? new ort.Tensor('float32', await image_embeddings.getData(true), image_embeddings.dims)
       : image_embeddings;
+    seen = imageKey ? { key: imageKey, embeddings } : null;
     const decode = (mask, has) => decoder.run({
       image_embeddings: embeddings,
       point_coords: new ort.Tensor('float32', Float32Array.from(coords), [1, coords.length / 2, 2]),

@@ -42,7 +42,7 @@ function Problem({ id, children }) {
   return <p role="alert" id={id} className={PROBLEM}><Icon name="alert" size={14} className="mt-px shrink-0" /><span>{children}</span></p>;
 }
 
-function Connect({ id }) {
+export function Connect({ id }) {
   const store = useElevenLabsStore();
   const [typed, setTyped] = useState(store.key);
   const [busy, setBusy] = useState(false);
@@ -83,7 +83,7 @@ function Connect({ id }) {
   );
 }
 
-function VoiceSettings({ id, text }) {
+export function VoiceSettings({ id, text }) {
   const { voices, models, voiceId, modelId, speed, credits, set } = useElevenLabsStore();
   const [hearing, setHearing] = useState(false);
   useEffect(() => () => hearSample(null), []);

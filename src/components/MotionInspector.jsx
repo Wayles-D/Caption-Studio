@@ -11,15 +11,18 @@ import { subscribe, appState } from '../js/state.js';
 import * as motionLayers from '../js/components/motionLayers.js';
 import { loadLocalFontFace } from '../js/components/preview.js';
 import { MOTION_RECIPES, MOTION_RECIPE_IDS, createMotionLayer, drawMotionLayer, prepareMotionLayer, recipeFonts, motionPictureId, motionPictureSource } from '../../shared/motionLayer.js';
-import { MotionPicturePicker } from './motionStudio/MotionPicturePicker.jsx';
+import { MotionPicturePicker, MotionPicturesPicker } from './motionStudio/MotionPicturePicker.jsx';
 import { registerThumb, prepareThumbCanvas } from './thumbLoop.js';
 import { LayerOrderControls } from './LayerControls.jsx';
 import { openMotionStudio } from '../js/motionStudioRoute.js';
 import { useMotionStudioView } from '../store/motionStudioStore.js';
 import { Icon } from './Icon.jsx';
+import { hasSpokenWords } from '../js/components/voiceFollow.js';
+import { openStory, changeSceneKind, lookEverywhere } from '../js/components/story.js';
+import { getMediaItems } from '../js/components/mediaLibrary.js';
 import { DescribeBox } from './MotionDescribe.jsx';
 import { BetaBadge } from './ui/BetaBadge.jsx';
-import { CARD, SECTION_TITLE, HINT, SECONDARY_BTN, PRIMARY_BTN, GROUP_LABEL, INPUT, SMALL_BTN, ColorRow, TimeField, Choice } from './LayerInspectorControls.jsx';
+import { CARD, SECTION_TITLE, HINT, SECONDARY_BTN, PRIMARY_BTN, GROUP_LABEL, INPUT, SELECT, SMALL_BTN, ColorRow, TimeField, Choice } from './LayerInspectorControls.jsx';
 
 const MAX_TEXT = 120;
 
@@ -122,10 +125,18 @@ function Gallery() {
     <div className={CARD} id="motion-gallery">
       <span className="flex items-center gap-2"><span className={SECTION_TITLE}>Add a motion</span><BetaBadge /></span>
       <DescribeBox />
+      <button type="button" id="motion-make-story" className={`${SECONDARY_BTN} inline-flex items-center justify-center gap-1.5`} onClick={() => openStory()}>
+        <Icon name="film" size={14} /> Make a story from a script
+      </button>
+      <span className={`${GROUP_LABEL} mt-1`}>3D scenes</span>
+      <p className={`${HINT} -mt-1`}>Your pictures and words standing in a real room, with a camera moving past them. They fit the clip's length and can follow your voice.</p>
+      <div className="grid grid-cols-2 gap-2" id="motion-space-scenes">
+        {MOTION_RECIPE_IDS.filter((id) => MOTION_RECIPES[id].space).map((recipe) => <RecipeCard key={recipe} recipe={recipe} />)}
+      </div>
       <span className={`${GROUP_LABEL} mt-1`}>Or pick one</span>
       <p className={`${HINT} -mt-1`}>Each one plays here as it will on your video. It goes in at the playhead.</p>
       <div className="grid grid-cols-2 gap-2">
-        {MOTION_RECIPE_IDS.filter((id) => !MOTION_RECIPES[id].full && !MOTION_RECIPES[id].effect && !MOTION_RECIPES[id].story).map((recipe) => <RecipeCard key={recipe} recipe={recipe} />)}
+        {MOTION_RECIPE_IDS.filter((id) => !MOTION_RECIPES[id].full && !MOTION_RECIPES[id].effect && !MOTION_RECIPES[id].story && !MOTION_RECIPES[id].space).map((recipe) => <RecipeCard key={recipe} recipe={recipe} />)}
         {/* Stage 3: an empty scene, built part by part. */}
         <button
           type="button" data-motion-recipe="blank" title="An empty motion: add shapes, text and the video, then animate them."
@@ -180,11 +191,11 @@ function Gallery() {
   );
 }
 
-/** The recipe's words: written on Enter or when the field is left; never empty. */
-function TextField({ id, label, value, onCommit, max = MAX_TEXT }) {
+/** The recipe's words: written on Enter or when the field is left; never empty unless they may be left out. */
+function TextField({ id, label, value, onCommit, max = MAX_TEXT, optional = false }) {
   const [draft, setDraft] = useState(null);
   const shown = draft ?? value;
-  const error = draft != null && !draft.trim() ? 'Type at least one word.'
+  const error = draft != null && !optional && !draft.trim() ? 'Type at least one word.'
     : draft != null && draft.length > max ? `Keep it to ${max} characters or fewer.` : null;
   const commit = () => {
     if (draft == null || error) return;
@@ -217,7 +228,13 @@ export function MotionTimingCard({ layer, children }) {
         <TimeField id="motion-end" label="End" value={layer.end} onCommit={(v) => motionLayers.trimMotionLayer(id, 'end', v)} />
         <TimeField id="motion-duration" label="Duration" value={layer.end - layer.start} onCommit={(v) => motionLayers.trimMotionLayer(id, 'end', layer.start + v)} />
       </div>
-      <p className={HINT}>The motion keeps its own timing: making the clip shorter cuts it off, it does not speed it up.</p>
+      <p className={HINT}>{MOTION_RECIPES[layer.recipe]?.fills ? 'This scene fits itself to the clip: make it longer and it moves more slowly.' : 'The motion keeps its own timing: making the clip shorter cuts it off, it does not speed it up.'}</p>
+      {(layer.follow || hasSpokenWords()) && (
+        <label className="flex items-start gap-2 text-[13px] text-[var(--text-primary)] cursor-pointer min-h-8">
+          <input type="checkbox" id="motion-follow" className="mt-0.5" checked={!!layer.follow} onChange={(e) => motionLayers.updateMotionLayer(id, { follow: e.target.checked })} />
+          <span className="flex flex-col"><span className="font-semibold">Follow the voice</span><span className="text-[12px] text-[var(--text-secondary)]">Each word here comes in as it is said.</span></span>
+        </label>
+      )}
       <div className="flex flex-wrap gap-2">
         {children}
         <button type="button" id="motion-delete" className={`${SECONDARY_BTN} px-3`} onClick={() => motionLayers.removeMotionLayer(id)}>Delete</button>
@@ -236,10 +253,18 @@ export function RecipeSettingsCard({ layer }) {
   return (
     <div className={CARD} id="motion-settings">
       <span className={SECTION_TITLE}>Settings</span>
+      {def.space && layer.recipe !== 'quietEnd' && (
+        <label className="flex flex-col gap-1.5">
+          <span className={GROUP_LABEL}>Scene</span>
+          <select id="motion-scene-kind" className={SELECT} value={layer.recipe} onChange={(e) => changeSceneKind(layer, e.target.value)}>
+            {MOTION_RECIPE_IDS.filter((r) => MOTION_RECIPES[r].space && r !== 'quietEnd').map((r) => <option key={r} value={r}>{MOTION_RECIPES[r].label}</option>)}
+          </select>
+        </label>
+      )}
       {def.fields.map((field) => {
         const fieldId = `motion-${field.key}`;
         if (field.type === 'text') {
-          return <TextField key={field.key} id={fieldId} label={field.label} value={layer.params[field.key]} max={def.maxText || MAX_TEXT} onCommit={(v) => setParams({ [field.key]: v })} />;
+          return <TextField key={field.key} id={fieldId} label={field.label} value={layer.params[field.key]} max={def.maxText || MAX_TEXT} optional={!!field.optional} onCommit={(v) => setParams({ [field.key]: v })} />;
         }
         if (field.type === 'choice') {
           return (
@@ -248,6 +273,16 @@ export function RecipeSettingsCard({ layer }) {
               <Choice idPrefix={fieldId} label={field.label} columns={field.columns || 2} value={layer.params[field.key]}
                 options={field.options.map(([value, label]) => ({ value, label }))}
                 onChoose={(v) => setParams({ [field.key]: v })} />
+            </div>
+          );
+        }
+        if (field.type === 'pictures') {
+          return (
+            <div key={field.key} className="flex flex-col gap-1.5">
+              <span className={GROUP_LABEL}>{field.label}</span>
+              <MotionPicturesPicker id={fieldId} max={field.max} value={(layer.params[field.key] || []).map(motionPictureId)}
+                onChange={(ids) => { const first = getMediaItems().find((i) => i.assetId === ids[0]); setParams({ [field.key]: ids.map(motionPictureSource), [`${field.key}Ratio`]: first?.width > 0 && first?.height > 0 ? first.width / first.height : 0 }); }} />
+              {field.hint && <p className={HINT}>{field.hint}</p>}
             </div>
           );
         }
@@ -269,6 +304,7 @@ export function RecipeSettingsCard({ layer }) {
             apply={(hex, o) => setParams({ [field.key]: hex }, o)} />
         );
       })}
+      {def.space && <button type="button" id="motion-look-all" className={`${SECONDARY_BTN} px-3`} onClick={() => lookEverywhere(layer.params.look)}>Use this room on every 3D scene</button>}
       <button type="button" id="motion-edit-parts" className={`${SECONDARY_BTN} inline-flex items-center justify-center gap-1.5`}
         onClick={() => motionLayers.convertMotionToParts(id)}>
         <Icon name="layers" size={14} /> Edit its parts
