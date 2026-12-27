@@ -5,7 +5,7 @@
  * small pool of these spreads the frames over the device's cores
  * (mattePool.js). Since V2.9.96 it is plain arithmetic: no model to load.
  *
- * Protocol: {id, rgba, width, height, coarse, coarseWidth, coarseHeight}
+ * Protocol: {id, rgba, width, height, coarse, coarseWidth, coarseHeight, steady}
  *   -> {id, alpha, ms} | {id, error}
  */
 import { matteEdge } from '../../../shared/objects/matteCore.js';

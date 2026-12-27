@@ -42,14 +42,14 @@ export function trimapFor(coarse, cw, ch, w, h) {
 /**
  * The fine edge. `rgba` is the crop (w x h), `coarse` the outline on its own
  * grid over the SAME crop. Returns the alpha at the crop's size: 255 inside,
- * 0 outside, worked out in the band.
+ * 0 outside, worked out in the band. `steady`: a frame of a video.
  */
-export function matteEdge({ rgba, width: w, height: h, coarse, coarseWidth: cw, coarseHeight: ch }) {
+export function matteEdge({ rgba, width: w, height: h, coarse, coarseWidth: cw, coarseHeight: ch, steady = false }) {
   const { tri, band, solid } = trimapFor(coarse, cw, ch, w, h);
   if (!band) return { alpha: Uint8Array.from(tri, (v) => (v === 2 ? 255 : 0)), band };
   // The outline, softly: how far inside or outside it a pixel is.
   const soft = Math.max(2, Math.round(Math.max(w, h) * 0.006));
   const lean = boxMean(boxMean(solid, w, h, soft), w, h, soft);
-  const edge = findEdge({ rgba, width: w, height: h, tri, lean });
+  const edge = findEdge({ rgba, width: w, height: h, tri, lean, steady });
   return { alpha: Uint8Array.from(edge, (v) => Math.round(255 * Math.max(0, Math.min(1, v)))), band };
 }

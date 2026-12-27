@@ -358,7 +358,7 @@ async function runSpan(video, { box, point = null, ranges, boxTime, fps, grid, m
         const rgba = cropPixels(video, reply.box, margin, matteGrid, matteCanvas);
         at = lap('crop', at);
         const coarse = reply.alpha;
-        const message = { rgba, width: matteGrid.width, height: matteGrid.height, coarse, coarseWidth: grid.width, coarseHeight: grid.height };
+        const message = { rgba, width: matteGrid.width, height: matteGrid.height, coarse, coarseWidth: grid.width, coarseHeight: grid.height, steady: true };
         const edge = matteFrame(message, [rgba.buffer]).then((matted) => {
           row.mask = matted.alpha;
           spent.matte += matted.ms;

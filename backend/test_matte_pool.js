@@ -2,7 +2,8 @@
  * THE FINE EDGE (V2.9.96, shared/objects/edgeFinder.js and matteCore.js): our
  * own, with no trained model. Checked on drawn pictures, where the true answer
  * is known:
- *  1. hair over a photo-like background: far closer than the outline alone;
+ *  1. hair over a photo-like background: far closer than the outline alone,
+ *     for a picture and for a frame of a video, and no pinholes inside;
  *  2. a plain hard edge: nearly exact;
  *  3. a checked coat on a white wall keeps its white checks;
  *  4. a line in the background that touches the subject is not taken for a hair;
@@ -65,6 +66,14 @@ const pct = (v) => v.toFixed(1);
     const truth = cover({ hairs }); const q = scene(truth, skin, garden); const { alpha } = matteEdge(q); const e = off(alpha, truth, q);
     ok(e.a < e.plain * 0.4, `${hairs} hairs: ${pct(e.a)}% off, where the outline alone is ${pct(e.plain)}% off`);
   }
+}
+{
+  const truth = cover({ hairs: 120 }); const q = scene(truth, skin, garden); const { alpha } = matteEdge({ ...q, steady: true }); const e = off(alpha, truth, q);
+  ok(e.a < e.plain * 0.4, `a frame of a video: ${pct(e.a)}% off (outline ${pct(e.plain)}%)`);
+  // Light specks on the subject, near its edge, the colour of what is behind it.
+  const spots = scene(cover(), (x, y) => (x % 9 === 0 && y % 9 === 0 ? garden(x, y) : skin()), garden); const cut = matteEdge(spots).alpha;
+  let least = 255; for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) if (Math.hypot(x - HEAD.x, y - HEAD.y) < HEAD.r - 7) least = Math.min(least, cut[y * W + x]);
+  ok(least > 150, `a speck inside the subject is not a hole (${least} of 255 at the least)`);
 }
 // 2. A hard edge.
 {

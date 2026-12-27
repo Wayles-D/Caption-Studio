@@ -9,19 +9,22 @@
  * A pixel on the edge is a mix of the subject and the background. In order:
  *   palettes   what colours each side is made of, near by
  *   grown      the plain parts settled first, so only the real edge is left
+ *   reopened   and what was settled too soon taken back (still pictures)
  *   findEdge   the nearest sure colours in every direction; the pairs that mix
  *              best into the pixel's own colour say how much of each it is
  *   doubt      a broad patch outside the outline is background of a like colour
  *   agree      neighbours of one colour get one answer; where the two sides
  *              look alike, the outline's
  *   filled     a light check on a checked coat is not a hole
- *   attached   what does not hold on to the subject is not part of it
+ *   attached   what does not hold on to the subject is not part of it, and a
+ *              speck well inside it is not a gap
  *
- * Measured against that model (V2.9.96) on drawn hair, fur and hard edges over
- * photographs, where the true answer is known: about as close on plain
- * subjects (3.4% off against 3.5%), a little behind on patterned ones (4.6%
- * against 4.1%), and several times faster. Its weak spot is a subject the
- * colour of what is behind it, where the outline is all there is to go by.
+ * Measured against that model on drawn hair, fur and hard edges over
+ * photographs, where the true answer is known: a little behind where the
+ * picture is sharp (4.2% off against 4.0%), clearly behind where it is out of
+ * focus (7.3% against 5.1%; `steady` 8.1%), and several times faster. It is
+ * also weak on a subject the colour of what is behind it, where the outline is
+ * all there is to go by.
  *
  * Pure. `tri` is matteCore's: 2 surely the subject, 0 surely not, 1 to be found.
  */
@@ -65,10 +68,12 @@ function steadied(rgba, tri, w, h) {
 /**
  * The answer for every pixel in the band, 0-1 (others 0 or 1).
  * @param {Float32Array} lean - the outline itself, softly: near 1 well inside it, near 0 well outside.
+ * @param {boolean} steady - for a frame of a video: the faintest hairs are left, because what
+ *   finds them changes its mind from frame to frame, and the edge would shimmer.
  */
-export function findEdge({ rgba, width: w, height: h, tri: first, lean }) {
-  const { sides, alike } = palettes({ rgba, w, h, tri: first, lean });
-  const tri = grown({ rgba, w, h, tri: first, lean, sides, alike });
+export function findEdge({ rgba, width: w, height: h, tri: first, lean, steady = false }) {
+  const { sides, alike, has } = palettes({ rgba, w, h, tri: first, lean });
+  const tri = grown({ rgba, w, h, tri: first, lean, sides, alike, has, steady });
   const n = w * h;
   const alpha = new Float32Array(n); const trust = new Float32Array(n);
   const band = [];
@@ -101,9 +106,9 @@ export function findEdge({ rgba, width: w, height: h, tri: first, lean }) {
         const a = Math.max(0, Math.min(1, ((r - br) * dr + (g - bg) * dg + (bl - bb) * db) / d2));
         const er = r - br - a * dr; const eg = g - bg - a * dg; const eb = bl - bb - a * db;
         // How far off the mix is, how far away the two are, and against the outline.
-        const off = (er * er + eg * eg + eb * eb) / 90;
-        const cost = off + 0.35 * (Fd[p] / near + Bd[q] / nearB) + 1.2 * (a - lean[i]) * (a - lean[i]) + 250 / d2;
-        const e = Math.exp(-cost);
+        const off = (er * er + eg * eg + eb * eb) / 200;
+        const cost = off + 0.15 * (Fd[p] / near + Bd[q] / nearB) + 0.6 * (a - lean[i]) * (a - lean[i]) + 250 / d2;
+        const e = Math.exp(-cost * 2);
         sum += a * e; weight += e;
         if (cost < best) { best = cost; apart = d2; }
       }
@@ -115,7 +120,12 @@ export function findEdge({ rgba, width: w, height: h, tri: first, lean }) {
   doubt({ w, h, band, alpha, lean });
   agree({ rgba, w, h, band, alpha, trust, lean, alike });
   filled({ rgba, w, h, first, alpha, lean });
-  attached({ w, h, tri, alpha });
+  attached({ w, h, tri, alpha, fade: 60 });
+  // The same the other way round, well inside: a gap that does not open to the
+  // outside is a speck in the hair, not a gap.
+  const gaps = Float32Array.from(alpha, (v) => 1 - v);
+  attached({ w, h, tri: tri.map((v) => 2 - v), alpha: gaps, fade: 8 });
+  for (const i of band) alpha[i] += (1 - gaps[i] - alpha[i]) * Math.max(0, (lean[i] - 0.8) * 4);
   return alpha;
 }
 
@@ -167,14 +177,14 @@ function doubt({ w, h, band, alpha, lean }) {
   const around = boxMean(alpha, w, h, r);
   for (const i of band) {
     const odd = Math.abs(around[i] - lean[i]);
-    const cut = Math.max(0, Math.min(1, (odd - 0.3) / 0.35));
+    const cut = Math.max(0, Math.min(1, (odd - 0.4) / 0.35));
     const side = around[i] > lean[i] ? alpha[i] > lean[i] : alpha[i] < lean[i];
     if (side && cut) alpha[i] += (lean[i] - alpha[i]) * cut;
   }
 }
 
-/** What does not hold on to the subject is not part of it: each pixel is no more solid than the best way back to it. */
-function attached({ w, h, tri, alpha }) {
+/** What does not hold on to the subject is not part of it: each pixel is no more solid than the best way back to it, and a faint way back wears out (`fade`). */
+function attached({ w, h, tri, alpha, fade }) {
   const n = w * h; const reach = new Uint8Array(n); const levels = Array.from({ length: 256 }, () => []);
   for (let i = 0; i < n; i++) if (tri[i] === 2) { reach[i] = 255; const x = i % w; if ((x && tri[i - 1] === 1) || (x < w - 1 && tri[i + 1] === 1) || (i >= w && tri[i - w] === 1) || (i < n - w && tri[i + w] === 1)) levels[255].push(i); }
   for (let level = 255; level > 0; level--) {
@@ -185,7 +195,7 @@ function attached({ w, h, tri, alpha }) {
       for (let v = Math.max(0, y - 1); v <= Math.min(h - 1, y + 1); v++) for (let u = Math.max(0, x - 1); u <= Math.min(w - 1, x + 1); u++) {
         const j = v * w + u; if (tri[j] !== 1) continue;
         // A hair may fade a little and go on.
-        const to = Math.min(level - Math.round(30 * (1 - alpha[j])), Math.min(255, Math.round(alpha[j] * 255 * 1.6 + 12)));
+        const to = Math.min(level - Math.round(fade * (1 - alpha[j])), Math.min(255, Math.round(alpha[j] * 255 * 1.6 + 12)));
         if (to > reach[j]) { reach[j] = to; levels[to].push(j); }
       }
     }
@@ -199,7 +209,7 @@ function attached({ w, h, tri, alpha }) {
  * other side. What is left between them is the real edge, and every pixel
  * left there has both sides close by to compare with.
  */
-function grown({ rgba, w, h, tri: from, lean, sides, alike }) {
+function grown({ rgba, w, h, tri: from, lean, sides, alike, has, steady }) {
   const tri = from.slice(); const n = w * h;
   const near = 1000; const R = 2;
   const gap = (i, j) => { const r = rgba[i * 4] - rgba[j * 4]; const g = rgba[i * 4 + 1] - rgba[j * 4 + 1]; const b = rgba[i * 4 + 2] - rgba[j * 4 + 2]; return r * r + g * g + b * b; };
@@ -210,6 +220,7 @@ function grown({ rgba, w, h, tri: from, lean, sides, alike }) {
     const side = kind ? sides[i] : 1 - sides[i];
     // Past the outline, only a colour the other side does not have.
     if ((kind ? lean[i] < 0.5 : lean[i] > 0.5) && alike[i] > 0.05) return false;
+    if (has[kind >> 1][i] < 0.001) return false;
     return side > 0.75;
   };
   let edge = []; const queued = new Uint8Array(n);
@@ -226,7 +237,7 @@ function grown({ rgba, w, h, tri: from, lean, sides, alike }) {
     for (let k = 0; k < set.length; k += 2) around(set[k], (j) => { if (tri[j] === 1 && !queued[j]) { queued[j] = 1; next.push(j); } });
     edge = next;
   }
-  return tri;
+  return steady ? tri : reopened({ rgba, w, h, from, tri });
 }
 
 /**
@@ -237,7 +248,7 @@ function grown({ rgba, w, h, tri: from, lean, sides, alike }) {
  *   band: how likely the subject's (0-1), and how much both sides have its colour.
  */
 function palettes({ rgba, w, h, tri, lean }) {
-  const n = w * h; const sides = new Float32Array(n); const alike = new Float32Array(n);
+  const n = w * h; const sides = new Float32Array(n); const alike = new Float32Array(n); const has = [new Float32Array(n), new Float32Array(n)];
   const T = Math.max(12, Math.round(Math.max(w, h) * 0.05)); const reach = Math.round(T * 1.5);
   const S = 14; const cells = S * S * S; const width = 256 / (S - 2);
   const mixes = [new Float32Array(cells), new Float32Array(cells)]; const spare = new Float32Array(cells);
@@ -269,11 +280,12 @@ function palettes({ rgba, w, h, tri, lean }) {
     for (let y = ty; y < y1; y++) for (let x = tx; x < x1; x++) {
       const i = y * w + x; if (tri[i] !== 1) continue;
       const f = read(mixes[1], i) + 1e-5; const b = read(mixes[0], i) + 1e-5; const l = 0.02 + 0.96 * lean[i];
+      has[0][i] = b; has[1][i] = f;
       sides[i] = (f * l) / (f * l + b * (1 - l));
       const less = Math.min(f, b); alike[i] = Math.min(1, 30 * Math.max(0, less - 1e-3));
     }
   }
-  return { sides, alike };
+  return { sides, alike, has };
 }
 
 /** A small gap within the outline with the subject all round it is a light patch on the subject, not a hole. */
@@ -305,3 +317,30 @@ function filled({ rgba, w, h, first, alpha, lean }) {
     alpha[i] += much * (1 - was[i]) * ramp(lean[i], 0.45, 0.75) * ramp(walls(i), 0.45, 0.65);
   }
 }
+
+/**
+ * Settled too soon: a pixel well off its side's own colour, or a little off it
+ * and towards the other side's, is opened again. That is a faint hair, or the
+ * gap between two. A pattern's differences point every way, a blend's one way.
+ */
+function reopened({ rgba, w, h, from, tri }) {
+  const n = w * h; const out = tri.slice(); const r = 3; const wide = 14;
+  for (const kind of [0, 2]) {
+    const has = Float32Array.from(tri, (v) => (v === kind ? 1 : 0)); const count = boxMean(has, w, h, r);
+    const mean = [0, 1, 2].map((c) => { const p = new Float32Array(n); for (let i = 0; i < n; i++) p[i] = has[i] * rgba[i * 4 + c]; return boxMean(p, w, h, r); });
+    const gap = new Float32Array(n);
+    for (let i = 0; i < n; i++) if (has[i]) { let d = 0; for (let c = 0; c < 3; c++) { const e = rgba[i * 4 + c] - mean[c][i] / count[i]; d += e * e; } gap[i] = d; }
+    // The other side's colour, from a little further off.
+    const oth = Float32Array.from(tri, (v) => (v === 2 - kind ? 1 : 0)); const oc = boxMean(oth, w, h, wide);
+    const om = [0, 1, 2].map((c) => { const p = new Float32Array(n); for (let i = 0; i < n; i++) p[i] = oth[i] * rgba[i * 4 + c]; return boxMean(p, w, h, wide); });
+    const toward = (i) => { if (oc[i] < 0.005) return 0; let de = 0; let dd = 0; let ee = 0; for (let c = 0; c < 3; c++) { const m = mean[c][i] / count[i]; const e = rgba[i * 4 + c] - m; const d = om[c][i] / oc[i] - m; de += d * e; dd += d * d; ee += e * e; } return dd > 300 ? de / Math.sqrt(dd * ee + 1) : 0; };
+    const usual = boxMean(gap, w, h, r * 3); const many = boxMean(has, w, h, r * 3);
+    for (let i = 0; i < n; i++) {
+      if (!has[i] || from[i] !== 1) continue;
+      if (gap[i] > 150 + 3 * usual[i] / many[i]) { out[i] = 1; continue; }
+      if (gap[i] > 20 + 0.7 * usual[i] / many[i] && toward(i) > 0.9) { out[i] = 1; continue; }
+    }
+  }
+  return out;
+}
+
