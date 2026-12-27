@@ -42,7 +42,9 @@ function dice(seed) {
   let a = (seed * 0x9E3779B1) >>> 0;
   return () => { a = (a + 0x6D2B79F5) >>> 0; let t = Math.imul(a ^ (a >>> 15), 1 | a); t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t; return ((t ^ (t >>> 14)) >>> 0) / 4294967296; };
 }
-const upper = (s) => String(s || '').toUpperCase();
+// All capitals, except a name written its own way, small letter first (bhYnd, iPhone, V2.9.94).
+const OWN_CAPITALS = /^[^\p{L}]*\p{Ll}+\p{Lu}/u;
+const upper = (s) => String(s || '').replace(/\S+/g, (w) => (OWN_CAPITALS.test(w) ? w : w.toUpperCase()));
 /** A list typed with commas (or full stops) between. */
 const partsOf = (s, max) => String(s || '').split(/[,;.\n]+/).map((x) => x.trim()).filter(Boolean).slice(0, max);
 

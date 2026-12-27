@@ -40,6 +40,15 @@ for (const [id, def] of Object.entries(COLLAGE_SCENES)) {
     const bad = JSON.stringify(motionLayerScene(l, { canvasWidth: 320, canvasHeight: 180, glyphs: exportGlyphs })); assert.ok(!/null,null|NaN|Infinity/.test(bad), words);
   }));
 }
+check('a name written its own way keeps its capitals (V2.9.94), everything else is in capitals', () => {
+  const said = (recipe, params) => JSON.stringify(motionLayerScene(createMotionLayer({ recipe, params }), { canvasWidth: 1920, canvasHeight: 1080, glyphs: exportGlyphs }));
+  for (const recipe of ['turnWords', 'stackWords', 'cutPop']) {
+    const scene = said(recipe, { line: 'That is why McDonald built bhYnd.', strong: 'bhYnd' });
+    assert.ok(/bhYnd/.test(scene) && !/BHYND/.test(scene), `${recipe}: bhYnd`);
+    assert.ok(/MCDONALD/.test(scene) && /BUILT/.test(scene), `${recipe}: the rest`);
+  }
+  const dive = said('throughWord', { word: 'bhYnd' }); assert.ok(!/BHYND/.test(dive));
+});
 check('each way in shows the scene before at first, and covers it once in', () => ARRIVALS.filter(([a]) => a !== 'cut').forEach(([arrive]) => {
   const l = createMotionLayer({ recipe: 'turnWords', params: { arrive } });
   [[320, 180], [180, 320]].forEach(([W, H]) => { assert.ok(holes(draw(l, 0.03, W, H)) > (W * H) / 7 / 2, `${arrive}: hides it at once`); assert.equal(holes(draw(l, ARRIVE + 0.02, W, H)), 0, `${arrive}: leaves a gap`); });
