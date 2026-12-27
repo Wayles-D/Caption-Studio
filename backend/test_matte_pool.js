@@ -1,142 +1,110 @@
 /**
- * THE FINE EDGE, MOVED (V2.9.81): the matting step left the follow model's
- * worker for a pool of its own (src/js/objects/mattePool.js), with its code
- * in shared/objects/matteCore.js. This checks that:
- *  1. it gives exactly what the V2.9.80 worker gave (that code is kept below,
- *     word for word, as the reference), with a stand-in model;
- *  2. the model is only asked when there is an edge, and only the band moves;
- *  3. the pool's size follows the device (cores and memory).
+ * THE FINE EDGE (V2.9.96, shared/objects/edgeFinder.js and matteCore.js): our
+ * own, with no trained model. Checked on drawn pictures, where the true answer
+ * is known:
+ *  1. hair over a photo-like background: far closer than the outline alone;
+ *  2. a plain hard edge: nearly exact;
+ *  3. a checked coat on a white wall keeps its white checks;
+ *  4. a line in the background that touches the subject is not taken for a hair;
+ *  5. subject and background of one colour: the outline is kept;
+ *  6. nothing to work out, odd sizes and a subject that fills the picture;
+ *  7. the pool's size follows the device (cores and memory).
  */
 import assert from 'assert';
-import { matteEdge } from '../shared/objects/matteCore.js';
+import { matteEdge, trimapFor } from '../shared/objects/matteCore.js';
 import { poolSize } from '../src/js/objects/mattePool.js';
 
 let checks = 0;
 const ok = (c, m) => { assert.ok(c, m); checks += 1; console.log(`✓ ${m}`); };
 
-// --- The V2.9.80 code (src/js/objects/tamWorker.js), the session swapped for a stand-in.
-function oldBoxMean(src, w, h, r) {
-  const tmp = new Float32Array(w * h);
-  const out = new Float32Array(w * h);
-  for (let y = 0; y < h; y++) {
-    let s = 0;
-    for (let x = -r; x <= r; x++) s += src[y * w + Math.min(w - 1, Math.max(0, x))];
-    for (let x = 0; x < w; x++) { tmp[y * w + x] = s / (2 * r + 1); s += src[y * w + Math.min(w - 1, x + r + 1)] - src[y * w + Math.max(0, x - r)]; }
+let seed = 11;
+const random = () => { seed = (seed * 16807) % 2147483647; return seed / 2147483647; };
+
+const W = 300; const H = 360; const HEAD = { x: 150, y: 200, r: 85 };
+const inHead = (x, y) => Math.hypot(x - HEAD.x, y - HEAD.y) < HEAD.r;
+/** How much of each pixel the head covers (and its hair), 0-1. */
+function cover({ hairs = 0 } = {}) {
+  const Z = 3; const big = new Uint8Array(W * Z * H * Z);
+  for (let y = 0; y < H * Z; y++) for (let x = 0; x < W * Z; x++) if (inHead(x / Z, y / Z)) big[y * W * Z + x] = 1;
+  for (let k = 0; k < hairs; k++) {
+    const a = random() * Math.PI * 2; const long = 5 + random() * 11; const bend = (random() - 0.5) * 0.9;
+    for (let s = -3; s < long; s += 0.15) {
+      const t = a + bend * (s / long); const x = HEAD.x + Math.cos(a) * HEAD.r + Math.cos(t) * s; const y = HEAD.y + Math.sin(a) * HEAD.r + Math.sin(t) * s;
+      for (let v = 0; v < 2; v++) for (let u = 0; u < 2; u++) { const X = Math.round(x * Z) + u; const Y = Math.round(y * Z) + v; if (X >= 0 && Y >= 0 && X < W * Z && Y < H * Z) big[Y * W * Z + X] = 1; }
+    }
   }
-  for (let x = 0; x < w; x++) {
-    let s = 0;
-    for (let y = -r; y <= r; y++) s += tmp[Math.min(h - 1, Math.max(0, y)) * w + x];
-    for (let y = 0; y < h; y++) { out[y * w + x] = s / (2 * r + 1); s += tmp[Math.min(h - 1, y + r + 1) * w + x] - tmp[Math.max(0, y - r) * w + x]; }
-  }
+  const out = new Float32Array(W * H);
+  for (let y = 0; y < H * Z; y++) for (let x = 0; x < W * Z; x++) out[Math.floor(y / Z) * W + Math.floor(x / Z)] += big[y * W * Z + x] / (Z * Z);
   return out;
 }
-async function oldMatte(run, { rgba, width: w, height: h, coarse, coarseWidth: cw, coarseHeight: ch }) {
-  const n = w * h;
-  // EdgeTAM's answer at the crop's size (bilinear), then the trimap: sure
-  // inside (shrunk), sure outside (grown), the band between to be worked out.
-  const solid = new Float32Array(n);
-  for (let y = 0; y < h; y++) {
-    const gy = Math.max(0, Math.min(ch - 1, ((y + 0.5) / h) * ch - 0.5));
-    const y0 = Math.floor(gy); const y1 = Math.min(ch - 1, y0 + 1); const fy = gy - y0;
-    for (let x = 0; x < w; x++) {
-      const gx = Math.max(0, Math.min(cw - 1, ((x + 0.5) / w) * cw - 0.5));
-      const x0 = Math.floor(gx); const x1 = Math.min(cw - 1, x0 + 1); const fx = gx - x0;
-      const v = (coarse[y0 * cw + x0] * (1 - fx) + coarse[y0 * cw + x1] * fx) * (1 - fy) + (coarse[y1 * cw + x0] * (1 - fx) + coarse[y1 * cw + x1] * fx) * fy;
-      solid[y * w + x] = v > 127 ? 1 : 0;
-    }
+/** The picture, and the outline as the follow model gives it: coarse, and without the hair. */
+function scene(truth, subject, behind) {
+  const rgba = new Uint8ClampedArray(W * H * 4);
+  for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) {
+    const i = y * W + x; const f = subject(x, y); const b = behind(x, y);
+    for (let c = 0; c < 3; c++) rgba[i * 4 + c] = f[c] * truth[i] + b[c] * (1 - truth[i]) + (random() - 0.5) * 5;
+    rgba[i * 4 + 3] = 255;
   }
-  const long = Math.max(w, h);
-  const inside = oldBoxMean(solid, w, h, Math.max(3, Math.round(long * 0.012)));
-  const grown = oldBoxMean(solid, w, h, Math.max(6, Math.round(long * 0.03)));
-  const tri = new Uint8Array(n); // 0 outside, 1 band, 2 inside
-  let band = 0;
-  for (let i = 0; i < n; i++) { tri[i] = inside[i] > 0.999 ? 2 : grown[i] < 0.001 ? 0 : 1; if (tri[i] === 1) band++; }
-  const out = new Uint8Array(n);
-  if (!band) { for (let i = 0; i < n; i++) out[i] = tri[i] === 2 ? 255 : 0; return out; }
-  // The model wants sides in multiples of 32: the crop padded at its edges.
-  const pw = Math.ceil(w / 32) * 32; const ph = Math.ceil(h / 32) * 32; const pn = pw * ph;
-  const input = new Float32Array(4 * pn);
-  for (let y = 0; y < ph; y++) {
-    const sy = Math.min(h - 1, y);
-    for (let x = 0; x < pw; x++) {
-      const sx = Math.min(w - 1, x); const si = sy * w + sx; const di = y * pw + x;
-      for (let c = 0; c < 3; c++) input[c * pn + di] = (rgba[si * 4 + c] / 255 - 0.5) / 0.5;
-      input[3 * pn + di] = tri[si] / 2;
-    }
-  }
-  const a = await run(input, pw, ph);
-  for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
-    const i = y * w + x;
-    out[i] = tri[i] === 2 ? 255 : tri[i] === 0 ? 0 : Math.round(255 * Math.max(0, Math.min(1, a[y * pw + x])));
-  }
-  return out;
+  const cw = W / 3; const ch = H / 3; const coarse = new Uint8Array(cw * ch);
+  for (let y = 0; y < ch; y++) for (let x = 0; x < cw; x++) coarse[y * cw + x] = inHead(x * 3 + 1 + 2 * Math.sin(y / 5), y * 3 + 1 + 2 * Math.sin(x / 6)) ? 255 : 0;
+  return { rgba, width: W, height: H, coarse, coarseWidth: cw, coarseHeight: ch };
 }
-// --- end of the reference.
+/** How far off, on average, over the band: percent. The plain outline's own figure beside it. */
+function off(alpha, truth, q) {
+  const { tri, solid } = trimapFor(q.coarse, q.coarseWidth, q.coarseHeight, W, H); let a = 0; let plain = 0; let n = 0;
+  for (let i = 0; i < W * H; i++) if (tri[i] === 1) { a += Math.abs(alpha[i] / 255 - truth[i]); plain += Math.abs(solid[i] - truth[i]); n++; }
+  return { a: (a / n) * 100, plain: (plain / n) * 100 };
+}
+const garden = (x, y) => [150 + 50 * Math.sin(x / 40), 170 + 40 * Math.sin(y / 33 + x / 90), 120 + 40 * Math.cos((x + y) / 50)];
+const skin = () => [70, 42, 30];
+const pct = (v) => v.toFixed(1);
 
-function coarseBlob(cw, ch) {
-  const a = new Uint8Array(cw * ch);
-  for (let y = 0; y < ch; y++) for (let x = 0; x < cw; x++) {
-    const u = (x + 0.5) / cw; const v = (y + 0.5) / ch;
-    const body = ((u - 0.5) / 0.34) ** 2 + ((v - 0.72) / 0.3) ** 2 < 1;
-    const head = ((u - 0.5) / 0.14) ** 2 + ((v - 0.28) / 0.12) ** 2 < 1;
-    a[y * cw + x] = body || head ? 255 : 0;
-  }
-  return a;
-}
-function picture(w, h) {
-  const rgba = new Uint8Array(w * h * 4);
-  for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
-    const i = (y * w + x) * 4;
-    rgba[i] = (x * 7 + y * 3) & 255; rgba[i + 1] = (x * x + y) & 255; rgba[i + 2] = (x ^ y) & 255; rgba[i + 3] = 255;
-  }
-  return rgba;
-}
-/** A stand-in that looks at a 5x5 neighbourhood of every plane, as a real model looks around. */
-function standIn() {
-  const m = { calls: 0, sizes: [] };
-  m.run = async (input, w, h) => {
-    m.calls += 1; m.sizes.push([w, h]);
-    const n = w * h; const out = new Float32Array(n);
-    for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
-      let s = 0;
-      for (let dy = -2; dy <= 2; dy++) for (let dx = -2; dx <= 2; dx++) {
-        const j = Math.min(h - 1, Math.max(0, y + dy)) * w + Math.min(w - 1, Math.max(0, x + dx));
-        s += input[j] * 0.2 + input[n + j] * 0.3 + input[2 * n + j] * 0.1 + input[3 * n + j];
-      }
-      out[y * w + x] = s / 25 - 0.1;
-    }
-    return out;
-  };
-  return m;
-}
-
-// 1. The same answer as before, at the size measured on the user's capture and at an odd one.
-for (const [w, h, cw, ch] of [[579, 768, 193, 256], [301, 417, 96, 128]]) {
-  const frame = { rgba: picture(w, h), width: w, height: h, coarse: coarseBlob(cw, ch), coarseWidth: cw, coarseHeight: ch };
-  const before = await oldMatte(standIn().run, frame);
-  const m = standIn();
-  const { alpha } = await matteEdge(frame, m.run);
-  let diff = 0;
-  for (let i = 0; i < alpha.length; i++) if (alpha[i] !== before[i]) diff++;
-  ok(diff === 0, `${w}x${h}: the same edge as V2.9.80, pixel for pixel (${diff} differ)`);
-  ok(m.calls === 1 && m.sizes[0][0] % 32 === 0 && m.sizes[0][1] % 32 === 0 && m.sizes[0][0] >= w && m.sizes[0][1] >= h, `${w}x${h}: one model run, padded to ${m.sizes[0].join('x')}`);
-}
-
-// 2. Nothing found: the model is not asked.
+// 1. Hair.
 {
-  const m = standIn();
-  const { alpha } = await matteEdge({ rgba: picture(300, 300), width: 300, height: 300, coarse: new Uint8Array(64 * 64), coarseWidth: 64, coarseHeight: 64 }, m.run);
-  ok(m.calls === 0 && alpha.every((v) => v === 0), 'nothing found: the model is not run, the mask stays empty');
+  for (const hairs of [60, 120, 200]) {
+    const truth = cover({ hairs }); const q = scene(truth, skin, garden); const { alpha } = matteEdge(q); const e = off(alpha, truth, q);
+    ok(e.a < e.plain * 0.4, `${hairs} hairs: ${pct(e.a)}% off, where the outline alone is ${pct(e.plain)}% off`);
+  }
 }
-// Only the band takes the model's answer: deep inside stays solid, far outside stays empty.
+// 2. A hard edge.
 {
-  const w = 400; const h = 520;
-  const { alpha } = await matteEdge({ rgba: picture(w, h), width: w, height: h, coarse: coarseBlob(100, 130), coarseWidth: 100, coarseHeight: 130 }, async (input, pw, ph) => new Float32Array(pw * ph).fill(0.5));
-  ok(alpha[Math.round(h * 0.72) * w + Math.round(w * 0.5)] === 255 && alpha[5 * w + 5] === 0, 'inside stays 255, outside stays 0');
-  ok(alpha.some((v) => v === 128), 'the band takes the model\'s answer');
+  const truth = cover(); const q = scene(truth, skin, garden); const { alpha } = matteEdge(q); const e = off(alpha, truth, q);
+  ok(e.a < 1, `a hard edge: ${pct(e.a)}% off (outline ${pct(e.plain)}%)`);
+}
+// 3. White checks against a white wall.
+{
+  const truth = cover(); const checked = (x, y) => ((Math.floor(x / 5) + Math.floor(y / 5)) % 2 ? [226, 225, 222] : [50, 50, 54]);
+  const q = scene(truth, checked, () => [232, 231, 228]); const { alpha } = matteEdge(q);
+  let kept = 0; let n = 0;
+  for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) { const d = Math.hypot(x - HEAD.x, y - HEAD.y); if (d < HEAD.r - 5 && d > HEAD.r - 14 && checked(x, y)[0] > 200) { n++; if (alpha[y * W + x] > 200) kept++; } }
+  ok(kept / n > 0.93, `a checked coat on a white wall: ${pct((kept / n) * 100)}% of its white checks near the edge are kept`);
+}
+// 4. A faint line behind, running into the subject.
+{
+  const truth = cover(); const q = scene(truth, skin, (x, y) => (Math.abs(y - 200) < 1 ? garden(x, y).map((v) => v * 0.62) : garden(x, y))); const { alpha } = matteEdge(q);
+  let most = 0; for (let y = 197; y <= 203; y++) for (let x = 46; x <= 57; x++) most = Math.max(most, alpha[y * W + x]);
+  ok(most < 40, `a line behind the subject fades out within a few pixels of it (${most} of 255 left)`);
+}
+// 5. One colour on both sides.
+{
+  const truth = cover(); const grey = () => [120, 120, 120]; const q = scene(truth, grey, grey); const { alpha } = matteEdge(q); const e = off(alpha, truth, q);
+  ok(e.a < 13, `the same colour on both sides: it stays with the outline (${pct(e.a)}% off)`);
+}
+// 6. The ends of the range.
+{
+  const empty = matteEdge({ rgba: new Uint8ClampedArray(300 * 300 * 4), width: 300, height: 300, coarse: new Uint8Array(64 * 64), coarseWidth: 64, coarseHeight: 64 });
+  ok(empty.band === 0 && empty.alpha.every((v) => v === 0), 'nothing found: nothing is worked out, the mask stays empty');
+  const full = matteEdge({ rgba: new Uint8ClampedArray(64 * 40 * 4).fill(90), width: 64, height: 40, coarse: new Uint8Array(16).fill(255), coarseWidth: 4, coarseHeight: 4 });
+  ok(full.alpha.every((v) => v === 255), 'a subject that fills the picture stays whole');
+  // Tiny, and a band with no sure inside at all.
+  const speck = new Uint8Array(33 * 47); for (let y = 20; y < 24; y++) for (let x = 14; x < 18; x++) speck[y * 33 + x] = 255;
+  const small = matteEdge({ rgba: Uint8ClampedArray.from({ length: 33 * 47 * 4 }, () => random() * 255), width: 33, height: 47, coarse: speck, coarseWidth: 33, coarseHeight: 47 });
+  ok(small.alpha.length === 33 * 47 && small.alpha[0] === 0, 'an odd size and a speck of a subject do not break it');
+  const truth = cover(); const q = scene(truth, skin, garden); const a = matteEdge(q).alpha; const b = matteEdge(q).alpha;
+  ok(a[HEAD.y * W + HEAD.x] === 255 && a[5 * W + 5] === 0 && a.every((v, i) => v === b[i]), 'inside stays solid, outside stays empty, and the same picture always gives the same edge');
 }
 
-// 3. The pool's size.
+// 7. The pool's size.
 ok(poolSize({ hardwareConcurrency: 8 }) === 3, '8 cores: three edge workers');
 ok(poolSize({ hardwareConcurrency: 4 }) === 2, '4 cores: two');
 ok(poolSize({ hardwareConcurrency: 2 }) === 1 && poolSize({}) === 1, '2 cores, or unknown: one');

@@ -27,8 +27,8 @@ import { SurfacesCard } from './SurfacesCard.jsx';
 import { cancelMarking } from '../js/components/surfaceTracking.js';
 
 /**
- * FINE EDGE (cut-out looks): follows the person again with the matting
- * engine over this effect's own time (tamSegmentation.js refineEffectEdge),
+ * FINE EDGE (cut-out looks): follows the person again, frame by frame,
+ * over this effect's own time (tamSegmentation.js refineEffectEdge),
  * so hair and fingers keep their edge — what a silhouette needs. Progress and
  * problems come from the same store the layer panel's "behind a subject" uses.
  */
@@ -54,7 +54,7 @@ function FineEdgeControl({ effect }) {
       <p className={HINT}>
         {fine
           ? 'This uses the fine edge: hair and fingers are kept.'
-          : 'Follows you again over this effect’s time with a finer model, so hair and fingers keep their edge. Slower, and best for a silhouette.'}
+          : 'Follows you again over this effect’s time and works out the fine edge, so hair and fingers keep their edge. Slower, and best for a silhouette.'}
       </p>
       <FollowSpeedNote ownerId={effect.id} id="object-fine-edge-speed" />
       {problem && <p className="text-[12px] text-[var(--text-primary)] m-0" role="alert">{problem}</p>}

@@ -3,7 +3,7 @@
  * models and the page.
  *
  * One press: the detector says what is in the picture, the outline model
- * (MobileSAM) says which pixels it is, the edge model (matteCore.js) works out
+ * (MobileSAM) says which pixels it is, the edge finder (matteCore.js) works out
  * hair and fur, and the result is a see-through picture trimmed to what was
  * kept. This file holds what is decided between those steps:
  *
@@ -26,7 +26,7 @@ import { cleanMask } from './segmentation.js';
 export const OUTLINE_SIDE = 1024;
 /** The made picture's longest side. Enough to fill a 1080 x 1920 frame. */
 export const MAX_SIDE = 2400;
-/** The most pixels the edge model is asked about: it costs about 23 us each on one core. */
+/** The most pixels the edge is worked out on: about a second on one core. */
 export const EDGE_PIXELS = 420000;
 /** A mask smaller than this part of the picture is nothing. */
 const LEAST = 0.0015;
@@ -270,7 +270,7 @@ export async function makeCutout({ mask, maskWidth, maskHeight, width, height, c
   const span = { width: Math.min(full.width, Math.ceil((part.x + part.width) * full.width)) - x0, height: Math.min(full.height, Math.ceil((part.y + part.height) * full.height)) - y0 };
   if (whole) part = { x: x0 / full.width, y: y0 / full.height, width: span.width / full.width, height: span.height / full.height };
   const pw = part.width * width; const ph = part.height * height;
-  // The edge is worked out at a size the model does in seconds...
+  // The edge is worked out at a size that takes about a second...
   const k = Math.min(1, Math.sqrt(EDGE_PIXELS / (pw * ph)));
   const ew = Math.max(32, Math.round(pw * k)); const eh = Math.max(32, Math.round(ph * k));
   let edge = resizeMask(mask, maskWidth, maskHeight, part, ew, eh);

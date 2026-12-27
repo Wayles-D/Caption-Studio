@@ -20,7 +20,7 @@
  *   {id, op:'track',  pixels, grid, margin}              -> the next mask
  *   {id, op:'reset'}                                     -> forget everything
  *
- * The fine edge (ViTMatte, V2.9.3) runs in its own pool of workers since
+ * The fine edge (V2.9.3) runs in its own pool of workers since
  * V2.9.81 (mattePool.js, matteWorker.js), beside this one, not after it.
  * Each reply carries a compact box-relative alpha grid rather than the raw
  * 1024x1024 logits: a megabyte and a half a frame of transfer saved, and it is

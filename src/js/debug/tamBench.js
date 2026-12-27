@@ -155,23 +155,3 @@ export async function benchTam({ frames = 5 } = {}) {
   report.secondsPer30sClipAt15fps = Math.round(report.perFrame * 15 * 30 / 1000);
   return report;
 }
-
-/**
- * The fine-edge model alone (ViTMatte, V2.9.3), at a given crop size, on the
- * given providers: is it the model's size, or parts of it falling back to
- * the CPU? DEV only: await __benchMatte({ providers: ['webgpu'], width, height }).
- */
-export async function benchMatte({ providers = ['webgpu', 'wasm'], width = 608, height = 768, runs = 3, url = '/models/vitmatte/vitmatte-small.onnx' } = {}) {
-  const t0 = performance.now();
-  const session = await ort.InferenceSession.create(url, { executionProviders: providers, logSeverityLevel: 1 });
-  const load = Math.round(performance.now() - t0);
-  const input = new Float32Array(4 * width * height).fill(0.25);
-  const times = [];
-  for (let i = 0; i < runs; i++) {
-    const t = performance.now();
-    await session.run({ [session.inputNames[0]]: new ort.Tensor('float32', input, [1, 4, height, width]) });
-    times.push(Math.round(performance.now() - t));
-  }
-  await session.release();
-  return { providers, width, height, load, times };
-}

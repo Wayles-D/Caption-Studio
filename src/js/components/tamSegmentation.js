@@ -67,14 +67,13 @@ const MIN_OBJECT_SCORE = 0;
 export const FOLLOW_FPS = 6;
 
 /**
- * THE FINE EDGE (V2.9.3) — every followed frame is also MATTED (ViTMatte, in
- * the same worker): the frame itself, at up to MATTE_SCALE times EdgeTAM's
+ * THE FINE EDGE (V2.9.3) — every followed frame is also MATTED
+ * (mattePool.js): the frame itself, at up to MATTE_SCALE times EdgeTAM's
  * grid (never past the video's own pixels), worked out in a band round the
  * outline — hair, ears and fingers kept, no halo. The record stores that fine
  * alpha (its grid is the fine one) and says so (config.matte), so the reader
  * cross-fades between frames instead of morphing a hard outline.
  */
-const MATTE_MODEL_URL = '/models/vitmatte/vitmatte-small.onnx';
 const MATTE_SCALE = 3;
 
 /** The fine grid for a span: EdgeTAM's grid scaled up to the video's own detail around the object. */
@@ -359,7 +358,7 @@ async function runSpan(video, { box, point = null, ranges, boxTime, fps, grid, m
         const rgba = cropPixels(video, reply.box, margin, matteGrid, matteCanvas);
         at = lap('crop', at);
         const coarse = reply.alpha;
-        const message = { url: MATTE_MODEL_URL, rgba, width: matteGrid.width, height: matteGrid.height, coarse, coarseWidth: grid.width, coarseHeight: grid.height };
+        const message = { rgba, width: matteGrid.width, height: matteGrid.height, coarse, coarseWidth: grid.width, coarseHeight: grid.height };
         const edge = matteFrame(message, [rgba.buffer]).then((matted) => {
           row.mask = matted.alpha;
           spent.matte += matted.ms;
@@ -513,7 +512,7 @@ export function tamSegmentSpan({ box, point = null, alternatives = [], start, en
     const rows = await runSpan(video, { box: chosen.box, point, ranges: within, boxTime: at, fps, grid, margin: segConfig.margin, matteGrid, onFrame: onProgress });
     if (!rows) return null;
     const detection = { id: `tam_${Date.now().toString(36)}`, class: MANUAL_CLASS, label: chosen.label, time: at };
-    return storeRows(rows, { detection, cacheKey, grid: matteGrid, segConfig, fps, t0, matte: { model: 'vitmatte-small', tamGrid: grid } });
+    return storeRows(rows, { detection, cacheKey, grid: matteGrid, segConfig, fps, t0, matte: { model: 'edge-finder', tamGrid: grid } });
   });
 }
 

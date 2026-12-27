@@ -1,7 +1,7 @@
 /**
  * Runs "cut a picture out" (shared/objects/pictureCutout.js) in Node with the
- * editor's own models: the detector, the outline model and the edge model, on
- * the CPU. For the tests, and for trying a picture by hand:
+ * editor's own models: the detector and the outline model, on the CPU, and the
+ * same edge finder. For the tests, and for trying a picture by hand:
  *   node backend/cutoutHarness.js picture.jpg out.png
  */
 import path from 'path';
@@ -19,7 +19,7 @@ ort.env.wasm.numThreads = 4;
 const sessions = {};
 const session = (file) => (sessions[file] ??= ort.InferenceSession.create(path.join(models, file), { executionProviders: ['wasm'] }));
 
-/** A picture opened for cutting: its size, its pixels at the outline model's size, and the three models on it. */
+/** A picture opened for cutting: its size, its pixels at the outline model's size, and the models on it. */
 export async function openPicture(source) {
   const img = await loadImage(source);
   const crop = (part, w, h) => { const c = createCanvas(w, h).getContext('2d'); c.imageSmoothingQuality = 'high'; c.drawImage(img, part.x * img.width, part.y * img.height, part.width * img.width, part.height * img.height, 0, 0, w, h); return c.getImageData(0, 0, w, h).data; };
@@ -51,10 +51,7 @@ export async function openPicture(source) {
     const out = await d.run({ [d.inputNames[0]]: new ort.Tensor('float32', input, [1, 3, model.inputSize, model.inputSize]) });
     return makeFrameDetections(0, postprocess(out[d.outputNames[0]].data, { size: model.inputSize, scale, frameWidth: f.width, frameHeight: f.height, minScore: STORE_MIN_CONFIDENCE }));
   };
-  const matte = async (message) => {
-    const m = await session('vitmatte/vitmatte-small.onnx');
-    return (await matteEdge(message, async (input, w, h) => { const r = await m.run({ [m.inputNames[0]]: new ort.Tensor('float32', input, [1, 4, h, w]) }); return r[m.outputNames[0]].data; })).alpha;
-  };
+  const matte = async (message) => matteEdge(message).alpha;
   return { width: img.width, height: img.height, frame, outlineWidth: width, outlineHeight: height, crop, outline, detect, matte };
 }
 

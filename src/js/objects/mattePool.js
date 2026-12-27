@@ -1,12 +1,11 @@
 /**
  * A small pool of fine-edge workers (matteWorker.js, V2.9.81).
  *
- * Each worker runs the matting model on one CPU core, so a few of them work
+ * Each worker works out edges on one CPU core, so a few of them work
  * on several frames at once while the follow model (its own worker, usually
  * on the GPU) moves on. How many: the device's cores minus two (the page and
  * the follow model keep theirs), at most three, and one on a device that
- * reports little memory (each worker holds its own copy of the model, about
- * 30 MB on disk and a little over 100 MB loaded).
+ * reports little memory (the follow model needs what there is).
  *
  * Like the follow model's worker, the pool stays a short while after a job
  * (the next step is often to stretch the layer, which follows again), then

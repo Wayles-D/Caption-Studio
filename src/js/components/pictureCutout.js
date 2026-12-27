@@ -103,7 +103,7 @@ function make(me, mask, paper) {
     mask, maskWidth: me.ow, maskHeight: me.oh, width: me.width, height: me.height, crop: me.crop, paper, whole: me.whole,
     matte: (message) => {
       // The edge is the slow part, and the same with or without the paper border.
-      if (!me.edges.has(mask)) me.edges.set(mask, matteFrame({ url: '/models/vitmatte/vitmatte-small.onnx', ...message }).then((r) => r.alpha, (err) => { console.warn('[Cut-out] The fine edge could not be worked out; the plain outline is used:', err); return message.coarse; }));
+      if (!me.edges.has(mask)) me.edges.set(mask, matteFrame(message).then((r) => r.alpha, (err) => { console.warn('[Cut-out] The fine edge could not be worked out; the plain outline is used:', err); return message.coarse; }));
       return me.edges.get(mask);
     }
   }).then(async (cut) => {
