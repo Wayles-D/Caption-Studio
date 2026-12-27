@@ -7,6 +7,7 @@
 import { create } from 'zustand';
 import { persist } from 'zustand/middleware';
 import { safeStorage } from './safeStorage.js';
+import { SAY_AS_FIRST } from '../../shared/elevenLabs.js';
 
 const NOT_CONNECTED = { connected: false, voices: [], models: [], credits: null };
 
@@ -17,6 +18,7 @@ export const useElevenLabsStore = create(persist(
     voiceId: '',
     modelId: '',
     speed: 1,
+    sayAs: SAY_AS_FIRST, // names said another way than written: [{ word, say }]
     ...NOT_CONNECTED, // what the key opened, this visit
     set: (patch) => set(patch),
     forget: () => set({ key: '', remember: false, ...NOT_CONNECTED })
@@ -25,6 +27,6 @@ export const useElevenLabsStore = create(persist(
     name: 'bhynd-elevenlabs',
     version: 1,
     storage: safeStorage,
-    partialize: (s) => ({ remember: s.remember, voiceId: s.voiceId, modelId: s.modelId, speed: s.speed, ...(s.remember ? { key: s.key } : {}) })
+    partialize: (s) => ({ remember: s.remember, voiceId: s.voiceId, modelId: s.modelId, speed: s.speed, sayAs: s.sayAs, ...(s.remember ? { key: s.key } : {}) })
   }
 ));

@@ -96,6 +96,31 @@ export function readModels(json) {
   return list.sort((a, b) => rank(a) - rank(b));
 }
 
+/**
+ * What a letter has really cost this account on each voice model, from its own
+ * latest voices ({ modelId: credits }). The list price is not what is charged:
+ * v4 is listed at 1 and was charged at 0.4 (V2.9.95), and offers come and go,
+ * so the newest voice of each model is believed, never a number kept here.
+ */
+export function readRates(json) {
+  const rates = {};
+  for (const h of Array.isArray(json?.history) ? json.history : []) {
+    if (!h || h.source !== 'TTS' || h.model_id in rates) continue;
+    const letters = lettersOf(h); const cost = costOf(h);
+    if (letters >= 40 && cost > 0) rates[h.model_id] = Math.round((cost / letters) * 100) / 100;
+  }
+  return rates;
+}
+const lettersOf = (h) => String(h.text || '').length || (Array.isArray(h.dialogue) ? h.dialogue : []).reduce((n, d) => n + String(d?.text || '').length, 0);
+const costOf = (h) => Number(h.character_count_change_to) - Number(h.character_count_change_from);
+/** What the voice just made cost, if the account's newest one is it; else null. */
+export function costOfNewest(json, { text, modelId }) {
+  const h = json?.history?.[0];
+  return h && h.model_id === modelId && lettersOf(h) === String(text).length && costOf(h) > 0 ? costOf(h) : null;
+}
+/** The models with this account's own prices (`sure`) in place of the listed ones. */
+export const withRates = (models, rates) => models.map((m) => (rates[m.id] ? { ...m, cost: rates[m.id], sure: true } : m));
+
 /** { left, total, free } from the account, or null when the key may not read it. */
 export function readCredits(json) {
   const total = Number(json?.character_limit); const used = Number(json?.character_count);
@@ -115,7 +140,54 @@ export function creditsAfter(before, now, cost) {
 }
 
 /** About what a voice-over costs in credits, or null when its model's price is not known. */
-export const voiceCost = (text, model) => (model?.cost == null ? null : Math.ceil(String(text || '').trim().length * model.cost));
+export const voiceCost = (text, model) => (model?.cost == null ? null : Math.ceil(String(text || '').trim().length * model.cost - 1e-6));
+
+// --- Names said another way than they are written (V2.9.95) -----------------------------------------
+
+export const MAX_SAY_AS = 30;
+/** To start with: this app's own name, which nobody could guess. */
+export const SAY_AS_FIRST = [{ word: 'bhYnd', say: 'behind' }];
+
+/**
+ * A script as the voice should read it: each name in `names` ([{ word, say }])
+ * put the way it is said. Whole words only, however they are capitalised;
+ * notes in [brackets] are left alone. `spans` say where, and what was written.
+ */
+export function asSaid(text, names = []) {
+  const written = String(text || '').trim();
+  const list = names.map(({ word, say }) => ({ word: String(word || '').trim(), say: String(say || '').trim().replace(/[[\]]/g, '') })).filter((n) => n.word && n.say)
+    .sort((a, b) => b.word.length - a.word.length);
+  if (!list.length) return { text: written, spans: [] };
+  const find = new RegExp(`\\[[^\\[\\]]*\\]|(?<![\\p{L}\\p{N}])(?:${list.map((n) => n.word.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join('|')})(?![\\p{L}\\p{N}])`, 'giu');
+  const spans = []; let out = ''; let from = 0;
+  for (const m of written.matchAll(find)) {
+    const name = m[0][0] === '[' ? null : list.find((n) => n.word.toLowerCase() === m[0].toLowerCase());
+    if (!name) continue;
+    out += written.slice(from, m.index);
+    spans.push({ from: out.length, to: out.length + name.say.length, was: m[0] });
+    out += name.say; from = m.index + m[0].length;
+  }
+  return { text: out + written.slice(from), spans };
+}
+
+/** The letter times of what was said, with every name back as it is written, so captions and scenes show it so. */
+export function asWritten(alignment, spans) {
+  const { characters: chars, character_start_times_seconds: starts, character_end_times_seconds: ends } = alignment || {};
+  if (!spans.length || !Array.isArray(chars) || !Array.isArray(starts) || !Array.isArray(ends)) return alignment;
+  // One entry a letter, or the places would not be where they were put.
+  const last = spans[spans.length - 1];
+  if (chars.length < last.to || chars.some((c) => c.length !== 1)) return alignment;
+  const c = []; const s = []; const e = []; let at = 0;
+  const keep = (to) => { for (; at < to; at++) { c.push(chars[at]); s.push(starts[at]); e.push(ends[at]); } };
+  for (const { from, to, was } of spans) {
+    keep(from);
+    const letters = was.split(''); const t0 = starts[from]; const step = (ends[to - 1] - t0) / letters.length;
+    letters.forEach((letter, i) => { c.push(letter); s.push(t0 + step * i); e.push(t0 + step * (i + 1)); });
+    at = to;
+  }
+  keep(chars.length);
+  return { characters: c, character_start_times_seconds: s, character_end_times_seconds: e };
+}
 
 /** When each word is said, from the times of its letters: [{ word, start, end }] in seconds of the recording. Notes to the voice are not words. */
 export function wordsFromLetters(alignment) {

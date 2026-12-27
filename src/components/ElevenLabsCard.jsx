@@ -8,7 +8,7 @@ import { useEffect, useRef, useState } from 'react';
 import { flushSync } from 'react-dom';
 import { useElevenLabsStore } from '../store/elevenLabsStore.js';
 import { connectElevenLabs, disconnectElevenLabs, makeWithElevenLabs, placeMadeTrack, madeSoundToPlace } from '../js/components/elevenLabs.js';
-import { ELEVEN_KEYS_PAGE, LIMITS, SPEED, VOICE_NOTES, keyProblem, textProblem, voiceCost, modelFor } from '../../shared/elevenLabs.js';
+import { ELEVEN_KEYS_PAGE, LIMITS, SPEED, VOICE_NOTES, MAX_SAY_AS, asSaid, keyProblem, textProblem, voiceCost, modelFor } from '../../shared/elevenLabs.js';
 import { addSoundEvent, selectClip } from '../js/components/audioTimeline.js';
 import { getTimelineDuration } from '../js/timelineClock.js';
 import { PasswordInput } from './ui/PasswordInput.jsx';
@@ -84,13 +84,13 @@ export function Connect({ id }) {
 }
 
 export function VoiceSettings({ id, text }) {
-  const { voices, models, voiceId, modelId, speed, credits, set } = useElevenLabsStore();
+  const { voices, models, voiceId, modelId, speed, credits, sayAs, set } = useElevenLabsStore();
   const [hearing, setHearing] = useState(false);
   useEffect(() => () => hearSample(null), []);
   const voice = voices.find((v) => v.id === voiceId);
   const model = models.find((m) => m.id === modelId);
   const reads = modelFor(text, model, models);
-  const cost = voiceCost(text, reads);
+  const cost = voiceCost(asSaid(text, sayAs).text, reads);
   return (
     <>
       <div className="flex flex-col gap-1.5">
@@ -120,13 +120,41 @@ export function VoiceSettings({ id, text }) {
         <span className="flex justify-between"><span className={GROUP_LABEL}>Speed</span><span className={GROUP_LABEL}>{speed.toFixed(2)}x</span></span>
         <input id={id('speed')} type="range" className={SLIDER} min={SPEED.min} max={SPEED.max} step="0.05" value={speed} onChange={(e) => set({ speed: Number(e.target.value) })} />
       </label>
+      <SayAs id={id} text={text} />
       {reads && reads !== model && <p className={HINT} id={id('switched')}>{model.name} would read your [notes] out loud, so {reads.name} reads this one.</p>}
       {cost > 0 && (
         <p className={credits && cost > credits.left ? PROBLEM : HINT} id={id('cost')}>
-          About {number(cost)} credits{credits && cost > credits.left ? `, more than the ${number(credits.left)} you have left.` : '.'}
+          About {number(cost)} credits{credits && cost > credits.left ? `, more than the ${number(credits.left)} you have left.` : reads.sure ? ', at what your account has been paying.' : ' at the listed price. It can be less.'}
         </p>
       )}
     </>
+  );
+}
+
+/** Names said another way than they are written. Kept on this device, for every video. */
+function SayAs({ id, text }) {
+  const { sayAs, set } = useElevenLabsStore();
+  const [open, setOpen] = useState(false);
+  const change = (i, patch) => set({ sayAs: sayAs.map((n, k) => (k === i ? { ...n, ...patch } : n)) });
+  const used = sayAs.filter((n) => asSaid(text, [n]).spans.length);
+  return (
+    <div className="flex flex-col gap-1.5" role="group" aria-label="Names said another way">
+      <div className="flex items-center justify-between gap-2">
+        <span className={GROUP_LABEL}>Names</span>
+        <button type="button" id={id('say-toggle')} className={TEXT_LINK} aria-expanded={open} onClick={() => setOpen(!open)}>{open ? 'Done' : 'Fix how a name is said'}</button>
+      </div>
+      {open && sayAs.map((n, i) => (
+        // Rows have nothing of their own to be told apart by but their place.
+        <div key={i} className="grid grid-cols-[1fr_1fr_auto] gap-2 items-center" data-say-row={i}>
+          <input type="text" className={INPUT} aria-label="Written" placeholder="Written: Siobhan" maxLength={40} value={n.word} onChange={(e) => change(i, { word: e.target.value })} />
+          <input type="text" className={INPUT} aria-label="Said like" placeholder="Said like: shi-vawn" maxLength={60} value={n.say} onChange={(e) => change(i, { say: e.target.value })} />
+          <button type="button" className={`${SMALL_BTN} !h-ctl px-3`} aria-label={`Remove ${n.word || 'this name'}`} onClick={() => set({ sayAs: sayAs.filter((_, k) => k !== i) })}>Remove</button>
+        </div>
+      ))}
+      {open && sayAs.length < MAX_SAY_AS && <button type="button" id={id('say-add')} className={SMALL_BTN} onClick={() => set({ sayAs: [...sayAs, { word: '', say: '' }] })}>Add a name</button>}
+      {open && <p className={HINT}>Spell it the way it sounds. Your captions keep the real spelling.</p>}
+      {!open && used.length > 0 && <p className={HINT} id={id('say-used')}>{used.map((n) => `“${n.word}” is said “${n.say}”`).join(', ')}.</p>}
+    </div>
   );
 }
 
@@ -177,7 +205,7 @@ function Make({ id, only, onUse }) {
     return null;
   };
   const go = async () => {
-    const wrong = textProblem(kind, text, limit) || (kind === 'voice' ? voiceProblem() : null);
+    const wrong = textProblem(kind, kind === 'voice' ? asSaid(text, store.sayAs).text : text, limit) || (kind === 'voice' ? voiceProblem() : null);
     setProblem(wrong); setDone(null);
     if (wrong) return;
     controller.current = new AbortController();

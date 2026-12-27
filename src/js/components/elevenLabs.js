@@ -5,7 +5,7 @@
  * file of your own (mediaLibrary.js) BEFORE it is placed: it was paid for, so
  * it is never lost, and it is saved and exported like an imported sound.
  */
-import { ELEVEN_URL, makeRequest, creditsAfter, voiceCost, readVoices, readModels, readCredits, wordsFromLetters, nameFor, elevenError } from '../../../shared/elevenLabs.js';
+import { ELEVEN_URL, makeRequest, creditsAfter, voiceCost, readVoices, readModels, readCredits, readRates, costOfNewest, withRates, asSaid, asWritten, wordsFromLetters, nameFor, elevenError } from '../../../shared/elevenLabs.js';
 import { useElevenLabsStore } from '../../store/elevenLabsStore.js';
 import { registerUserSound, userSoundId } from '../../../shared/soundRegistry.js';
 import { audioUrlFor, importMediaFiles } from './mediaLibrary.js';
@@ -46,6 +46,9 @@ async function readCreditsNow(key) {
   return readCredits(await ask('/v1/user/subscription', { key }).then((r) => r.json()).catch(() => null));
 }
 
+/** The account's latest voices, for what they really cost; null when the key may not read them. */
+const readLatest = (key, count) => ask(`/v1/history?page_size=${count}`, { key }).then((r) => r.json()).catch(() => null);
+
 let connecting = 0;
 /** Tries the key and loads the account's voices, models and credits. Throws what is wrong. */
 export async function connectElevenLabs(typed) {
@@ -60,11 +63,13 @@ export async function connectElevenLabs(typed) {
     next = json.has_more ? json.next_page_token : null;
     if (!next) break;
   }
-  const [models, credits] = await Promise.all([
+  const [listed, latest, credits] = await Promise.all([
     ask('/v1/models', { key }).then((r) => r.json()).then(readModels).catch(() => []),
+    readLatest(key, 30),
     readCreditsNow(key)
   ]);
   if (mine !== connecting) return;
+  const models = withRates(listed, readRates(latest));
   const s = useElevenLabsStore.getState();
   s.set({
     key, voices, models, credits, connected: true,
@@ -89,27 +94,31 @@ function bytesOf(base64) {
 export async function makeWithElevenLabs(kind, settings, { signal } = {}) {
   const store = useElevenLabsStore.getState();
   const { key, credits: before } = store;
-  const { path, body } = makeRequest(kind, settings);
+  // Names go out the way they are said, and come back the way they are written.
+  const said = kind === 'voice' ? asSaid(settings.text, store.sayAs) : { text: settings.text, spans: [] };
+  const { path, body } = makeRequest(kind, { ...settings, text: said.text });
   const response = await ask(path, { key, body, signal });
   let bytes; let voiceWords = null;
   try {
     if (kind === 'voice') {
       const json = await response.json();
       bytes = bytesOf(json.audio_base64);
-      voiceWords = wordsFromLetters(json.alignment);
+      voiceWords = wordsFromLetters(asWritten(json.alignment, said.spans));
     } else bytes = await response.arrayBuffer();
   } catch {
     if (signal?.aborted) throw Object.assign(new Error('Stopped.'), { aborted: true });
     bytes = null;
   }
   if (!bytes?.byteLength) throw new Error('What ElevenLabs sent could not be read. Try again.');
-  const file = new File([bytes], `${nameFor(kind, body.text ?? body.prompt)}.mp3`, { type: 'audio/mpeg' });
+  const file = new File([bytes], `${nameFor(kind, settings.text)}.mp3`, { type: 'audio/mpeg' });
   // Its words and their times are kept with it: they cost credits to get again.
   const details = { role: kind === 'sfx' ? 'sfx' : 'music', madeWith: 'elevenlabs', ...(voiceWords?.length ? { voiceWords } : {}) };
   const [item] = await importMediaFiles([file], { details });
-  const cost = kind === 'voice' ? voiceCost(settings.text, store.models.find((m) => m.id === settings.modelId)) : null;
-  const { credits, spent } = creditsAfter(before, await readCreditsNow(key), cost);
-  if (credits && useElevenLabsStore.getState().key === key) store.set({ credits });
+  const [now, latest] = await Promise.all([readCreditsNow(key), kind === 'voice' ? readLatest(key, 1) : null]);
+  const cost = kind === 'voice' ? costOfNewest(latest, { text: body.text, modelId: body.model_id }) ?? voiceCost(body.text, store.models.find((m) => m.id === settings.modelId)) : null;
+  const { credits, spent } = creditsAfter(before, now, cost);
+  const after = useElevenLabsStore.getState();
+  if (after.key === key) store.set({ ...(credits ? { credits } : {}), models: withRates(after.models, readRates(latest)) });
   if (!item) {
     // Paid for, but the server could not take it: handed over as a file rather than lost.
     const url = URL.createObjectURL(file);

@@ -71,6 +71,30 @@ eq(el.wordsFromLetters({ characters: noted, character_start_times_seconds: at, c
 const loose = [...'a [b c']; eq(el.wordsFromLetters({ characters: loose, character_start_times_seconds: loose.map(() => 0), character_end_times_seconds: loose.map(() => 1) }).map((w) => w.word), ['a', '[b', 'c'], 'a bracket left open is just typing');
 for (const junk of [null, {}, { characters: ['a'] }]) eq(el.wordsFromLetters(junk), [], 'no times');
 
+// What a letter really costs (V2.9.95): the account's own voices, not the listed price
+const made = (model_id, letters, from, to, more = {}) => ({ model_id, source: 'TTS', text: null, dialogue: [{ text: 'x'.repeat(letters) }], character_count_change_from: from, character_count_change_to: to, ...more });
+const history = { history: [made('eleven_v4', 1105, 1219, 1661), made('eleven_v4', 1103, 0, 1103), made('fast', 100, 0, 50, { text: 'y'.repeat(100), dialogue: null }), made('other', 10, 0, 90), made('sound', 100, 0, 200, { source: 'SFX' }), null] };
+eq(el.readRates(history), { eleven_v4: 0.4, fast: 0.5 }, 'the newest voice of each model; nothing from a few letters, or a sound');
+const priced = el.withRates([{ id: 'eleven_v4', cost: 1 }, { id: 'eleven_v3', cost: 1 }], el.readRates(history));
+eq(priced, [{ id: 'eleven_v4', cost: 0.4, sure: true }, { id: 'eleven_v3', cost: 1 }], 'in place of the listed price, where known');
+eq(el.voiceCost('x'.repeat(1105), priced[0]), 442, 'exactly what was charged');
+eq([el.costOfNewest(history, { text: 'x'.repeat(1105), modelId: 'eleven_v4' }), el.costOfNewest(history, { text: 'x', modelId: 'eleven_v4' }), el.costOfNewest(null, { text: 'x', modelId: 'a' })], [442, null, null], 'the one just made, only if it is that one');
+for (const junk of [null, {}, [], { history: 'x' }, { history: [{}] }]) eq(el.readRates(junk), {}, 'no rates');
+
+// Names said another way (V2.9.95)
+const names = [{ word: 'bhYnd', say: 'behind' }, { word: 'Siobhan', say: 'shi-vawn' }, { word: 'Siobhan Roy', say: 'shi vawn roy' }, { word: 'C++', say: 'see plus plus' }, { word: '', say: 'x' }, { word: 'y', say: '' }];
+const say2 = (t) => el.asSaid(t, names).text;
+eq(say2('We built BHYND. bhYnd’s here.'), 'We built behind. behind’s here.', 'however it is capitalised, and with an ending');
+eq(say2('[like bhYnd] abhynd bhyndy'), '[like bhYnd] abhynd bhyndy', 'never in a note, or inside another word');
+eq([say2('Siobhan Roy and Siobhan'), say2('C++ $& y')], ['shi vawn roy and shi-vawn', 'see plus plus $& y'], 'the longer name first, and any sign in one');
+eq(el.asSaid(' plain ', []), { text: 'plain', spans: [] }, 'no names');
+const back = (t) => { const { text, spans } = el.asSaid(t, names); const l = [...text]; return el.wordsFromLetters(el.asWritten({ characters: l, character_start_times_seconds: l.map((_, i) => i), character_end_times_seconds: l.map((_, i) => i + 1) }, spans)); };
+const heard = back('[warm] Siobhan Roy, use BHYND. Now.');
+eq(heard.map((w) => w.word), ['Siobhan', 'Roy,', 'use', 'BHYND.', 'Now.'], 'written back as typed');
+eq([heard[0].start, heard[2].start, heard[3].start, Math.round(heard[3].end), heard[4].start], [7, 21, 25, 32, 33], 'each still when it is said');
+eq(el.asWritten({ characters: ['a'] }, [{ from: 0, to: 1, was: 'b' }]), { characters: ['a'] }, 'no times: left alone');
+eq(el.SAY_AS_FIRST[0].say, 'behind', 'the app itself, from the start');
+
 // Names
 eq(el.nameFor('voice', 'What / is: "this"?'), 'Voice - What is this', 'safe as a file name');
 ok(el.nameFor('music', 'word '.repeat(50)).length < 50, 'and short');

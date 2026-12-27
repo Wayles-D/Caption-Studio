@@ -9,7 +9,7 @@ const SOUND = fs.readFileSync(new URL('../../public/sounds/bh-camera-shutter.wav
 const cors = { 'access-control-allow-origin': '*', 'access-control-allow-headers': '*', 'access-control-allow-methods': 'GET, POST, OPTIONS' };
 const KEY = 'sk_test_only_1234';
 
-async function open(page, { make = null, expressive = false, size = { width: 1440, height: 1000 } } = {}) {
+async function open(page, { make = null, history = [], expressive = false, size = { width: 1440, height: 1000 } } = {}) {
   const sent = []; let used = 1500;
   await page.route('https://api.elevenlabs.io/**', async (route) => {
     const req = route.request(); const { pathname } = new URL(req.url());
@@ -19,6 +19,7 @@ async function open(page, { make = null, expressive = false, size = { width: 144
     if (pathname === '/v2/voices') return json({ has_more: false, voices: [{ voice_id: 'v-ada', name: 'Ada', labels: { accent: 'nigerian', gender: 'female' }, preview_url: 'https://samples.test/a.mp3' }, { voice_id: 'v-ben', name: 'Ben', labels: {} }] });
     if (pathname === '/v1/models') return json([{ model_id: 'eleven_multilingual_v2', name: 'Multilingual', can_do_text_to_speech: true, model_rates: { character_cost_multiplier: 1 } }, { model_id: 'fast', name: 'Fast', can_do_text_to_speech: true, model_rates: { character_cost_multiplier: 0.5 } }, ...(expressive ? [{ model_id: 'eleven_v4', name: 'Eleven v4', can_do_text_to_speech: true, model_rates: { character_cost_multiplier: 1 } }] : [])]);
     if (pathname === '/v1/user/subscription') return json({ tier: 'starter', character_limit: 40000, character_count: used });
+    if (pathname === '/v1/history') return json({ history });
     const body = req.postDataJSON(); sent.push({ pathname, body });
     if (make) { const out = await make(sent.length); if (out) return json(out.body, out.status).catch(() => {}); }
     used += 40;
@@ -60,9 +61,9 @@ test('a key once, then a voice: placed, in Media with its word times, one Undo, 
   await page.locator('#eleven-go').click();
   await expect(page.locator('#eleven-problem')).toHaveText('Type what the voice should say.');
   await page.locator('#eleven-text').fill('He set up twelve cameras.');
-  await expect(page.locator('#eleven-cost')).toHaveText('About 25 credits.');
+  await expect(page.locator('#eleven-cost')).toHaveText('About 25 credits at the listed price. It can be less.');
   await page.locator('#eleven-model').selectOption('fast');
-  await expect(page.locator('#eleven-cost')).toHaveText('About 13 credits.');
+  await expect(page.locator('#eleven-cost')).toHaveText('About 13 credits at the listed price. It can be less.');
   await page.locator('#eleven-voice').selectOption('v-ben');
   const before = (await app(page, 'audioTracks')).length;
   await page.locator('#eleven-go').click();
@@ -108,6 +109,30 @@ test('a script with notes in brackets goes to a voice that follows them, never o
   const [item] = await app(page, 'mediaLibrary');
   expect(item.name).toBe('Voice - Nobody knew. Then, in 1878, one man….mp3');
   expect(item.voiceWords.map((w) => w.word).join(' ')).toBe('Nobody knew. Then, in 1878, one man did.');
+});
+
+test('what it really costs, and a name said another way than it is written', async ({ page }) => {
+  const history = [{ model_id: 'eleven_v4', source: 'TTS', text: null, dialogue: [{ text: 'x'.repeat(1105) }], character_count_change_from: 1219, character_count_change_to: 1661 }];
+  const { sent } = await open(page, { expressive: true, history });
+  await showTool(page, 'Audio');
+  await connect(page);
+  await page.locator('#eleven-text').fill('Siobhan made this with bhYnd.');
+  await expect(page.locator('#eleven-say-used')).toHaveText('“bhYnd” is said “behind”.');
+  await expect(page.locator('#eleven-cost')).toHaveText('About 12 credits, at what your account has been paying.');
+  await page.locator('#eleven-say-toggle').click();
+  await page.locator('#eleven-say-add').click();
+  const row = page.locator('[data-say-row="1"]');
+  await row.getByLabel('Written').fill('Siobhan');
+  await row.getByLabel('Said like').fill('shi-vawn');
+  await page.locator('#eleven-say-toggle').click();
+  await expect(page.locator('#eleven-say-used')).toContainText('“Siobhan” is said “shi-vawn”');
+  await page.locator('#eleven-go').click();
+  await expect(page.locator('#eleven-status')).toContainText('On your video');
+  expect(sent[0].body.text).toBe('shi-vawn made this with behind.');
+  const [item] = await app(page, 'mediaLibrary');
+  expect(item.voiceWords.map((w) => w.word)).toEqual(['Siobhan', 'made', 'this', 'with', 'bhYnd.']);
+  expect(item.name).toContain('Siobhan made this with bhYnd');
+  expect(await saved(page), 'kept for the next video').toContain('shi-vawn');
 });
 
 test('remembered on this device only when asked, and Disconnect forgets it', async ({ page }) => {
