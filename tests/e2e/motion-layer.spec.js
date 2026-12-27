@@ -56,8 +56,8 @@ test('the full stop becomes a rolling ball: added from the gallery, drawn, edite
 
   await page.locator('#timeline-add-motion-btn').click();
   await expect(page.locator('#motion-gallery')).toBeVisible();
-  // The cards play their scenes.
-  const thumb = page.locator('[data-motion-thumb="ball"]');
+  // The cards play their scenes, while they can be seen.
+  const thumb = page.locator('[data-motion-thumb="ball"]'); await thumb.scrollIntoViewIfNeeded();
   const seen = new Set();
   for (let i = 0; i < 10; i++) { seen.add(await thumb.evaluate((c) => c.toDataURL())); await page.waitForTimeout(300); }
   expect(seen.size, 'the ball card plays').toBeGreaterThan(2);
