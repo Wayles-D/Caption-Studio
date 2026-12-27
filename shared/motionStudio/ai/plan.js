@@ -54,10 +54,13 @@ const OWN_PLACE = PARTICLE_LOOKS.filter((l) => l.settings.already).map((l) => l.
 // --- What the AI is told ---------------------------------------------------------------------
 
 // Pictures are named another way, and how a scene hands over to the next is for whoever lines scenes up.
-const settingsOf = (id) => MOTION_RECIPES[id].fields.filter((f) => !['picture', 'pictures'].includes(f.type) && f.key !== 'flow').map((f) => (f.type === 'choice' ? `${f.key}:${f.options.map(([v]) => v).join('/')}` : f.key));
+const settingsOf = (id) => MOTION_RECIPES[id].fields.filter((f) => !['picture', 'pictures', 'spots'].includes(f.type) && !['flow', 'arrive', 'focus', 'tone'].includes(f.key)).map((f) => (f.type === 'choice' ? `${f.key}:${f.options.map(([v]) => v).join('/')}` : f.key));
 
-export function planSystemPrompt() {
-  const ready = MOTION_RECIPE_IDS.map((id) => `${id}(${settingsOf(id).join(', ')}) ${MOTION_RECIPES[id].description}`).join('\n');
+/** Scenes made of someone's pictures: no use to a person who has none, so they are not told about (it keeps the brief short). */
+const needsPictures = (id) => (MOTION_RECIPES[id].space || MOTION_RECIPES[id].collage) && MOTION_RECIPES[id].fields.some((f) => ['picture', 'pictures'].includes(f.type)) && !['screenShow', 'quietEnd', 'fullStop'].includes(id);
+
+export function planSystemPrompt({ pictures = true } = {}) {
+  const ready = MOTION_RECIPE_IDS.filter((id) => pictures || !needsPictures(id)).map((id) => `${id}(${settingsOf(id).join(', ')}) ${MOTION_RECIPES[id].description}`).join('\n');
   return `You are a senior motion designer. A person describes a motion graphic for their video in plain words. Answer with ONE JSON object: the plan BHYND builds it from. No other text.
 
 PLAN: {"note": string, "length": seconds, "background": null | ["#hex", ...], "camera": null | ${CAMERAS.join('|')}, "items": [item, ...]}

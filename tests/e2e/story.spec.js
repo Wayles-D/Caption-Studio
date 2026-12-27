@@ -36,6 +36,7 @@ test('a script, a recording and a picture become a video that follows the voice;
   await page.locator('#story-pictures-files').setInputFiles({ name: 'red boat.png', mimeType: 'image/png', buffer: twoColourPng(300, 200, [200, 30, 30], [240, 240, 240]) });
   await expect(page.locator('[data-story-picture][aria-pressed="true"]')).toHaveCount(1);
   await page.locator('#story-ending').fill('Made by me');
+  await page.getByRole('radio', { name: '3D rooms' }).or(page.getByText('3D rooms', { exact: true })).first().click();
   await page.locator('#story-plan').click();
   const first = page.locator('[data-story-scene="0"]');
   await expect(first).toContainText('A small red boat left the harbour.');
@@ -91,4 +92,45 @@ test('on a phone it fits, and an empty tall canvas can be started too', async ({
   await page.locator('[data-start-tile="story"]').click(); await page.locator('#blank-tall').click(); await page.locator('#blank-empty').click();
   await page.waitForFunction(() => document.getElementById('preview-video')?.videoHeight === 1920, null, { timeout: 60000 });
   await expect(page.locator('#story-sheet')).toHaveCount(0);
+});
+
+// MOVING COLLAGE (V2.9.92). The rules: backend/test_collage.js.
+test('as a moving collage: places become a map, numbers roll, each scene covers the last; dots are placed on a picture', async ({ page }) => {
+  const errs = []; page.on('pageerror', (e) => errs.push(e.message));
+  await start(page);
+  await page.locator('#story-script').fill('A red boat left the harbour.\n\nLagos, Cairo, Paris, Rome.\n\nIt took ninety days.\n\nOne sail. One rope.\n\nNobody believed it.');
+  await page.locator('#story-voice').selectOption('none');
+  await page.locator('#story-pictures-files').setInputFiles([{ name: 'red boat.png', mimeType: 'image/png', buffer: twoColourPng(300, 200, [200, 30, 30], [240, 240, 240]) }, { name: 'sail.png', mimeType: 'image/png', buffer: twoColourPng(300, 200, [30, 30, 200], [240, 240, 240]) }]);
+  await expect(page.locator('[data-story-picture][aria-pressed="true"]')).toHaveCount(2);
+  await page.locator('#story-ending').fill('Made by me');
+  await page.locator('#story-plan').click();
+  const kind = (i) => page.locator(`[data-story-scene="${i}"]`).getByLabel('Scene', { exact: true });
+  await expect(kind(0)).toHaveValue('throughWord'); await expect(kind(1)).toHaveValue('travelMap'); await expect(kind(2)).toHaveValue('countRoll'); await expect(kind(3)).toHaveValue('pointOut'); await expect(kind(4)).toHaveValue('turnWords');
+  await page.locator('[data-story-scene="4"]').getByLabel('How it takes over').selectOption('circle');
+  await page.locator('[data-story-scene="4"]').getByLabel('Colour').selectOption('blue');
+  await page.locator('#story-build').click(); await expect(page.locator('#story-sheet')).toHaveCount(0, { timeout: 60000 });
+  const layers = await app(page, 'motionLayers');
+  expect(layers.map((l) => l.recipe)).toEqual(['throughWord', 'travelMap', 'countRoll', 'pointOut', 'turnWords', 'fullStop']);
+  layers.slice(1).forEach((l, i) => { expect(layers[i].end).toBeGreaterThan(l.start + 0.4); expect(l.params.look).not.toBe(layers[i].params.look); });
+  expect(layers[2].params.to).toBe('90'); expect(layers[4].params.arrive).toBe('circle'); expect(layers[4].params.look).toBe('blue');
+  // While a scene takes over, it is on top of the one before.
+  const colourAt = (t, x, y) => page.evaluate(async ([time, u, v]) => { window.__timelineClock.seekTimeline(time); await new Promise((r) => { setTimeout(r, 400); }); const c = document.getElementById('text-elements-canvas'); return [...c.getContext('2d').getImageData(Math.round(c.width * u), Math.round(c.height * v), 1, 1).data]; }, [t, x, y]);
+  const last = layers[4]; expect(await colourAt(last.start + 0.49, 0.02, 0.04)).toEqual([31, 67, 255, 255]);
+
+  // A place it does not know is said under the box.
+  await page.evaluate((id) => window.__motionLayers.selectMotionLayer(id), layers[1].id);
+  await page.locator('#motion-places').fill('Lagos, Nowhereville'); await page.locator('#motion-places').press('Tab');
+  await expect(page.locator('#motion-places-note')).toContainText('Nowhereville');
+  // Dots: pick the thing, press the picture; the arrow keys move it.
+  await page.evaluate((id) => window.__motionLayers.selectMotionLayer(id), layers[3].id);
+  const spots = page.locator('#motion-spots-picture'); await spots.scrollIntoViewIfNeeded(); const box = await spots.boundingBox();
+  await spots.click({ position: { x: box.width * 0.25, y: box.height * 0.5 } });
+  const kept = async () => (await app(page, 'motionLayers')).find((l) => l.id === layers[3].id).params.spots;
+  expect((await kept())[0][0]).toBeCloseTo(0.25, 1);
+  await expect(page.locator('#motion-spots [data-spot="1"]')).toHaveAttribute('aria-checked', 'true');
+  await spots.press('ArrowRight'); expect((await kept())[1][0]).toBeCloseTo(0.52, 2);
+  // Turned into another scene of its own set.
+  await page.locator('#motion-scene-kind').selectOption('pictureArrives');
+  const changed = (await app(page, 'motionLayers')).find((l) => l.id === layers[3].id); expect(changed.recipe).toBe('pictureArrives'); expect(changed.params.arrive).toBe(layers[3].params.arrive); expect(changed.params.picture).toBe(layers[3].params.picture);
+  expect(errs).toEqual([]);
 });

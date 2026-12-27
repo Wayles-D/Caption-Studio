@@ -23,7 +23,7 @@ const API_BASE_URL = import.meta.env.VITE_API_URL || 'http://localhost:5000';
 /** Marks what a story made, so making it again replaces it and nothing else. */
 const MARK = 'story_';
 
-const FRESH = { open: false, step: 'tell', script: '', voice: '', music: '', pictures: [], logo: '', ending: '', look: 'gallery', whooshes: true, plan: [], busy: null, problem: null };
+const FRESH = { open: false, step: 'tell', script: '', voice: '', music: '', pictures: [], logo: '', ending: '', style: 'collage', look: 'gallery', whooshes: true, plan: [], busy: null, problem: null };
 export const useStory = create(() => ({ ...FRESH }));
 const { getState: get, setState: set } = useStory;
 
@@ -90,18 +90,18 @@ export async function planTheStory() {
     const times = item ? await timesIn(item, words) : readingTimes(words);
     if (item && !item.voiceWords?.length) updateState({ mediaLibrary: (appState.mediaLibrary || []).map((i) => (i.assetId === item.assetId ? { ...i, voiceWords: words.map((w, k) => ({ word: w.word, start: Math.round(times[k].t * 1000) / 1000, end: Math.round(times[k].e * 1000) / 1000 })) } : i)) }, { recordHistory: false });
     const chosen = pictures.map(itemOf).filter(Boolean).filter((p) => p.assetId !== get().logo);
-    set({ step: 'check', busy: null, heard: item ? words.map((w, k) => ({ w: w.word, t: times[k].t, e: times[k].e })) : [], plan: planStory({ words, times, pictures: chosen }) });
+    set({ step: 'check', busy: null, heard: item ? words.map((w, k) => ({ w: w.word, t: times[k].t, e: times[k].e })) : [], plan: planStory({ words, times, pictures: chosen, style: get().style }) });
   } catch (err) { set({ busy: null, problem: err?.message || 'That did not work. Please try again.' }); }
 }
 
 /** Step two: puts it all on the timeline, as one Undo. */
 export async function buildTheStory({ trim = false } = {}) {
-  const { plan, heard, voice, music, look, ending, logo, whooshes, busy } = get();
+  const { plan, heard, voice, music, look, style, ending, logo, whooshes, busy } = get();
   if (busy || !plan.length) return;
   set({ busy: 'Building your scenes…', problem: null });
   try {
     const total = getTimelineDuration();
-    const scenes = storyScenes(plan, { heard, look, ending, logo: logo ? itemOf(logo) : null, source: (item) => motionPictureSource(item.assetId) });
+    const scenes = storyScenes(plan, { heard, look, style, ending, logo: logo ? itemOf(logo) : null, source: (item) => motionPictureSource(item.assetId) });
     const fits = scenes.filter((s) => s.start < total - 0.2).map((s) => ({ ...s, end: Math.min(s.end, total) }));
     const layers = fits.map((s, i) => normalizeMotionLayer({ id: `${MARK}${Date.now().toString(36)}_${i}`, recipe: s.recipe, params: s.params, start: s.start, end: s.end, follow: true, heard: [] }));
     const end = layers[layers.length - 1].end; const mine = (x) => String(x.id).startsWith(MARK);
@@ -112,7 +112,7 @@ export async function buildTheStory({ trim = false } = {}) {
       tracks.push(createAudioTrack({ name: bed.name, assetId: bed.assetId, url: await audioUrlFor(bed), duration: bed.duration ?? null }, { id: `${MARK}music`, volume: 0.32, trimEnd: long, fadeIn: 0.4, fadeOut: 1.8 }));
     }
     // A whoosh as the camera travels from one scene into the next.
-    const sounds = !whooshes ? [] : layers.slice(1).filter((l, i) => layers[i].params.flow === 'both' || layers[i].params.flow === 'out').map((l, i) => createSoundEvent(i % 2 ? 'swipe' : 'whoosh', Math.max(0, l.start - 0.28), { volume: 0.22 }));
+    const sounds = !whooshes ? [] : layers.slice(1).filter((l, i) => (l.params.arrive ? l.params.arrive !== 'cut' : layers[i].params.flow === 'both' || layers[i].params.flow === 'out')).map((l, i) => createSoundEvent(i % 2 ? 'swipe' : 'whoosh', Math.max(0, l.start - (l.params.arrive ? 0.05 : 0.28)), { volume: 0.22 }));
     sounds.forEach((s, i) => { s.id = `${MARK}sfx_${i}`; });
     await Promise.all(layers.map((l) => prepareMotionLayer(l, motionGlyphs)));
     const before = captureDocument();
@@ -134,10 +134,10 @@ export async function buildTheStory({ trim = false } = {}) {
 
 // --- Changing a scene after ------------------------------------------------------------------------
 
-/** Turns a ready-made 3D scene into another one, keeping its words, pictures and timing. */
+/** Turns a ready-made scene into another one of its set, keeping its words, pictures and timing. */
 export function changeSceneKind(layer, recipe) {
   const from = layer.params; const pictures = from.pictures?.length ? from.pictures : [from.picture || from.front].filter(Boolean); const ratio = from.picturesRatio || from.pictureRatio || from.frontRatio || 0;
-  const def = MOTION_RECIPES[recipe]; const line = from.line || from.word || ''; const params = { look: from.look, flow: from.flow };
+  const def = MOTION_RECIPES[recipe]; const line = from.line || from.word || from.places || ''; const params = { look: from.look, flow: from.flow, arrive: from.arrive, focus: from.focus, tone: from.tone };
   def.fields.forEach((f) => {
     if (f.type === 'pictures') { params[f.key] = pictures; params[`${f.key}Ratio`] = ratio; }
     if (f.key === 'picture' || f.key === 'front') { params[f.key] = pictures[0] || ''; params[`${f.key}Ratio`] = ratio; }

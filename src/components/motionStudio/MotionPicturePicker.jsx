@@ -4,13 +4,13 @@
  * Media too, like any other import). Used for a media part's picture and for
  * a picture inside a shape. Pictures only: a logo, a photo, a sticker you own.
  */
-import { useRef, useSyncExternalStore } from 'react';
+import { useRef, useState, useSyncExternalStore } from 'react';
 import { subscribe } from '../../js/state.js';
 import { getMediaItems, ensureMediaThumb, importMediaFiles, useMediaThumbs, useMediaImports } from '../../js/components/mediaLibrary.js';
 import { openCutout, canCutOut } from '../../js/components/pictureCutout.js';
 import { IMAGE_ACCEPT } from '../../../shared/imageFormats.js';
 import { Icon } from '../Icon.jsx';
-import { HINT, SMALL_BTN } from '../LayerInspectorControls.jsx';
+import { HINT, SMALL_BTN, GROUP_LABEL } from '../LayerInspectorControls.jsx';
 
 const WATCHED = ['mediaLibrary', 'imageLayers', 'motionLayers'];
 export const subscribeMedia = (fn) => { const stops = WATCHED.map((k) => subscribe(k, fn)); return () => stops.forEach((s) => s()); };
@@ -131,6 +131,32 @@ export function MotionPicturePicker({ id, value, onPick }) {
         </button>
       )}
       </div>
+    </div>
+  );
+}
+
+/** Where things are on a picture: choose one by name, then press it on the picture. `value` = [[x, y] | null], shares of its width and height. */
+export function SpotsField({ id, field, names, pictureId, value, onChange }) {
+  const [now, setNow] = useState(0); const thumb = useMediaThumbs((s) => s.thumbs[pictureId]); const item = useSyncExternalStore(subscribeMedia, getPictures).find((p) => p.assetId === pictureId); const at = Math.min(now, names.length - 1);
+  const place = (x, y) => { const next = names.map((_, i) => value[i] || null); next[at] = [Math.max(0, Math.min(1, x)), Math.max(0, Math.min(1, y))]; onChange(next); };
+  const press = (e) => { const r = e.currentTarget.getBoundingClientRect(); place((e.clientX - r.left) / r.width, (e.clientY - r.top) / r.height); if (at < names.length - 1) setNow(at + 1); };
+  const nudge = (e) => { const d = { ArrowLeft: [-0.02, 0], ArrowRight: [0.02, 0], ArrowUp: [0, -0.02], ArrowDown: [0, 0.02] }[e.key]; if (!d) return; e.preventDefault(); const [x, y] = value[at] || [0.5, 0.5]; place(x + d[0], y + d[1]); };
+  return (
+    <div className="flex flex-col gap-1.5" id={id}>
+      <span className={GROUP_LABEL}>{field.label}</span>
+      {!item ? <p className={HINT}>Pick a picture first.</p> : (
+        <>
+          <div className="flex flex-wrap gap-1.5" role="radiogroup" aria-label={field.label}>
+            {names.map((n, i) => <button key={i} type="button" role="radio" aria-checked={i === at} data-spot={i} onClick={() => setNow(i)} className={`${SMALL_BTN} px-2.5 ${i === at ? '!border-[var(--accent-color)]' : ''}`}>{i + 1}. {n}</button>)}
+          </div>
+          <button type="button" id={`${id}-picture`} aria-label={`Press where “${names[at]}” is. The arrow keys move it.`} ref={(el) => { if (el) ensureMediaThumb(item); }} onClick={(e) => { if (e.detail) press(e); }} onKeyDown={nudge}
+            className="relative block self-start p-0 border border-[var(--border-color)] rounded-[var(--radius-sm)] overflow-hidden cursor-crosshair bg-[var(--bg-input)]" style={{ aspectRatio: `${item.width || 1} / ${item.height || 1}`, width: item.width >= item.height ? '100%' : 'auto', height: item.width >= item.height ? 'auto' : 280, maxWidth: '100%' }}>
+            {thumb?.url && <img src={thumb.url} alt="" draggable={false} className="block w-full h-full" />}
+            {names.map((_, i) => value[i] && <span key={i} aria-hidden="true" className={`absolute grid place-items-center size-6 -ml-3 -mt-3 rounded-full text-[12px] font-bold border-2 border-white ${i === at ? 'bg-[var(--accent-color)] text-[var(--text-on-accent)]' : 'bg-black/70 text-white'}`} style={{ left: `${value[i][0] * 100}%`, top: `${value[i][1] * 100}%` }}>{i + 1}</span>)}
+          </button>
+          <p className={HINT}>Press the picture where “{names[at]}” is.</p>
+        </>
+      )}
     </div>
   );
 }

@@ -6,7 +6,9 @@
  *
  * Pure, no DOM: src/js/components/story.js makes the scenes and the voice.
  */
-import { plainWord, cue, heardDuring } from './motionStudio/voice.js';
+import { plainWord, cue, heardDuring, numbersIn } from './motionStudio/voice.js';
+import { placeAt } from './motionStudio/worldMap.js';
+import { ARRIVE } from './motionStudio/collageScenes.js';
 
 export const MAX_SCRIPT = 6000;
 /** A story made on an empty canvas is up to this long. */
@@ -107,18 +109,20 @@ export function timesFromPauses(words, spans) {
 
 const LONGEST = 5.4; const SHORTEST = 1.9;
 /** The words in scenes: [{ from, to }] (word numbers, `to` not included), each a sentence or a good part of one. */
-export function splitBeats(words, times) {
+export function splitBeats(words, times, { paragraphs = false } = {}) {
   const long = (a, b) => (b < times.length ? times[b].t : times[b - 1].e) - times[a].t; const beats = []; let from = 0;
   for (let i = 0; i < words.length; i++) {
     const last = i === words.length - 1; if (!last && !endsClause(words[i].word)) continue;
     const stop = last || endsSentence(words[i].word) || words[i + 1].para !== words[i].para;
+    // Told by the paragraph (V2.9.92): a new one is a new scene, unless it was only a word or so.
+    if (paragraphs && (last || words[i + 1].para !== words[i].para) && long(from, i + 1) >= 0.75) { beats.push({ from, to: i + 1 }); from = i + 1; continue; }
     let q = i + 1; while (q < words.length && !(endsClause(words[q].word) || q === words.length - 1)) q++;
     const withNext = last ? Infinity : long(from, Math.min(words.length, q + 1));
     if (last || (stop && long(from, i + 1) >= SHORTEST) || (long(from, i + 1) >= SHORTEST && withNext > LONGEST)) { beats.push({ from, to: i + 1 }); from = i + 1; }
   }
   // A leftover too short to read joins the one before it.
   const end = beats[beats.length - 1];
-  if (beats.length > 1 && long(end.from, end.to) < SHORTEST * 0.7) { beats.pop(); beats[beats.length - 1].to = end.to; }
+  if (beats.length > 1 && long(end.from, end.to) < (paragraphs ? 0.7 : SHORTEST * 0.7)) { beats.pop(); beats[beats.length - 1].to = end.to; }
   // One with no comma to breathe at is cut near its middle, before a small word.
   return beats.flatMap((b) => {
     if (long(b.from, b.to) <= LONGEST * 1.35 || b.to - b.from < 10) return [b];
@@ -165,6 +169,14 @@ export const STORY_KINDS = [
   { id: 'comeAlive', label: 'Pictures start to move', needs: 2 }, { id: 'screenShow', label: 'Your screen in 3D', needs: 1 }, { id: 'pictureWall', label: 'Wall of pictures', needs: 3 }, { id: 'wordsStand', label: 'Only words', needs: 0 }
 ];
 
+/** The other way to tell it (V2.9.92): flat, bold and moving a different way every time. */
+export const COLLAGE_KINDS = [
+  { id: 'throughWord', label: 'Dive through a word', needs: 1 }, { id: 'turnWords', label: 'Turning words', needs: 0 }, { id: 'stackWords', label: 'Stacking words', needs: 0 }, { id: 'cutPop', label: 'Cut-out and slamming words', needs: 1 }, { id: 'pictureArrives', label: 'Picture makes an entrance', needs: 1 },
+  { id: 'pointOut', label: 'Point things out', needs: 1, line: 'What to point at, with commas' }, { id: 'photoToss', label: 'Pictures thrown in', needs: 2, line: 'A word for each picture, with commas' }, { id: 'travelMap', label: 'Travel map', needs: 0, line: 'Places, with commas' }, { id: 'countRoll', label: 'Rolling number', needs: 0 }
+];
+export const STORY_STYLES = [{ id: 'collage', label: 'Moving collage', kinds: COLLAGE_KINDS }, { id: 'rooms', label: '3D rooms', kinds: STORY_KINDS }];
+export const kindsOf = (style) => (STORY_STYLES.find((s) => s.id === style) || STORY_STYLES[1]).kinds;
+
 const nameOf = (p) => String(p.name || '').replace(/\.[^.]+$/, '');
 const root = (w) => { const p = plainWord(w); return p.length > 5 ? p.slice(0, 5) : p.replace(/s$/, ''); };
 const rootsOf = (list) => new Set(list.filter((w) => plainWord(w).length > 2 && !isSmall(w)).map(root));
@@ -183,8 +195,9 @@ function runsOf(pictures) {
  * are Media items, in the order picked; each goes where its file's name is
  * said, else where there is room.
  */
-export function planStory({ words, times, pictures = [] }) {
+export function planStory({ words, times, pictures = [], style = 'rooms' }) {
   if (!words.length) return [];
+  if (style === 'collage') return planCollage({ words, times, pictures });
   const beats = splitBeats(words, times).map((b, i, all) => {
     const said = words.slice(b.from, b.to).map((w) => w.word); const next = all[i + 1];
     return { ...b, start: i ? Math.max(0, times[b.from].t - 0.18) : 0, end: next ? Math.max(0, times[next.from].t - 0.18) : times[b.to - 1].e + 0.6, said: said.join(' '), roots: rootsOf(said), list: said, kind: null, pictures: [] };
@@ -212,8 +225,83 @@ export function planStory({ words, times, pictures = [] }) {
   return beats.map(({ roots, list, ...b }) => { const kind = b.kind || 'wordsStand'; return { ...b, kind, line: kind === 'standOut' ? bigWord(list) : keyWords(list) }; });
 }
 
+/** Places named in some words, in order: capital letters only, so "nice" is not a city. Two- and three-word names first. */
+export function placesSaid(list) {
+  const out = [];
+  for (let i = 0; i < list.length; i++) {
+    for (let n = Math.min(3, list.length - i); n > 0; n--) {
+      const part = list.slice(i, i + n); if (!/^["'“‘(]*\p{Lu}/u.test(part[0]) || !/^["'“‘(]*\p{Lu}/u.test(part[n - 1]) || part.slice(0, -1).some((w) => endsClause(w)) || (n === 1 && isSmall(part[0]))) continue;
+      const name = tidy(part); if (!placeAt(name)) continue;
+      out.push(name); i += n - 1; break;
+    }
+  }
+  return out;
+}
+/** What is shown of a scene of words: all of a short sentence, the heart of a long one. */
+const sentence = (list, most = 9) => (list.length <= most ? tidy(list) : keyWords(list));
+/** The clauses of a list, when that is what it is: "one coat, one dress, one small bag". */
+const listed = (list) => { const parts = list.join(' ').split(/[,;:.!?…—–]+/).map((x) => x.trim().replace(/^and /i, '')).filter(Boolean); const firsts = new Set(parts.map((p) => plainWord(p.split(' ')[0])));
+  // Things side by side start alike ("one coat, one dress") or are three or more short names; "very well, she said" is neither.
+  return parts.length >= 2 && parts.length <= 5 && parts.every((p) => p.split(' ').length <= 4) && (firsts.size === 1 || (parts.length > 2 && parts.every((p) => p.split(' ').length <= 2))) ? parts.map((p) => tidy([p])) : null; };
+
+const TURN = { colours: ['yellow', 'blue', 'black', 'white'], arrivals: ['tear', 'up', 'swing', 'left', 'circle', 'down', 'right'] };
+function planCollage({ words, times, pictures }) {
+  // A row of places is one journey, however long it takes to say.
+  const cut = splitBeats(words, times, { paragraphs: true }).map((b) => ({ ...b, places: placesSaid(words.slice(b.from, b.to).map((w) => w.word)) })); const joined = [];
+  const mostly = (b, some = 2) => b.places.length >= some && b.places.join(' ').split(' ').length >= (b.to - b.from) * 0.6;
+  cut.forEach((b) => { const last = joined[joined.length - 1]; if (last && mostly(last) && mostly(b, 1)) { last.to = b.to; last.places.push(...b.places); } else joined.push(b); });
+  const beats = joined.map((b, i, all) => {
+    const list = words.slice(b.from, b.to).map((w) => w.word); const next = all[i + 1];
+    return { ...b, list, start: i ? Math.max(0, times[b.from].t - 0.18) : 0, end: next ? Math.max(0, times[next.from].t - 0.18) : times[b.to - 1].e + 0.6, said: list.join(' '), roots: rootsOf(list), kind: null, pictures: [], line: '' };
+  });
+  const free = () => beats.filter((b) => !b.kind); const give = (b, kind, list, line, more = {}) => { if (b) Object.assign(b, { kind, pictures: list, line }, more); };
+  beats.forEach((b) => { if (new Set(b.places).size >= 3 || mostly(b)) give(b, 'travelMap', [], b.places.join(', ')); });
+  // Pictures go where their names are said; the first scene opens through its own name.
+  const left = []; let entrances = 0;
+  const show = (b, p) => {
+    const items = listed(b.list);
+    if (b === beats[0] && !p.cutFrom) { const names = rootsOf(nameOf(p).split(/[^\p{L}\p{N}]+/u)); const own = b.list.find((w) => !isSmall(w) && names.has(root(w))); give(b, 'throughWord', [p], own ? tidy([own]).replace(/[’']s$/, '') : bigWord(b.list)); }
+    else if (items && items.length >= 2) give(b, 'pointOut', [p], items.join(', '));
+    else if (p.cutFrom) give(b, 'cutPop', [p], sentence(b.list)); else give(b, 'pictureArrives', [p], keyWords(b.list), { how: entrances++ % 2 ? 'spin' : 'strips' });
+  };
+  // A list of things with a picture of each ("by ship, by train"): one picture a word.
+  const namesOf = (p) => rootsOf(nameOf(p).split(/[^\p{L}\p{N}]+/u)); const used = new Set();
+  free().forEach((b) => { const items = listed(b.list); if (!items) return; const row = items.map((it) => { const roots = rootsOf(it.split(' ')); return pictures.find((p) => !used.has(p) && !p.cutFrom && [...namesOf(p)].some((n) => roots.has(n))); }); if (row.length > 1 && row.every(Boolean) && new Set(row).size === row.length) { row.forEach((p) => used.add(p)); give(b, 'photoToss', row, items.join(', ')); } });
+  pictures.filter((p) => !used.has(p)).forEach((p) => { const names = namesOf(p); const b = free().map((x) => [[...names].filter((n) => x.roots.has(n)).length, x]).filter(([n]) => n).sort((x, y) => y[0] - x[0])[0]?.[1]; if (b) show(b, p); else left.push(p); });
+  // A short number worth stopping for: not a year said in passing, not "one".
+  free().forEach((b) => { const n = numbersIn(b.list).filter((x) => x.value >= 10 && !(x.value > 1000 && x.value < 2100)).pop(); if (n) { const rest = b.list.slice(n.to, n.to + 3); while (rest.length && isSmall(rest[rest.length - 1])) rest.pop(); give(b, 'countRoll', [], rest.length ? rest.join(' ').replace(/[.,;:!?…]+$/, '') : '', { number: n.value }); } });
+  // Several left for one list of words: thrown in together. The rest are spread out.
+  const row = free().find((b) => { const items = listed(b.list); return items && left.length >= items.length && items.length >= 2; });
+  if (row) { const items = listed(row.list); give(row, 'photoToss', left.splice(0, items.length), items.join(', ')); }
+  if (left.length && beats[0] && !beats[0].kind) show(beats[0], left.shift());
+  const open = free(); const some = Math.min(left.length, Math.ceil(open.length * 0.7)); left.slice(0, some).forEach((p, i) => show(open[Math.floor(((i + 0.5) * open.length) / some)], p));
+  let turn = 0; free().forEach((b) => give(b, turn++ % 2 ? 'stackWords' : 'turnWords', [], sentence(b.list, 12), { strong: tidy([bigWord(b.list)]) }));
+  // Never the same colour, nor the same way in, twice in a row.
+  return beats.map(({ roots, list, places, ...b }, i) => ({ ...b, look: TURN.colours[i % 4], arrive: i ? TURN.arrivals[(i - 1) % 7] : 'cut' }));
+}
+
+/** Collage scenes as motion layers' settings: each starts a moment early and covers the one before, which waits under it. */
+function collageScenes(plan, { ending, logo, source }) {
+  const ratios = (p) => Math.round(ratioOf(p) * 1000) / 1000; const ends = ending.trim() || logo; let side = 0; const last = plan.length - 1;
+  const at = plan.map((b, i) => (i ? Math.max(plan[i - 1].start + 0.3, b.start - (b.arrive === 'cut' ? 0 : 0.2)) : b.start));
+  const over = (arrive) => (arrive === 'cut' ? 0 : ARRIVE);
+  const out = plan.map((b, i) => {
+    const [p] = b.pictures; const one = p ? { picture: source(p), pictureRatio: ratios(p) } : {};
+    const params = {
+      throughWord: () => ({ word: b.line, line: '', focus: p && ratioOf(p) < 0.9 ? 'upper' : 'middle', ...one }), turnWords: () => ({ line: b.line, strong: b.strong || '' }), stackWords: () => ({ line: b.line, strong: b.strong || '' }),
+      cutPop: () => ({ line: b.line, side: side++ % 2 ? 'left' : 'right', ...(p ? { front: source(p), frontRatio: ratios(p) } : {}) }), pictureArrives: () => ({ line: b.line, how: b.how || 'strips', focus: p && ratioOf(p) < 0.9 ? 'upper' : 'middle', ...one }),
+      pointOut: () => ({ line: b.line, ...one }), photoToss: () => ({ line: b.line, ...(p ? { pictures: b.pictures.map(source), picturesRatio: ratios(p) } : {}) }),
+      travelMap: () => ({ places: b.line, line: '' }), countRoll: () => ({ from: '0', to: String(b.number ?? numbersIn(b.said.split(' '))[0]?.value ?? 100), line: b.line })
+    }[b.kind]();
+    const next = plan[i + 1]; return { recipe: b.kind, params: { ...params, look: b.look, arrive: b.arrive }, start: at[i], end: next ? at[i + 1] + over(next.arrive) : b.end + (ends ? ARRIVE : 0) };
+  });
+  if (ends) { const start = plan[last].end; const look = plan[last].look === 'black' ? 'blue' : 'black'; out.push({ recipe: 'fullStop', params: { line: ending.trim() || ' ', look, arrive: 'circle', ...(logo ? { picture: source(logo), pictureRatio: ratios(logo) } : { picture: '' }) }, start, end: start + 3.4 }); }
+  return out;
+}
+
 /** A story's scenes as motion layers' settings: [{ recipe, params, start, end }]. `heard`: [{ w, t, e }], the voice's words, if there is one. `sources(item)` names a picture for a scene. */
-export function storyScenes(plan, { look = 'gallery', ending = '', logo = null, source, heard = [] }) {
+export function storyScenes(plan, { look = 'gallery', ending = '', logo = null, source, heard = [], style = 'rooms' }) {
+  if (style === 'collage') return plan.length ? collageScenes(plan, { ending, logo, source }) : [];
   // A scene of only words has nothing to show until they are said, so the picture before it stays till then.
   const starts = plan.map((b, i) => {
     if (!i || b.kind !== 'wordsStand') return b.start;

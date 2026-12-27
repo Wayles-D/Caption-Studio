@@ -14,8 +14,9 @@ import { useStory, closeStory, editScene, planTheStory, buildTheStory, voicesInM
 import { getMediaItems, importMediaFiles } from '../js/components/mediaLibrary.js';
 import { AUDIO_ACCEPT } from '../js/components/audioImport.js';
 import { useElevenLabsStore } from '../store/elevenLabsStore.js';
-import { STORY_KINDS, MAX_SCRIPT, scriptWords } from '../../shared/story.js';
+import { STORY_STYLES, kindsOf, MAX_SCRIPT, scriptWords } from '../../shared/story.js';
 import { ROOMS } from '../../shared/motionStudio/spaceScenes.js';
+import { COLLAGE_COLOURS, ARRIVALS } from '../../shared/motionStudio/collageScenes.js';
 
 const set = (patch) => useStory.setState({ ...patch, problem: null });
 const elevenId = (name) => `story-eleven-${name}`;
@@ -98,9 +99,14 @@ function Tell() {
         <MotionPicturesPicker id="story-pictures" max={60} value={s.pictures} keep={(p) => p.assetId !== s.logo} onChange={(ids) => set({ pictures: ids })} onFiles={(ids) => set({ pictures: [...useStory.getState().pictures, ...ids] })} />
       </div>
       <div className={FIELD}>
+        <span className={GROUP_LABEL}>Style</span>
+        <Choice idPrefix="story-style" label="Style" columns={2} value={s.style} options={STORY_STYLES.map(({ id, label }) => ({ value: id, label }))} onChoose={(style) => set({ style })} />
+        <p className={HINT}>{s.style === 'collage' ? 'Big words, bold colour and cut-out pictures. Every scene moves a different way; places you name become a map, numbers roll.' : 'Your pictures and words stand in a real room, with a camera moving past them.'}</p>
+      </div>
+      {s.style === 'rooms' && <div className={FIELD}>
         <span className={GROUP_LABEL}>Room</span>
         <Choice idPrefix="story-look" label="Room" columns={2} value={s.look} options={Object.entries(ROOMS).map(([value, r]) => ({ value, label: r.label }))} onChoose={(look) => set({ look })} />
-      </div>
+      </div>}
       <div className="grid sm:grid-cols-2 gap-3">
         <label className={FIELD}>
           <span className={GROUP_LABEL}>Last words on screen (optional)</span>
@@ -130,15 +136,16 @@ function Tell() {
 }
 
 function SceneRow({ scene, index }) {
-  const [picking, setPicking] = useState(false); const { look } = useStory(); const kind = STORY_KINDS.find((k) => k.id === scene.kind);
+  const [picking, setPicking] = useState(false); const { look, style } = useStory(); const kinds = kindsOf(style); const kind = kinds.find((k) => k.id === scene.kind) || kinds[0]; const collage = style === 'collage';
   const items = getMediaItems(); const short = kind.needs > scene.pictures.length;
   return (
     <li className="flex flex-col gap-2 p-3 rounded-[var(--radius-sm)] border border-[var(--border-color)]" data-story-scene={index}>
       <p className="m-0 text-[12.5px] leading-snug text-[var(--text-secondary)]"><span className="tabular-nums font-semibold text-[var(--text-primary)] mr-2">{clock(scene.start)}</span>{scene.said}</p>
-      <div className="grid sm:grid-cols-[1.4fr_1fr_1fr] gap-2">
-        <input type="text" className={INPUT} aria-label="Words on screen" maxLength={80} value={scene.line} onChange={(e) => editScene(index, { line: e.target.value })} />
-        <select className={SELECT} aria-label="Scene" value={scene.kind} onChange={(e) => editScene(index, { kind: e.target.value })}>{STORY_KINDS.map((k) => <option key={k.id} value={k.id}>{k.label}</option>)}</select>
-        <select className={SELECT} aria-label="Room" value={scene.look || look} onChange={(e) => editScene(index, { look: e.target.value })}>{Object.entries(ROOMS).map(([id, r]) => <option key={id} value={id}>{r.label}</option>)}</select>
+      <div className={`grid gap-2 ${collage ? 'grid-cols-2 sm:grid-cols-[1.2fr_0.8fr_1fr]' : 'sm:grid-cols-[1.4fr_1fr_1fr]'}`}>
+        <input type="text" className={`${INPUT} ${collage ? 'col-span-full' : ''}`} aria-label="Words on screen" title={kind.line || 'Words on screen'} placeholder={kind.line} maxLength={kind.id === 'travelMap' ? 200 : 80} value={scene.line} onChange={(e) => editScene(index, { line: e.target.value })} />
+        <select className={SELECT} aria-label="Scene" value={scene.kind} onChange={(e) => editScene(index, { kind: e.target.value })}>{kinds.map((k) => <option key={k.id} value={k.id}>{k.label}</option>)}</select>
+        <select className={SELECT} aria-label={collage ? 'Colour' : 'Room'} value={scene.look || look} onChange={(e) => editScene(index, { look: e.target.value })}>{Object.entries(collage ? COLLAGE_COLOURS : ROOMS).map(([id, r]) => <option key={id} value={id}>{r.label}</option>)}</select>
+        {collage && <select className={SELECT} aria-label="How it takes over" value={scene.arrive} disabled={index === 0} onChange={(e) => editScene(index, { arrive: e.target.value })}>{ARRIVALS.map(([id, label]) => <option key={id} value={id}>{label}</option>)}</select>}
       </div>
       {kind.needs > 0 && (
         <div className="flex items-center justify-between gap-2">

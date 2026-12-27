@@ -11,7 +11,7 @@ import { subscribe, appState } from '../js/state.js';
 import * as motionLayers from '../js/components/motionLayers.js';
 import { loadLocalFontFace } from '../js/components/preview.js';
 import { MOTION_RECIPES, MOTION_RECIPE_IDS, createMotionLayer, drawMotionLayer, prepareMotionLayer, recipeFonts, motionPictureId, motionPictureSource } from '../../shared/motionLayer.js';
-import { MotionPicturePicker, MotionPicturesPicker } from './motionStudio/MotionPicturePicker.jsx';
+import { MotionPicturePicker, MotionPicturesPicker, SpotsField } from './motionStudio/MotionPicturePicker.jsx';
 import { registerThumb, prepareThumbCanvas } from './thumbLoop.js';
 import { LayerOrderControls } from './LayerControls.jsx';
 import { openMotionStudio } from '../js/motionStudioRoute.js';
@@ -128,6 +128,11 @@ function Gallery() {
       <button type="button" id="motion-make-story" className={`${SECONDARY_BTN} inline-flex items-center justify-center gap-1.5`} onClick={() => openStory()}>
         <Icon name="film" size={14} /> Make a story from a script
       </button>
+      <span className={`${GROUP_LABEL} mt-1`}>Moving collage</span>
+      <p className={`${HINT} -mt-1`}>Bold colour, big words and cut-out pictures. No two move the same way, and each can take over from the scene before it.</p>
+      <div className="grid grid-cols-2 gap-2" id="motion-collage-scenes">
+        {MOTION_RECIPE_IDS.filter((id) => MOTION_RECIPES[id].collage).map((recipe) => <RecipeCard key={recipe} recipe={recipe} />)}
+      </div>
       <span className={`${GROUP_LABEL} mt-1`}>3D scenes</span>
       <p className={`${HINT} -mt-1`}>Your pictures and words standing in a real room, with a camera moving past them. They fit the clip's length and can follow your voice.</p>
       <div className="grid grid-cols-2 gap-2" id="motion-space-scenes">
@@ -136,7 +141,7 @@ function Gallery() {
       <span className={`${GROUP_LABEL} mt-1`}>Or pick one</span>
       <p className={`${HINT} -mt-1`}>Each one plays here as it will on your video. It goes in at the playhead.</p>
       <div className="grid grid-cols-2 gap-2">
-        {MOTION_RECIPE_IDS.filter((id) => !MOTION_RECIPES[id].full && !MOTION_RECIPES[id].effect && !MOTION_RECIPES[id].story && !MOTION_RECIPES[id].space).map((recipe) => <RecipeCard key={recipe} recipe={recipe} />)}
+        {MOTION_RECIPE_IDS.filter((id) => !MOTION_RECIPES[id].full && !MOTION_RECIPES[id].effect && !MOTION_RECIPES[id].story && !MOTION_RECIPES[id].space && !MOTION_RECIPES[id].collage).map((recipe) => <RecipeCard key={recipe} recipe={recipe} />)}
         {/* Stage 3: an empty scene, built part by part. */}
         <button
           type="button" data-motion-recipe="blank" title="An empty motion: add shapes, text and the video, then animate them."
@@ -192,7 +197,7 @@ function Gallery() {
 }
 
 /** The recipe's words: written on Enter or when the field is left; never empty unless they may be left out. */
-function TextField({ id, label, value, onCommit, max = MAX_TEXT, optional = false }) {
+function TextField({ id, label, value, onCommit, max = MAX_TEXT, optional = false, note = null }) {
   const [draft, setDraft] = useState(null);
   const shown = draft ?? value;
   const error = draft != null && !optional && !draft.trim() ? 'Type at least one word.'
@@ -212,6 +217,7 @@ function TextField({ id, label, value, onCommit, max = MAX_TEXT, optional = fals
         onBlur={commit}
         onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); commit(); } if (e.key === 'Escape') setDraft(null); }}
       />
+      {!error && note && <span id={`${id}-note`} role="status" className="text-[12px] text-[var(--warning-color)]">{note}</span>}
       {error && <span id={`${id}-error`} role="alert" className="text-[12px] text-[var(--error)]">{error}</span>}
     </label>
   );
@@ -253,18 +259,18 @@ export function RecipeSettingsCard({ layer }) {
   return (
     <div className={CARD} id="motion-settings">
       <span className={SECTION_TITLE}>Settings</span>
-      {def.space && layer.recipe !== 'quietEnd' && (
+      {(def.space || def.collage) && !['quietEnd', 'fullStop'].includes(layer.recipe) && (
         <label className="flex flex-col gap-1.5">
           <span className={GROUP_LABEL}>Scene</span>
           <select id="motion-scene-kind" className={SELECT} value={layer.recipe} onChange={(e) => changeSceneKind(layer, e.target.value)}>
-            {MOTION_RECIPE_IDS.filter((r) => MOTION_RECIPES[r].space && r !== 'quietEnd').map((r) => <option key={r} value={r}>{MOTION_RECIPES[r].label}</option>)}
+            {MOTION_RECIPE_IDS.filter((r) => (def.collage ? MOTION_RECIPES[r].collage : MOTION_RECIPES[r].space) && !['quietEnd', 'fullStop'].includes(r)).map((r) => <option key={r} value={r}>{MOTION_RECIPES[r].label}</option>)}
           </select>
         </label>
       )}
       {def.fields.map((field) => {
         const fieldId = `motion-${field.key}`;
         if (field.type === 'text') {
-          return <TextField key={field.key} id={fieldId} label={field.label} value={layer.params[field.key]} max={def.maxText || MAX_TEXT} optional={!!field.optional} onCommit={(v) => setParams({ [field.key]: v })} />;
+          return <TextField key={field.key} id={fieldId} label={field.label} value={layer.params[field.key]} max={field.max || def.maxText || MAX_TEXT} optional={!!field.optional} note={field.check?.(layer.params[field.key])} onCommit={(v) => setParams({ [field.key]: v })} />;
         }
         if (field.type === 'choice') {
           return (
@@ -275,6 +281,10 @@ export function RecipeSettingsCard({ layer }) {
                 onChoose={(v) => setParams({ [field.key]: v })} />
             </div>
           );
+        }
+        if (field.type === 'spots') {
+          return <SpotsField key={field.key} id={fieldId} field={field} names={String(layer.params[field.of]).split(',').map((s) => s.trim()).filter(Boolean).slice(0, field.max)}
+            pictureId={motionPictureId(layer.params[field.picture])} value={layer.params[field.key] || []} onChange={(v) => setParams({ [field.key]: v })} />;
         }
         if (field.type === 'pictures') {
           return (

@@ -129,7 +129,7 @@ export async function describeMotion({ person, request, width, height, pictures,
   // Taken before asking, so many at once cannot slip past the limit; given back if it fails.
   count(person, 1);
   try {
-    const messages = [{ role: 'system', content: planSystemPrompt() }, { role: 'user', content: planUserMessage({ request, width, height, pictures: Array.from({ length: pictures }), room, plan }) }];
+    const messages = [{ role: 'system', content: planSystemPrompt({ pictures: pictures > 0 }) }, { role: 'user', content: planUserMessage({ request, width, height, pictures: Array.from({ length: pictures }), room, plan }) }];
     let answer = await ask(config, messages, signal);
     let read = readPlan(answer);
     if (!read.plan) {

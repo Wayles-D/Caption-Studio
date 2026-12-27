@@ -13,7 +13,7 @@
  * One draw for the preview and the export: drawMotionLayer(ctx, layer, …).
  * The scene's clock is the layer's own: 0 at the layer's start.
  */
-import { normalizeScene, sceneMotionSpans, drawMotionScene, fullStopToBall, shapeReveal, appWindowClicks, FULL_SCENES, EFFECT_SCENES, FULL_SCENE_FONT, STORY_SCENES, STORY_SCENE_FONT, SPACE_SCENES, SPACE_SCENE_FONT, followVoice, cleanHeard } from './motionStudio/index.js';
+import { normalizeScene, sceneMotionSpans, drawMotionScene, fullStopToBall, shapeReveal, appWindowClicks, FULL_SCENES, EFFECT_SCENES, FULL_SCENE_FONT, STORY_SCENES, STORY_SCENE_FONT, SPACE_SCENES, SPACE_SCENE_FONT, COLLAGE_SCENES, COLLAGE_FONT, followVoice, cleanHeard } from './motionStudio/index.js';
 import { MAX_SCRIPT_LENGTH } from './motionStudio/code.js';
 
 export const DEFAULT_MOTION_DURATION = 5;
@@ -100,17 +100,19 @@ export const MOTION_RECIPES = {
     build: (p, { width, height }) => appWindowClicks({ ...p, items: itemList(p.items), width, height })
   }
 };
-// The story scenes (V2.9.87, ./motionStudio/storyScenes.js), the full scenes (V2.9.84, ./motionStudio/fullScenes.js) and the effects ones (V2.9.85,
+// The moving collage ones (V2.9.92, ./motionStudio/collageScenes.js), the story scenes (V2.9.87, ./motionStudio/storyScenes.js), the full scenes (V2.9.84, ./motionStudio/fullScenes.js) and the effects ones (V2.9.85,
 // ./motionStudio/effectScenes.js): each field carries its own starting value.
-[...Object.entries(SPACE_SCENES).map((e) => [...e, { space: true, fills: true, ...SPACE_SCENE_FONT }]), ...Object.entries(STORY_SCENES).map((e) => [...e, { story: true, ...STORY_SCENE_FONT }]), ...Object.entries(FULL_SCENES).map((e) => [...e, { full: true }]), ...Object.entries(EFFECT_SCENES).map((e) => [...e, { effect: true }])].forEach(([id, def, section]) => {
+[...Object.entries(COLLAGE_SCENES).map((e) => [...e, { collage: true, fills: true, ...COLLAGE_FONT }]), ...Object.entries(SPACE_SCENES).map((e) => [...e, { space: true, fills: true, ...SPACE_SCENE_FONT }]), ...Object.entries(STORY_SCENES).map((e) => [...e, { story: true, ...STORY_SCENE_FONT }]), ...Object.entries(FULL_SCENES).map((e) => [...e, { full: true }]), ...Object.entries(EFFECT_SCENES).map((e) => [...e, { effect: true }])].forEach(([id, def, section]) => {
   const { fields, build, ...rest } = def;
   MOTION_RECIPES[id] = {
     ...rest, ...FULL_SCENE_FONT, ...section, maxText: FULL_SCENE_MAX_TEXT, usesGlyphs: true, fields,
     defaults: Object.fromEntries(fields.map((f) => [f.key, f.value])),
     normalize: (p, d) => Object.fromEntries(fields.flatMap((f) => {
       const v = p[f.key];
-      if (f.type === 'text' && f.optional) return [[f.key, typeof v === 'string' ? v.trim().slice(0, FULL_SCENE_MAX_TEXT) : d[f.key]]];
-      if (f.type === 'text') return [[f.key, text(v, d[f.key], FULL_SCENE_MAX_TEXT)]];
+      if (f.type === 'text' && f.optional) return [[f.key, typeof v === 'string' ? v.trim().slice(0, f.max || FULL_SCENE_MAX_TEXT) : d[f.key]]];
+      if (f.type === 'text') return [[f.key, text(v, d[f.key], f.max || FULL_SCENE_MAX_TEXT)]];
+      // Places on a picture, each as a share of its width and height; null where none was pressed.
+      if (f.type === 'spots') return [[f.key, (Array.isArray(v) ? v : []).slice(0, f.max).map((p) => (Array.isArray(p) && p.length === 2 && p.every(Number.isFinite) ? p.map((n) => Math.max(0, Math.min(1, Math.round(n * 1000) / 1000))) : null))]];
       if (f.type === 'colour') return [[f.key, colour(v, d[f.key])]];
       if (f.type === 'choice') return [[f.key, f.options.some(([o]) => o === v) ? v : d[f.key]]];
       if (f.type === 'pictures') {

@@ -56,6 +56,33 @@ export function filledTimes(at) {
   return out;
 }
 
+const ONES = 'zero one two three four five six seven eight nine ten eleven twelve thirteen fourteen fifteen sixteen seventeen eighteen nineteen'.split(' ');
+const TENS = 'twenty thirty forty fifty sixty seventy eighty ninety'.split(' ');
+/** Whole numbers said in a list of words, as figures or in words ("seventy-two", "1,200"): [{ value, from, to }], `to` not included. */
+export function numbersIn(list) {
+  const out = []; let open = null; const shut = () => { if (open) out.push({ value: open.sum + open.now, from: open.from, to: open.to }); open = null; };
+  list.forEach((word, i) => {
+    const raw = String(word).replace(/^[^\p{L}\p{N}]+|[^\p{L}\p{N}]+$/gu, '');
+    if (/^\d[\d,]*$/.test(raw)) { shut(); out.push({ value: Number(raw.replace(/,/g, '')), from: i, to: i + 1 }); return; }
+    const parts = raw.toLowerCase().split('-'); const kinds = parts.map((p) => (ONES.includes(p) ? ['one', ONES.indexOf(p)] : TENS.includes(p) ? ['ten', (TENS.indexOf(p) + 2) * 10] : p === 'hundred' ? ['x', 100] : p === 'thousand' ? ['k', 1000] : null));
+    if (kinds.some((k) => !k)) { if (!(raw.toLowerCase() === 'and' && open && open.now >= 100 && open.now % 100 === 0)) shut(); return; }
+    kinds.forEach(([kind, v]) => {
+      // "one two three" is three numbers, "twenty one" is one.
+      if (open && ((kind === 'one' && !(open.now % 10 === 0 && open.now % 100 !== 10 && (open.now > 0 || open.sum > 0) && (v < 10 || open.now % 100 === 0))) || (kind === 'ten' && open.now % 100 !== 0))) shut();
+      if (!open) { if (kind === 'x' || kind === 'k') return; open = { sum: 0, now: 0, from: i, to: i + 1 }; }
+      if (kind === 'x') open.now *= v; else if (kind === 'k') { open.sum += open.now * v; open.now = 0; } else open.now += v;
+      open.to = i + 1;
+    });
+    if (/[.,;:!?…]["')\]”’]*$/.test(String(word))) shut();
+  });
+  shut(); return out;
+}
+/** When a number is said, as figures or in words; else `otherwise`. */
+export function numberCue(value, heard, otherwise) {
+  const hit = numbersIn((heard || []).map((h) => h.w)).find((x) => x.value === value);
+  return hit ? Math.max(0, heard[hit.from].t - LEAD) : otherwise;
+}
+
 /** When `content` starts being said, for something that should land with it; else `otherwise`. */
 export function cue(content, heard, otherwise) {
   const at = timesFor(content, heard);

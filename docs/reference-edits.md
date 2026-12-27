@@ -95,7 +95,22 @@ big word; words standing in the room; a screen; a wall of pictures; a quiet endi
 pictures in a real 3D space with a real camera: the back of a person in a photo cannot be
 shown. `shared/motionStudio/spaceScenes.js`.
 
-Proof: `backend/test_story.js`, `tests/e2e/story.spec.js`.
+**Moving collage (V2.9.92).** The other way to tell a story, and the first one offered: flat
+colour, big words, cut-out pictures, and no movement twice in a row. Ten scenes: dive through
+a word into a picture; a travel map; words the camera turns to read; words that stack up like
+a poster; a cut-out beside slamming words; things pointed out on a picture; a rolling number;
+pictures thrown on a pile; a picture made of strips or spinning in; a full stop to end on.
+Each has a colour and a way to take over from the scene before (torn, a circle, a swing, a
+side); the scene before stays under it for that half second. "Make a story" chooses them from
+the script: places become one journey, a number (figures or words) rolls, "one coat, one
+dress" is pointed out, "by ship, by train" gets a picture each. Rules:
+`shared/motionStudio/collageScenes.js`, `shared/story.js`.
+
+The map is inside the app, so it needs no service: coasts from Natural Earth (public domain),
+1,110 places from GeoNames (CC BY 4.0, https://www.geonames.org). A place it does not know is
+said under the box, never guessed. `shared/motionStudio/worldMap.js`.
+
+Proof: `backend/test_story.js`, `backend/test_collage.js`, `tests/e2e/story.spec.js`.
 
 **Sound (V2.9.88).** A voice-over, sound effects and music are made from plain words on
 the person's own ElevenLabs account ("Make it with ElevenLabs" in the Audio panel, "Make
