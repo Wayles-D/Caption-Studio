@@ -18,6 +18,7 @@ export { createGlyphSource } from './glyphs.js';
 export { fullStopToBall, shapeReveal, appWindowClicks } from './recipes.js';
 export { EFFECT_SCENES } from './effectScenes.js';
 export { FULL_SCENES, FULL_SCENE_FONT } from './fullScenes.js';
+export { STORY_SCENES, STORY_SCENE_FONT } from './storyScenes.js';
 export { gradientFor, GRADIENT_LOOKS, GRADIENT_DEFAULTS } from './gradient.js';
 export { loadMotionCode, motionCodeReady, onMotionCodeReady, runExpression, checkExpression, runSceneScript, codeProblem, onCodeProblems } from './code.js';
 export { MOTION_CODE_API, SCRIPT_EXAMPLES, EXPRESSION_EXAMPLES } from './codeApi.js';

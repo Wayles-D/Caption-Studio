@@ -10,7 +10,7 @@ import { useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { subscribe, appState } from '../js/state.js';
 import * as motionLayers from '../js/components/motionLayers.js';
 import { loadLocalFontFace } from '../js/components/preview.js';
-import { MOTION_RECIPES, MOTION_RECIPE_IDS, createMotionLayer, drawMotionLayer, prepareMotionLayer, motionPictureId, motionPictureSource } from '../../shared/motionLayer.js';
+import { MOTION_RECIPES, MOTION_RECIPE_IDS, createMotionLayer, drawMotionLayer, prepareMotionLayer, recipeFonts, motionPictureId, motionPictureSource } from '../../shared/motionLayer.js';
 import { MotionPicturePicker } from './motionStudio/MotionPicturePicker.jsx';
 import { registerThumb, prepareThumbCanvas } from './thumbLoop.js';
 import { LayerOrderControls } from './LayerControls.jsx';
@@ -52,7 +52,7 @@ function MotionThumb({ recipe }) {
     const canvas = ref.current;
     if (!canvas) return undefined;
     const def = MOTION_RECIPES[recipe];
-    if (def.font) loadLocalFontFace(def.font, 'bold');
+    recipeFonts(def).forEach((f) => loadLocalFontFace(f.font, f.face));
     const cycle = def.duration + 0.8;
     const sample = createMotionLayer({ recipe, start: 0, duration: def.duration });
     const video = standInVideo();
@@ -125,7 +125,7 @@ function Gallery() {
       <span className={`${GROUP_LABEL} mt-1`}>Or pick one</span>
       <p className={`${HINT} -mt-1`}>Each one plays here as it will on your video. It goes in at the playhead.</p>
       <div className="grid grid-cols-2 gap-2">
-        {MOTION_RECIPE_IDS.filter((id) => !MOTION_RECIPES[id].full && !MOTION_RECIPES[id].effect).map((recipe) => <RecipeCard key={recipe} recipe={recipe} />)}
+        {MOTION_RECIPE_IDS.filter((id) => !MOTION_RECIPES[id].full && !MOTION_RECIPES[id].effect && !MOTION_RECIPES[id].story).map((recipe) => <RecipeCard key={recipe} recipe={recipe} />)}
         {/* Stage 3: an empty scene, built part by part. */}
         <button
           type="button" data-motion-recipe="blank" title="An empty motion: add shapes, text and the video, then animate them."
@@ -159,6 +159,11 @@ function Gallery() {
           </span>
           <span className="text-[12px] font-semibold text-[var(--text-primary)] px-0.5">Write it in code</span>
         </button>
+      </div>
+      <span className={`${GROUP_LABEL} mt-1`}>Story scenes</span>
+      <p className={`${HINT} -mt-1`}>For telling a story: photos on a desk, headlines, torn paper. Add one, then put in your own words and pictures.</p>
+      <div className="grid grid-cols-2 gap-2" id="motion-story-scenes">
+        {MOTION_RECIPE_IDS.filter((id) => MOTION_RECIPES[id].story).map((recipe) => <RecipeCard key={recipe} recipe={recipe} />)}
       </div>
       <span className={`${GROUP_LABEL} mt-1`}>Particles and effects</span>
       <p className={`${HINT} -mt-1`}>These go over your video: confetti, snow, words that burst apart, neon and more.</p>

@@ -48,7 +48,7 @@ import { paintSubjectRun, canOcclude } from './occlusion.js';
 import { getTimelineTime, getTimelineDuration, seekTimeline, sourceTimeAt, isBlankAt } from '../timelineClock.js';
 import { focusFlashSpans, focusFlashAt, focusFlashCss } from '../../../shared/motion/focusFlash.js';
 import { isListActive, drawListLayer } from '../../../shared/listCards.js';
-import { isMotionLayerActive, drawMotionLayer, prepareMotionLayer, MOTION_RECIPES, motionLayerUsesCode, motionPictureId } from '../../../shared/motionLayer.js';
+import { isMotionLayerActive, drawMotionLayer, prepareMotionLayer, recipeFonts, MOTION_RECIPES, motionLayerUsesCode, motionPictureId } from '../../../shared/motionLayer.js';
 import { motionTextFont } from '../../../shared/motionStudio/textFont.js';
 import { motionCodeReady, loadMotionCode } from '../../../shared/motionStudio/code.js';
 import { motionGlyphs } from './motionLayers.js';
@@ -460,9 +460,8 @@ function loadMotionTextFonts(scene) {
 }
 
 function paintMotionLayer(ctx, layer, currentTime, prepped) {
-  const font = MOTION_RECIPES[layer.recipe]?.font;
-  if (font) loadLocalFontFace(font, 'bold');
-  if (layer.scene) loadMotionTextFonts(layer.scene);
+  const faces = recipeFonts(MOTION_RECIPES[layer.recipe]);
+  loadMotionTextFonts(layer.scene || { nodes: faces.map((f) => ({ kind: 'text', text: { font: f.font, weight: f.weight, italic: f.face === 'italic' } })) });
   const drawn = drawMotionLayer(ctx, layer, {
     canvasWidth: prepped.targetW,
     canvasHeight: prepped.targetH,

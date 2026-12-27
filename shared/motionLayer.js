@@ -13,7 +13,7 @@
  * One draw for the preview and the export: drawMotionLayer(ctx, layer, …).
  * The scene's clock is the layer's own: 0 at the layer's start.
  */
-import { normalizeScene, sceneMotionSpans, drawMotionScene, fullStopToBall, shapeReveal, appWindowClicks, FULL_SCENES, EFFECT_SCENES, FULL_SCENE_FONT } from './motionStudio/index.js';
+import { normalizeScene, sceneMotionSpans, drawMotionScene, fullStopToBall, shapeReveal, appWindowClicks, FULL_SCENES, EFFECT_SCENES, FULL_SCENE_FONT, STORY_SCENES, STORY_SCENE_FONT } from './motionStudio/index.js';
 import { MAX_SCRIPT_LENGTH } from './motionStudio/code.js';
 
 export const DEFAULT_MOTION_DURATION = 5;
@@ -31,8 +31,10 @@ const text = (v, fallback, max = 120) => (typeof v === 'string' && v.trim() ? v.
 /**
  * The ready-made motions. `fields` is what the inspector offers, in order —
  * each { key, label, type: 'text' | 'colour' | 'choice' | 'picture', options?, hint? }.
- * `full`: it covers the whole screen; `effect`: particles and special effects
- * (the gallery lists each of those on their own). `maxText`: the longest line.
+ * `full`: it covers the whole screen; `story`: so do these, the moments a
+ * story is told with; `effect`: particles and special effects (the gallery
+ * lists each of those on their own). `maxText`: the longest line. `fonts`:
+ * every face it is set in, when that is more than `font`.
  */
 export const MOTION_RECIPES = {
   ball: {
@@ -97,9 +99,9 @@ export const MOTION_RECIPES = {
     build: (p, { width, height }) => appWindowClicks({ ...p, items: itemList(p.items), width, height })
   }
 };
-// The full scenes (V2.9.84, ./motionStudio/fullScenes.js) and the effects ones (V2.9.85,
+// The story scenes (V2.9.87, ./motionStudio/storyScenes.js), the full scenes (V2.9.84, ./motionStudio/fullScenes.js) and the effects ones (V2.9.85,
 // ./motionStudio/effectScenes.js): each field carries its own starting value.
-[...Object.entries(FULL_SCENES).map((e) => [...e, { full: true }]), ...Object.entries(EFFECT_SCENES).map((e) => [...e, { effect: true }])].forEach(([id, def, section]) => {
+[...Object.entries(STORY_SCENES).map((e) => [...e, { story: true, ...STORY_SCENE_FONT }]), ...Object.entries(FULL_SCENES).map((e) => [...e, { full: true }]), ...Object.entries(EFFECT_SCENES).map((e) => [...e, { effect: true }])].forEach(([id, def, section]) => {
   const { fields, build, ...rest } = def;
   MOTION_RECIPES[id] = {
     ...rest, ...FULL_SCENE_FONT, ...section, maxText: FULL_SCENE_MAX_TEXT, usesGlyphs: true, fields,
@@ -118,6 +120,8 @@ export const MOTION_RECIPES = {
 });
 // A comma-separated list as up to five labels.
 function itemList(v) { return String(v || '').split(',').map((s) => s.trim().slice(0, 24)).filter(Boolean).slice(0, 5); }
+/** Every face a ready-made motion is set in: [{ font, weight, face }]. */
+export const recipeFonts = (def) => def?.fonts || (def?.font ? [{ font: def.font, weight: def.weight, face: 'bold' }] : []);
 export const MOTION_RECIPE_IDS = Object.keys(MOTION_RECIPES);
 
 const finite = (v, fallback) => (Number.isFinite(Number(v)) ? Number(v) : fallback);
@@ -174,14 +178,14 @@ export function motionSceneSize(canvasWidth, canvasHeight) {
 export function motionLayerGlyphsReady(layer, glyphs) {
   const def = MOTION_RECIPES[layer?.recipe];
   if (!def?.usesGlyphs) return true;
-  return !!glyphs && glyphs.advance('.', def.font, 96, def.weight) != null;
+  return !!glyphs && recipeFonts(def).every((f) => glyphs.advance('.', f.font, 96, f.weight) != null);
 }
 
 /** Loads what a layer's recipe needs to draw (its font's letters); resolves true when it can. */
 export function prepareMotionLayer(layer, glyphs) {
   const def = MOTION_RECIPES[layer?.recipe];
   if (!def?.usesGlyphs || !glyphs) return Promise.resolve(true);
-  return Promise.resolve(glyphs.ready(def.font, def.weight)).then((f) => !!f);
+  return Promise.all(recipeFonts(def).map((f) => glyphs.ready(f.font, f.weight))).then((all) => all.every(Boolean));
 }
 
 // layer record → (size key → scene). Records are replaced on every change, so

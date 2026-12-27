@@ -12,19 +12,19 @@ import { keys } from './props.js';
 import { mixColours } from '../keyframes.js';
 import { perspectiveDistance } from '../transform3d.js';
 
-const OUT = 'cubic-bezier(0.16, 1, 0.3, 1)';
+export const OUT = 'cubic-bezier(0.16, 1, 0.3, 1)';
 const IN = 'cubic-bezier(0.7, 0, 0.84, 0)';
 const FONT = 'Poppins'; const WEIGHT = 700; const TRACK = -0.03;
 
 const lum = (hex) => { const n = parseInt(hex.slice(1), 16); return (0.2126 * ((n >> 16) & 255) + 0.7152 * ((n >> 8) & 255) + 0.0722 * (n & 255)) / 255; };
 /** Black or white, whichever reads on `hex`. */
-const inkOn = (hex) => (lum(hex) > 0.6 ? '#0A0A0C' : '#FFFFFF');
+export const inkOn = (hex) => (lum(hex) > 0.6 ? '#0A0A0C' : '#FFFFFF');
 const round = (v) => Math.round(v);
 
 // --- Words that fit -------------------------------------------------------------------------
 
-/** How wide `str` is at size 1, with the scenes' letter spacing. */
-const widthOf = (glyphs, str, track = TRACK) => (glyphs?.advance(str, FONT, 100, WEIGHT) ?? str.length * 58) / 100 + Math.max(0, [...str].length - 1) * track;
+/** How wide `str` is at size 1, with the scenes' letter spacing (and, for other scenes, in another face). */
+export const widthOf = (glyphs, str, track = TRACK, font = FONT, weight = WEIGHT) => (glyphs?.advance(str, font, 100, weight) ?? str.length * 58) / 100 + Math.max(0, [...str].length - 1) * track;
 
 /** The words split into `n` lines as evenly as they go. */
 function inLines(words, n, wide) {
@@ -39,9 +39,9 @@ function inLines(words, n, wide) {
 }
 
 /** The biggest setting of `str` within maxW × maxH, up to `max` px, in up to `lines` lines. */
-export function fit(glyphs, str, maxW, max, { lines = 1, maxH = Infinity } = {}) {
+export function fit(glyphs, str, maxW, max, { lines = 1, maxH = Infinity, font, weight, track } = {}) {
   const words = String(str).trim().split(/\s+/).slice(0, 24);
-  const wide = (s) => widthOf(glyphs, s);
+  const wide = (s) => widthOf(glyphs, s, track, font, weight);
   let best = null;
   for (let n = 1; n <= Math.min(lines, words.length); n++) {
     const set = inLines(words, n, wide);
@@ -73,17 +73,17 @@ const enter = (style, by, start, gap, each = 0.55) => ({ in: { style, by, order:
 const words = (start, gap = 0.12) => enter('rise', 'word', start, gap);
 const letters = (start, gap = 0.035) => enter('rise', 'letter', start, gap, 0.5);
 
-const shape = (id, name, spec, x, y, fill, rest = {}) => ({
+export const shape = (id, name, spec, x, y, fill, rest = {}) => ({
   id, name, kind: 'shape', ...rest,
   transform: { x, y, ...(rest.transform || {}) },
   shape: spec, ...(fill ? { fill: typeof fill === 'string' ? { color: fill } : fill } : {})
 });
-const circle = (d) => ({ type: 'ellipse', w: round(d), h: round(d) });
-const rect = (w, h, r = 0) => ({ type: 'rect', w: round(w), h: round(h), r: round(r) });
-const cover = (width, height) => rect(width + 4, height + 4);
-const linear = (angle, ...colors) => ({ gradient: { type: 'linear', angle, colors } });
+export const circle = (d) => ({ type: 'ellipse', w: round(d), h: round(d) });
+export const rect = (w, h, r = 0) => ({ type: 'rect', w: round(w), h: round(h), r: round(r) });
+export const cover = (width, height) => rect(width + 4, height + 4);
+export const linear = (angle, ...colors) => ({ gradient: { type: 'linear', angle, colors } });
 /** A soft light: a colour that melts away to the circle's edge. */
-const light = (color) => ({ gradient: { type: 'radial', cx: 0.5, cy: 0.5, radius: 0.5, colors: [color, color], fade: true } });
+export const light = (color) => ({ gradient: { type: 'radial', cx: 0.5, cy: 0.5, radius: 0.5, colors: [color, color], fade: true } });
 /** The one warm ball: lit from its upper left. */
 const ballFill = (c) => ({ gradient: { type: 'radial', cx: 0.36, cy: 0.3, radius: 0.72, colors: [mixColours(c, '#FFFFFF', 0.78), mixColours(c, '#FFFFFF', 0.36), c, mixColours(c, '#000000', 0.22)] } });
 const ball = (id, d, x, y, color, rest = {}) => shape(id, 'Ball', circle(d), x, y, ballFill(color), { effects: { glow: round(d * 0.5), glowColor: color }, ...rest });
@@ -99,9 +99,9 @@ function surface(width, height, [a, b, c], seconds) {
       { transform: { x: drift(width * x, D * dx), y: drift(height * y, D * dy), opacity: 0.85 } }))
   ];
 }
-const sceneOf = (width, height, color, nodes) => ({ width, height, background: { color, opacity: 1 }, nodes });
+export const sceneOf = (width, height, color, nodes) => ({ width, height, background: { color, opacity: 1 }, nodes });
 /** Shared measures: the short side, whether it is tall, and the width words may take. */
-const frame = (width, height) => ({ u: Math.min(width, height), tall: height > width * 1.05, cx: width / 2, cy: height / 2, room: width * 0.86 });
+export const frame = (width, height) => ({ u: Math.min(width, height), tall: height > width * 1.05, cx: width / 2, cy: height / 2, room: width * 0.86 });
 
 // --- The scenes -----------------------------------------------------------------------------
 
@@ -404,8 +404,8 @@ export function signOff({ width, height, glyphs, name, line, picture, pictureRat
 // Surfaces to start from: dawn, ember, night.
 const DAWN = { color1: '#1E3CFF', color2: '#6FBBFF', color3: '#FF6A2C' };
 const EMBER = { color1: '#E5380F', color2: '#FF7A33', color3: '#FFC08A' };
-const say_ = (key, label, value) => ({ key, label, type: 'text', value });
-const col = (key, label, value) => ({ key, label, type: 'colour', value });
+export const say_ = (key, label, value) => ({ key, label, type: 'text', value });
+export const col = (key, label, value) => ({ key, label, type: 'colour', value });
 const three = (d) => [col('color1', 'Colour 1', d.color1), col('color2', 'Colour 2', d.color2), col('color3', 'Colour 3', d.color3)];
 const picture = (label, hint) => ({ key: 'picture', label, type: 'picture', value: '', hint });
 const white = col('color', 'Text colour', '#FFFFFF');
