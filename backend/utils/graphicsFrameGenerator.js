@@ -23,6 +23,7 @@ import fs from 'fs';
 import path from 'path';
 import { createCanvas } from '@napi-rs/canvas';
 import { createFrameWriter } from './frameCanvas.js';
+import { createDrawHelpers } from './drawHelpers.js';
 import { getCSSPreviewFromConfig } from '../../shared/captionConfig.js';
 import { drawCaptionWith3d, measureRollingStackFrameForExport, canDrawCaptionFrame, isGraphicsRendererDefault, drawCaptionFrameForExport, drawRollingStackFrameForExport, measureSentenceFrameForExport } from '../../shared/captionGraphics.js';
 import { drawWithTransform3d, drawWithHomography, textOptsAtScale } from '../../shared/transform3d.js';
@@ -33,7 +34,7 @@ import { textMotionActiveSpans, textMotionExtrasSpans } from '../../shared/motio
 import { wordMotionParams, wordMarkSpans, wordMotionOwn } from '../../shared/motion/wordMotion.js';
 import { textCurveMotionSpans } from '../../shared/textCurve.js';
 import { paintScene, sceneMotionSpans, withScenePushes } from '../../shared/scene.js';
-import { prepareSceneFrames } from './sceneFrames.js';
+import { prepareSceneFrames, sceneFrameReader } from './sceneFrames.js';
 import { layoutsOf, clipToLayout } from '../../shared/layout.js';
 import { cutsWithEffects, cutEffectScenes, withCutZooms, withoutCutPushes } from '../../shared/cutEffects.js';
 import { captionBlendLayers, captionLayerParams } from '../../shared/wordBlend.js';
@@ -150,6 +151,12 @@ let sampleFps = null;
 // sampleFps it belongs to ONE build — builds are queued (see
 // buildFullTimelineSegments), so two can never share it.
 let frames = null;
+// ...and its drawing helpers (drawHelpers.js), for the runs worth sharing out.
+let helpers = null;
+// A run is shared once it has taken this long here and has this much left, so
+// a light project never starts a process.
+const SHARE_AFTER_MS = 500;
+const SHARE_WHEN_LEFT_MS = 1500;
 
 function parseFrameRate(rate) {
   if (!rate) return null;
@@ -812,7 +819,7 @@ async function buildRunSegments(entries, params, canvasWidth, canvasHeight, vide
 
   const boundaries = Array.from(cuts).sort((a, b) => a - b);
   const segments = [];
-  const layouts = layoutsOf(normalizeTextElementList(params.textElements));
+  const shots = [];
 
   for (let i = 0; i < boundaries.length - 1; i++) {
     const start = boundaries[i];
@@ -850,9 +857,54 @@ async function buildRunSegments(entries, params, canvasWidth, canvasHeight, vide
       continue;
     }
 
+    const file = path.join(outDir, `${filePrefix}-${Math.round(start * 1000)}.png`);
+    segments.push({ start, end, file });
+    shots.push({ start, file, visible: visible.map((entry) => drawable.indexOf(entry)) });
+  }
+
+  const task = { drawable, params, canvasWidth, canvasHeight, sceneState: sceneFrames?.state || null, outgoing: outgoingPlacementAt?.state || null };
+  const painter = await createRunPainter({ ...task, imageSources, sceneFrames });
+  const drawHere = async (shot) => {
+    const canvas = await frames.canvas(canvasWidth, canvasHeight);
+    await painter.paint(canvas, shot);
+    frames.write(canvas, shot.file);
+  };
+  const began = Date.now();
+  for (let i = 0; i < shots.length; i += 1) {
+    const spent = Date.now() - began;
+    if (i && spent > SHARE_AFTER_MS && (spent / i) * (shots.length - i) > SHARE_WHEN_LEFT_MS) {
+      for (const shot of await helpers.draw({ ...task, pictureIds: [...(imageSources?.keys() || [])] }, shots.slice(i))) await drawHere(shot);
+      break;
+    }
+    await drawHere(shots[i]);
+  }
+
+  return segments;
+}
+
+/**
+ * Draws one run's frames: `paint(canvas, shot)` puts the layers a shot shows
+ * (indices into `drawable`) on a clean canvas, as they are at shot.start. All
+ * it needs is plain data, so a drawing helper (drawHelper.js) opens the same
+ * painter in its own process.
+ */
+export async function createRunPainter({ drawable, params, canvasWidth, canvasHeight, imageSources = null, sceneState = null, sceneFrames = sceneState && sceneFrameReader(sceneState), outgoing = null }) {
+  const activeMotion = drawable.filter((e) => e.type === 'motion').map((e) => e.item);
+  // Motion scenes (V2.10): their letters loaded before anything is drawn.
+  loadMotionGlyphs(activeMotion);
+  // Code on a part (Stage 4): the sandbox in before the first frame, so no frame is drawn without it.
+  if (activeMotion.some(motionLayerUsesCode) && !(await loadMotionCode())) {
+    throw new Error('The motion code engine could not start, so a motion that uses code cannot be exported.');
+  }
+  registerBackendCanvasFonts();
+  const layouts = layoutsOf(normalizeTextElementList(params.textElements));
+  const outgoingPlacementAt = outgoing ? outgoingPlacement(outgoing) : null;
+
+  const paint = async (canvas, shot) => {
+    const { start } = shot;
+    const visible = shot.visible.map((i) => drawable[i]);
     // A scene's moving background (a clip, the speaker): its frame decoded first.
     if (sceneFrames) await sceneFrames.prepare(start);
-    const canvas = await frames.canvas(canvasWidth, canvasHeight);
     const ctx = canvas.getContext('2d');
     // Each object draws itself — the same shared functions the preview calls.
     visible.forEach(({ type, item: element }) => {
@@ -955,13 +1007,16 @@ async function buildRunSegments(entries, params, canvasWidth, canvasHeight, vide
         drawText(ctx);
       }
     });
+  };
+  return { canvasWidth, canvasHeight, paint };
+}
 
-    const file = path.join(outDir, `${filePrefix}-${Math.round(start * 1000)}.png`);
-    frames.write(canvas, file);
-    segments.push({ start, end, file });
-  }
-
-  return segments;
+/** Where a transition's outgoing shot sits at a moment, from plain data (kept as `state`). */
+function outgoingPlacement(state) {
+  const { transform, canvasWidth, canvasHeight, boxWidth, boxHeight, cornerRadius } = state;
+  return Object.assign((t) => ({
+    canvasWidth, canvasHeight, boxWidth, boxHeight, transform: resolveVideoTransformAtTime(transform, t)
+  }), { cornerRadius, state });
 }
 
 /**
@@ -1235,9 +1290,10 @@ export function buildFullTimelineSegments(...args) {
   return run;
 }
 
-async function buildOnce(phrases, params, canvasWidth, canvasHeight, videoDuration, outDir, { frameRate = null, imageSources = null, videoBox = null, edit = null, pictureEdit = null, sourcePath = null, sourceIsTimeline = false } = {}) {
+async function buildOnce(phrases, params, canvasWidth, canvasHeight, videoDuration, outDir, { frameRate = null, imageSources = null, videoBox = null, edit = null, pictureEdit = null, sourcePath = null, sourceIsTimeline = false, isBackground = undefined } = {}) {
   sampleFps = parseFrameRate(frameRate);
   frames = createFrameWriter();
+  helpers = createDrawHelpers({ width: canvasWidth, height: canvasHeight, isBackground });
   let result;
   let failed = null;
   try {
@@ -1252,6 +1308,8 @@ async function buildOnce(phrases, params, canvasWidth, canvasHeight, videoDurati
   } catch (err) {
     failed = failed || err;
   } finally {
+    helpers.close();
+    helpers = null;
     frames = null;
     sampleFps = null;
   }
@@ -1415,12 +1473,13 @@ async function buildFullTimelineSegmentsOnGrid(phrases, params, canvasWidth, can
   let outgoingStyle = params.videoStyle;
   if (typeof outgoingStyle === 'string') { try { outgoingStyle = JSON.parse(outgoingStyle); } catch { outgoingStyle = null; } }
   const outgoingPlacementAt = cuts.some((c) => c.outgoing)
-    ? Object.assign((t) => ({
+    ? outgoingPlacement({
+      transform: outgoingTransform,
       canvasWidth, canvasHeight,
       boxWidth: videoBox?.boxWidth || canvasWidth,
       boxHeight: videoBox?.boxHeight || canvasHeight,
-      transform: resolveVideoTransformAtTime(outgoingTransform, t)
-    }), { cornerRadius: normalizeVideoStyle(outgoingStyle).cornerRadius })
+      cornerRadius: normalizeVideoStyle(outgoingStyle).cornerRadius
+    })
     : null;
   const runs = [];
   for (const run of layerRuns(stackWithOcclusion).filter((r) => r.kind !== 'captions')) {

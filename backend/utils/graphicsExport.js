@@ -263,7 +263,7 @@ export async function tryRenderCaptionsWithGraphics(videoPath, words, styles, ou
  * render (the background renderer makes it once per video); inside framesDir
  * otherwise.
  */
-export async function prepareGraphicsRender(videoPath, words, styles, framesDir, { exportSize = 'original', hdSourcePath = null } = {}) {
+export async function prepareGraphicsRender(videoPath, words, styles, framesDir, { exportSize = 'original', hdSourcePath = null, isBackground = undefined } = {}) {
   // The same migration a project gets when it opens (shared/projectMigration.js):
   // caption edits keyed to their captions' ids, keyframes checked — so an old
   // payload, or damaged data, renders exactly as the editor shows it.
@@ -360,6 +360,7 @@ export async function prepareGraphicsRender(videoPath, words, styles, framesDir,
     const frameStart = Date.now();
     const { captions: segments, captionLayerBlend, blendCaptions, runs: layerRuns, manualCaptions: manualCaptionSegments, text: textSegments, objectEffects } =
       await buildFullTimelineSegments(phrases, params, width, height, duration, framesDir, {
+        isBackground,
         frameRate,
         imageSources,
         // Where the video rests on the canvas: object effects place their

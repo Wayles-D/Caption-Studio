@@ -345,7 +345,9 @@ async function runPass(job, want, pass) {
     job.drawing = { key: want.key, progress: localProgress() };
     const prepared = await runInProgress(job.drawing.progress, () => prepareGraphicsRender(want.videoPath, want.words, want.styles, framesDir, {
       exportSize: want.exportSize,
-      hdSourcePath: path.join(job.dir, 'source-1080p.mp4')
+      hdSourcePath: path.join(job.dir, 'source-1080p.mp4'),
+      // Nobody waiting yet: fewer helpers draw, and below normal priority (drawHelpers.js).
+      isBackground: () => !want.urgent
     })).finally(() => { job.drawing = null; });
     if (!prepared) throw new Error('The graphics renderer cannot take this project; the export renders it in one pass.');
     if (cancelled()) throw new Error('cancelled');
