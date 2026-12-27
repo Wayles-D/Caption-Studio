@@ -103,6 +103,17 @@ export function readCredits(json) {
   return { left: Math.max(0, total - used), total, free: json.tier === 'free' };
 }
 
+/**
+ * What is left after making something, and about what it used. ElevenLabs
+ * counts late (minutes, sometimes): until it does, the known price is taken off.
+ */
+export function creditsAfter(before, now, cost) {
+  if (!before || !now) return { credits: now || before || null, spent: cost };
+  const counted = before.left - now.left;
+  if (counted > 0) return { credits: now, spent: cost ?? counted };
+  return { credits: { ...now, left: Math.max(0, before.left - (cost || 0)) }, spent: cost };
+}
+
 /** About what a voice-over costs in credits, or null when its model's price is not known. */
 export const voiceCost = (text, model) => (model?.cost == null ? null : Math.ceil(String(text || '').trim().length * model.cost));
 

@@ -5,11 +5,11 @@
  * file of your own (mediaLibrary.js) BEFORE it is placed: it was paid for, so
  * it is never lost, and it is saved and exported like an imported sound.
  */
-import { ELEVEN_URL, makeRequest, readVoices, readModels, readCredits, wordsFromLetters, nameFor, elevenError } from '../../../shared/elevenLabs.js';
+import { ELEVEN_URL, makeRequest, creditsAfter, voiceCost, readVoices, readModels, readCredits, wordsFromLetters, nameFor, elevenError } from '../../../shared/elevenLabs.js';
 import { useElevenLabsStore } from '../../store/elevenLabsStore.js';
 import { registerUserSound, userSoundId } from '../../../shared/soundRegistry.js';
 import { audioUrlFor, importMediaFiles } from './mediaLibrary.js';
-import { addAudioTrack } from './audioTimeline.js';
+import { addAudioTrack, selectClip } from './audioTimeline.js';
 import { fitOf } from './freeSounds.js';
 
 const TIMEOUT_MS = 240000; // a long piece of music takes a while
@@ -85,7 +85,7 @@ function bytesOf(base64) {
   return out;
 }
 
-/** Makes one and brings it into Media. Returns { item, spent }: credits used, or null when not known. */
+/** Makes one and brings it into Media. Returns { item, spent }: about the credits used, or null when not known. */
 export async function makeWithElevenLabs(kind, settings, { signal } = {}) {
   const store = useElevenLabsStore.getState();
   const { key, credits: before } = store;
@@ -107,9 +107,9 @@ export async function makeWithElevenLabs(kind, settings, { signal } = {}) {
   // Its words and their times are kept with it: they cost credits to get again.
   const details = { role: kind === 'sfx' ? 'sfx' : 'music', madeWith: 'elevenlabs', ...(voiceWords?.length ? { voiceWords } : {}) };
   const [item] = await importMediaFiles([file], { details });
-  const credits = await readCreditsNow(key);
+  const cost = kind === 'voice' ? voiceCost(settings.text, store.models.find((m) => m.id === settings.modelId)) : null;
+  const { credits, spent } = creditsAfter(before, await readCreditsNow(key), cost);
   if (credits && useElevenLabsStore.getState().key === key) store.set({ credits });
-  const spent = credits && before && before.left > credits.left ? before.left - credits.left : null;
   if (!item) {
     // Paid for, but the server could not take it: handed over as a file rather than lost.
     const url = URL.createObjectURL(file);
@@ -120,9 +120,16 @@ export async function makeWithElevenLabs(kind, settings, { signal } = {}) {
   return { item, spent };
 }
 
-/** Puts a voice or music on the Audio lane at `time` (the playhead by default). One Undo. */
-export async function placeMadeTrack(item, time = null) {
-  return addAudioTrack({ name: item.name, assetId: item.assetId, url: await audioUrlFor(item), duration: item.duration ?? null }, time == null ? {} : { startTime: time });
+/**
+ * Puts a voice or music on the Audio lane at the playhead. One Undo. A voice is
+ * what people came to hear, so it plays in full, not at the low level music
+ * goes under a voice at. Not left selected: the Audio panel would scroll away
+ * from what it was just asked.
+ */
+export async function placeMadeTrack(item, kind) {
+  const track = addAudioTrack({ name: item.name, assetId: item.assetId, url: await audioUrlFor(item), duration: item.duration ?? null }, kind === 'voice' ? { volume: 1 } : {});
+  selectClip(null);
+  return track;
 }
 
 /** A made sound effect as the sound library places one: { soundId, volume, trimStart }, levelled like a free sound. */

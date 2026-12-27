@@ -66,11 +66,13 @@ test('a key once, then a voice: placed, in Media with its word times, one Undo, 
   await page.locator('#eleven-voice').selectOption('v-ben');
   const before = (await app(page, 'audioTracks')).length;
   await page.locator('#eleven-go').click();
-  await expect(page.locator('#eleven-status')).toHaveText('On your video at 0:02, and in Media. It used 40 credits.');
+  await expect(page.locator('#eleven-status')).toHaveText('On your video at 0:02, and in Media. It used about 13 credits.');
   expect(sent).toEqual([{ pathname: '/v1/text-to-speech/v-ben/with-timestamps', body: { text: 'He set up twelve cameras.', model_id: 'fast' } }]);
   const [track] = (await app(page, 'audioTracks')).slice(-1);
   expect(track.startTime).toBeCloseTo(2, 1);
   expect(track.assetId).toBeTruthy();
+  expect(track.volume, 'a voice plays in full').toBe(1);
+  await expect(page.locator('#eleven-status')).toBeInViewport();
   const [item] = await app(page, 'mediaLibrary');
   expect(item).toMatchObject({ kind: 'audio', role: 'music', madeWith: 'elevenlabs', assetId: track.assetId });
   expect(item.voiceWords.map((w) => w.word)).toEqual(['He', 'set', 'up', 'twelve', 'cameras.']);
@@ -147,7 +149,8 @@ test('a refusal keeps what was typed, Stop stops, and music is placed on the Aud
   await page.locator('#eleven-go').click();
   await expect(page.locator('#eleven-status')).toContainText('On your video at 0:02');
   expect(sent[2]).toEqual({ pathname: '/v1/music', body: { prompt: 'Quiet piano', music_length_ms: 45000, force_instrumental: true } });
-  expect((await app(page, 'audioTracks')).length).toBe(1);
+  const [music] = await app(page, 'audioTracks');
+  expect(music.volume, 'music goes under a voice').toBe(0.5);
 });
 
 test('the sound library makes one too, and it goes where the panel was opened for', async ({ page }) => {

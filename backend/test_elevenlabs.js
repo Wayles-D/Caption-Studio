@@ -52,6 +52,15 @@ for (const junk of [null, {}, [], 'x', { voices: 'x' }]) { eq(el.readVoices(junk
 eq(el.readCredits({ character_limit: 40000, character_count: 1500, tier: 'starter' }), { left: 38500, total: 40000, free: false }, 'credits');
 eq(el.readCredits({ character_limit: 10, character_count: 15, tier: 'free' }).left, 0, 'never less than none');
 
+const has = (left) => ({ left, total: 40000, free: false });
+eq(el.creditsAfter(has(40000), has(39057), 943), { credits: has(39057), spent: 943 }, 'counted at once');
+eq(el.creditsAfter(has(40000), has(40000), 943), { credits: has(39057), spent: 943 }, 'counted late: the price is taken off');
+eq(el.creditsAfter(has(39057), has(40000), 57), { credits: has(39000), spent: 57 }, 'twice, both late');
+eq(el.creditsAfter(has(40000), has(39900), null), { credits: has(39900), spent: 100 }, 'no price known: what was counted');
+eq(el.creditsAfter(has(40000), has(40000), null), { credits: has(40000), spent: null }, 'nor that: nothing is claimed');
+eq(el.creditsAfter(null, null, 5), { credits: null, spent: 5 }, 'a key that may not read credits');
+eq(el.creditsAfter(has(10), has(10), 50).credits.left, 0, 'never less than none');
+
 // Words from letters
 const said = 'He set\nup "12" cameras.'; const letters = [...said];
 const words = el.wordsFromLetters({ characters: letters, character_start_times_seconds: letters.map((_, i) => i / 10), character_end_times_seconds: letters.map((_, i) => (i + 1) / 10) });

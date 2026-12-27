@@ -9,7 +9,7 @@ import { flushSync } from 'react-dom';
 import { useElevenLabsStore } from '../store/elevenLabsStore.js';
 import { connectElevenLabs, disconnectElevenLabs, makeWithElevenLabs, placeMadeTrack, madeSoundToPlace } from '../js/components/elevenLabs.js';
 import { ELEVEN_KEYS_PAGE, LIMITS, SPEED, VOICE_NOTES, keyProblem, textProblem, voiceCost, modelFor } from '../../shared/elevenLabs.js';
-import { addSoundEvent } from '../js/components/audioTimeline.js';
+import { addSoundEvent, selectClip } from '../js/components/audioTimeline.js';
 import { getTimelineDuration } from '../js/timelineClock.js';
 import { PasswordInput } from './ui/PasswordInput.jsx';
 import { Icon } from './Icon.jsx';
@@ -190,14 +190,15 @@ function Make({ id, only, onUse }) {
         // The library places it where it was opened for. Closed meanwhile: it is in Media.
         if (onUse) { if (alive.current) onUse(soundId, fit); return; }
         where = addSoundEvent(soundId, undefined, fit)?.startTime;
+        selectClip(null);
       } else {
-        const track = await placeMadeTrack(item);
+        const track = await placeMadeTrack(item, kind);
         where = track.startTime;
         const over = track.startTime + (item.duration || 0) - getTimelineDuration();
         if (over > 0.3) setProblem(`It runs ${over.toFixed(1)} seconds past the end of your video, where it is cut off.`);
       }
       const at = Number(where) || 0;
-      setDone(`On your video at ${Math.floor(at / 60)}:${String(Math.floor(at % 60)).padStart(2, '0')}, and in Media.${spent ? ` It used ${number(spent)} credits.` : ''}`);
+      setDone(`On your video at ${Math.floor(at / 60)}:${String(Math.floor(at % 60)).padStart(2, '0')}, and in Media.${spent ? ` It used about ${number(spent)} credits.` : ''}`);
     } catch (err) {
       if (err.aborted) setDone('Stopped. ElevenLabs may still have used the credits.');
       else setProblem(err.message);
