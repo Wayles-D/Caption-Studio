@@ -44,7 +44,7 @@ export async function searchFreeSounds(query, { signal } = {}) {
 }
 
 /** What each sound's loudness and silent start come to, once its file is here. */
-async function fitOf(url) {
+export async function fitOf(url) {
   const buffer = await decodeSound(url).catch(() => null);
   return fitFreeSound(buffer?.getChannelData(0), buffer?.sampleRate);
 }

@@ -78,6 +78,13 @@ Still missing, in the order that would help most:
    spin, a circle opening, paper torn away). Today a story scene swings in, but the one
    before it just ends.
 3. **Words that wait for the voice**: these scenes play at their own speed; the edits
-   land each word as it is said.
+   land each word as it is said. A voice made with ElevenLabs (V2.9.88) already
+   comes with the time of every word, kept in Media as `voiceWords` for this.
 4. **From a script to a set of scenes** ("Describe it" for a whole story).
 5. Paper that crumples and unfolds; a camera that travels through one big set.
+
+**Sound (V2.9.88).** A voice-over, sound effects and music are made from plain words on
+the person's own ElevenLabs account ("Make it with ElevenLabs" in the Audio panel, "Make
+one" in the sound library). Requests go from the browser straight to ElevenLabs, so a key
+never reaches BHYND's server; it is kept for the visit, or on the device if asked. Rules:
+`shared/elevenLabs.js`. Proof: `backend/test_elevenlabs.js`, `tests/e2e/elevenlabs.spec.js`.

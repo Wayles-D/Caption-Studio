@@ -49,6 +49,7 @@ import { freeSoundsInMedia, freeSoundName, putFreeSoundOn } from '../js/componen
 import { baseSoundOf } from '../js/components/autoSoundSource.js';
 import { ToneCard } from './ToneCard.jsx';
 import { DreamFlashbackCard } from './DreamFlashbackCard.jsx';
+import { ElevenLabsCard } from './ElevenLabsCard.jsx';
 
 const clock = (t) => `${Math.floor(t / 60)}:${String(Math.floor(t % 60)).padStart(2, '0')}`;
 
@@ -622,6 +623,8 @@ export function AudioInspector({ onNotify }) {
 
   return (
     <div className="flex flex-col gap-4">
+      {/* A voice, a sound or music from plain words (V2.9.88). */}
+      <ElevenLabsCard />
       {/* The rhythm the beats on the timeline come from (V1.6). */}
       <RhythmCard />
       {/* One-click edits on those beats (V2.9.67). */}
