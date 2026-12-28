@@ -84,6 +84,13 @@ test('the full stop becomes a rolling ball: added from the gallery, drawn, edite
   // Quick settings, in the sidebar (V2.9.33: the Studio opens a ready-made motion as its parts):
   // an empty text is refused with a friendly message and nothing is written.
   const text = page.locator('#motion-text');
+  // The words change on the video as they are typed: Escape puts them back, and all of it is one Undo step.
+  const words = () => page.evaluate(() => window.__appState.motionLayers[0].params.text);
+  const wordsBefore = await words();
+  await text.fill('Live'); await text.press('End'); await page.keyboard.type(' now');
+  expect(await words()).toBe('Live now');
+  await text.press('Escape');
+  expect(await words()).toBe(wordsBefore);
   await text.fill('');
   await expect(page.locator('#motion-text-error')).toHaveText('Type at least one word.');
   await text.blur();

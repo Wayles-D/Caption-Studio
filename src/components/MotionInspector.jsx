@@ -196,26 +196,35 @@ function Gallery() {
   );
 }
 
-/** The recipe's words: written on Enter or when the field is left; never empty unless they may be left out. */
+/**
+ * The recipe's words: the video changes as they are typed (V2.9.109), all of it
+ * one Undo step, and Escape puts them back; never empty unless they may be left out.
+ */
 function TextField({ id, label, value, onCommit, max = MAX_TEXT, optional = false, note = null, hint = null }) {
   const [draft, setDraft] = useState(null);
+  const before = useRef(null); // the words before this typing, once it has changed the video
   const shown = draft ?? value;
-  const error = draft != null && !optional && !draft.trim() ? 'Type at least one word.'
-    : draft != null && draft.length > max ? `Keep it to ${max} characters or fewer.` : null;
-  const commit = () => {
-    if (draft == null || error) return;
-    if (draft !== value) onCommit(draft.trim());
-    setDraft(null);
+  const errorIn = (text) => (text != null && !optional && !text.trim() ? 'Type at least one word.'
+    : text != null && text.length > max ? `Keep it to ${max} characters or fewer.` : null);
+  const error = errorIn(draft);
+  const write = (text) => {
+    if (text === value) return;
+    const first = before.current == null;
+    if (first) before.current = value;
+    onCommit(text, { recordHistory: first });
   };
+  const type = (text) => { setDraft(text); if (!errorIn(text)) write(text.trim()); };
+  const done = () => { if (error) return; setDraft(null); before.current = null; };
+  const putBack = () => { if (before.current != null) write(before.current); setDraft(null); before.current = null; };
   return (
     <label className="flex flex-col gap-1.5">
       <span className={GROUP_LABEL}>{label}</span>
       <input
         id={id} type="text" className={INPUT} value={shown}
         aria-invalid={error ? 'true' : 'false'} aria-describedby={error ? `${id}-error` : undefined}
-        onChange={(e) => setDraft(e.target.value)}
-        onBlur={commit}
-        onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); commit(); } if (e.key === 'Escape') setDraft(null); }}
+        onChange={(e) => type(e.target.value)}
+        onBlur={done}
+        onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); done(); } if (e.key === 'Escape') putBack(); }}
       />
       {!error && note && <span id={`${id}-note`} role="status" className="text-[12px] text-[var(--warning-color)]">{note}</span>}
       {!error && !note && hint && <span className={HINT}>{hint}</span>}
@@ -271,7 +280,7 @@ export function RecipeSettingsCard({ layer }) {
       {def.fields.map((field) => {
         const fieldId = `motion-${field.key}`;
         if (field.type === 'text') {
-          return <TextField key={field.key} id={fieldId} label={field.label} value={layer.params[field.key]} max={field.max || def.maxText || MAX_TEXT} optional={!!field.optional} note={field.check?.(layer.params[field.key])} hint={field.hint} onCommit={(v) => setParams({ [field.key]: v })} />;
+          return <TextField key={field.key} id={fieldId} label={field.label} value={layer.params[field.key]} max={field.max || def.maxText || MAX_TEXT} optional={!!field.optional} note={field.check?.(layer.params[field.key])} hint={field.hint} onCommit={(v, o) => setParams({ [field.key]: v }, o)} />;
         }
         if (field.type === 'choice') {
           return (
