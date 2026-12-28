@@ -197,7 +197,7 @@ function Gallery() {
 }
 
 /** The recipe's words: written on Enter or when the field is left; never empty unless they may be left out. */
-function TextField({ id, label, value, onCommit, max = MAX_TEXT, optional = false, note = null }) {
+function TextField({ id, label, value, onCommit, max = MAX_TEXT, optional = false, note = null, hint = null }) {
   const [draft, setDraft] = useState(null);
   const shown = draft ?? value;
   const error = draft != null && !optional && !draft.trim() ? 'Type at least one word.'
@@ -218,6 +218,7 @@ function TextField({ id, label, value, onCommit, max = MAX_TEXT, optional = fals
         onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); commit(); } if (e.key === 'Escape') setDraft(null); }}
       />
       {!error && note && <span id={`${id}-note`} role="status" className="text-[12px] text-[var(--warning-color)]">{note}</span>}
+      {!error && !note && hint && <span className={HINT}>{hint}</span>}
       {error && <span id={`${id}-error`} role="alert" className="text-[12px] text-[var(--error)]">{error}</span>}
     </label>
   );
@@ -270,7 +271,7 @@ export function RecipeSettingsCard({ layer }) {
       {def.fields.map((field) => {
         const fieldId = `motion-${field.key}`;
         if (field.type === 'text') {
-          return <TextField key={field.key} id={fieldId} label={field.label} value={layer.params[field.key]} max={field.max || def.maxText || MAX_TEXT} optional={!!field.optional} note={field.check?.(layer.params[field.key])} onCommit={(v) => setParams({ [field.key]: v })} />;
+          return <TextField key={field.key} id={fieldId} label={field.label} value={layer.params[field.key]} max={field.max || def.maxText || MAX_TEXT} optional={!!field.optional} note={field.check?.(layer.params[field.key])} hint={field.hint} onCommit={(v) => setParams({ [field.key]: v })} />;
         }
         if (field.type === 'choice') {
           return (

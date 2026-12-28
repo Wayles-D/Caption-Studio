@@ -100,7 +100,8 @@ const card = createCanvas(300, 200); { const c = card.getContext('2d'); c.fillSt
 const draw = (layer, time, W, H) => { const c = createCanvas(W, H); drawMotionLayer(c.getContext('2d'), layer, { canvasWidth: W, canvasHeight: H, time, glyphs: exportGlyphs, createCanvas: (w, h) => createCanvas(w, h), media: () => ({ image: card, width: 300, height: 200 }) }); return c.getContext('2d').getImageData(0, 0, W, H).data; };
 const isRed = (d, i) => d[i] > 200 && d[i + 1] < 60 && d[i + 2] < 60;
 const source = motionPictureSource('abc123'); const pictured = { picture: source, pictureRatio: 1.5, front: source, frontRatio: 1.5, surface: source, surfaceRatio: 1.5, back: source, backRatio: 1.5, pictures: [source, source, source], picturesRatio: 1.5 };
-for (const [id, def] of Object.entries({ ...SPACE_SCENES, ...TABLE_SCENES, ...FILM_SCENES })) {
+const { lampCaptions, ...FILLING } = FILM_SCENES; // captions lie over the video: they never fill
+for (const [id, def] of Object.entries({ ...SPACE_SCENES, ...TABLE_SCENES, ...FILLING })) {
   check(`${def.label}: fills every frame, wide and tall, short and long, in every room`, () => {
     [[320, 180], [180, 320], [240, 240]].forEach(([W, H]) => [1.2, def.duration, 11].forEach((duration, q) => {
       const l = createMotionLayer({ recipe: id, duration, params: { ...pictured, look: Object.keys(ROOMS)[q], flow: 'both' } });
@@ -153,6 +154,23 @@ check('a stamp comes down when its word is said; a desk is cleared to the one th
   const pen = draw(c, 3.8, 640, 360); let blue = 0; for (let i = 0; i < pen.length; i += 4) if (pen[i] < 70 && pen[i + 2] > 60 && pen[i + 2] > pen[i] + 25) blue += 1; assert.ok(blue > 600, `its words are there (${blue})`);
 });
 check('the pictures they show are kept for the export', () => assert.deepEqual(motionLayerPictureAssets([createMotionLayer({ recipe: 'photoWalk', params: { pictures: [motionPictureSource('one'), motionPictureSource('two')] } })]).map((a) => a.assetId), ['one', 'two']));
+check('story captions: each word as it is said, one phrase at a time, inside the frame, the video seen behind', () => {
+  assert.ok(lampCaptions); const heard = 'In 1896 a bus turned into a funeral carriage'.split(' ').map((w, i) => ({ w, t: 0.3 + i * 0.4, e: 0.6 + i * 0.4 }));
+  const lit = (d, W, from = 0) => { let n = 0; let edge = 0; for (let i = 0; i < d.length; i += 4) if (d[i] > 190 && d[i + 3] > 200) { const x = (i / 4) % W; const y = Math.floor(i / 4 / W); if (y >= from) n += 1; if (x < W * 0.05 || x > W * 0.95) edge += 1; } return [n, edge]; };
+  for (const line of ['In 1896 a *bus* / turned into a *funeral carriage*', '']) for (const [W, H] of [[640, 360], [360, 640]]) for (const place of ['bottom', 'top', 'middle', 'left', 'right']) {
+    const l = { ...createMotionLayer({ recipe: 'lampCaptions', duration: 5, params: { line, place } }), follow: true, heard };
+    const [none] = lit(draw(l, 0.05, W, H), W); const [some, e1] = lit(draw(l, 0.95, W, H), W); const [more, e2] = lit(draw(l, 1.65, W, H), W);
+    assert.equal(none, 0, `${place}: nothing before it is said`); assert.ok(some > 20 && more > some, `${place} ${W}: ${some} then ${more}`); assert.equal(e1 + e2, 0, 'inside the frame');
+    assert.equal(draw(l, 1.65, W, H)[place === 'top' ? (W * H - 1) * 4 + 3 : 3], 0, 'the video is seen');
+  }
+});
+check('flickering in: the parts come one by one, the next is glimpsed before the swap, and then it stays', () => {
+  const l = createMotionLayer({ recipe: 'swapTrick', duration: 5, params: { ...pictured, pictures: [source, source], line: 'a, b', word: '', enters: 'flicker', back: '', ending: 'grey' } });
+  const reds = (t) => { const d = draw(l, t, 640, 360); let n = 0; for (let i = 0; i < d.length; i += 4) if (isRed(d, i)) n += 1; return n; };
+  const all = reds(2); assert.ok(all > 8000, `${all}`); assert.equal(reds(0.01), 0); const some = [0.2, 0.35, 0.5, 0.65, 0.8].map(reds); assert.ok(some.some((n) => n > all * 0.2 && n < all * 0.9), `${some}`);
+  const before = []; for (let t = 1.8; t < 2.49; t += 0.01) before.push(reds(t)); assert.ok(before.filter((n) => n < all / 4).length >= 4 && before.filter((n) => n > all / 2).length > 30, 'glimpses, then back');
+  assert.ok(reds(3) < all / 4 && reds(4.5) < all / 4, 'swapped for good');
+});
 check('a screen shows the video only when asked to', () => { assert.equal(motionLayerShowsVideo(createMotionLayer({ recipe: 'screenShow', params: { shows: 'video' } })), true); assert.equal(motionLayerShowsVideo(createMotionLayer({ recipe: 'screenShow' })), false); });
 check('a line may be left out, the main one may not', () => { const { params } = createMotionLayer({ recipe: 'photoSlide', params: { line: '  ', under: '' } }); assert.equal(params.under, ''); assert.ok(params.line); });
 
