@@ -122,7 +122,7 @@ export function inYourHand({ width, height, glyphs, seconds, heard, line, color 
 
 /** A recording of a screen: it opens on one part of it, filling the frame, and goes to the next as each is said. */
 export function screenTour({ width, height, seconds, heard, line, stops }) {
-  const said = partsOf(line, 6); const list = said.length ? said : ['']; const areas = String(stops || '').split(/[;\n]+/).map((p) => p.split(/[\s,]+/).filter(Boolean).map(Number)).filter((p) => p.length === 3 && p.every(Number.isFinite)); const at = moments(list, heard, seconds, 0); const area = (i) => areas[i] || (i ? [50, 50, 1] : [50, 40, 2]);
+  const said = partsOf(line, 12); const list = said.length ? said : ['']; const areas = String(stops || '').split(/[;\n]+/).map((p) => p.split(/[\s,]+/).filter(Boolean).map(Number)).filter((p) => p.length === 3 && p.every(Number.isFinite)); const at = moments(list, heard, seconds, 0); const area = (i) => areas[i] || (i ? [50, 50, 1] : [50, 40, 2]);
   const pose = (i) => { const [x, y, z0] = area(i); const z = clamp(z0, 1, 8); const half = 50 / z; const fx = clamp(x, half, 100 - half); const fy = clamp(y, half, 100 - half); return { x: width / 2, y: height / 2, ax: ((fx - 50) / 100) * width, ay: ((fy - 50) / 100) * height, z }; }; const track = (get) => { const e = [[0, get(pose(0), 0)]]; list.forEach((_, i) => { if (!i) return; const s = Math.max(e[e.length - 1][0] + 0.02, at[i] - 0.25); e.push([s, get(pose(i - 1), 1), 'linear'], [Math.min(seconds, s + (i === 1 ? 1.0 : 0.7)), get(pose(i), 0), GLIDE]); }); return e; };
   const done = (e) => { const l = e.filter((k, i) => !i || k[0] > e[i - 1][0]); if (l[l.length - 1][0] < seconds) l.push([seconds, l[l.length - 1][1]]); return keys(l); };
   return sceneOf(width, height, '#0B0C0F', [
@@ -144,6 +144,6 @@ export const FILM_SCENES = {
   inYourHand: { label: 'On a phone', description: 'Your video turns out to be on a phone.', duration: 4, build: inYourHand, showsVideo: true,
     fields: [{ ...say('line', 'Line (optional)', ''), optional: true }, { key: 'color', label: 'Behind it', type: 'colour', value: '#1D3B34' }] },
   screenTour: { label: 'Tour of a screen', description: 'Moves over a screen recording as you talk.', duration: 6, build: screenTour, showsVideo: true,
-    fields: [say('line', 'What to go to, with commas', 'First here, Then here', { max: 160 }), say('stops', 'Where: across, down and how close', '50 40 2; 50 50 1', { max: 160, hint: 'Across and down in percent, then how many times closer. One for each, with ; between.' })] }
+    fields: [say('line', 'What to go to, with commas', 'First here, Then here', { max: 240 }), say('stops', 'Where: across, down and how close', '50 40 2; 50 50 1', { max: 240, hint: 'Across and down in percent, then how many times closer. One for each, with ; between.' })] }
 };
 export const FILM_SCENE_FONT = { font: TALL.font, weight: TALL.weight, fonts: [{ font: TALL.font, weight: 400, face: 'regular' }, { font: PLAIN.font, weight: 700, face: 'bold' }] };
