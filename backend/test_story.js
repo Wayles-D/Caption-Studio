@@ -181,6 +181,12 @@ check('paper: it waves on its way in and lies flat at the end; away: it drives o
   const [flat] = red(make('up'), 4.5); const p = make('paper'); assert.equal(red(p, 0.8)[0], 0); const [some, tops] = red(p, 1.9); assert.ok(some > flat * 0.3, `${some} of ${flat}`); assert.ok(Math.max(...tops) - Math.min(...tops) > 14, 'its top edge is a wave');
   const [end] = red(p, 4.5); assert.ok(Math.abs(end - flat) < flat * 0.02, `${end} ${flat}`); const a = make('away'); assert.ok(red(a, 0.7)[0] > flat * 0.9); assert.equal(red(a, 2.6)[0], 0);
 });
+check('rise: the pieces of one picture flow up, the front one first, and end exactly in place', () => {
+  const at = '25 60 30 rise; 75 95 30 rise'; const l = createMotionLayer({ recipe: 'comesAlive', duration: 5, params: { pictures: [source, source], line: '', spots: at, camera: 'still', page: 'night' } });
+  const half = (t) => { const d = draw(l, t, 640, 360); const n = [0, 0]; let lowest = 0; for (let i = 0; i < d.length; i += 4) if (isRed(d, i)) { const x = (i / 4) % 640; n[x < 320 ? 0 : 1] += 1; if (x < 320) lowest = Math.max(lowest, Math.floor(i / 4 / 640)); } return [...n, lowest]; };
+  assert.deepEqual(half(0).slice(0, 2), [0, 0]); let front = null; let behind = null; for (let t = 0; t < 1.5; t += 1 / 30) { const [a, b] = half(t); if (b > 50 && front === null) front = t; if (a > 50 && behind === null) behind = t; }
+  assert.ok(front !== null && behind > front, `${front} then ${behind}`); const [a, b, low] = half(1.7); assert.ok(a > 5000 && b > 5000); assert.ok(Math.abs(low - 216) <= 4, `${low}`); assert.deepEqual(half(3.5).slice(0, 2).map((n) => Math.round(n / 400)), [a, b].map((n) => Math.round(n / 400)), 'it stays put');
+});
 check('a little theatre: the curtain is shut, opens, and can shut again', () => {
   const mid = (theatre, t) => { const d = draw(createMotionLayer({ recipe: 'comesAlive', duration: 4, params: { ...pictured, back: '', theatre, page: 'green', spots: '20 95 20 up; 80 95 20 up; 80 95 20 up' } }), t, 640, 360); const i = (150 * 640 + 300) * 4; return d[i] > d[i + 1]; };
   assert.ok(mid('open', 0.05) && !mid('open', 2) && !mid('close', 1) && mid('close', 3.97) && !mid('stage', 2));
