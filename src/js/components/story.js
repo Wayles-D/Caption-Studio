@@ -83,7 +83,7 @@ export async function planTheStory() {
       const s = useElevenLabsStore.getState(); const chosen = s.models.find((m) => m.id === s.modelId); const model = modelFor(script, chosen, s.models);
       if (!s.connected) throw new Error('Connect your ElevenLabs account first, or pick another voice.');
       if (chosen && !model) throw new Error('None of your voice models can follow notes in [brackets]. Take the notes out.');
-      ({ item } = await makeWithElevenLabs('voice', { text: script, voiceId: s.voiceId, modelId: model?.id, speed: s.speed }));
+      ({ item } = await makeWithElevenLabs('voice', { text: script, voiceId: s.voiceId, modelId: model?.id, speed: s.speed, steady: s.steady }));
       // Made and paid for: planning again uses this one, it is not made twice.
       set({ voice: item.assetId });
     }

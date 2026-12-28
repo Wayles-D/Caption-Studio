@@ -896,16 +896,20 @@ function drawMedia(ctx, media, time, sources) {
   const src = sources.media?.(media.source, time);
   if (!src) return;
   const w = media.w || src.width; const h = media.h || src.height;
-  drawCover(ctx, src, -w / 2, -h / 2, w, h, media.fit);
+  // A picture of another shape than its box is cropped to it (its overflow used to show).
+  const crop = media.fit !== 'contain' && media.fit !== 'stretch' && Math.abs((src.width / Math.max(1, src.height)) / (w / Math.max(1, h)) - 1) > 0.02;
+  if (crop) { ctx.save(); ctx.beginPath(); ctx.rect(-w / 2, -h / 2, w, h); ctx.clip(); }
+  drawCover(ctx, src, -w / 2, -h / 2, w, h, media.fit, media.align);
+  if (crop) ctx.restore();
 }
 
 /** A picture or video frame into a box: 'cover' fills it (cropping), 'contain' fits inside, 'stretch' fills exactly. */
-function drawCover(ctx, src, x, y, w, h, fit = 'cover') {
+function drawCover(ctx, src, x, y, w, h, fit = 'cover', align = 'middle') {
   const sw = src.width || 1; const sh = src.height || 1;
   if (fit === 'stretch') { ctx.drawImage(src.image, x, y, w, h); return; }
   const k = fit === 'contain' ? Math.min(w / sw, h / sh) : Math.max(w / sw, h / sh);
   const dw = sw * k; const dh = sh * k;
-  ctx.drawImage(src.image, x + (w - dw) / 2, y + (h - dh) / 2, dw, dh);
+  ctx.drawImage(src.image, x + (w - dw) / 2, y + (h - dh) * (align === 'bottom' ? 1 : 0.5), dw, dh);
 }
 
 const clamp01 = (v) => Math.max(0, Math.min(1, Number(v) || 0));

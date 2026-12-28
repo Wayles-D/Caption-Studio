@@ -26,6 +26,8 @@ eq(el.textProblem('voice', 'x'.repeat(9000), 10000), null, 'a model that takes m
 // Requests
 eq(el.makeRequest('voice', { text: ' Hello. ', voiceId: 'v1', modelId: 'm1', speed: 1 }),
   { path: '/v1/text-to-speech/v1/with-timestamps?output_format=mp3_44100_128', body: { text: 'Hello.', model_id: 'm1' } }, 'a voice');
+eq(el.makeRequest('voice', { text: 'a', voiceId: 'v1', steady: true }).body.voice_settings, { stability: 0.72, similarity_boost: 0.8, style: 0, use_speaker_boost: true }, 'a steady voice');
+eq(el.makeRequest('voice', { text: 'a', voiceId: 'v1', modelId: 'eleven_v3', speed: 1.1, steady: true }).body.voice_settings, { speed: 1.1, stability: 1 }, 'steady on a v3 model, with a speed');
 eq(el.makeRequest('voice', { text: 'a', voiceId: 'v1', speed: 9 }).body, { text: 'a', model_id: 'eleven_multilingual_v2', voice_settings: { speed: 1.2 } }, 'the usual model, and speed inside its limits');
 ok(!/\/\.\.\//.test(el.makeRequest('voice', { text: 'a', voiceId: '../../user' }).path), 'a voice id cannot reach another address');
 eq(el.makeRequest('sfx', { text: 'pop', seconds: '' }).body, { text: 'pop' }, 'a sound whose length is left to them');

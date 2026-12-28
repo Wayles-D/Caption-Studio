@@ -54,14 +54,17 @@ export function textProblem(kind, text, limit = LIMITS[kind].chars) {
   return null;
 }
 
+/** One even read from start to end: no swings in tone. The v3 and v4 models only take 0, 0.5 or 1. */
+const steadySettings = (modelId) => (followsNotes({ id: modelId }) ? { stability: 1 } : { stability: 0.72, similarity_boost: 0.8, style: 0, use_speaker_boost: true });
+
 /** The request that makes one: { path, body }. */
-export function makeRequest(kind, { text, voiceId, modelId, speed, seconds, singing = false }) {
+export function makeRequest(kind, { text, voiceId, modelId, speed, steady = false, seconds, singing = false }) {
   const words = String(text).trim();
   if (kind === 'voice') {
     const s = clamp(speed, SPEED.min, SPEED.max, 1);
     return {
       path: `/v1/text-to-speech/${encodeURIComponent(voiceId)}/with-timestamps?output_format=mp3_44100_128`,
-      body: { text: words, model_id: modelId || DEFAULT_MODEL, ...(s !== 1 ? { voice_settings: { speed: s } } : {}) }
+      body: { text: words, model_id: modelId || DEFAULT_MODEL, ...(s !== 1 || steady ? { voice_settings: { ...(s !== 1 ? { speed: s } : {}), ...(steady ? steadySettings(modelId) : {}) } } : {}) }
     };
   }
   if (kind === 'sfx') {

@@ -20,6 +20,7 @@ export { EFFECT_SCENES } from './effectScenes.js';
 export { FULL_SCENES, FULL_SCENE_FONT } from './fullScenes.js';
 export { SPACE_SCENES, SPACE_SCENE_FONT, ROOMS } from './spaceScenes.js';
 export { TABLE_SCENES, TABLE_SCENE_FONT } from './tableScenes.js';
+export { FILM_SCENES, FILM_SCENE_FONT } from './filmScenes.js';
 export { COLLAGE_SCENES, COLLAGE_FONT, COLLAGE_COLOURS, ARRIVALS, ARRIVE } from './collageScenes.js';
 export { placesIn, placeAt } from './worldMap.js';
 export { followVoice, timesFor, cue, heardDuring, cleanHeard, plainWord, numbersIn, numberCue } from './voice.js';

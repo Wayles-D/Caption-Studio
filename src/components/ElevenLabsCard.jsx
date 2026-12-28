@@ -84,7 +84,7 @@ export function Connect({ id }) {
 }
 
 export function VoiceSettings({ id, text }) {
-  const { voices, models, voiceId, modelId, speed, credits, sayAs, set } = useElevenLabsStore();
+  const { voices, models, voiceId, modelId, speed, steady, credits, sayAs, set } = useElevenLabsStore();
   const [hearing, setHearing] = useState(false);
   useEffect(() => () => hearSample(null), []);
   const voice = voices.find((v) => v.id === voiceId);
@@ -119,6 +119,10 @@ export function VoiceSettings({ id, text }) {
       <label className="flex flex-col gap-1.5">
         <span className="flex justify-between"><span className={GROUP_LABEL}>Speed</span><span className={GROUP_LABEL}>{speed.toFixed(2)}x</span></span>
         <input id={id('speed')} type="range" className={SLIDER} min={SPEED.min} max={SPEED.max} step="0.05" value={speed} onChange={(e) => set({ speed: Number(e.target.value) })} />
+      </label>
+      <label className="flex items-center gap-2 cursor-pointer">
+        <input id={id('steady')} type="checkbox" className="accent-current" checked={steady} onChange={(e) => set({ steady: e.target.checked })} />
+        <span className={HINT}>Steady voice: one even tone from start to end, for telling a story.</span>
       </label>
       <SayAs id={id} text={text} />
       {reads && reads !== model && <p className={HINT} id={id('switched')}>{model.name} would read your [notes] out loud, so {reads.name} reads this one.</p>}
@@ -211,7 +215,7 @@ function Make({ id, only, onUse }) {
     controller.current = new AbortController();
     setJob({ kind, started: Date.now() });
     try {
-      const { item, spent } = await makeWithElevenLabs(kind, { text, voiceId: store.voiceId, modelId: model?.id, speed: store.speed, seconds: seconds[kind], singing }, { signal: controller.current.signal });
+      const { item, spent } = await makeWithElevenLabs(kind, { text, voiceId: store.voiceId, modelId: model?.id, speed: store.speed, steady: store.steady, seconds: seconds[kind], singing }, { signal: controller.current.signal });
       let where;
       if (kind === 'sfx') {
         const { soundId, ...fit } = await madeSoundToPlace(item);

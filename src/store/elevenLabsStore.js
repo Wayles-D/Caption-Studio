@@ -18,6 +18,7 @@ export const useElevenLabsStore = create(persist(
     voiceId: '',
     modelId: '',
     speed: 1,
+    steady: false, // one even tone from start to end
     sayAs: SAY_AS_FIRST, // names said another way than written: [{ word, say }]
     ...NOT_CONNECTED, // what the key opened, this visit
     set: (patch) => set(patch),
@@ -27,6 +28,6 @@ export const useElevenLabsStore = create(persist(
     name: 'bhynd-elevenlabs',
     version: 1,
     storage: safeStorage,
-    partialize: (s) => ({ remember: s.remember, voiceId: s.voiceId, modelId: s.modelId, speed: s.speed, sayAs: s.sayAs, ...(s.remember ? { key: s.key } : {}) })
+    partialize: (s) => ({ remember: s.remember, voiceId: s.voiceId, modelId: s.modelId, speed: s.speed, steady: s.steady, sayAs: s.sayAs, ...(s.remember ? { key: s.key } : {}) })
   }
 ));

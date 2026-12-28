@@ -9,7 +9,7 @@ import { fileURLToPath } from 'node:url';
 import canvasPkg from '@napi-rs/canvas';
 import { scriptWords, readingTimes, timesFromVoice, timesFromPauses, speechSpans, splitBeats, planStory, storyScenes, keyWords, bigWord } from '../shared/story.js';
 import { timesFor, followVoice, cue, LEAD } from '../shared/motionStudio/voice.js';
-import { SPACE_SCENES, TABLE_SCENES, ROOMS } from '../shared/motionStudio/index.js';
+import { SPACE_SCENES, TABLE_SCENES, FILM_SCENES, ROOMS } from '../shared/motionStudio/index.js';
 import { createMotionLayer, normalizeMotionLayer, drawMotionLayer, motionLayerScene, motionLayerPictureAssets, motionLayerShowsVideo, motionPictureSource } from '../shared/motionLayer.js';
 import { exportGlyphs } from './utils/motionGlyphs.js';
 
@@ -18,7 +18,7 @@ globalThis.Path2D = Path2D;
 const fonts = path.join(path.dirname(fileURLToPath(import.meta.url)), 'fonts');
 ['InstrumentSansNarrow-Regular.ttf', 'InstrumentSansNarrow-Bold.ttf'].forEach((f) => GlobalFonts.registerFromPath(path.join(fonts, f)));
 [400, 700].forEach((w) => exportGlyphs.readySync('Instrument Sans Narrow', w));
-GlobalFonts.registerFromPath(path.join(fonts, 'Kalam-Regular.ttf')); exportGlyphs.readySync('Kalam', 400);
+GlobalFonts.registerFromPath(path.join(fonts, 'Kalam-Regular.ttf')); exportGlyphs.readySync('Kalam', 400); GlobalFonts.registerFromPath(path.join(fonts, 'Anton-Regular.ttf')); exportGlyphs.readySync('Anton', 400);
 
 let passed = 0;
 const ok = (is, name) => check(name, () => assert.ok(is, name));
@@ -99,8 +99,8 @@ console.log('3D scenes');
 const card = createCanvas(300, 200); { const c = card.getContext('2d'); c.fillStyle = '#ff0000'; c.fillRect(0, 0, 300, 200); }
 const draw = (layer, time, W, H) => { const c = createCanvas(W, H); drawMotionLayer(c.getContext('2d'), layer, { canvasWidth: W, canvasHeight: H, time, glyphs: exportGlyphs, createCanvas: (w, h) => createCanvas(w, h), media: () => ({ image: card, width: 300, height: 200 }) }); return c.getContext('2d').getImageData(0, 0, W, H).data; };
 const isRed = (d, i) => d[i] > 200 && d[i + 1] < 60 && d[i + 2] < 60;
-const source = motionPictureSource('abc123'); const pictured = { picture: source, pictureRatio: 1.5, front: source, frontRatio: 1.5, surface: source, surfaceRatio: 1.5, pictures: [source, source, source], picturesRatio: 1.5 };
-for (const [id, def] of Object.entries({ ...SPACE_SCENES, ...TABLE_SCENES })) {
+const source = motionPictureSource('abc123'); const pictured = { picture: source, pictureRatio: 1.5, front: source, frontRatio: 1.5, surface: source, surfaceRatio: 1.5, back: source, backRatio: 1.5, pictures: [source, source, source], picturesRatio: 1.5 };
+for (const [id, def] of Object.entries({ ...SPACE_SCENES, ...TABLE_SCENES, ...FILM_SCENES })) {
   check(`${def.label}: fills every frame, wide and tall, short and long, in every room`, () => {
     [[320, 180], [180, 320], [240, 240]].forEach(([W, H]) => [1.2, def.duration, 11].forEach((duration, q) => {
       const l = createMotionLayer({ recipe: id, duration, params: { ...pictured, look: Object.keys(ROOMS)[q], flow: 'both' } });
@@ -131,6 +131,20 @@ check('a trail: each clue is in view when it is said, and its photo is not hidde
     const red = (t) => { const d = draw(l, t, W, H); let n = 0; let edge = 0; for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) if (isRed(d, (y * W + x) * 4)) { n += 1; if (x < W * 0.04 || x > W * 0.96) edge += 1; } return [n, edge]; };
     assert.ok(red(1.2)[0] < 200, 'not there before it is said'); const [n, edge] = red(4.2); assert.ok(n > 9000, `the photo, bright (${n})`); assert.equal(edge, 0, 'inside the frame'); assert.ok(red(7.6)[0] < 1500, 'and left behind after');
   });
+});
+check('the swap: the first thing until the second is said, then the second in the same spot, and never both', () => {
+  const [one, two, far] = ['aaa111', 'bbb222', 'ccc333'].map(motionPictureSource); const art = Object.fromEntries([[one, '#ff0000'], [two, '#00ff00'], [far, '#0000ff']].map(([k, colour]) => { const c = createCanvas(300, 200); const g = c.getContext('2d'); g.fillStyle = colour; g.fillRect(0, 0, 300, 200); return [k, c]; }));
+  const look = (l, time, W, H) => { const c = createCanvas(W, H); drawMotionLayer(c.getContext('2d'), l, { canvasWidth: W, canvasHeight: H, time, glyphs: exportGlyphs, createCanvas: (w, h) => createCanvas(w, h), media: (k) => ({ image: art[k], width: 300, height: 200 }) }); const d = c.getContext('2d').getImageData(0, 0, W, H).data; const n = { red: 0, green: 0, x: 0 }; for (let i = 0; i < d.length; i += 4) { if (d[i] > 180 && d[i + 1] < 60) { n.red += 1; n.x += (i / 4) % W; } if (d[i + 1] > 180 && d[i] < 60) { n.green += 1; n.x += (i / 4) % W; } } n.x /= Math.max(1, n.red + n.green); return n; };
+  [[640, 360], [360, 640]].forEach(([W, H]) => { const l = normalizeMotionLayer({ recipe: 'swapTrick', start: 0, end: 4, follow: true, heard: [{ w: 'bus', t: 0.6, e: 0.8 }, { w: 'hearse', t: 2, e: 2.4 }], params: { line: 'Bus, Hearse', back: far, backRatio: 1.5, pictures: [one, two], picturesRatio: 1.5 } });
+    const [a, b] = [look(l, 1.7, W, H), look(l, 2.3, W, H)]; assert.ok(a.red > W * H * 0.1 && a.green < 30, JSON.stringify(a)); assert.ok(b.green > W * H * 0.1 && b.red < 30, JSON.stringify(b)); assert.ok(Math.abs(a.x - b.x) < W * 0.03, 'in the same spot'); });
+});
+check('film: a frame named is centred in view and cropped to itself; it jams when the word is said', () => {
+  const l = createMotionLayer({ recipe: 'filmStrip', duration: 4, params: { how: 'slide', line: 'One, two', pictures: [source, source], picturesRatio: 1.5 } }); const d = draw(l, 1.3, 640, 360); let [top, low] = [360, 0]; for (let y = 0; y < 360; y++) if (isRed(d, (y * 640 + 320) * 4)) { if (y > 20 && y < 340) { top = Math.min(top, y); low = Math.max(low, y); } }
+  assert.ok(low - top > 290, 'nearly fills the height'); let gap = 0; for (let y = 0; y < 360; y++) if (!isRed(d, (y * 640 + 320) * 4)) gap += 1; assert.ok(gap >= 6, 'and there is a line between it and the next');
+  const j = normalizeMotionLayer({ recipe: 'filmStrip', start: 0, end: 4, follow: true, heard: [{ w: 'jammed', t: 2, e: 2.4 }], params: { how: 'jam', line: 'jammed', pictures: [source], picturesRatio: 1.5 } }); const moved = (p, q) => { const [m, n] = [draw(j, p, 320, 180), draw(j, q, 320, 180)]; let c = 0; for (let i = 0; i < m.length; i += 4) if (Math.abs(m[i] - n[i]) > 40) c += 1; return c; }; assert.ok(moved(3.2, 3.3) < 900, 'stuck'); assert.ok(moved(1, 1.03) > 900, 'running before');
+});
+check('a tour of a screen reads its stops, and nonsense stops do no harm', () => {
+  for (const stops of ['20 30 3; 80 70 4', '', 'x y z;;; 9 9', '-50 900 99']) { const d = draw(createMotionLayer({ recipe: 'screenTour', duration: 4, params: { line: 'One, Two', stops } }), 2, 160, 90); for (let i = 3; i < d.length; i += 4 * 13) assert.equal(d[i], 255); }
 });
 check('a stamp comes down when its word is said; a desk is cleared to the one thing', () => {
   const ink = (d) => { let n = 0; for (let i = 0; i < d.length; i += 4) if (d[i] > 150 && d[i + 1] < 70 && d[i + 2] < 80) n += 1; return n; };
