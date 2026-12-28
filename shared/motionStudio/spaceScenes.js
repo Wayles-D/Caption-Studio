@@ -368,7 +368,7 @@ export function caseFile({ width, height, glyphs, seconds, heard, line: text, un
   ]);
   // The pictures: white-edged prints, each left in view by the ones after it.
   const R = ratioOf(picturesRatio, 0.62, 1.7); const area = fw * fw * (n === 1 ? 0.5 : n < 4 ? 0.34 : 0.27) * (m.tall ? 0.85 : 1); const w = Math.sqrt(area * R); const h = w / R; const rim = u * 0.014;
-  const SPOT = n === 1 ? [[0.02, 0.04, -4]] : n === 2 ? [[-0.24, -0.08, -9], [0.26, 0.16, 6]] : [[-0.3, -0.2, -10], [0.34, -0.1, 8], [-0.06, 0.26, -3], [0.42, 0.42, 13], [-0.46, 0.3, -15], [0.06, -0.34, 4]];
+  const SPOT = n === 1 ? [[0.02, 0.04, -4]] : n === 2 ? [[-0.24, -0.08, -9], [0.26, 0.16, 6]] : [[-0.3, -0.2, -10], [0.34, -0.1, 8], [-0.06, 0.26, -3], [0.3, 0.42, 13], [-0.46, 0.3, -15], [0.06, -0.34, 4]];
   const first = open + 0.35; const gap = n > 1 ? Math.max(0.12, Math.min(0.55, (seconds * 0.72 - first) / (n - 1))) : 0;
   list.forEach((source, i) => {
     const [sx, sy, r] = SPOT[i % SPOT.length]; const from = i % 2 ? -1 : 1; const id = `photo-${i + 1}`;

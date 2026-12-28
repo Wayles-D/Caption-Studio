@@ -51,18 +51,19 @@ function table(width, height, seconds, path, { surface, surfaceRatio, tableColor
   const layer = (id, name, more = {}) => { nodes.push({ id, name, kind: 'group', parent: 'table', ...more, transform: { z: -(n += 1) * u * 0.0005, ...(more.transform || {}) } }); return id; };
   const ground = [];
   if (surface) {
-    // Your picture is the table top: laid edge to edge, each turned over from the last so the edges meet.
-    const T = Math.max(width, height) * 1.7; const H = T / Math.max(0.6, Math.min(2, surfaceRatio || 1.5)); const seen = new Map();
+    // Your picture is the table top: laid edge to edge, each turned over from the last so the edges meet, and moved over so the joins fall between things.
+    const T = Math.max(width, height) * 1.7; const H = T / Math.max(0.6, Math.min(2, surfaceRatio || 1.5)); const seen = new Map(); const off = width * 0.42;
     for (let t = 0; t <= seconds + 0.01; t += 0.08) {
-      const s = at(path.scale, t); const x = at(path.x, t); const y = at(path.y, t); const rx = (width * 0.78) / s; const ry = (height * 1.15) / s;
+      const s = at(path.scale, t); const x = at(path.x, t) - off; const y = at(path.y, t); const rx = (width * 0.78) / s; const ry = (height * 1.15) / s;
       for (let i = Math.floor((x - rx) / T + 0.5); i <= Math.floor((x + rx) / T + 0.5); i++) for (let j = Math.floor((y - ry) / H + 0.5); j <= Math.floor((y + ry) / H + 0.5); j++) {
         const id = `${i}|${j}`; const was = seen.get(id); if (was) was.to = t; else seen.set(id, { i, j, from: t, to: t });
       }
     }
     ground.push({ id: 'ground', name: 'Table top', kind: 'group', parent: 'table', transform: { z: u * 0.002 } });
-    seen.forEach((g, id) => ground.push({ id: `ground-${id.replace('|', '_')}`, name: 'Table top', kind: 'media', parent: 'ground', in: Math.max(0, g.from - 0.2), out: Math.min(seconds, g.to + 0.2) + 0.01, transform: { x: g.i * T, y: g.j * H, scaleX: g.i % 2 ? -1 : 1, scaleY: g.j % 2 ? -1 : 1 }, media: { source: surface, w: r1(T * 1.002), h: r1(H * 1.002), fit: 'cover' } }));
+    seen.forEach((g, id) => ground.push({ id: `ground-${id.replace('|', '_')}`, name: 'Table top', kind: 'media', parent: 'ground', in: Math.max(0, g.from - 0.2), out: Math.min(seconds, g.to + 0.2) + 0.01, transform: { x: g.i * T + off, y: g.j * H, scaleX: g.i % 2 ? -1 : 1, scaleY: g.j % 2 ? -1 : 1 }, media: { source: surface, w: r1(T * 1.006), h: r1(H * 1.006), fit: 'cover' } }));
   }
-  if (surface) ground.push({ id: 'dim', name: 'Table top, dimmed', kind: 'group', parent: 'table', transform: { x: path.x, y: path.y, z: u * 0.001 } }, shape('dim-face', 'Dimmed', rect(width * 3, height * 3), 0, 0, '#0B0D10', { parent: 'dim', transform: { opacity: 0.24 } }));
+  const back = (prop) => ({ k: prop.k.map((e) => ({ ...e, v: -e.v })) });
+  if (surface) ground.push({ id: 'dim', name: 'Table top, dimmed', kind: 'group', parent: 'table', transform: { anchorX: back(path.x), anchorY: back(path.y), z: u * 0.001 } }, shape('dim-face', 'Dimmed', rect(width * 3, height * 3), 0, 0, '#0B0D10', { parent: 'dim', transform: { opacity: 0.24 } }));
   const shade = (id, angle, w, h, x, y, a) => shape(id, 'Edge falls dark', rect(w, h), x, y, { gradient: { type: 'linear', angle, colors: [`#05070A${a}`, '#05070A00'] } }, { transform: { z: -2 } });
   return {
     layer, nodes, u,
@@ -189,7 +190,7 @@ export function trail({ width, height, glyphs, seconds, heard, stops, pictures, 
       }
     }
     // The pin holds its top edge.
-    const a = (p.turn * Math.PI) / 180; const py = top + u * 0.03; pins.push({ x: p.x - Math.sin(a) * py, y: p.y + Math.cos(a) * py, i });
+    const a = (p.turn * Math.PI) / 180; const py = top + u * (isPhoto[i] ? 0.012 : 0.03); pins.push({ x: p.x - Math.sin(a) * py, y: p.y + Math.cos(a) * py, i });
   });
   for (let i = 0; i < n - 1; i++) {
     const [a, b] = [pins[i], pins[i + 1]]; const sag = u * 0.05; const mx = (a.x + b.x) / 2; const my = (a.y + b.y) / 2;
@@ -205,8 +206,8 @@ export function stampIt({ width, height, glyphs, seconds, heard, words, ink, sur
   const u = Math.min(width, height); const tall = height > width * 1.05; const list = partsOf(words, 7); const n = Math.max(1, list.length); const color = /^#[0-9a-f]{6}$/i.test(ink || '') ? ink : RED;
   const w = tall ? u * 0.92 : u * 1.42; const h = tall ? u * 1.3 : u * 0.86; const times = []; const step = Math.min(0.62, (seconds * 0.72) / n); let from = 0;
   list.forEach((s, i) => { const t = cue(s, (heard || []).filter((x) => x.t >= from), i ? times[i - 1] + step : Math.min(0.3, seconds * 0.15)); times.push(Math.max(i ? times[i - 1] + 0.18 : 0.05, t)); from = times[i] + 0.1; });
-  const SPOT = n === 1 ? [[0, 0.02, -8]] : n === 2 ? [[-0.2, -0.2, -7], [0.17, 0.2, 5]] : n === 3 ? [[-0.22, -0.26, -8], [0.2, -0.02, 6], [-0.12, 0.27, -4]] : [[-0.24, -0.28, -9], [0.23, -0.24, 6], [-0.02, 0.02, -3], [-0.24, 0.29, 8], [0.24, 0.27, -11], [-0.3, 0, 12], [0.32, 0.03, -5]];
-  const size = n === 1 ? [0.66, 0.36] : n === 2 ? [0.56, 0.25] : n === 3 ? [0.5, 0.22] : [0.42, 0.17];
+  const SPOT = n === 1 ? [[0, 0.02, -8]] : n === 2 ? [[-0.12, -0.2, -6], [0.12, 0.2, 4]] : n === 3 ? [[-0.22, -0.26, -8], [0.2, -0.02, 6], [-0.12, 0.27, -4]] : [[-0.24, -0.28, -9], [0.23, -0.24, 6], [-0.02, 0.02, -3], [-0.24, 0.29, 8], [0.24, 0.27, -11], [-0.3, 0, 12], [0.32, 0.03, -5]];
+  const size = n === 1 ? [0.66, 0.36] : n === 2 ? [0.66, 0.28] : n === 3 ? [0.5, 0.22] : [0.42, 0.17];
   const hits = times.flatMap((t) => [[t + 0.09, 0], [t + 0.13, u * 0.011, 'linear'], [t + 0.3, 0, 'sine-in-out']]).filter((e, i, all) => !i || e[0] > all[i - 1][0]);
   const path = { x: keys([[0, u * -0.02], [seconds, u * 0.02, 'linear']]), y: keys([[0, u * 0.02], [seconds, 0, 'linear']]), turn: keys([[0, 5], [seconds, 1.5, 'linear']]), tilt: keys([[0, 44], [seconds, 34, 'sine-in-out']]), scale: keys([[0, tall ? 0.82 : 1], [seconds, tall ? 0.88 : 1.1, 'linear']]) };
   const T = table(width, height, seconds, path, { surface, surfaceRatio, tableColor, jolt: keys([[0, 0], ...hits.filter((e) => e[0] > 0)]) }); const { layer, nodes } = T;

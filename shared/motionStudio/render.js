@@ -412,7 +412,10 @@ function drawTurned(ctx, flat, w, h, H) {
     const y0 = (p * u + o) / z; const y1 = (p * u + q * len + o) / z;
     // A strip that only part covers its pixel (the plane's edge) shows that much.
     const wide = next - x; ctx.globalAlpha = alpha * ((to - from) / wide);
-    if (upright) ctx.drawImage(flat, s0, 0, sw, len, x, y0, wide, y1 - y0); else ctx.drawImage(flat, 0, s0, len, sw, y0, x, y1 - y0, wide);
+    // Mirrored: browsers draw a negative length unmirrored, so the canvas itself is turned over.
+    const over = y1 < y0; const long = Math.abs(y1 - y0); const at = over ? -y0 : y0; if (over) ctx.scale(upright ? 1 : -1, upright ? -1 : 1);
+    if (upright) ctx.drawImage(flat, s0, 0, sw, len, x, at, wide, long); else ctx.drawImage(flat, 0, s0, len, sw, at, x, long, wide);
+    if (over) ctx.scale(upright ? 1 : -1, upright ? -1 : 1);
   }
   ctx.globalAlpha = alpha;
   return true;

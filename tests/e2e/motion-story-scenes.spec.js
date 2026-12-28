@@ -120,3 +120,18 @@ test('the export draws a story scene as the preview does, the video on its TV', 
   const mid = ((H * 0.55 | 0) * W + (W * 0.47 | 0)) * 3;
   expect(raw[mid + 1], 'the video plays on the TV').toBeGreaterThan(raw[mid] + 50);
 });
+
+test('a mirrored picture on a tilted table is mirrored in the browser too, turned or not', async ({ page }) => {
+  await page.goto('/?splash=0');
+  const seen = await page.evaluate(async () => {
+    const M = await import('/shared/motionStudio/index.js'); const make = (w, h) => { const c = document.createElement('canvas'); c.width = w; c.height = h; return c; };
+    // Red on its left, blue on its right.
+    const pic = make(200, 100); const g = pic.getContext('2d'); g.fillStyle = '#f00'; g.fillRect(0, 0, 100, 100); g.fillStyle = '#00f'; g.fillRect(100, 0, 100, 100);
+    return [0, 8].flatMap((rotation) => [1, -1].map((scaleX) => {
+      const scene = M.normalizeScene({ width: 640, height: 360, duration: 2, nodes: [{ id: 'c', kind: 'camera', camera: { perspective: 58 }, transform: { x: 320, y: 180 } }, { id: 't', kind: 'group', transform: { x: 320, y: 180, rotateX: 38, rotation } }, { id: 'p', kind: 'media', parent: 't', transform: { scaleX }, media: { source: 's', w: 400, h: 200, fit: 'cover' } }] });
+      const c = make(640, 360); const x = c.getContext('2d'); M.drawMotionScene(x, scene, { width: 640, height: 360, time: 1, sources: { media: () => ({ image: pic, width: 200, height: 100 }), canvas: make } });
+      return [220, 420].map((at) => { const d = x.getImageData(at, 180, 1, 1).data; return d[0] > 200 ? 'red' : d[2] > 200 ? 'blue' : 'none'; }).join(' ');
+    }));
+  });
+  expect(seen).toEqual(['red blue', 'blue red', 'red blue', 'blue red']);
+});
