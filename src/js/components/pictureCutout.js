@@ -17,7 +17,7 @@ import { importMediaFiles, getMediaItems } from './mediaLibrary.js';
 import { matteFrame, releaseMattePool } from '../objects/mattePool.js';
 import { isModelGpuOff, rememberModelGpuOff } from '../objects/gpuPreference.js';
 import { DETECTION_MODELS, DEFAULT_MODEL_ID, STORE_MIN_CONFIDENCE, makeFrameDetections } from '../../../shared/objects/detections.js';
-import { OUTLINE_SIDE, fitSize, findSubject, tapSubject, makeCutout, isEmptyMask } from '../../../shared/objects/pictureCutout.js';
+import { OUTLINE_SIDE, fitSize, findSubject, tapSubject, loopMask, loopSubject, addMask, makeCutout, isEmptyMask } from '../../../shared/objects/pictureCutout.js';
 
 /**
  * state: 'finding' (looking for the subject) | 'choosing' (a tap being worked
@@ -71,7 +71,7 @@ function start(img, item, whole, onDone) {
   const frame = { data: crop(WHOLE, ow, oh), width: ow, height: oh };
   const image = new Float32Array(ow * oh * 3);
   for (let i = 0, j = 0; i < frame.data.length; i += 4, j += 3) { image[j] = frame.data[i]; image[j + 1] = frame.data[i + 1]; image[j + 2] = frame.data[i + 2]; }
-  const me = { width, height, ow, oh, crop, frame, whole, onDone, item, detections: [], workers: [], edges: new WeakMap(), made: new Map(), closed: false };
+  const me = { width, height, ow, oh, crop, frame, whole, onDone, item, detections: [], workers: [], edges: new WeakMap(), exact: new WeakMap(), made: new Map(), closed: false };
   const worker = (make) => { const w = make(); me.workers.push(w); return w; };
   let outliner = null;
   me.outline = async ({ coords, labels }) => {
@@ -100,7 +100,7 @@ function make(me, mask, paper) {
   if (!me.made.has(mask)) me.made.set(mask, {});
   const kept = me.made.get(mask);
   kept[paper] ||= makeCutout({
-    mask, maskWidth: me.ow, maskHeight: me.oh, width: me.width, height: me.height, crop: me.crop, paper, whole: me.whole,
+    mask, maskWidth: me.ow, maskHeight: me.oh, width: me.width, height: me.height, crop: me.crop, exact: me.exact.get(mask), paper, whole: me.whole,
     matte: (message) => {
       // The edge is the slow part, and the same with or without the paper border.
       if (!me.edges.has(mask)) me.edges.set(mask, matteFrame(message).then((r) => r.alpha, (err) => { console.warn('[Cut-out] The fine edge could not be worked out; the plain outline is used:', err); return message.coarse; }));
@@ -168,9 +168,22 @@ export async function tapCutout(point) {
     const next = await tapSubject({ mask, point, detections: me.detections, width: me.ow, height: me.oh, outline: me.outline });
     if (me.closed) return;
     if (next === mask) { set({ state: 'ready' }); return; }
+    if (next && mask && me.exact.has(mask)) me.exact.set(next, me.exact.get(mask));
     set({ state: 'ready', mask: next && !isEmptyMask(next) ? next : null, past: [...past, mask].slice(-20), fine: null });
     refine(me);
   } catch (err) { if (!me.closed) set({ state: 'ready', problem: 'That tap did not work. Please try again.' }); console.warn('[Cut-out]', err); }
+}
+
+/** A line drawn round something ([{ x, y }], 0-1): what is inside is kept, exactly as drawn. */
+export function drawCutout(points) {
+  const me = session; const { state, mask, past } = get();
+  if (state !== 'ready' || !me) return;
+  const loop = loopMask(points, me.ow, me.oh); const next = loopSubject({ mask, loop });
+  if (next === mask) return;
+  const before = mask && me.exact.get(mask);
+  me.exact.set(next, before ? addMask(before, loop) : loop);
+  set({ mask: isEmptyMask(next) ? null : next, past: [...past, mask].slice(-20), fine: null, problem: null });
+  refine(me);
 }
 
 export function undoCutout() {
@@ -194,7 +207,7 @@ export async function saveCutout() {
   try {
     const cut = await make(me, mask, paper);
     if (me.closed) return;
-    if (!cut) throw new Error('Nothing is chosen. Tap what you want to keep.');
+    if (!cut) throw new Error('Nothing is chosen. Tap what you want to keep, or draw round it.');
     const blob = await cut.canvas.convertToBlob({ type: 'image/png' });
     const base = (me.item.name || 'Picture').replace(/\.[^.]+$/, '');
     const { assetId, name, width, height } = me.item;

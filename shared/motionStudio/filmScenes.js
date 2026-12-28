@@ -45,7 +45,7 @@ export function swapTrick({ width, height, glyphs, seconds, heard, line, word, b
   }
   // The street in front goes darker, so who stands there is part of it.
   nodes.push(shape('ground', 'Ground shade', rect(width * 1.1, height * 0.36), cx, height * 0.84, { gradient: { type: 'linear', angle: 270, colors: ['#0A0C10B0', '#0A0C1000'] } }));
-  const PR = clamp(picturesRatio || 1.4, 0.4, 2.4); const h = Math.min(height * (tall ? 0.46 : 0.74), (width * (tall ? 0.96 : 0.74)) / PR); const w = h * PR; const side = enters === 'right' ? 1 : -1; const come = enters === 'there' ? 0 : Math.min(1.15, Math.max(0.45, (swaps[1] ?? seconds) * 0.8));
+  const PR = clamp(picturesRatio || 1.4, 0.4, 2.4); const h = Math.min(height * (tall ? 0.42 : 0.62), (width * (tall ? 0.96 : 0.74)) / PR); const w = h * PR; const side = enters === 'right' ? 1 : -1; const come = enters === 'there' ? 0 : Math.min(1.15, Math.max(0.45, (swaps[1] ?? seconds) * 0.8));
   nodes.push({ id: 'who', name: 'What is swapped', kind: 'group', ...(come ? { motionBlur: { shutter: 170, samples: 6 } } : {}), transform: { x: come ? keys([[0, cx + side * (width * 0.5 + w * 0.6)], [come, cx, 'cubic-bezier(0.16, 0.7, 0.3, 1)'], [seconds, cx - side * u * 0.03, 'linear']]) : keys([[0, cx - u * 0.015], [seconds, cx + u * 0.015, 'linear']]), y: knock([ground, ground + u * 0.03], u * 0.012), scale: keys([[0, 1], [seconds, 1.13, 'linear']]) } });
   list.forEach((source, i) => {
     const life = { in: swaps[i], ...(i < list.length - 1 ? { out: swaps[i + 1] } : {}) }; const id = `thing-${i + 1}`;

@@ -4,10 +4,10 @@
  * is faded; a tap changes it. One main button. The same frame as the app's
  * other dialogs.
  */
-import { useEffect, useRef } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Icon } from './Icon.jsx';
 import { DIALOG_PRIMARY, DIALOG_SECONDARY } from './ui/dialogButtons.js';
-import { useCutout, tapCutout, undoCutout, setCutoutPaper, saveCutout, closeCutout } from '../js/components/pictureCutout.js';
+import { useCutout, tapCutout, drawCutout, undoCutout, setCutoutPaper, saveCutout, closeCutout } from '../js/components/pictureCutout.js';
 
 /** Draws the picture faded, the chosen part solid (its finished edge once there is one). */
 function draw(canvas, { picture, width, height, mask, maskWidth, maskHeight, fine }) {
@@ -44,7 +44,20 @@ function Sheet() {
     document.addEventListener('keydown', onKey, true);
     return () => { document.removeEventListener('keydown', onKey, true); before?.focus?.(); };
   }, []);
+  // A press that moves draws round something; one that stays is a tap.
+  const [line, setLine] = useState(null);
+  const press = useRef(null);
+  const at = (e) => { const r = canvasRef.current.getBoundingClientRect(); return { x: (e.clientX - r.left) / r.width, y: (e.clientY - r.top) / r.height }; };
+  const down = (e) => { press.current = state === 'ready' && e.isPrimary ? { from: [e.clientX, e.clientY], points: [at(e)], drawing: false } : null; if (press.current) canvasRef.current.setPointerCapture?.(e.pointerId); };
+  const move = (e) => {
+    const p = press.current; if (!p) return;
+    p.points.push(at(e));
+    if (!p.drawing && Math.hypot(e.clientX - p.from[0], e.clientY - p.from[1]) > 8) p.drawing = true;
+    if (p.drawing) setLine([...p.points]);
+  };
+  const up = (e) => { const p = press.current; setLine(null); if (p?.drawing && e.type === 'pointerup') drawCutout(p.points); else if (p) p.drawing ||= e.type !== 'pointerup'; };
   const tap = (e) => {
+    if (press.current?.drawing) { press.current = null; return; }
     const r = canvasRef.current.getBoundingClientRect();
     tapCutout({ x: (e.clientX - r.left) / r.width, y: (e.clientY - r.top) / r.height });
   };
@@ -53,7 +66,7 @@ function Sheet() {
     : state === 'choosing' ? 'Working out that part…'
       : state === 'saving' ? 'Making your cut-out…'
         : state === 'failed' ? problem
-          : problem || (!mask ? 'Tap what you want to keep.' : fine ? 'Tap anything else to keep it too. Tap part of it to take that away.' : 'Smoothing the edge…');
+          : problem || (!mask ? 'Tap what you want to keep, or draw round it.' : fine ? 'Tap anything else to keep it too, or draw round it. Tap part of it to take that away.' : 'Smoothing the edge…');
   return (
     <div className="fixed inset-0 z-[1100] grid place-items-center bg-black/55 backdrop-blur-[2px] p-4" onMouseDown={(e) => { if (e.target === e.currentTarget) closeCutout(); }}>
       <div role="dialog" aria-modal="true" aria-labelledby="cutout-title" id="cutout-sheet" data-state={state} ref={boxRef} tabIndex={-1}
@@ -62,9 +75,16 @@ function Sheet() {
         {state !== 'failed' && (
           <div className="cutout-stage" aria-busy={busy}>
             {picture && (
-              <canvas ref={canvasRef} id="cutout-picture" role="img" onClick={tap}
-                aria-label={`${name}. ${mask ? 'What is kept is shown clearly, the rest is faded.' : ''} Tap a part to keep it or take it away.`}
-                className={state === 'ready' ? 'cursor-pointer' : ''} />
+              <span className="relative grid">
+              <canvas ref={canvasRef} id="cutout-picture" role="img" onClick={tap} onPointerDown={down} onPointerMove={move} onPointerUp={up} onPointerCancel={up}
+                aria-label={`${name}. ${mask ? 'What is kept is shown clearly, the rest is faded.' : ''} Tap a part to keep it or take it away, or draw round it.`}
+                className={state === 'ready' ? 'cursor-crosshair' : ''} />
+              {line && (
+                <svg id="cutout-line" className="absolute inset-0 w-full h-full pointer-events-none" viewBox="0 0 1 1" preserveAspectRatio="none" aria-hidden="true">
+                  {[['#000000', 5], ['#FFFFFF', 2.5]].map(([colour, w]) => <polygon key={colour} points={line.map((q) => `${q.x},${q.y}`).join(' ')} fill="rgba(255,255,255,0.12)" stroke={colour} strokeWidth={w} strokeLinejoin="round" vectorEffect="non-scaling-stroke" />)}
+                </svg>
+              )}
+              </span>
             )}
             {busy && <span className="cutout-busy"><Icon name="loading" size={26} className="media-spin" /></span>}
           </div>
@@ -81,7 +101,7 @@ function Sheet() {
               ))}
             </div>
             <button type="button" id="cutout-undo" disabled={!past.length || state !== 'ready'} onClick={undoCutout}
-              className="h-ctl px-3 rounded-lg text-[13px] font-semibold cursor-pointer border border-[var(--border-color)] bg-transparent text-[var(--text-primary)] hover:bg-[var(--bg-hover)] disabled:opacity-50 disabled:cursor-default">Undo last tap</button>
+              className="h-ctl px-3 rounded-lg text-[13px] font-semibold cursor-pointer border border-[var(--border-color)] bg-transparent text-[var(--text-primary)] hover:bg-[var(--bg-hover)] disabled:opacity-50 disabled:cursor-default">Undo last</button>
           </div>
         )}
         <div className="flex justify-end gap-2">

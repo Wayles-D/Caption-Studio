@@ -127,6 +127,30 @@ export function takeMask(a, b, width, height) {
 }
 export const maskHas = (mask, width, height, p) => mask[Math.min(height - 1, Math.max(0, Math.floor(p.y * height))) * width + Math.min(width - 1, Math.max(0, Math.floor(p.x * width)))] > 127;
 
+/** The area inside a line drawn round something ([{ x, y }], 0-1), closed from its end to its start, as a mask. */
+export function loopMask(points, width, height) {
+  const out = new Uint8Array(width * height); const p = points.map((q) => [Math.max(0, Math.min(1, q.x)) * width, Math.max(0, Math.min(1, q.y)) * height]);
+  if (p.length < 3) return out;
+  for (let y = 0; y < height; y++) {
+    // Where the line crosses this row, and which way: a line crossing itself still keeps what it goes round.
+    const cy = y + 0.5; const hits = [];
+    for (let i = 0; i < p.length; i++) { const [ax, ay] = p[i]; const [bx, by] = p[(i + 1) % p.length]; if ((ay <= cy) !== (by <= cy)) hits.push([ax + ((cy - ay) / (by - ay)) * (bx - ax), by > ay ? 1 : -1]); }
+    hits.sort((a, b) => a[0] - b[0]);
+    let wind = 0;
+    for (let i = 0; i < hits.length - 1; i++) { wind += hits[i][1]; if (wind) out.fill(255, y * width + Math.max(0, Math.round(hits[i][0])), y * width + Math.min(width, Math.round(hits[i + 1][0]))); }
+  }
+  return out;
+}
+
+/** A line drawn round something keeps it; drawn round a part that is already kept, it takes that part away. */
+export function loopSubject({ mask, loop }) {
+  if (isEmptyMask(loop)) return mask;
+  if (!mask) return loop;
+  let all = 0; let kept = 0;
+  for (let i = 0; i < loop.length; i++) if (loop[i]) { all++; if (mask[i] > 127) kept++; }
+  return kept > all * 0.85 ? mask.map((v, i) => (loop[i] ? 0 : v)) : addMask(mask, loop);
+}
+
 /** The detected thing under a point: the smallest, so a hat on a head can be chosen. */
 export function thingAt(detections, p) {
   const hit = (detections || []).filter(({ box: b, confidence }) => confidence >= 0.35 && p.x >= b.x && p.x <= b.x + b.width && p.y >= b.y && p.y <= b.y + b.height);
@@ -261,8 +285,9 @@ export async function tapSubject({ mask, point, detections, width, height, outli
  * matteCore's message, answers the alpha), the old background cleaned out of
  * it, a paper border if asked, trimmed (or, `whole`, as big as the original).
  * `crop(part, w, h)` answers those pixels of the original (RGBA). `matte` null keeps the plain outline.
+ * `exact` (a mask) is where the edge was drawn by hand: there it stays as drawn.
  */
-export async function makeCutout({ mask, maskWidth, maskHeight, width, height, crop, matte, paper = false, whole = false }) {
+export async function makeCutout({ mask, maskWidth, maskHeight, width, height, crop, matte, exact = null, paper = false, whole = false }) {
   let part = edgeCrop(mask, maskWidth, maskHeight);
   if (!part) return null;
   // Whole: the part starts and ends on whole pixels of the full picture, so it lands exactly where it was.
@@ -276,7 +301,9 @@ export async function makeCutout({ mask, maskWidth, maskHeight, width, height, c
   let edge = resizeMask(mask, maskWidth, maskHeight, part, ew, eh);
   if (matte) {
     const small = await crop(part, ew, eh);
-    edge = await matte({ rgba: small, width: ew, height: eh, coarse: edge, coarseWidth: ew, coarseHeight: eh });
+    const plain = edge;
+    edge = await matte({ rgba: small, width: ew, height: eh, coarse: plain, coarseWidth: ew, coarseHeight: eh });
+    if (exact) { const drawn = boxMean(Float32Array.from(resizeMask(exact, maskWidth, maskHeight, part, ew, eh)), ew, eh, Math.max(3, Math.round(Math.max(ew, eh) * 0.012))); edge = Uint8Array.from(edge, (v, i) => (drawn[i] > 0.5 ? plain[i] : v)); }
   }
   const all = { x: 0, y: 0, width: 1, height: 1 };
   // ...and laid on the picture at its own size.

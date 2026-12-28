@@ -5064,5 +5064,5 @@ body.is-media-dragging, body.is-media-dragging * { cursor: grabbing !important; 
    ground, the sign for "nothing here", in both themes. */
 .cutout-stage { position: relative; display: grid; place-items: center; min-height: 180px; border-radius: 12px; overflow: hidden; border: 1px solid var(--border-color);
   background: repeating-conic-gradient(color-mix(in srgb, var(--text-primary) 14%, var(--bg-raised)) 0% 25%, color-mix(in srgb, var(--text-primary) 5%, var(--bg-raised)) 0% 50%) 0 0 / 20px 20px; }
-.cutout-stage canvas { display: block; max-width: 100%; max-height: min(52dvh, 560px); touch-action: manipulation; }
+.cutout-stage canvas { display: block; max-width: 100%; max-height: min(52dvh, 560px); touch-action: none; }
 .cutout-busy { position: absolute; inset: 0; display: grid; place-items: center; color: #FFFFFF; background: rgba(0, 0, 0, 0.28); pointer-events: none; }

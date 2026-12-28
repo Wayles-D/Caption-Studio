@@ -47,7 +47,7 @@ test('from Media: it finds the subject; a tap takes it away, Undo brings it back
   await expect(page.locator('#cutout-use')).toBeEnabled();
   await page.locator('#cutout-picture').click();
   await ready(page);
-  await expect(page.locator('#cutout-says')).toHaveText('Tap what you want to keep.');
+  await expect(page.locator('#cutout-says')).toHaveText('Tap what you want to keep, or draw round it.');
   await expect(page.locator('#cutout-use')).toBeDisabled();
   // Ctrl+Z here is the sheet's own.
   await page.keyboard.press('Control+z');
@@ -127,4 +127,19 @@ test('the picture panel offers it, and a picker in a motion scene swaps the cut-
   await expect(page.locator('#cutout-sheet')).toHaveCount(0, { timeout: 90000 });
   const [cut] = await media(page);
   await expect.poll(() => page.evaluate(() => window.__appState.motionLayers[0].params.front)).toBe(`image:${cut.assetId}`);
+});
+
+test('drawing round something keeps it as drawn, and Undo takes it back', async ({ page }) => {
+  await setup(page);
+  const original = await bringPicture(page);
+  const tile = page.locator(`.media-tile[data-asset-id="${original.assetId}"]`); await tile.hover(); await tile.locator('.media-cut').click();
+  await ready(page);
+  // What goes is faded, what stays is solid.
+  const kept = (x, y) => page.locator('#cutout-picture').evaluate((c, [a, b]) => c.getContext('2d').getImageData(Math.floor(a * c.width), Math.floor(b * c.height), 1, 1).data[3] > 200, [x, y]);
+  expect(await kept(0.08, 0.1)).toBe(false);
+  const box = await page.locator('#cutout-picture').boundingBox(); const to = (x, y) => page.mouse.move(box.x + x * box.width, box.y + y * box.height, { steps: 4 });
+  await to(0.03, 0.03); await page.mouse.down(); await to(0.15, 0.03); await expect(page.locator('#cutout-line')).toBeVisible(); await to(0.15, 0.2); await to(0.03, 0.2); await page.mouse.up();
+  await expect(page.locator('#cutout-line')).toHaveCount(0);
+  await expect.poll(() => kept(0.08, 0.1)).toBe(true); expect(await kept(0.08, 0.3)).toBe(false);
+  await ready(page); await page.locator('#cutout-undo').click(); await expect.poll(() => kept(0.08, 0.1)).toBe(false);
 });

@@ -10,7 +10,7 @@ import assert from 'assert';
 import { createCanvas } from '@napi-rs/canvas';
 import {
   planSubject, plainBackdrop, rimShare, promptFor, maskHas, addMask, takeMask, thingAt, trimBox, edgeCrop, fitSize, cleanEdges, paperEdge, paperWidth,
-  makeCutout, findSubject, tapSubject, isEmptyMask, maskShare
+  makeCutout, findSubject, tapSubject, loopMask, loopSubject, isEmptyMask, maskShare
 } from '../shared/objects/pictureCutout.js';
 import { openPicture } from './cutoutHarness.js';
 
@@ -79,6 +79,14 @@ ok(odd.width === 601 && odd.height === 449, 'whole is the exact size, whatever t
 const withPaper = await makeCutout({ ...args, paper: true });
 ok(withPaper.width > cut.width && withPaper.height > cut.height, 'paper adds its border outside the subject');
 ok(await makeCutout({ ...args, mask: new Uint8Array(W * H) }) === null, 'nothing chosen makes nothing');
+
+// Drawn round by hand: kept as drawn, a second line adds, a line inside takes away.
+{ const ring = (x0, y0, x1, y1) => loopMask([{ x: x0, y: y0 }, { x: x1, y: y0 }, { x: x1, y: y1 }, { x: x0, y: y1 }], W, H);
+  const a = ring(0.2, 0.2, 0.6, 0.7); ok(maskHas(a, W, H, { x: 0.4, y: 0.4 }) && !maskHas(a, W, H, { x: 0.7, y: 0.4 }) && Math.abs(maskShare(a) - 0.2) < 0.02, 'what the line goes round');
+  const both = loopSubject({ mask: a, loop: ring(0.5, 0.2, 0.9, 0.7) }); ok(maskHas(both, W, H, { x: 0.8, y: 0.4 }) && maskHas(both, W, H, { x: 0.3, y: 0.4 }), 'a second one adds');
+  const less = loopSubject({ mask: both, loop: ring(0.3, 0.3, 0.5, 0.5) }); ok(!maskHas(less, W, H, { x: 0.4, y: 0.4 }) && maskHas(less, W, H, { x: 0.25, y: 0.4 }), 'one inside takes away');
+  ok(loopSubject({ mask: a, loop: loopMask([{ x: 0.1, y: 0.1 }, { x: 0.101, y: 0.1 }], W, H) }) === a, 'a slip of the finger does nothing');
+  const wrong = await makeCutout({ ...args, mask: a, exact: a, matte: async (m) => new Uint8Array(m.width * m.height) }); ok(wrong && wrong.data[(Math.floor(wrong.height / 2) * wrong.width + Math.floor(wrong.width / 2)) * 4 + 3] === 255, 'and it stays as drawn, whatever the edge finder says'); }
 
 // 5 ── the real models: a mug on a table-top of stripes.
 const c = createCanvas(640, 480); const g = c.getContext('2d');
