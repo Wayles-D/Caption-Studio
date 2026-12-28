@@ -80,7 +80,7 @@ const lit = (made, time, [w, h]) => {
   const brief = planSystemPrompt();
   const offered = (re) => re.exec(brief)[1].split('|');
   const ins = offered(/"in": ([a-z0-9|-]+)/); const outs = offered(/"out": ([a-z0-9|-]+)/); const loops = offered(/"loop": ([a-z0-9|-]+)/); const effects = offered(/"effects": up to \d of ([a-z0-9|]+)/i);
-  ok(ins.length > 12 && outs.length > 10 && loops.length >= 6 && effects.length === 13, 'the brief offers what the app has');
+  ok(ins.length > 12 && outs.length > 10 && loops.length >= 6 && effects.length === 14, 'the brief offers what the app has');
   const base = { kind: 'words', text: 'Big news' };
   const plans = [
     ...ins.map((x) => ({ ...base, in: x })), ...outs.map((x) => ({ ...base, out: x })), ...loops.map((x) => ({ ...base, loop: x })), ...effects.map((x) => ({ ...base, effects: [x], effectColor: '#FF0000' })),

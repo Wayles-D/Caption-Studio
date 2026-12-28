@@ -27,7 +27,7 @@ Runs on every frame. Its last line is the answer that gets drawn.
             text.lineHeight (times the size, 1.2 default; lines come from a line break in the words)  follow.progress (0–1)  shape
             effects.blur  effects.glow  effects.shadowOpacity (0–1)  effects.shadowBlur  effects.shadowX  effects.shadowY
             effects.shadowColor  effects.glowColor
-            looks.glitch  looks.liquid  looks.ripple  looks.neon  looks.rays  looks.grain  looks.lines  looks.dissolve  looks.white (0–1)
+            looks.glitch  looks.liquid  looks.ripple  looks.neon  looks.rays  looks.grain  looks.lines  looks.dissolve  looks.white  looks.flutter (0–1)
             looks.split  looks.pixels  looks.dots  looks.outline (pixels)  shatter.amount (0 whole – 1 gone)
   A number setting must get a number; a colour setting a colour like "#FF3366"; text gets text.
 
@@ -45,7 +45,7 @@ SCENE CODE (builds the parts, run once when you press Run)
     stroke: { color, width, trimStart, trimEnd, trimOffset }
     mask: true (its shape cuts out its children)   matte: id (seen only inside that part)
     effects: { blur, glow, glowColor, shadowOpacity, shadowBlur, shadowX, shadowY, shadowColor }   (all can be keys)
-    looks: { glitch, liquid, ripple, neon, rays, grain, lines, dissolve, white (0 to 1), split, pixels, dots, outline (pixels),
+    looks: { glitch, liquid, ripple, neon, rays, grain, lines, dissolve, white, flutter (0 to 1), split, pixels, dots, outline (pixels),
              neonColor, outlineColor, dissolveColor, rippleSize }   special effects, any together, strengths can be keys
     shatter: { amount: keys([[2, 0], [3.2, 1, "cubic-in"]]), style: "shards" | "squares" | "dust", pieces, power, gravity, spin }
              amount 0 is whole, 1 is flown apart and gone; run it 1 to 0 and the pieces come together. Works on groups too.

@@ -247,12 +247,13 @@ function drawStyled(ctx, resolved, id, base, time, sources, env) {
   if (found && !(found.x1 > found.x0)) return;
   let { x0, y0, x1, y1 } = found || { x0: 0, y0: 0, x1: W, y1: H };
   const middle = found ? [(x0 + x1) / 2, (y0 + y1) / 2] : [W / 2, H / 2];
+  const span = found ? x1 - x0 : W;
   if (found && looks) {
     const pad = looksReach(looks) * k; const rx = raysReach(looks) * (x1 - x0) * 0.6; const ry = raysReach(looks) * (y1 - y0) * 0.6;
     x0 -= pad + rx; x1 += pad + rx; y0 -= pad + ry; y1 += pad + ry;
   }
   // Pieces can come from just off the frame; anything else is only needed where it shows.
-  const over = shatter ? 0.5 : 0;
+  const over = shatter || looks?.flutter > 0 ? 0.5 : 0;
   x0 = Math.floor(Math.max(-W * over, x0)); y0 = Math.floor(Math.max(-H * over, y0)); x1 = Math.ceil(Math.min(W * (1 + over), x1)); y1 = Math.ceil(Math.min(H * (1 + over), y1));
   if (x1 <= x0 || y1 <= y0) return;
   const q = sources.blurCap && looks ? Math.min(1, Math.sqrt(PLAYING_PIXELS / ((x1 - x0) * (y1 - y0)))) : 1;
@@ -266,7 +267,7 @@ function drawStyled(ctx, resolved, id, base, time, sources, env) {
   oc.beginPath(); oc.rect(0, 0, w, h); oc.clip();
   drawNode(oc, resolved, id, multiply([q, 0, 0, q, -x0 * q, -y0 * q], base), time, sources, inner);
   oc.restore();
-  if (looks) applyLooks(own, w, h, looks, { k: k * q, t: time, middle: [(middle[0] - x0) * q, (middle[1] - y0) * q], scratch: (slot) => scratch(sources, w, h, `look${level}${slot}`) });
+  if (looks) applyLooks(own, w, h, looks, { k: k * q, t: time, middle: [(middle[0] - x0) * q, (middle[1] - y0) * q], span: span * q, scratch: (slot) => scratch(sources, w, h, `look${level}${slot}`) });
   ctx.save();
   ctx.setTransform(1, 0, 0, 1, 0, 0);
   ctx.globalAlpha = 1;

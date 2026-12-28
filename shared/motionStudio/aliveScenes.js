@@ -23,6 +23,7 @@ const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
 
 /** The backdrops: flat stage paint, top to bottom, and the dark of the wings. */
 export const PAGES = {
+  warm: { label: 'Warm sky', colors: ['#B9C6CE', '#EBD4B8', '#FAD08A'], dark: '#3B2410' },
   teal: { label: 'Teal', colors: ['#0F5F63', '#177B7C', '#2A9490'], dark: '#052527' },
   yellow: { label: 'Yellow', colors: ['#E9A800', '#F4B90F', '#FBCB3A'], dark: '#4A3000' },
   red: { label: 'Red', colors: ['#9E1B26', '#BB2430', '#CC3340'], dark: '#32050A' },
@@ -30,7 +31,9 @@ export const PAGES = {
   night: { label: 'Night', colors: ['#06070B', '#0D1019', '#181D2B'], dark: '#000000' },
   grey: { label: 'Light grey', colors: ['#E4E6E8', '#D9DCDF', '#CBCFD3'], dark: '#3A4048' }
 };
-const WAYS = ['up', 'left', 'right', 'drop', 'grow', 'toss', 'there', 'swap'];
+/** Seconds a sheet takes to come down out of the wind. */
+const PAPER = 1.45;
+const WAYS = ['up', 'left', 'right', 'drop', 'grow', 'paper', 'toss', 'away', 'there', 'swap'];
 
 /** It comes as a white shape, winks its own colours, is white again, then they come back: the strength of `looks.white`. */
 export function whiteFlicker(t, arrives = 0) {
@@ -73,7 +76,7 @@ const FLOOR = 0.845;
 
 /** Cut-outs spring onto an empty page, each as it is named; the camera never stops. */
 export function comesAlive({ width, height, seconds, heard, line, page, back, backRatio, pictures, spots, camera, arrive, ending, shows, theatre }) {
-  const u = Math.min(width, height); const tall = height > width * 1.05; const cx = width / 2; const cy = height / 2; const look = PAGES[page] || PAGES.teal;
+  const u = Math.min(width, height); const tall = height > width * 1.05; const cx = width / 2; const cy = height / 2; const look = PAGES[page] || PAGES.warm;
   const list = pictures?.length ? pictures : back || shows === 'video' ? [] : ['', '']; const n = list.length; const staged = theatre && theatre !== 'none'; const G = staged ? FLOOR + 0.02 : 1; const at = placesOf(spots, n, tall);
   const raw = String(line || '').split(/[,;\n]+/).map((s) => s.trim()).slice(0, Math.max(1, n)); while (raw.length < n) raw.push(''); const white = raw.map((s) => /\*/.test(s)); const said = raw.map((s) => s.replace(/\*/g, '').trim());
   const start = theatre === 'open' ? 0.42 : arrive && arrive !== 'cut' ? 0.12 : 0;
@@ -84,7 +87,7 @@ export function comesAlive({ width, height, seconds, heard, line, page, back, ba
     const heardAt = s ? cue(s, (heard || []).filter((x) => x.t >= before - 0.05), null) : null; times.push(clamp(Math.max(before + 0.06, heardAt ?? soon), 0, Math.max(0, seconds - 0.1)));
   });
   // Turning into something takes the place of whatever stood nearest.
-  const gone = {}; at.forEach((p, i) => { if (p.way !== 'swap' || !i) return; const live = at.map((q, k) => k).filter((k) => k < i && gone[k] === undefined && at[k].way !== 'toss'); if (live.length) gone[live.sort((j, k) => Math.hypot(at[j].x - p.x, at[j].y - p.y) - Math.hypot(at[k].x - p.x, at[k].y - p.y) || k - j)[0]] = times[i]; });
+  const gone = {}; at.forEach((p, i) => { if (p.way !== 'swap' || !i) return; const live = at.map((q, k) => k).filter((k) => k < i && gone[k] === undefined && !['toss', 'away'].includes(at[k].way)); if (live.length) gone[live.sort((j, k) => Math.hypot(at[j].x - p.x, at[j].y - p.y) - Math.hypot(at[k].x - p.x, at[k].y - p.y) || k - j)[0]] = times[i]; });
   const nodes = []; const run = Math.min(1.5, seconds * 0.6);
   const zoom = { out: [1.42, 1.04, 1], in: [1, 1.06, 1.24], up: [1.12, 1.05, 1.02], still: [1.03, 1.02, 1] }[camera] || [1.42, 1.04, 1]; const tilt = { out: -7, in: 0, up: 3, still: 0 }[camera] ?? -7;
   nodes.push({ id: 'world', name: 'Camera', kind: 'group', transform: { x: cx, y: cy, rotation: keys([[0, tilt], [run, tilt * 0.06, LAND], [seconds, 0.35, 'linear']]) } });
@@ -108,7 +111,7 @@ export function comesAlive({ width, height, seconds, heard, line, page, back, ba
   }
   const swaps = [];
   list.forEach((source, i) => {
-    const p = at[i]; const toss = p.way === 'toss'; const thrown = times[i]; const t = toss ? Math.min(thrown, (i ? times[i - 1] : start) + 0.05) : thrown; const swap = p.way === 'swap' && i > 0; const next = gone[i] ?? null; const d = n > 1 ? 0.35 + (0.65 * i) / (n - 1) : 0.8; if (swap) swaps.push(t);
+    const p = at[i]; const toss = p.way === 'toss' || p.way === 'away'; const thrown = times[i]; const t = toss ? Math.min(thrown, (i ? times[i - 1] : start) + 0.05) : thrown; const swap = p.way === 'swap' && i > 0; const next = gone[i] ?? null; const d = n > 1 ? 0.35 + (0.65 * i) / (n - 1) : 0.8; if (swap) swaps.push(t);
     const h = (height * G * p.size) / 100; const w = Math.min(h * 2.6, width * 1.5); const x = (p.x / 100) * width - cx; const y = (p.y / 100) * height * G - cy; const id = `thing-${i + 1}`; const lean = i % 2 ? 1 : -1; const off = h + (cy - y) + height * 0.35;
     if (i === n - 1 && ending === 'grey') {
       const g = i ? t : seconds * 0.45; nodes.push(shape('grey', 'Colour goes', rect(W, W), 0, 0, '#7A7A7A', { parent: 'world', blend: 'saturation', in: g, transform: { opacity: keys([[g, 0], [g + 0.2, 1]]) } }), shape('dim', 'Darker', rect(W, W), 0, 0, look.dark, { parent: 'world', in: g, transform: { opacity: keys([[g, 0], [g + 0.25, 0.34]]) } }));
@@ -123,14 +126,22 @@ export function comesAlive({ width, height, seconds, heard, line, page, back, ba
       T.x = keys([[t, far], [t + D, x, 'cubic-bezier(0.14, 0.75, 0.25, 1)'], [Math.max(t + D + 0.1, seconds), x - s * u * 0.035, 'linear']]); T.y = keys(jog); turn = [[t, -s * 2.4], [t + D * 0.6, s * 1.1, 'sine-in-out'], [t + D, 0, 'sine-in-out']];
     } else if (p.way === 'grow') { T.scale = keys([[t, 0], [t + 0.24, 1.1, 'cubic-out'], [t + 0.38, 0.97, 'sine-in-out'], [t + 0.52, 1, 'sine-in-out']]); }
     else if (swap) { turn = [[t, lean * 2.5], [t + 0.12, -lean, 'cubic-out'], [t + 0.3, 0, 'sine-in-out']]; T.scale = keys([[t, 1.09], [t + 0.3, 1, LAND]]); } else turn = [[t, 0]];
-    if (toss) {
+    if (p.way === 'paper') {
+      // Let go of in the wind: it swoops in from high up, dips, is lifted once more, and lies down where it belongs.
+      const s = p.x > 58 ? 1 : -1; const D = PAPER;
+      T.x = keys([[t, x + s * (width * 0.62 + w * 0.3)], [t + D * 0.38, x - s * width * 0.07, 'sine-in-out'], [t + D * 0.7, x + s * width * 0.03, 'sine-in-out'], [t + D, x, 'sine-in-out']]); T.y = keys([[t, y - height * 0.95], [t + D * 0.38, y + h * 0.1, 'sine-in-out'], [t + D * 0.7, y - h * 0.13, 'sine-in-out'], [t + D, y, 'cubic-bezier(0.4, 0, 0.3, 1)']]);
+      T.scale = keys([[t, 0.62], [t + D * 0.7, 0.94, 'sine-in-out'], [t + D, 1, 'sine-in-out']]); turn = [[t, s * 34], [t + D * 0.38, -s * 13, 'sine-in-out'], [t + D * 0.7, s * 6, 'sine-in-out'], [t + D, 0, 'sine-in-out']];
+    }
+    if (p.way === 'away') {
+      const go = Math.max(t + 0.3, thrown); T.x = keys([[t, x], [go, x], [go + 0.2, x - u * 0.02, 'sine-in-out'], [go + 1.05, cx + w * 0.75, 'cubic-in']]); T.y = y; turn = [[t, 0], [go, 0], [go + 0.2, 1.4, 'sine-in-out'], [go + 0.6, -1.8, 'sine-in-out']];
+    } else if (toss) {
       // Held up for a look, then thrown over a shoulder.
       const go = Math.max(t + 0.75, thrown); const side = p.x > 55 ? 1 : p.x < 45 ? -1 : lean; T.y = keys([[t, y + off], [t + 0.34, y - h * 0.045, 'cubic-out'], [t + 0.6, y, 'sine-in-out'], [go - 0.12, y], [go, y + h * 0.05, 'sine-in-out'], [go + 0.32, y - height * 0.3, 'cubic-out'], [go + 0.95, y + height * 1.1, 'cubic-in']]); T.x = keys([[go, x], [go + 0.95, x + side * (width * 0.62), 'linear']]); turn = [[t, lean * 6], [t + 0.4, 0, 'cubic-out'], [go, -side * 5, 'sine-in-out'], [go + 0.95, side * 260, 'linear']];
     }
     const from = turn[turn.length - 1][0]; T.rotation = keys([...turn, ...sway.filter(([k]) => k > from + 0.3)]);
-    const life = { in: p.way === 'there' ? 0 : t, ...(next != null ? { out: next } : {}) }; const looks = white[i] ? { looks: { white: whiteFlicker(t, ['left', 'right'].includes(p.way) ? 0.36 : p.way === 'there' ? 0 : 0.16) } } : {};
-    nodes.push({ id, name: `Thing ${i + 1}`, kind: 'group', parent: `plane-${i + 1}`, ...life, ...(swap || p.way === 'there' ? {} : { motionBlur: { shutter: 170, samples: 6 } }), transform: T });
-    if (p.y > 88 && h > 0) nodes.push(shape(`${id}-shade`, 'Its shadow', { type: 'ellipse', w: r1(Math.min(w, h * 1.3) * 0.82), h: r1(h * 0.07) }, 0, -h * 0.01, '#000000', { parent: id, transform: { opacity: 0.38 }, effects: { blur: r1(u * 0.014) } }));
+    const life = { in: ['there', 'away'].includes(p.way) ? 0 : t, ...(next != null ? { out: next } : {}) }; const paper = p.way === 'paper'; const worn = { ...(white[i] ? { white: whiteFlicker(t, ['left', 'right'].includes(p.way) ? 0.36 : p.way === 'there' ? 0 : 0.16) } : {}), ...(paper ? { flutter: keys([[t, 1], [t + PAPER * 0.6, 0.75, 'linear'], [t + PAPER * 1.02, 0, 'sine-in-out']]) } : {}) }; const looks = Object.keys(worn).length ? { looks: worn } : {};
+    nodes.push({ id, name: `Thing ${i + 1}`, kind: 'group', parent: `plane-${i + 1}`, ...life, ...(swap || paper || p.way === 'there' ? {} : { motionBlur: { shutter: 170, samples: 6 } }), transform: T });
+    if (p.y > 88 && h > 0) nodes.push(shape(`${id}-shade`, 'Its shadow', { type: 'ellipse', w: r1(Math.min(w, h * 1.3) * 0.82), h: r1(h * 0.07) }, 0, -h * 0.01, '#000000', { parent: id, transform: { opacity: paper ? keys([[t + PAPER * 0.75, 0], [t + PAPER, 0.38]]) : 0.38 }, effects: { blur: r1(u * 0.014) } }));
     nodes.push(source ? { id: `${id}-picture`, name: `Picture ${i + 1}`, kind: 'media', parent: id, ...looks, transform: { y: -h / 2 }, media: { source, w: r1(w), h: r1(h), fit: 'contain', align: 'bottom' } }
       : shape(`${id}-picture`, `Picture ${i + 1} (pick a cut-out)`, i % 2 ? { type: 'ellipse', w: r1(h * 0.6), h: r1(h * 0.6) } : rect(h * 0.95, h, h * 0.03), 0, i % 2 ? -h * 0.3 : -h / 2, i % 2 ? '#F2C230' : '#1F3A5F', { parent: id, ...looks }));
   });
@@ -169,7 +180,7 @@ function acting(moves, { x, y, t, leave, i, base, down }) {
 }
 
 /** Small captions over your video, a phrase at a time, each word as it is said. One size, one colour. */
-export function smallCaptions({ width, height, glyphs, seconds, heard, line, place, size, moves }) {
+export function smallCaptions({ width, height, glyphs, seconds, heard, line, place, size, moves, ink }) {
   const u = Math.min(width, height); const tall = height > width * 1.05; const base = u * (tall ? 0.054 : 0.05) * ({ small: 0.84, large: 1.2 }[size] || 1); const room = width * (tall ? 0.78 : 0.5);
   const written = String(line || '').trim() ? String(line).split(/\s*[/\n]\s*/).filter(Boolean) : phrasesOf(heard); const phrases = (written.length ? written.slice(0, 90) : ['Your words here']).map((p) => p.split(/\s+/).filter(Boolean)); const total = phrases.reduce((s, p) => s + p.length, 0);
   let from = -1; let count = 0; const timed = phrases.map((p) => { const w = wordTimes(p, heard, from, p.map((_, i) => Math.max(from + 0.05, ((count + i) / total) * seconds * 0.92))); count += p.length; from = w.last + 0.001; return { words: p, ...w, end: w.end ?? w.last + 0.5 }; });
@@ -180,7 +191,7 @@ export function smallCaptions({ width, height, glyphs, seconds, heard, line, pla
     const widest = Math.max(...rows.map(([a, b]) => span(a, b))); const k = Math.min(1, room / widest); const mid = place === 'left' ? x0 + (widest * k) / 2 : place === 'right' ? x0 - (widest * k) / 2 : x0; const s = n % 2 ? 1 : -1; const early = moves === 'back' ? 0.3 : 0; const t0 = Math.max(0, p.times[0] - early); const end = p.end; const stays = moves === 'fall' ? Math.min(seconds, p.end + 1.3) : leave; const id = `say-${n + 1}`;
     const move = { drift: { x: keys([[t0, mid - s * base * 0.7], [leave, mid + s * base * 0.7, 'linear']]) }, turn: { rotation: keys([[t0, s * 3.4], [leave, -s * 2, 'cubic-out']]), scale: keys([[t0, 1.1], [leave, 1, 'cubic-out']]) } }[moves] || {};
     nodes.push({ id, name: p.words.join(' ').slice(0, 40), kind: 'group', in: t0, out: Math.max(stays, t0 + 0.05), transform: { x: mid, y: low, ...move } });
-    rows.forEach(([a, b], ri) => { let x = -(span(a, b) * k) / 2; for (let i = a; i < b; i++) { const t = p.times[i]; const step = moves === 'steps' ? Math.sin(i * 2.4 + n) * base * 0.28 : 0; const y = (place === 'top' ? ri : ri - rows.length + 1) * base * 1.25 * k + step; nodes.push({ id: `${id}-${i + 1}`, name: p.words[i].slice(0, 40), kind: 'text', parent: id, in: Math.max(0, t - early), transform: acting(moves, { x: x + (wide[i] * k) / 2, y, t, leave: end, i, base, down: height - low + base * 2 }), text: { content: p.words[i], font: PLAIN.font, size: r1(base * k), weight: PLAIN.weight, color: '#FFFFFF', align: 'center', tracking: PLAIN.track, lineHeight: 1 }, effects: { shadowOpacity: 0.75, shadowBlur: r1(base * 0.32), shadowY: r1(base * 0.05) } }); x += (wide[i] + gap) * k; } });
+    rows.forEach(([a, b], ri) => { let x = -(span(a, b) * k) / 2; for (let i = a; i < b; i++) { const t = p.times[i]; const step = moves === 'steps' ? Math.sin(i * 2.4 + n) * base * 0.28 : 0; const y = (place === 'top' ? ri : ri - rows.length + 1) * base * 1.25 * k + step; nodes.push({ id: `${id}-${i + 1}`, name: p.words[i].slice(0, 40), kind: 'text', parent: id, in: Math.max(0, t - early), transform: acting(moves, { x: x + (wide[i] * k) / 2, y, t, leave: end, i, base, down: height - low + base * 2 }), text: { content: p.words[i], font: PLAIN.font, size: r1(base * k), weight: PLAIN.weight, color: ink === 'black' ? '#15110C' : '#FFFFFF', align: 'center', tracking: PLAIN.track, lineHeight: 1 }, effects: { shadowOpacity: ink === 'black' ? 0 : 0.95, shadowBlur: r1(base * 0.32), shadowY: r1(base * 0.05) } }); x += (wide[i] + gap) * k; } });
   });
   return { width, height, nodes };
 }
@@ -191,7 +202,7 @@ const PAGE = (value) => pick('page', 'Page', value, Object.entries(PAGES).map(([
 
 export const ALIVE_SCENES = {
   comesAlive: { label: 'Comes alive', description: 'Cut-outs spring onto an empty page.', duration: 4, build: comesAlive, showsVideo: 'shows',
-    fields: [{ ...say('line', 'When each comes, with commas', '', { max: 200, hint: 'A word from the voice for each picture. Put *stars* round one and it turns white first, so people look at it.' }), optional: true }, { key: 'pictures', label: 'Cut-outs, far to near', type: 'pictures', value: [], max: 6 }, { ...say('spots', 'Where each stands (optional)', '', { max: 200, hint: 'Across, down and height in percent, then up, left, right, drop, grow, toss (thrown away at its word), there or swap. Like 50 98 70 up; 30 100 50 left.' }), optional: true }, PAGE('teal'), { key: 'back', label: 'Back picture (optional)', type: 'picture', value: '' }, pick('shows', 'Behind them', 'page', [['page', 'The page'], ['video', 'My video']]), pick('camera', 'Camera', 'out', [['out', 'Pulls back'], ['in', 'Moves in'], ['up', 'Rises'], ['still', 'Nearly still']]), pick('ending', 'When the last one comes', 'colour', [['colour', 'Colour stays'], ['grey', 'The rest goes grey']]), pick('theatre', 'Little theatre', 'none', [['none', 'None'], ['stage', 'Round it'], ['open', 'Curtain opens'], ['close', 'Curtain closes']]), COMES] },
+    fields: [{ ...say('line', 'When each comes, with commas', '', { max: 200, hint: 'A word from the voice for each picture. Put *stars* round one and it turns white first, so people look at it.' }), optional: true }, { key: 'pictures', label: 'Cut-outs, far to near', type: 'pictures', value: [], max: 6 }, { ...say('spots', 'Where each stands (optional)', '', { max: 240, hint: 'Across, down and height in percent, then up, left, right, drop, grow, paper (flies in on the wind), toss (thrown away at its word), away (drives off), there or swap. Like 50 98 70 up; 30 100 50 left.' }), optional: true }, PAGE('warm'), { key: 'back', label: 'Back picture (optional)', type: 'picture', value: '' }, pick('shows', 'Behind them', 'page', [['page', 'The page'], ['video', 'My video']]), pick('camera', 'Camera', 'out', [['out', 'Pulls back'], ['in', 'Moves in'], ['up', 'Rises'], ['still', 'Nearly still']]), pick('ending', 'When the last one comes', 'colour', [['colour', 'Colour stays'], ['grey', 'The rest goes grey']]), pick('theatre', 'Little theatre', 'none', [['none', 'None'], ['stage', 'Round it'], ['open', 'Curtain opens'], ['close', 'Curtain closes']]), COMES] },
   smallCaptions: { label: 'Small captions', description: 'What is said, small and plain.', duration: 6, build: smallCaptions, fills: false,
-    fields: [{ ...say('line', 'Words (empty: from the voice)', '', { max: 1600, hint: '/ starts a new phrase.' }), optional: true }, pick('place', 'Where', 'bottom', [['bottom', 'Bottom'], ['top', 'Top'], ['middle', 'Middle'], ['left', 'Bottom left'], ['right', 'Bottom right']]), pick('moves', 'They', 'still', [['still', 'Stay still'], ['drift', 'Drift'], ['turn', 'Turn a little'], ['steps', 'Go up and down'], ['fall', 'Fall away'], ['back', 'Climb back up']]), pick('size', 'Size', 'normal', [['small', 'Small'], ['normal', 'Normal'], ['large', 'Large']])] }
+    fields: [{ ...say('line', 'Words (empty: from the voice)', '', { max: 1600, hint: '/ starts a new phrase.' }), optional: true }, pick('place', 'Where', 'bottom', [['bottom', 'Bottom'], ['top', 'Top'], ['middle', 'Middle'], ['left', 'Bottom left'], ['right', 'Bottom right']]), pick('moves', 'They', 'still', [['still', 'Stay still'], ['drift', 'Drift'], ['turn', 'Turn a little'], ['steps', 'Go up and down'], ['fall', 'Fall away'], ['back', 'Climb back up']]), pick('ink', 'Colour', 'white', [['white', 'White'], ['black', 'Black']]), pick('size', 'Size', 'normal', [['small', 'Small'], ['normal', 'Normal'], ['large', 'Large']])] }
 };

@@ -20,6 +20,7 @@ export const LOOKS = [
   { id: 'split', label: 'Colour split', unit: 'px', max: 200, start: 14, hint: 'Red and blue pulled to the sides.' },
   { id: 'liquid', label: 'Liquid', unit: '%', start: 0.4, live: true, hint: 'It flows like it is under water.' },
   { id: 'ripple', label: 'Ripple', unit: '%', start: 0.4, live: true, hint: 'Waves run through it.', more: [{ key: 'rippleSize', label: 'Wave length', unit: 'px', min: 10, max: 2000 }] },
+  { id: 'flutter', label: 'Flutter', unit: '%', start: 0.6, live: true, hint: 'It bends and waves like a sheet of paper in the wind.' },
   { id: 'pixels', label: 'Pixels', unit: 'px', max: 300, start: 24, hint: 'Big blocks, like an old game.' },
   { id: 'dots', label: 'Print dots', unit: 'px', max: 200, start: 16, hint: 'Made of dots, like a comic.' },
   { id: 'outline', label: 'Sticker edge', unit: 'px', max: 120, start: 14, hint: 'A solid edge all the way round.', more: [{ key: 'outlineColor', label: 'Edge colour', colour: true }] },
@@ -53,7 +54,7 @@ export const looksMove = (raw) => !!raw && LOOKS.some((l) => l.live && raw[l.id]
 
 /** How far outside the part its looks can paint, in scene pixels (rays: a share of its size instead). */
 export function looksReach(l) {
-  return l.glitch * 150 + l.split * 1.1 + l.liquid * 60 + l.ripple * 50 + l.pixels + l.dots + l.outline + (l.neon > 0 ? 110 : 0) + 2;
+  return l.glitch * 150 + l.split * 1.1 + l.liquid * 60 + l.ripple * 50 + l.flutter * 150 + l.pixels + l.dots + l.outline + (l.neon > 0 ? 110 : 0) + 2;
 }
 export const raysReach = (l) => l.rays * 0.8;
 
@@ -61,10 +62,10 @@ const usesPixels = (l) => l.glitch > 0 || l.split > 0 || l.liquid > 0 || l.rippl
 
 /**
  * Works the looks into `canvas` (its top-left w × h px). `k`: its pixels per
- * scene pixel; `box`: the part's own middle in it; `scratch(slot)`: another
+ * scene pixel; `middle`, `span`: the part's own middle in it and how wide it is; `scratch(slot)`: another
  * canvas at least as big; `t`: scene time.
  */
-export function applyLooks(canvas, w, h, l, { k, t, middle, scratch }) {
+export function applyLooks(canvas, w, h, l, { k, t, middle, span = w, scratch }) {
   const ctx = canvas.getContext('2d');
   const plain = (c) => { c.setTransform(1, 0, 0, 1, 0, 0); c.globalAlpha = 1; c.globalCompositeOperation = 'source-over'; c.filter = 'none'; };
   const empty = (slot) => { const cv = scratch(slot); const c = cv.getContext('2d'); plain(c); c.clearRect(0, 0, w, h); return [cv, c]; };
@@ -116,6 +117,8 @@ export function applyLooks(canvas, w, h, l, { k, t, middle, scratch }) {
     }
   }
 
+  if (l.flutter > 0) sheet(ctx, canvas, w, h, l.flutter, k, t, middle[0], span, empty);
+
   // Turned white: its shape and nothing else.
   if (l.white > 0) { ctx.globalCompositeOperation = 'source-atop'; ctx.globalAlpha = l.white; ctx.fillStyle = '#FFFFFF'; ctx.fillRect(0, 0, w, h); plain(ctx); }
 
@@ -137,6 +140,26 @@ export function applyLooks(canvas, w, h, l, { k, t, middle, scratch }) {
     ctx.drawImage(from, 0, 0, w, h, 0, 0, w, h);
   }
   ctx.restore();
+}
+
+/**
+ * A sheet in the wind: a long wave runs along it and a shorter one across that,
+ * so it rises and falls, gets narrower where it turns away, and catches the
+ * light on one side of every fold. Drawn a thin slice at a time.
+ */
+function sheet(ctx, canvas, w, h, amount, k, t, mid, span, empty) {
+  const [copy, cc] = empty('a'); cc.clearRect(0, 0, copy.width, copy.height); cc.drawImage(canvas, 0, 0, w, h, 0, 0, w, h);
+  // Measured from the part's own middle, so it is the same wave wherever the part is, half out of the frame too.
+  const step = Math.max(2, Math.round(3 * k)); const turn = (Math.PI * 2) / Math.max(span * 0.8, 120 * k); const high = Math.min(70 * k, span * 0.09) * amount;
+  const rise = (x) => high * (Math.sin(x * turn - t * 7.5) + 0.34 * Math.sin(x * turn * 2.3 - t * 11 + 1.3)); const slope = (x) => (Math.cos(x * turn - t * 7.5) + 0.5 * Math.cos(x * turn * 2.3 - t * 11 + 1.3)) / 1.5;
+  ctx.clearRect(0, 0, w, h);
+  // Folds take up length: the slices sit closer where it is steep.
+  const from = Math.max(0, Math.floor((mid - span / 2) / step) - 2); const to = Math.min(Math.ceil(w / step), Math.ceil((mid + span / 2) / step) + 2); const c = clamp(Math.round(mid / step), from, Math.max(from, to));
+  const wide = (i) => step * (1 - amount * 0.3 * slope(i * step - mid) ** 2); const at = new Map([[c, c * step]]); for (let i = c; i < to; i++) at.set(i + 1, at.get(i) + wide(i)); for (let i = c - 1; i >= from; i--) at.set(i, at.get(i + 1) - wide(i));
+  for (let i = from; i < to; i++) { const s = Math.min(step, w - i * step); if (s > 0) ctx.drawImage(copy, i * step, 0, s, h, at.get(i), rise(i * step - mid), ((at.get(i + 1) - at.get(i)) * s) / step + 0.7, h); }
+  ctx.globalCompositeOperation = 'source-atop';
+  for (let i = from; i < to; i++) { const s = slope(i * step - mid); ctx.globalAlpha = Math.min(0.5, Math.abs(s) * amount * (s > 0 ? 0.42 : 0.2)); ctx.fillStyle = s > 0 ? '#000000' : '#FFFFFF'; ctx.fillRect(at.get(i), 0, at.get(i + 1) - at.get(i), h); }
+  ctx.globalCompositeOperation = 'source-over'; ctx.globalAlpha = 1;
 }
 
 /** Lays `img` on ctx blurred by `blur` px, `times` over. A wide blur is worked out small: nobody can see the difference, and it is many times quicker. */

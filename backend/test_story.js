@@ -175,6 +175,12 @@ check('comes alive: an empty page, then each thing on its word; one turns white 
   const lit = make('*one*', '50 95 60 up'); assert.equal(tally(lit, 1.36)[0], 0); assert.ok(tally(lit, 1.36)[1] > full * 0.6, 'only its shape, in white'); assert.ok(Math.abs(tally(lit, 2.5)[0] - full) < full * 0.02, 'its own colours again');
   const swapped = make('one, two', '50 95 60 up; 50 95 60 swap', 2); assert.ok(Math.abs(tally(swapped, 4.5)[0] - full) < full * 0.08); const thrown = make('one', '50 95 60 toss'); assert.ok(tally(thrown, 0.9)[0] > 5000); assert.equal(tally(thrown, 2.6)[0], 0);
 });
+check('paper: it waves on its way in and lies flat at the end; away: it drives out of the frame', () => {
+  const make = (way) => ({ ...createMotionLayer({ recipe: 'comesAlive', duration: 5, params: { pictures: [source], line: 'one', spots: `50 90 60 ${way}`, camera: 'still', page: 'night' } }), follow: true, heard: [{ w: 'one', t: 1, e: 1.2 }] });
+  const red = (l, t) => { const d = draw(l, t, 640, 360); const tops = []; let n = 0; for (let x = 0; x < 640; x += 4) for (let y = 0, first = true; y < 360; y += 1) if (isRed(d, (y * 640 + x) * 4)) { n += 1; if (first) { tops.push(y); first = false; } } return [n, tops]; };
+  const [flat] = red(make('up'), 4.5); const p = make('paper'); assert.equal(red(p, 0.8)[0], 0); const [some, tops] = red(p, 1.9); assert.ok(some > flat * 0.3, `${some} of ${flat}`); assert.ok(Math.max(...tops) - Math.min(...tops) > 14, 'its top edge is a wave');
+  const [end] = red(p, 4.5); assert.ok(Math.abs(end - flat) < flat * 0.02, `${end} ${flat}`); const a = make('away'); assert.ok(red(a, 0.7)[0] > flat * 0.9); assert.equal(red(a, 2.6)[0], 0);
+});
 check('a little theatre: the curtain is shut, opens, and can shut again', () => {
   const mid = (theatre, t) => { const d = draw(createMotionLayer({ recipe: 'comesAlive', duration: 4, params: { ...pictured, back: '', theatre, page: 'green', spots: '20 95 20 up; 80 95 20 up; 80 95 20 up' } }), t, 640, 360); const i = (150 * 640 + 300) * 4; return d[i] > d[i + 1]; };
   assert.ok(mid('open', 0.05) && !mid('open', 2) && !mid('close', 1) && mid('close', 3.97) && !mid('stage', 2));
