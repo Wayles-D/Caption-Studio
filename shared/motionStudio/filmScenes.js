@@ -8,8 +8,8 @@
  * picture, behind who is in it, never over a face; one move leads to the next.
  */
 import { keys } from './props.js';
-import { cue, timesFor, filledTimes, LEAD } from './voice.js';
-import { fit, widthOf, shape, rect, circle, cover, sceneOf } from './fullScenes.js';
+import { cue } from './voice.js';
+import { fit, shape, rect, circle, cover, sceneOf } from './fullScenes.js';
 
 const TALL = { font: 'Anton', weight: 400, track: 0.004 };
 const PLAIN = { font: 'Instrument Sans Narrow', weight: 700, track: -0.01 };
@@ -20,22 +20,6 @@ const svg = (d) => ({ type: 'svg', d });
 const partsOf = (s, max) => String(s || '').split(/[,;\n]+/).map((x) => x.trim()).filter(Boolean).slice(0, max);
 const dice = (i, k = 1) => { const v = Math.sin(i * 127.1 + k * 311.7) * 43758.5453; return v - Math.floor(v); };
 const text = (id, name, face, set, x, y, color, rest = {}) => ({ id, name, kind: 'text', ...rest, transform: { x, y: y + set.size * 0.36, ...(rest.transform || {}) }, text: { content: set.content, font: face.font, size: set.size, weight: face.weight, color, align: 'center', tracking: face.track, lineHeight: 1.02 } });
-/** A value that jumps, never slides: [[time, value], …]. */
-function jumps(list) {
-  const e = [];
-  list.forEach(([t0, v]) => { const last = e[e.length - 1]; const t = last ? Math.max(last[0] + 0.004, t0) : t0; if (last) e.push([t - 0.002, last[1], 'linear']); e.push([t, v, 'linear']); });
-  return keys(e);
-}
-const FRAME = 1 / 30;
-/** A lamp that catches: on, off, half, off, on. `long`: how many times it tries. No two are alike, and it is always the same for one `seed`. */
-function catches(t, seed = 1, long = 1) {
-  const out = [[0, 0]]; let at = Math.max(0.01, t);
-  for (let i = 0; i < long; i++) { out.push([at, 0.55 + 0.45 * dice(seed, i + 1)]); at += FRAME * (1 + Math.round(dice(seed, i + 11))); out.push([at, 0.06 * i]); at += FRAME * (1 + Math.round(dice(seed, i + 21) * 1.6)); }
-  out.push([at, 1], [at + FRAME * 2, 0.5], [at + FRAME * 3, 1]);
-  return out;
-}
-/** When it has caught for good. */
-const caught = (list) => list[list.length - 1][0];
 /** When each phrase is said, in order; without a voice, spread over the scene. */
 function moments(list, heard, seconds, first = 0) {
   const out = []; let from = 0;
@@ -48,46 +32,30 @@ function moments(list, heard, seconds, first = 0) {
  * the next, in the same spot. A cut nobody can hide from: one white frame, the
  * film jumps, and (when asked) the colour goes.
  */
-export function swapTrick({ width, height, glyphs, seconds, heard, line, word, back, backRatio, pictures, picturesRatio, color, enters, place, ending, floor, parts }) {
+export function swapTrick({ width, height, glyphs, seconds, heard, line, word, back, backRatio, pictures, picturesRatio, color, enters, place, ending, floor }) {
   const u = Math.min(width, height); const tall = height > width * 1.05; const cx = width / 2; const cy = height / 2; const list = pictures?.length ? pictures : word && back ? [] : ['', ''];
   // To one side (on a wide frame), the word has the other and nobody stands before it.
   const off = tall ? 0 : ({ left: -1, right: 1 }[place] || 0); const sx = cx + off * width * 0.27; const wx = cx - off * width * 0.15; const said = partsOf(line, Math.max(1, list.length)).slice(0, list.length); while (said.length < list.length) said.push('');
-  const flicker = enters === 'flicker'; const lift = floor === 'high' ? height * 0.06 : 0; const at = moments(said, heard, seconds, 0); const swaps = list.map((_, i) => (i ? at[i] : 0)); const R = back && backRatio > 0 ? backRatio : width / height; const bh = Math.max(height, width / R) * 1.16; const bw = bh * R; const ground = height * ({ high: 0.8, low: 1.0 }[floor] || 0.94);
+  const at = moments(said, heard, seconds, 0); const swaps = list.map((_, i) => (i ? at[i] : 0)); const R = back && backRatio > 0 ? backRatio : width / height; const bh = Math.max(height, width / R) * 1.16; const bw = bh * R; const ground = height * ({ high: 0.84, low: 1.0 }[floor] || 0.94);
   // The camera pushes in all the while; each swap knocks it a little.
   const knock = (base, amount) => { const e = [[0, base[0]]]; swaps.slice(1).forEach((t, i) => { const v = base[0] + ((base[1] - base[0]) * t) / seconds; e.push([Math.max(e[e.length - 1][0] + 0.01, t - 0.01), v, 'linear'], [t + 0.03, v + amount * (i % 2 ? -1 : 1), 'linear'], [t + 0.09, v - amount * 0.5 * (i % 2 ? -1 : 1), 'linear'], [t + 0.2, v, 'sine-in-out']); }); if (seconds > e[e.length - 1][0] + 0.02) e.push([seconds, base[1], 'linear']); return keys(e); };
   const far = { x: cx, y: knock([cy, cy - u * 0.008], u * 0.014), scale: keys([[0, 1], [seconds, 1.07, 'linear']]) }; const nodes = [];
   nodes.push(back ? { id: 'back', name: 'Back picture', kind: 'media', transform: far, media: { source: back, w: Math.round(bw), h: Math.round(bh), fit: 'cover' } } : shape('back', 'Back (pick a picture)', cover(width * 1.2, height * 1.2), 0, 0, { gradient: { type: 'linear', angle: 90, colors: ['#7FA6C9', '#D9C9A6', '#6D5D4A'] } }, { transform: far }));
   if (word) {
     const s = fit(glyphs, String(word).toUpperCase(), width * (off ? 0.6 : 0.86), u * (tall ? 0.42 : 0.56), { ...TALL, lines: tall ? 2 : 1 }); const t = cue(word, heard, 0.05);
-    nodes.push({ id: 'behind', name: 'Word, behind', kind: 'group', transform: { x: wx, y: keys([[Math.max(0, t - 0.1), height * (flicker ? (tall ? 0.335 : 0.39) : tall ? 0.42 : 0.56) - lift], [Math.max(0, t - 0.1) + 0.55, height * (tall ? 0.33 : 0.385) - lift, LAND], [Math.max(t + 0.6, seconds), height * (tall ? 0.325 : 0.375) - lift, 'linear']]), scale: keys([[0, 1], [seconds, 1.1, 'linear']]), opacity: flicker ? jumps(catches(Math.max(0, t - 0.1), 5, 2)) : keys([[Math.max(0, t - 0.1), 0], [Math.max(0, t - 0.1) + 0.12, 1]]) } }, { ...text('behind-word', 'Word', TALL, s, 0, 0, /^#[0-9a-f]{6}$/i.test(color || '') ? color : '#FFFFFF', { parent: 'behind' }), effects: { shadowOpacity: 0.35, shadowBlur: r1(u * 0.03), shadowY: r1(u * 0.006) } });
+    nodes.push({ id: 'behind', name: 'Word, behind', kind: 'group', transform: { x: wx, y: keys([[Math.max(0, t - 0.1), height * (tall ? 0.42 : 0.56)], [Math.max(0, t - 0.1) + 0.55, height * (tall ? 0.33 : 0.385), LAND], [Math.max(t + 0.6, seconds), height * (tall ? 0.325 : 0.375), 'linear']]), scale: keys([[0, 1], [seconds, 1.1, 'linear']]), opacity: keys([[Math.max(0, t - 0.1), 0], [Math.max(0, t - 0.1) + 0.12, 1]]) } }, { ...text('behind-word', 'Word', TALL, s, 0, 0, /^#[0-9a-f]{6}$/i.test(color || '') ? color : '#FFFFFF', { parent: 'behind' }), effects: { shadowOpacity: 0.35, shadowBlur: r1(u * 0.03), shadowY: r1(u * 0.006) } });
   }
   // The street in front goes darker, so who stands there is part of it.
   nodes.push(shape('ground', 'Ground shade', rect(width * 1.1, height * 0.36), cx, height * 0.84, { gradient: { type: 'linear', angle: 270, colors: ['#0A0C10B0', '#0A0C1000'] } }));
-  const PR = clamp(picturesRatio || 1.4, 0.4, 2.4); const h = Math.min(height * (tall ? 0.42 : floor === 'high' ? 0.5 : 0.62), (width * (tall ? 0.96 : 0.74)) / PR); const w = h * PR; const side = enters === 'right' ? 1 : -1; const come = enters === 'there' || flicker ? 0 : Math.min(1.15, Math.max(0.45, (swaps[1] ?? seconds) * 0.8));
+  const PR = clamp(picturesRatio || 1.4, 0.4, 2.4); const h = Math.min(height * (tall ? 0.42 : 0.62), (width * (tall ? 0.96 : 0.74)) / PR); const w = h * PR; const side = enters === 'right' ? 1 : -1; const come = enters === 'there' ? 0 : Math.min(1.15, Math.max(0.45, (swaps[1] ?? seconds) * 0.8));
   if (list.length) nodes.push({ id: 'who', name: 'What is swapped', kind: 'group', ...(come ? { motionBlur: { shutter: 170, samples: 6 } } : {}), transform: { x: come ? keys([[0, cx + side * (width * 0.5 + w * 0.6)], [come, sx, 'cubic-bezier(0.16, 0.7, 0.3, 1)'], [seconds, sx - side * u * 0.03, 'linear']]) : keys([[0, sx - u * 0.015], [seconds, sx + u * 0.015, 'linear']]), y: knock([ground, ground + u * 0.03], u * 0.012), scale: keys([[0, 1], [seconds, 1.13, 'linear']]) } });
-  // Flickering: the first comes on piece by piece (each person, each thing in it, on its own), and what
-  // it will turn into is glimpsed in its place before it does.
-  const peeks = (i) => (flicker && i ? [0.62, 0.36, 0.2, 0.09].map((d, k) => [swaps[i] - d, k === 3 ? 0.045 : 0.05]).filter(([t]) => t > (swaps[i - 1] || 0) + 0.25) : []);
-  const seen = (i) => { const l = [[0, i ? 0 : 1]]; if (i) { peeks(i).forEach(([t, d]) => l.push([t, 1], [t + d, 0])); l.push([swaps[i], 1]); } if (i < list.length - 1) { peeks(i + 1).forEach(([t, d]) => l.push([t, 0], [t + d, 1])); l.push([swaps[i + 1], 0]); } return l; };
-  const cuts = [0, ...String(parts || '').split(/[\s,;]+/).map(Number).filter((n) => n > 0 && n < 100).sort((p, q) => p - q).slice(0, 7), 100]; const pieces = cuts.length > 2 ? cuts.slice(1).map((c, k) => [cuts[k] / 100, c / 100]) : [0, 1, 2, 3].map((k) => [k / 4, (k + 1) / 4]);
-  const settle = Math.min(1.1, (swaps[1] ?? seconds) * 0.6); const order = pieces.map((_, k) => k).sort((p, q) => dice(p, 7) - dice(q, 7));
   list.forEach((source, i) => {
-    const steady = flicker ? seen(i) : null; const life = flicker ? {} : { in: swaps[i], ...(i < list.length - 1 ? { out: swaps[i + 1] } : {}) }; const id = `thing-${i + 1}`; const whole = flicker && steady.length > 1 ? jumps(steady) : 1;
-    const picture = (nid, rest = {}, x = 0) => (source ? { id: nid, name: `Thing ${i + 1}`, kind: 'media', parent: 'who', ...life, ...rest, transform: { x, y: rest.parent ? 0 : -h / 2, ...(rest.transform || {}) }, media: { source, w: r1(w), h: r1(h), fit: 'contain', align: 'bottom' } } : shape(nid, `Thing ${i + 1} (pick a cut-out)`, i % 2 ? circle(h * 0.7) : rect(h * 0.7, h * 0.7, h * 0.05), x, rest.parent ? h * 0.15 : -h * 0.35, i % 2 ? '#20242B' : '#C9442E', { parent: 'who', ...life, ...rest }));
-    nodes.push(shape(`${id}-shade`, 'Its shadow', { type: 'ellipse', w: r1(w * 0.9), h: r1(h * 0.09) }, 0, -h * 0.012, '#000000', { parent: 'who', ...life, transform: { opacity: flicker ? (i ? jumps(steady.map(([t, v]) => [t, v * 0.55])) : jumps([[0, 0], [settle * 0.7, 0.3], [settle, 0.55], ...steady.slice(1).map(([t, v]) => [t, v * 0.55])])) : 0.55 }, effects: { blur: r1(u * 0.014) } }));
-    if (!flicker || i) { nodes.push(picture(id, flicker ? { transform: { opacity: whole } } : {})); return; }
-    const last = settle + 0.45;
-    pieces.forEach(([a, b], k) => {
-      const t = 0.04 + (settle * order.indexOf(k)) / pieces.length; const m = (a + b) / 2; const lit = catches(t, k + 3, 3 + (k % 2));
-      nodes.push(shape(`${id}-part-${k + 1}`, `Part ${k + 1}`, rect(w * (b - a) + 1, h * 1.02), (m - 0.5) * w, -h / 2, null, { parent: 'who', mask: true, out: last }), picture(`${id}-piece-${k + 1}`, { parent: `${id}-part-${k + 1}`, out: last, transform: { opacity: jumps(lit) } }, -(m - 0.5) * w));
-    });
-    nodes.push(picture(id, { in: last, ...(whole === 1 ? {} : { transform: { opacity: whole } }) }));
+    const life = { in: swaps[i], ...(i < list.length - 1 ? { out: swaps[i + 1] } : {}) }; const id = `thing-${i + 1}`;
+    nodes.push(shape(`${id}-shade`, 'Its shadow', { type: 'ellipse', w: r1(w * 0.9), h: r1(h * 0.09) }, 0, -h * 0.012, '#000000', { parent: 'who', ...life, transform: { opacity: 0.55 }, effects: { blur: r1(u * 0.014) } }),
+      source ? { id, name: `Thing ${i + 1}`, kind: 'media', parent: 'who', ...life, transform: { y: -h / 2 }, media: { source, w: r1(w), h: r1(h), fit: 'contain', align: 'bottom' } } : shape(id, `Thing ${i + 1} (pick a cut-out)`, i % 2 ? circle(h * 0.7) : rect(h * 0.7, h * 0.7, h * 0.05), 0, -h * 0.35, i % 2 ? '#20242B' : '#C9442E', { parent: 'who', ...life }));
   });
-  if (ending === 'grey' && swaps.length) {
-    const n = swaps.length - 1; const flash = peeks(n); const on = (v) => jumps([[0, n ? 0 : v], ...flash.flatMap(([t, d]) => [[t, v], [t + d, 0]]), ...(n ? [[swaps[n], v]] : [])]);
-    nodes.push(shape('grey', 'Colour goes', cover(width, height), cx, cy, '#7A7A7A', { blend: 'saturation', ...(flicker ? { transform: { opacity: on(1) } } : { in: swaps[n] }) }), shape('dim', 'Darker', cover(width, height), cx, cy, '#000000', flicker ? { transform: { opacity: on(0.16) } } : { in: swaps[n], transform: { opacity: 0.16 } }));
-  }
-  swaps.slice(1).forEach((t, i) => nodes.push(shape(`flash-${i + 1}`, 'One white frame', cover(width, height), cx, cy, '#FFFFFF', { in: Math.max(0, t - 0.02), out: t + 0.16, transform: { opacity: keys([[Math.max(0, t - 0.02), flicker ? 0.6 : 0.95], [t + 0.05, flicker ? 0.3 : 0.6, 'linear'], [t + 0.15, 0, 'linear']]) } })));
+  if (ending === 'grey' && swaps.length) nodes.push(shape('grey', 'Colour goes', cover(width, height), cx, cy, '#7A7A7A', { blend: 'saturation', in: swaps[swaps.length - 1] }), shape('dim', 'Darker', cover(width, height), cx, cy, '#000000', { in: swaps[swaps.length - 1], transform: { opacity: 0.16 } }));
+  swaps.slice(1).forEach((t, i) => nodes.push(shape(`flash-${i + 1}`, 'One white frame', cover(width, height), cx, cy, '#FFFFFF', { in: Math.max(0, t - 0.02), out: t + 0.16, transform: { opacity: keys([[Math.max(0, t - 0.02), 0.95], [t + 0.05, 0.6, 'linear'], [t + 0.15, 0, 'linear']]) } })));
   return sceneOf(width, height, '#0B0D10', nodes);
 }
 
@@ -163,61 +131,14 @@ export function screenTour({ width, height, seconds, heard, line, stops }) {
   ]);
 }
 
-/** The words of a voice as phrases to read: a new one after a full stop, a breath, or five words. */
-function phrasesOf(heard) {
-  const out = []; let open = [];
-  (heard || []).forEach((h, i) => { open.push(h.w); const next = heard[i + 1]; if (!next || /[.!?:,;]["')\]”’]*$/.test(h.w) ? open.length > 1 || !next || !/,$/.test(h.w) : open.length >= 5 || next.t - h.e > 0.32) { out.push(open.join(' ')); open = []; } });
-  if (open.length) out.push(open.join(' ')); return out;
-}
-
-/**
- * Captions for a story, lit like an old lamp: each word catches as it is said,
- * the ones that matter larger and in their own colour; one phrase at a time, in
- * one place, over your video. "/" starts a new phrase, *stars* mark what matters;
- * left empty, it writes what the voice says.
- */
-export function lampCaptions({ width, height, glyphs, seconds, heard, line, color, place, size, shade }) {
-  const u = Math.min(width, height); const tall = height > width * 1.05; const base = u * (tall ? 0.06 : 0.054) * ({ small: 0.84, large: 1.2 }[size] || 1); const room = width * (tall ? 0.8 : place === 'left' || place === 'right' ? 0.42 : 0.62);
-  const written = String(line || '').trim() ? String(line).split(/\s*[/\n]\s*/).filter(Boolean) : phrasesOf(heard); const list = written.length ? written.slice(0, 80) : ['Your *words* here'];
-  const phrases = list.map((p) => { let on = false; return p.split(/\s+/).filter(Boolean).map((raw) => { const opens = raw.startsWith('*'); if (opens) on = true; const key = on; if (/\*[.,!?;:]*$/.test(raw) && (!opens || raw.replace(/[.,!?;:]+$/, '').length > 1)) on = false; return { w: raw.replace(/\*/g, ''), key }; }).filter((x) => x.w); }).filter((p) => p.length);
-  // When each word is said, phrase after phrase; with no voice, evenly.
-  let from = -1; const total = phrases.reduce((n, p) => n + p.length, 0); let count = 0;
-  const timed = phrases.map((p) => {
-    const later = (heard || []).filter((h) => h.t > from); const near = later.slice(0, p.length + 10); const found = timesFor(p.map((x) => x.w).join(' '), near); const at = found && filledTimes(found); const even = p.map((_, i) => ((count + i) / total) * seconds * 0.92); count += p.length;
-    const times = (at || even.map((t) => Math.max(t, from + 0.05))).map((t) => Math.max(0, t - LEAD)); from = (at ? Math.max(...at) : times[times.length - 1] + LEAD) + 0.001; const end = at ? near.find((h) => Math.abs(h.t - at[at.length - 1]) < 0.02)?.e : null;
-    return { words: p, times, end: end ?? times[times.length - 1] + 0.5 };
-  });
-  const nodes = []; const x0 = { left: width * (tall ? 0.1 : 0.07), right: width * (tall ? 0.9 : 0.93) }[place] ?? width / 2; const low = height * ({ top: tall ? 0.2 : 0.17, middle: 0.53 }[place] || (tall ? 0.76 : 0.885)); const ink = /^#[0-9a-f]{6}$/i.test(color || '') ? color : '#FFD21E';
-  if (shade !== 'no') nodes.push(shape('caption-shade', 'Darker behind the words', rect(width + 4, height * 0.34), width / 2, place === 'top' ? height * 0.17 : place === 'middle' ? height / 2 : height * (tall ? 0.76 : 0.83), { gradient: { type: 'linear', angle: place === 'top' ? 270 : 90, colors: ['#00000000', '#000000A6'] } }, { transform: { opacity: 0.9 } }));
-  timed.forEach((p, n) => {
-    const next = timed[n + 1]?.times[0]; const leave = Math.min(seconds, Math.max(p.times[p.times.length - 1] + 0.25, Math.min(next ?? seconds, p.end + 0.55)));
-    const sized = p.words.map((x) => { const face = x.key ? TALL : PLAIN; const content = x.key ? x.w.toUpperCase() : x.w; const s = base * (x.key ? 1.9 : 1); return { ...x, face, content, s, wide: widthOf(glyphs, content, face.track, face.font, face.weight) * s }; }); const gap = base * 0.27;
-    const across = (row) => row.reduce((t, x) => t + x.wide, 0) + gap * (row.length - 1); let rows = [sized];
-    if (across(sized) > room) { let best = null; for (let c = 1; c < sized.length; c++) { const pair = [sized.slice(0, c), sized.slice(c)]; const worst = Math.max(...pair.map(across)); if (!best || worst < best.worst) best = { worst, pair }; } if (best) rows = best.pair; }
-    const fitTo = Math.min(1, room / Math.max(...rows.map(across))); const step = base * 1.95 * fitTo; let k = 0;
-    rows.forEach((row, ri) => {
-      const wide = across(row) * fitTo; let x = place === 'left' ? x0 : place === 'right' ? x0 - wide : x0 - wide / 2; const y = low - (place === 'top' ? -ri : rows.length - 1 - ri) * step;
-      row.forEach((word) => {
-        const t = p.times[k]; const seed = n * 13 + k + 2; const id = `say-${n + 1}-${k + 1}`; const lit = catches(t, seed, word.key ? 3 : 1); const gone = leave - 0.1; const life = [...lit, ...(gone > caught(lit) + 0.1 ? [[gone, 0.25], [gone + FRAME, 0.85], [gone + FRAME * 2, 0]] : [[Math.max(leave, caught(lit) + 0.02), 0]])];
-        const w = word.wide * fitTo; const s = word.s * fitTo; const tone = word.key ? ink : '#FFFFFF';
-        nodes.push({ id, name: word.w.slice(0, 40), kind: 'text', in: Math.max(0, t - 0.02), out: Math.max(leave, t + 0.05), transform: { x: x + w / 2, y, opacity: jumps(life) }, text: { content: word.content, font: word.face.font, size: r1(s), weight: word.face.weight, color: tone, align: 'center', tracking: word.face.track, lineHeight: 1 }, effects: { shadowOpacity: 0.6, shadowBlur: r1(base * 0.3), shadowY: r1(base * 0.05), ...(word.key ? { glowColor: ink, glow: keys([[t, base * 1.1], [caught(lit) + 0.02, base * 0.9, 'linear'], [caught(lit) + 0.45, 0, 'cubic-out']]) } : {}) } });
-        x += w + gap * fitTo; k += 1;
-      });
-    });
-  });
-  return { width, height, nodes };
-}
-
 const say = (key, label, value, more = {}) => ({ key, label, type: 'text', value, ...more });
 const pick = (key, label, value, options) => ({ key, label, type: 'choice', value, columns: 2, options });
 const photos = (label, max, hint) => ({ key: 'pictures', label, type: 'pictures', value: [], max, ...(hint ? { hint } : {}) });
 
 export const FILM_SCENES = {
-  lampCaptions: { label: 'Story captions', description: 'What is said, each word flickering on.', duration: 6, build: lampCaptions, fills: false,
-    fields: [{ ...say('line', 'Words (empty: from the voice)', '', { max: 1600, hint: '/ starts a new phrase, *stars* make a word big.' }), optional: true }, { key: 'color', label: 'Big words', type: 'colour', value: '#FFD21E' }, pick('place', 'Where', 'bottom', [['bottom', 'Bottom'], ['top', 'Top'], ['middle', 'Middle'], ['left', 'Bottom left'], ['right', 'Bottom right']]), pick('size', 'Size', 'normal', [['small', 'Small'], ['normal', 'Normal'], ['large', 'Large']]), pick('shade', 'Darker behind', 'yes', [['yes', 'Yes'], ['no', 'No']])] },
   swapTrick: { label: 'The swap', description: 'One thing turns into another, in one cut.', duration: 4, build: swapTrick,
     fields: [say('line', 'What it is, then what it becomes', 'Before, After', { max: 120 }), { ...say('word', 'Big word behind (optional)', ''), optional: true }, { key: 'back', label: 'Back picture', type: 'picture', value: '' }, photos('Cut-outs, in order', 6, 'Each takes the last one\'s place as it is said.'), { key: 'color', label: 'Word colour', type: 'colour', value: '#FFFFFF' },
-      pick('enters', 'The first', 'left', [['left', 'Comes from the left'], ['right', 'Comes from the right'], ['there', 'Is there already'], ['flicker', 'Flickers in']]), { ...say('parts', 'Flicker parts (optional)', '', { hint: 'In percent across, like 12 38 82: each part flickers on its own.' }), optional: true }, pick('place', 'Where', 'middle', [['middle', 'In the middle'], ['left', 'On the left'], ['right', 'On the right']]), pick('floor', 'It stands', 'middle', [['high', 'Higher'], ['middle', 'In the middle'], ['low', 'Lower']]), pick('ending', 'After the last swap', 'colour', [['colour', 'Colour stays'], ['grey', 'Colour goes']])] },
+      pick('enters', 'The first', 'left', [['left', 'Comes from the left'], ['right', 'Comes from the right'], ['there', 'Is there already']]), pick('place', 'Where', 'middle', [['middle', 'In the middle'], ['left', 'On the left'], ['right', 'On the right']]), pick('floor', 'It stands', 'middle', [['high', 'Higher'], ['middle', 'In the middle'], ['low', 'Lower']]), pick('ending', 'After the last swap', 'colour', [['colour', 'Colour stays'], ['grey', 'Colour goes']])] },
   filmStrip: { label: 'Strip of film', description: 'Film runs, jams, or fills the screen.', duration: 5, build: filmStrip, showsVideo: 'shows',
     fields: [pick('how', 'The film', 'jam', [['jam', 'Runs, then jams'], ['slide', 'One frame to the next'], ['many', 'Strips of it']]), say('line', 'When, with commas', 'jammed', { max: 160 }), { ...say('word', 'Big word (for strips)', ''), optional: true }, pick('shows', 'On the film', 'pictures', [['pictures', 'Pictures'], ['video', 'My video']]), photos('Pictures', 12), pick('tint', 'Tint', 'none', [['none', 'None'], ['warm', 'Warm'], ['blue', 'Blue']])] },
   inYourHand: { label: 'On a phone', description: 'Your video turns out to be on a phone.', duration: 4, build: inYourHand, showsVideo: true,

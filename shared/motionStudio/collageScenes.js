@@ -49,7 +49,7 @@ const upper = (s) => String(s || '').replace(/\S+/g, (w) => (OWN_CAPITALS.test(w
 const partsOf = (s, max) => String(s || '').split(/[,;.\n]+/).map((x) => x.trim()).filter(Boolean).slice(0, max);
 
 /** The whole scene, arriving. Its colour is a part of it, so the scene before shows until it is covered. */
-function stage(width, height, color, arrive, nodes) {
+export function stage(width, height, color, arrive, nodes) {
   const { cx, cy } = frame(width, height); const inside = nodes.map((n) => (n.parent ? n : { ...n, parent: 'scene' }));
   const base = shape('backdrop', 'Backdrop', cover(width, height), cx, cy, color, { parent: 'scene' });
   if (!arrive || arrive === 'cut') return sceneOf(width, height, color, [{ id: 'scene', name: 'Scene', kind: 'group', transform: {} }, base, ...inside]);

@@ -9,7 +9,7 @@ import { fileURLToPath } from 'node:url';
 import canvasPkg from '@napi-rs/canvas';
 import { scriptWords, readingTimes, timesFromVoice, timesFromPauses, speechSpans, splitBeats, planStory, storyScenes, keyWords, bigWord } from '../shared/story.js';
 import { timesFor, followVoice, cue, LEAD } from '../shared/motionStudio/voice.js';
-import { SPACE_SCENES, TABLE_SCENES, FILM_SCENES, ROOMS } from '../shared/motionStudio/index.js';
+import { SPACE_SCENES, TABLE_SCENES, FILM_SCENES, ALIVE_SCENES, ROOMS } from '../shared/motionStudio/index.js';
 import { createMotionLayer, normalizeMotionLayer, drawMotionLayer, motionLayerScene, motionLayerPictureAssets, motionLayerShowsVideo, motionPictureSource } from '../shared/motionLayer.js';
 import { exportGlyphs } from './utils/motionGlyphs.js';
 
@@ -100,7 +100,7 @@ const card = createCanvas(300, 200); { const c = card.getContext('2d'); c.fillSt
 const draw = (layer, time, W, H) => { const c = createCanvas(W, H); drawMotionLayer(c.getContext('2d'), layer, { canvasWidth: W, canvasHeight: H, time, glyphs: exportGlyphs, createCanvas: (w, h) => createCanvas(w, h), media: () => ({ image: card, width: 300, height: 200 }) }); return c.getContext('2d').getImageData(0, 0, W, H).data; };
 const isRed = (d, i) => d[i] > 200 && d[i + 1] < 60 && d[i + 2] < 60;
 const source = motionPictureSource('abc123'); const pictured = { picture: source, pictureRatio: 1.5, front: source, frontRatio: 1.5, surface: source, surfaceRatio: 1.5, back: source, backRatio: 1.5, pictures: [source, source, source], picturesRatio: 1.5 };
-const { lampCaptions, ...FILLING } = FILM_SCENES; // captions lie over the video: they never fill
+const { smallCaptions, ...ALIVE } = ALIVE_SCENES; const FILLING = { ...FILM_SCENES, ...ALIVE }; // captions lie over the video: they never fill
 for (const [id, def] of Object.entries({ ...SPACE_SCENES, ...TABLE_SCENES, ...FILLING })) {
   check(`${def.label}: fills every frame, wide and tall, short and long, in every room`, () => {
     [[320, 180], [180, 320], [240, 240]].forEach(([W, H]) => [1.2, def.duration, 11].forEach((duration, q) => {
@@ -154,22 +154,30 @@ check('a stamp comes down when its word is said; a desk is cleared to the one th
   const pen = draw(c, 3.8, 640, 360); let blue = 0; for (let i = 0; i < pen.length; i += 4) if (pen[i] < 70 && pen[i + 2] > 60 && pen[i + 2] > pen[i] + 25) blue += 1; assert.ok(blue > 600, `its words are there (${blue})`);
 });
 check('the pictures they show are kept for the export', () => assert.deepEqual(motionLayerPictureAssets([createMotionLayer({ recipe: 'photoWalk', params: { pictures: [motionPictureSource('one'), motionPictureSource('two')] } })]).map((a) => a.assetId), ['one', 'two']));
-check('story captions: each word as it is said, one phrase at a time, inside the frame, the video seen behind', () => {
-  assert.ok(lampCaptions); const heard = 'In 1896 a bus turned into a funeral carriage'.split(' ').map((w, i) => ({ w, t: 0.3 + i * 0.4, e: 0.6 + i * 0.4 }));
-  const lit = (d, W, from = 0) => { let n = 0; let edge = 0; for (let i = 0; i < d.length; i += 4) if (d[i] > 190 && d[i + 3] > 200) { const x = (i / 4) % W; const y = Math.floor(i / 4 / W); if (y >= from) n += 1; if (x < W * 0.05 || x > W * 0.95) edge += 1; } return [n, edge]; };
-  for (const line of ['In 1896 a *bus* / turned into a *funeral carriage*', '']) for (const [W, H] of [[640, 360], [360, 640]]) for (const place of ['bottom', 'top', 'middle', 'left', 'right']) {
-    const l = { ...createMotionLayer({ recipe: 'lampCaptions', duration: 5, params: { line, place } }), follow: true, heard };
-    const [none] = lit(draw(l, 0.05, W, H), W); const [some, e1] = lit(draw(l, 0.95, W, H), W); const [more, e2] = lit(draw(l, 1.65, W, H), W);
-    assert.equal(none, 0, `${place}: nothing before it is said`); assert.ok(some > 20 && more > some, `${place} ${W}: ${some} then ${more}`); assert.equal(e1 + e2, 0, 'inside the frame');
+check('small captions: each word as it is said, one phrase at a time, inside the frame, one colour, the video seen behind', () => {
+  assert.ok(smallCaptions); const heard = 'In 1896 a bus turned into a funeral carriage'.split(' ').map((w, i) => ({ w, t: 0.3 + i * 0.4, e: 0.6 + i * 0.4 }));
+  const lit = (d, W) => { let n = 0; let edge = 0; let tint = 0; for (let i = 0; i < d.length; i += 4) if (d[i] > 190 && d[i + 3] > 200) { const x = (i / 4) % W; n += 1; if (x < W * 0.05 || x > W * 0.95) edge += 1; if (d[i] - d[i + 2] > 20) tint += 1; } return [n, edge, tint]; };
+  for (const line of ['In 1896 a bus / turned into a funeral carriage', '']) for (const [W, H] of [[640, 360], [360, 640]]) for (const place of ['bottom', 'top', 'middle', 'left', 'right']) for (const moves of ['still', 'drift', 'turn', 'steps']) {
+    const l = { ...createMotionLayer({ recipe: 'smallCaptions', duration: 5, params: { line, place, moves } }), follow: true, heard };
+    const [none] = lit(draw(l, 0.05, W, H), W); const [some, e1] = lit(draw(l, 0.95, W, H), W); const [more, e2, tint] = lit(draw(l, 1.65, W, H), W);
+    assert.equal(none, 0, `${place}: nothing before it is said`); assert.ok(some > 10 && more > some, `${place} ${W}: ${some} then ${more}`); assert.equal(e1 + e2 + tint, 0, 'inside the frame, and white');
     assert.equal(draw(l, 1.65, W, H)[place === 'top' ? (W * H - 1) * 4 + 3 : 3], 0, 'the video is seen');
   }
 });
-check('flickering in: the parts come one by one, the next is glimpsed before the swap, and then it stays', () => {
-  const l = createMotionLayer({ recipe: 'swapTrick', duration: 5, params: { ...pictured, pictures: [source, source], line: 'a, b', word: '', enters: 'flicker', back: '', ending: 'grey' } });
-  const reds = (t) => { const d = draw(l, t, 640, 360); let n = 0; for (let i = 0; i < d.length; i += 4) if (isRed(d, i)) n += 1; return n; };
-  const all = reds(2); assert.ok(all > 8000, `${all}`); assert.equal(reds(0.01), 0); const some = [0.2, 0.35, 0.5, 0.65, 0.8].map(reds); assert.ok(some.some((n) => n > all * 0.2 && n < all * 0.9), `${some}`);
-  const before = []; for (let t = 1.8; t < 2.49; t += 0.01) before.push(reds(t)); assert.ok(before.filter((n) => n < all / 4).length >= 4 && before.filter((n) => n > all / 2).length > 30, 'glimpses, then back');
-  assert.ok(reds(3) < all / 4 && reds(4.5) < all / 4, 'swapped for good');
+check('captions that fall leave the frame, and ones that climb back end in their place', () => {
+  const heard = [{ w: 'thrown', t: 0.5, e: 0.8 }, { w: 'away', t: 0.9, e: 1.2 }]; const count = (moves, t) => { const d = draw({ ...createMotionLayer({ recipe: 'smallCaptions', duration: 4, params: { line: 'thrown away', moves } }), follow: true, heard }, t, 640, 360); let n = 0; for (let i = 0; i < d.length; i += 4) if (d[i] > 190 && d[i + 3] > 200) n += 1; return n; };
+  assert.ok(count('fall', 1.15) > 40); assert.equal(count('fall', 2.3), 0); assert.ok(Math.abs(count('back', 1.5) - count('still', 1.5)) < 8);
+});
+check('comes alive: an empty page, then each thing on its word; one turns white and back; one takes the place of the nearest', () => {
+  const heard = [{ w: 'one', t: 1, e: 1.2 }, { w: 'two', t: 3, e: 3.2 }]; const make = (line, spots, n = 1) => ({ ...createMotionLayer({ recipe: 'comesAlive', duration: 5, params: { pictures: Array(n).fill(source), line, spots, camera: 'still', page: 'night' } }), follow: true, heard });
+  const tally = (l, t) => { const d = draw(l, t, 640, 360); let red = 0; let white = 0; for (let i = 0; i < d.length; i += 4) { if (isRed(d, i)) red += 1; if (d[i] > 235 && d[i + 1] > 235 && d[i + 2] > 235) white += 1; } return [red, white]; };
+  const plain = make('one', '50 95 60 up'); assert.deepEqual(tally(plain, 0.8), [0, 0]); const full = tally(plain, 2.5)[0]; assert.ok(full > 5000, `${full}`);
+  const lit = make('*one*', '50 95 60 up'); assert.equal(tally(lit, 1.36)[0], 0); assert.ok(tally(lit, 1.36)[1] > full * 0.6, 'only its shape, in white'); assert.ok(Math.abs(tally(lit, 2.5)[0] - full) < full * 0.02, 'its own colours again');
+  const swapped = make('one, two', '50 95 60 up; 50 95 60 swap', 2); assert.ok(Math.abs(tally(swapped, 4.5)[0] - full) < full * 0.08); const thrown = make('one', '50 95 60 toss'); assert.ok(tally(thrown, 0.9)[0] > 5000); assert.equal(tally(thrown, 2.6)[0], 0);
+});
+check('a little theatre: the curtain is shut, opens, and can shut again', () => {
+  const mid = (theatre, t) => { const d = draw(createMotionLayer({ recipe: 'comesAlive', duration: 4, params: { ...pictured, back: '', theatre, page: 'green', spots: '20 95 20 up; 80 95 20 up; 80 95 20 up' } }), t, 640, 360); const i = (150 * 640 + 300) * 4; return d[i] > d[i + 1]; };
+  assert.ok(mid('open', 0.05) && !mid('open', 2) && !mid('close', 1) && mid('close', 3.97) && !mid('stage', 2));
 });
 check('a screen shows the video only when asked to', () => { assert.equal(motionLayerShowsVideo(createMotionLayer({ recipe: 'screenShow', params: { shows: 'video' } })), true); assert.equal(motionLayerShowsVideo(createMotionLayer({ recipe: 'screenShow' })), false); });
 check('a line may be left out, the main one may not', () => { const { params } = createMotionLayer({ recipe: 'photoSlide', params: { line: '  ', under: '' } }); assert.equal(params.under, ''); assert.ok(params.line); });

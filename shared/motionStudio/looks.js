@@ -15,6 +15,7 @@ import { random01 } from '../motion/noise.js';
  * is switched on with. `more`: its other settings. `live`: it moves on its own.
  */
 export const LOOKS = [
+  { id: 'white', label: 'Turn white', unit: '%', start: 1, hint: 'Only its shape, in white. Bring it back to 0 and people look at it.' },
   { id: 'glitch', label: 'Glitch', unit: '%', start: 0.5, live: true, hint: 'Slices jump and the colours come apart.' },
   { id: 'split', label: 'Colour split', unit: 'px', max: 200, start: 14, hint: 'Red and blue pulled to the sides.' },
   { id: 'liquid', label: 'Liquid', unit: '%', start: 0.4, live: true, hint: 'It flows like it is under water.' },
@@ -114,6 +115,9 @@ export function applyLooks(canvas, w, h, l, { k, t, middle, scratch }) {
       ctx.globalCompositeOperation = 'destination-over'; ctx.drawImage(edge, 0, 0, w, h, 0, 0, w, h); plain(ctx);
     }
   }
+
+  // Turned white: its shape and nothing else.
+  if (l.white > 0) { ctx.globalCompositeOperation = 'source-atop'; ctx.globalAlpha = l.white; ctx.fillStyle = '#FFFFFF'; ctx.fillRect(0, 0, w, h); plain(ctx); }
 
   if (l.rays > 0) {
     // A blur that runs straight out from the middle: each pass doubles how smooth it is.
