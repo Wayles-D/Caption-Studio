@@ -139,11 +139,11 @@ export const FILM_SCENES = {
   swapTrick: { label: 'The swap', description: 'One thing turns into another, in one cut.', duration: 4, build: swapTrick,
     fields: [say('line', 'What it is, then what it becomes', 'Before, After', { max: 120 }), { ...say('word', 'Big word behind (optional)', ''), optional: true }, { key: 'back', label: 'Back picture', type: 'picture', value: '' }, photos('Cut-outs, in order', 6, 'Each takes the last one\'s place as it is said.'), { key: 'color', label: 'Word colour', type: 'colour', value: '#FFFFFF' },
       pick('enters', 'The first', 'left', [['left', 'Comes from the left'], ['right', 'Comes from the right'], ['there', 'Is there already']]), pick('place', 'Where', 'middle', [['middle', 'In the middle'], ['left', 'On the left'], ['right', 'On the right']]), pick('floor', 'It stands', 'middle', [['high', 'Higher'], ['middle', 'In the middle'], ['low', 'Lower']]), pick('ending', 'After the last swap', 'colour', [['colour', 'Colour stays'], ['grey', 'Colour goes']])] },
-  filmStrip: { label: 'Strip of film', description: 'Film runs, jams, or fills the screen.', duration: 5, build: filmStrip,
+  filmStrip: { label: 'Strip of film', description: 'Film runs, jams, or fills the screen.', duration: 5, build: filmStrip, showsVideo: 'shows',
     fields: [pick('how', 'The film', 'jam', [['jam', 'Runs, then jams'], ['slide', 'One frame to the next'], ['many', 'Strips of it']]), say('line', 'When, with commas', 'jammed', { max: 160 }), { ...say('word', 'Big word (for strips)', ''), optional: true }, pick('shows', 'On the film', 'pictures', [['pictures', 'Pictures'], ['video', 'My video']]), photos('Pictures', 12), pick('tint', 'Tint', 'none', [['none', 'None'], ['warm', 'Warm'], ['blue', 'Blue']])] },
-  inYourHand: { label: 'On a phone', description: 'Your video turns out to be on a phone.', duration: 4, build: inYourHand,
+  inYourHand: { label: 'On a phone', description: 'Your video turns out to be on a phone.', duration: 4, build: inYourHand, showsVideo: true,
     fields: [{ ...say('line', 'Line (optional)', ''), optional: true }, { key: 'color', label: 'Behind it', type: 'colour', value: '#1D3B34' }] },
-  screenTour: { label: 'Tour of a screen', description: 'Moves over a screen recording as you talk.', duration: 6, build: screenTour,
+  screenTour: { label: 'Tour of a screen', description: 'Moves over a screen recording as you talk.', duration: 6, build: screenTour, showsVideo: true,
     fields: [say('line', 'What to go to, with commas', 'First here, Then here', { max: 160 }), say('stops', 'Where: across, down and how close', '50 40 2; 50 50 1', { max: 160, hint: 'Across and down in percent, then how many times closer. One for each, with ; between.' })] }
 };
 export const FILM_SCENE_FONT = { font: TALL.font, weight: TALL.weight, fonts: [{ font: TALL.font, weight: 400, face: 'regular' }, { font: PLAIN.font, weight: 700, face: 'bold' }] };

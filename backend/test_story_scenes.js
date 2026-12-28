@@ -95,6 +95,17 @@ for (const [id, keysOf, extra] of [['photoDesk', ['date'], { deskColor: '#000000
   ok(count(late, red) === 0 && count(late, blue) > 10000, 'the back turns grey, the front keeps its colour');
   ok(count(stays, red) > 15000, 'unless it is asked to stay');
   ok(motionLayerPictureAssets([createMotionLayer({ recipe: 'intoPicture', params: both })]).map((p) => p.assetId).sort().join() === 'blue,red', 'both pictures go to the export');
+  // The export only pulls the video's frames for a scene that says it shows them.
+  let withVideo = 0;
+  for (const id of MOTION_RECIPE_IDS) for (const params of [{}, { shows: 'video' }, { shows: 'pictures' }]) {
+    const l = createMotionLayer({ recipe: id, params });
+    await prepareMotionLayer(l, exportGlyphs);
+    const scene = motionLayerScene(l, { canvasWidth: 1920, canvasHeight: 1080, glyphs: exportGlyphs });
+    assert.ok(scene, `${id} builds`);
+    if (!/"(media|source)":"video"/.test(JSON.stringify(scene))) continue;
+    withVideo += 1; assert.ok(motionLayerShowsVideo(l), `${id} shows the video but does not say so, so it would export empty`);
+  }
+  ok(withVideo > 8, 'every scene that shows the video tells the export so');
   ok(motionLayerShowsVideo(createMotionLayer({ recipe: 'oldTv' })) && STORY.filter((id) => motionLayerShowsVideo(createMotionLayer({ recipe: id }))).length === 1, 'only the TV shows the video');
   ok(count(pic('oldTv', {}), (r, g, b) => g > 90 && r < g * 0.6 && b < g * 0.6) > 8000, 'and it plays on the screen');
   const yellow = (px) => count(px, (r, g, b) => r > 170 && g > 130 && b < 70);
