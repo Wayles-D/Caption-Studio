@@ -112,6 +112,17 @@ check('a picture that has settled can be seen, beside the words and not under th
   for (let y = 0; y < 360; y++) for (let x = 0; x < 640; x++) if (isRed(d, (y * 640 + x) * 4)) { red += 1; left = Math.min(left, x); }
   assert.ok(red > 12000, `${red}`); let ink = 0; for (let y = 0; y < 300; y++) for (let x = 0; x < 640; x++) { const i = (y * 640 + x) * 4; if (d[i] < 60 && d[i + 1] < 60) { ink = Math.max(ink, x); } } assert.ok(ink > 50 && ink < left - 10, `words to ${ink}, picture from ${left}`);
 });
+check('a case file: closed, then open, then the pictures on it at full brightness, words in the frame and clear of them', () => {
+  [[640, 360], [360, 640]].forEach(([W, H]) => {
+    const l = createMotionLayer({ recipe: 'caseFile', duration: 5, params: { ...pictured, line: 'What we know', under: '', look: 'night' } }); const count = (d, is) => { let n = 0; for (let i = 0; i < d.length; i += 4) if (is(d, i)) n += 1; return n; };
+    const white = (d, i) => d[i] > 215 && d[i + 1] > 215 && d[i + 2] > 215; const page = (t) => count(draw({ ...l, params: { ...l.params, line: ' ' } }, t, W, H), white);
+    assert.ok(page(0.85) < 60, 'the page is hidden while it is closed'); assert.ok(page(1.45) > 3000, 'and seen once open');
+    const d = draw(l, 4.6, W, H); let red = 0; let first = W; let low = 0; for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) if (isRed(d, (y * W + x) * 4)) { red += 1; first = Math.min(first, x); low = Math.max(low, y); }
+    assert.ok(red > 9000, `pictures ${red}`); let ink = 0; let edge = 0;
+    for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) if (white(d, (y * W + x) * 4)) { if (W > H ? x < first - 12 : y > low + 14) { ink += 1; if (x < W * 0.03 || x > W * 0.97) edge += 1; } }
+    assert.ok(ink > 700, `words ${ink}`); assert.equal(edge, 0, 'words run off the frame');
+  });
+});
 check('the pictures they show are kept for the export', () => assert.deepEqual(motionLayerPictureAssets([createMotionLayer({ recipe: 'photoWalk', params: { pictures: [motionPictureSource('one'), motionPictureSource('two')] } })]).map((a) => a.assetId), ['one', 'two']));
 check('a screen shows the video only when asked to', () => { assert.equal(motionLayerShowsVideo(createMotionLayer({ recipe: 'screenShow', params: { shows: 'video' } })), true); assert.equal(motionLayerShowsVideo(createMotionLayer({ recipe: 'screenShow' })), false); });
 check('a line may be left out, the main one may not', () => { const { params } = createMotionLayer({ recipe: 'photoSlide', params: { line: '  ', under: '' } }); assert.equal(params.under, ''); assert.ok(params.line); });

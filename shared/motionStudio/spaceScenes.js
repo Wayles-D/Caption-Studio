@@ -27,6 +27,8 @@ const LAND = 'cubic-bezier(0.12, 0.9, 0.24, 1)';
 const GO = 'cubic-bezier(0.72, 0, 0.9, 0.35)';
 const GLIDE = 'cubic-bezier(0.45, 0.05, 0.3, 1)';
 const r1 = (v) => Math.round(v * 10) / 10;
+/** How light a colour is, 0–1. */
+const lumOf = (hex) => { const v = [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16) / 255); return v[0] * 0.21 + v[1] * 0.72 + v[2] * 0.07; };
 
 /** The rooms: wall above, light behind the subject, floor; the ink, and the quieter ink. */
 export const ROOMS = {
@@ -314,6 +316,79 @@ export function pictureWall({ width, height, glyphs, seconds, heard, line: text,
   ]);
 }
 
+/**
+ * A case file lands on a table seen at an angle, slides to a stop and opens;
+ * then your pictures are thrown down on it, one by one. Everything lies flat on
+ * the table (it is the table that is tilted), so it all shares one perspective.
+ *
+ * Nearer parts are drawn on top, and lower on a tilted table is nearer. So each
+ * thing sits in its own layer at the table's middle, a hair above the last: what
+ * was put down later is on top, wherever on the table it is.
+ */
+export function caseFile({ width, height, glyphs, seconds, heard, line: text, under, tag: label, pictures, picturesRatio, file: fileColor, look, side, flow }) {
+  const m = setOut(width, height); const c = roomOf(look); const u = m.u; const list = pictures?.length ? pictures : ['', '', '']; const n = list.length;
+  const file = /^#[0-9a-f]{6}$/i.test(fileColor || '') ? fileColor : '#8C9BA8'; const sign = side === 'left' ? -1 : 1;
+  const px = m.tall ? 0 : sign * width * 0.19; const py = m.tall ? -height * 0.13 : height * 0.03;
+  const fw = m.tall ? width * 0.66 : width * 0.33; const fh = fw * 0.76; const cam = camera(m, width, seconds, flow, { z: -width * 0.02 }, { z: width * 0.07 });
+  // A tall frame gets a longer lens: with a wide one its near edge would run off the frame.
+  const lens = m.tall ? 30 : LENS; cam.camera = { perspective: lens };
+  const nodes = []; let k = 0;
+  const layer = (id, name) => { nodes.push({ id, name, kind: 'group', parent: 'table', transform: { z: -(k += 1) * u * 0.0006 } }); return id; };
+  /** Thrown from (fx, fy): it falls, touches down, then slides a little further, its shadow closing under it. */
+  const thrown = (id, name, w, h, at, [fx, fy], [x, y], [turned, lies], parts) => {
+    const down = at + 0.4; const rest = at + 0.72; const below = layer(`${id}-under`, 'Its shadow'); const mine = layer(`${id}-layer`, name);
+    const gx = keys([[at, fx], [rest, x, LAND]]); const gy = keys([[at, fy], [rest, y, LAND]]); const turn = keys([[at, turned], [rest, lies, LAND]]);
+    const fall = 'cubic-bezier(0.5, 0, 0.9, 0.6)'; const high = u * 0.5;
+    nodes.push(
+      { ...shape(`${id}-shade`, 'Shadow', rect(w, h, u * 0.01), 0, 0, '#000000', { parent: below, in: at, transform: { rotation: turn, x: { k: gx.k.map((e, i) => ({ ...e, v: e.v + (i ? u * 0.008 : u * 0.16) })) }, y: { k: gy.k.map((e, i) => ({ ...e, v: e.v + (i ? u * 0.012 : u * 0.2) })) }, opacity: keys([[at, 0], [down, c.shade * 0.85, fall]]) }, effects: { blur: keys([[at, r1(u * 0.06)], [down, r1(u * 0.013), fall]]) } }) },
+      { id, name, kind: 'group', parent: mine, in: at, motionBlur: { shutter: 170, samples: 8 }, transform: { x: gx, y: gy, rotation: turn, z: keys([[at, -high], [down, -u * 0.001, fall]]), rotateX: keys([[at, 16], [down, 0, fall]]), rotateY: keys([[at, -sign * 14], [down, 0, fall]]) } },
+      ...parts.map((q) => ({ ...q, parent: q.parent || id }))
+    );
+  };
+  // The file: its back, a page in it, then a cover that turns away over the top edge.
+  const t0 = 0.05; const open = Math.min(0.95, seconds * 0.24); const tab = fh * 0.12; const deep = mixColours(file, '#000000', 0.16); const lit = mixColours(file, '#FFFFFF', 0.12);
+  const bars = [0.5, 0.78, 0.7, 0.34, 0.74, 0.62, 0.8, 0.45]; const pw = fw * 0.86; const ph = fh * 0.86;
+  const turning = { id: 'cover-turn', name: 'Cover turns', kind: 'group', parent: 'cover-way', transform: { rotateY: keys([[open, 0], [open + 0.62, -176, 'cubic-bezier(0.5, 0, 0.2, 1)']]) } };
+  const named = label ? setIn(glyphs, label, fw * 0.62, fh * 0.17, 1) : null;
+  // Gone once the cover is edge-on to the eye: from there its other side is seen.
+  const printed = named && line('label', 'Name on the file', look, named, 0, fh * 0.5, { parent: 'cover', align: 'center', transform: { opacity: keys([[open + 0.17, 1], [open + 0.19, 0]]) } });
+  if (printed) printed.text.color = lumOf(file) > 0.45 ? '#0E0F11' : '#FFFFFF';
+  thrown('file', 'The file', fw, fh, t0, [px + sign * width * 0.75, py + height * 0.75], [px, py], [sign * 46, sign * 5], [
+    shape('file-tab', 'Tab', rect(fw * 0.3, tab * 2, tab * 0.3), -fw * 0.3, -fh / 2, deep),
+    shape('file-back', 'Back of the file', rect(fw, fh, u * 0.008), 0, 0, { gradient: { type: 'linear', angle: 70, colors: [file, deep] } }),
+    shape('page', 'Page', rect(pw, ph), 0, 0, { gradient: { type: 'linear', angle: 75, colors: ['#FFFFFF', '#E9ECEF'] } }),
+    { id: 'page-lines', name: 'Typed lines', kind: 'group', transform: { z: -u * 0.0002 } },
+    ...bars.map((b, i) => shape(`page-${i + 1}`, 'Blacked-out line', rect(pw * b, ph * 0.036), -pw * 0.42 + (pw * b) / 2, -ph * 0.36 + i * ph * 0.1, i % 3 === 1 ? '#14171B' : '#B4BBC2', { parent: 'page-lines' })),
+    // Tilts stop short of edge-on, turns do not: so the cover is turned sideways inside a quarter turn.
+    { id: 'cover-over', name: 'Cover', kind: 'group', transform: { z: -u * 0.0004 } },
+    { id: 'cover-way', name: 'Along its top edge', kind: 'group', parent: 'cover-over', transform: { y: -fh / 2, rotation: 90 } }, turning,
+    { id: 'cover', name: 'Cover', kind: 'group', parent: 'cover-turn', transform: { rotation: -90 } },
+    shape('cover-face', 'Cover', rect(fw, fh, u * 0.008), 0, fh / 2, { gradient: { type: 'linear', angle: 70, colors: [lit, file] } }, { parent: 'cover' }),
+    ...(printed ? [printed] : [])
+  ]);
+  // The pictures: white-edged prints, each left in view by the ones after it.
+  const R = ratioOf(picturesRatio, 0.62, 1.7); const area = fw * fw * (n === 1 ? 0.5 : n < 4 ? 0.34 : 0.27) * (m.tall ? 0.85 : 1); const w = Math.sqrt(area * R); const h = w / R; const rim = u * 0.014;
+  const SPOT = n === 1 ? [[0.02, 0.04, -4]] : n === 2 ? [[-0.24, -0.08, -9], [0.26, 0.16, 6]] : [[-0.3, -0.2, -10], [0.34, -0.1, 8], [-0.06, 0.26, -3], [0.42, 0.42, 13], [-0.46, 0.3, -15], [0.06, -0.34, 4]];
+  const first = open + 0.35; const gap = n > 1 ? Math.max(0.12, Math.min(0.55, (seconds * 0.72 - first) / (n - 1))) : 0;
+  list.forEach((source, i) => {
+    const [sx, sy, r] = SPOT[i % SPOT.length]; const from = i % 2 ? -1 : 1; const id = `photo-${i + 1}`;
+    thrown(id, `Picture ${i + 1}`, w + rim * 2, h + rim * 2, first + i * gap, [px + from * width * 0.5, py + height * 0.85], [px + sx * fw * (m.tall ? 0.7 : 1), py + sy * fh * (m.tall ? 1.25 : 1)], [r + from * 70, r], [
+      shape(`${id}-edge`, 'White edge', rect(w + rim * 2, h + rim * 2, u * 0.003), 0, 0, '#FBFCFD'), face(`${id}-face`, `Picture ${i + 1}`, source, w, h, look)
+    ]);
+  });
+  // The words are on the table too, in their own clear half of it.
+  const wy = height * 0.29; const f = perspectiveDistance(lens, width); const near = f / (f - wy * 0.75 - width * 0.07); // How much larger things are drawn down there.
+  const at = m.tall ? { x: (-width * 0.42) / near, y: wy, w: (width * 0.84) / near, h: height * 0.24 } : { x: (sign > 0 ? -width * 0.385 : width * 0.1) / 1.3, y: height * 0.02, w: (width * 0.31) / 1.3, h: (height * 0.7) / 1.3 };
+  const said = text?.trim() || under ? twoLines(glyphs, look, at, text, under, m, heard, 0.5) : [];
+  if (said.length) { const id = layer('words-layer', 'Words'); nodes[nodes.length - 1].transform.scale = m.tall ? 1 : 1.3; nodes.push(...said.map((q) => ({ ...q, parent: id }))); }
+  return sceneOf(width, height, mixColours(c.floor, c.wall, 0.45), [
+    cam,
+    { id: 'table', name: 'Table', kind: 'group', transform: { x: m.cx, y: m.cy, rotateX: keys([[0, 52], [seconds, 40, 'sine-in-out']]), rotation: keys([[0, -sign * 5], [seconds, -sign * 1.5, 'sine-in-out']]) } },
+    { ...shape('lamp', 'Lamp light on the table', circle(width * 1.9), px * 0.6, 0, light(mixColours(mixColours(c.floor, c.glow, 0.85), '#FFFFFF', 0.1)), { parent: 'table' }), transform: { x: px * 0.6, y: 0, z: u * 0.002 } },
+    ...nodes
+  ]);
+}
+
 /** A quiet ending: your logo or a picture, and one small line, in the light. */
 export function quietEnd({ width, height, glyphs, seconds, heard, line: text, picture, pictureRatio, look }) {
   const m = setOut(width, height); const c = roomOf(look); const { w, h } = sized(ratioOf(pictureRatio, 0.3, 4), width * (m.tall ? 0.34 : 0.2), m.u * 0.2);
@@ -352,6 +427,8 @@ export const SPACE_SCENES = {
       { key: 'spot', label: 'Go in to', type: 'choice', value: 'whole', columns: 3, options: [['whole', 'All of it'], ['middle', 'Middle'], ['left', 'Left'], ['right', 'Right'], ['top', 'Top'], ['bottom', 'Bottom']] }, LOOK, FLOW] },
   pictureWall: { label: 'Wall of pictures', description: 'The camera backs away from one picture until a whole wall is in view.', duration: 4.5, build: pictureWall,
     fields: [say('line', 'Line', 'All of it, yours'), many('Pictures (the first is the one it starts on)', 15), LOOK, FLOW] },
+  caseFile: { label: 'Case file on a table', description: 'A file opens, pictures drop in.', duration: 5, build: caseFile,
+    fields: [say('line', 'Line', 'Here is what we know'), maybe('under', 'Small line (optional)'), maybe('tag', 'Name on the file (optional)', 'CASE FILE'), many('Pictures, in the order they land', 6), LOOK, { key: 'file', label: 'File', type: 'colour', value: '#8C9BA8' }, { key: 'side', label: 'File on the', type: 'choice', value: 'right', options: [['left', 'Left'], ['right', 'Right']] }, FLOW] },
   quietEnd: { label: 'Quiet ending', description: 'Your logo and one small line, in the light.', duration: 3.5, build: quietEnd,
     fields: [say('line', 'Line', 'Made with care'), pic('picture', 'Logo (optional)'), LOOK] }
 };

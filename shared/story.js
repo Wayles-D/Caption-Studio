@@ -166,7 +166,7 @@ export function bigWord(list) {
 /** What a scene may be, with the name the person sees. `needs`: how many pictures it wants. */
 export const STORY_KINDS = [
   { id: 'photoSlide', label: 'Photo slides in', needs: 1 }, { id: 'standOut', label: 'Cut-out and big word', needs: 1 }, { id: 'photoWalk', label: 'Walk past pictures', needs: 2 },
-  { id: 'comeAlive', label: 'Pictures start to move', needs: 2 }, { id: 'screenShow', label: 'Your screen in 3D', needs: 1 }, { id: 'pictureWall', label: 'Wall of pictures', needs: 3 }, { id: 'wordsStand', label: 'Only words', needs: 0 }
+  { id: 'comeAlive', label: 'Pictures start to move', needs: 2 }, { id: 'screenShow', label: 'Your screen in 3D', needs: 1 }, { id: 'pictureWall', label: 'Wall of pictures', needs: 3 }, { id: 'caseFile', label: 'Case file on a table', needs: 1 }, { id: 'wordsStand', label: 'Only words', needs: 0 }
 ];
 
 /** The other way to tell it (V2.9.92): flat, bold and moving a different way every time. */
@@ -316,7 +316,7 @@ export function storyScenes(plan, { look = 'gallery', ending = '', logo = null, 
     const params = {
       photoSlide: () => ({ line: b.line, under: '', ...one, side: side++ % 2 ? 'left' : 'right' }),
       standOut: () => ({ word: b.line, line: '', ...(p ? { front: source(p), frontRatio: ratios(p) } : {}) }),
-      photoWalk: () => ({ line: b.line, under: '', ...many }), comeAlive: () => ({ line: b.line, under: '', ...many }), pictureWall: () => ({ line: b.line, ...many }),
+      photoWalk: () => ({ line: b.line, under: '', ...many }), comeAlive: () => ({ line: b.line, under: '', ...many }), pictureWall: () => ({ line: b.line, ...many }), caseFile: () => ({ line: b.line, under: '', tag: '', ...many }),
       screenShow: () => ({ line: b.line, shows: 'picture', ...one }), wordsStand: () => ({ line: b.line, under: '', lie: 'stand' })
     }[b.kind]();
     return { recipe: b.kind, params: { ...params, look: room, flow }, start: starts[i], end: i < last ? starts[i + 1] : b.end };
