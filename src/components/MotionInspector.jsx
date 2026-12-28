@@ -314,7 +314,7 @@ export function RecipeSettingsCard({ layer }) {
             apply={(hex, o) => setParams({ [field.key]: hex }, o)} />
         );
       })}
-      {def.space && <button type="button" id="motion-look-all" className={`${SECONDARY_BTN} px-3`} onClick={() => lookEverywhere(layer.params.look)}>Use this room on every 3D scene</button>}
+      {def.space && !def.table && <button type="button" id="motion-look-all" className={`${SECONDARY_BTN} px-3`} onClick={() => lookEverywhere(layer.params.look)}>Use this room on every 3D scene</button>}
       <button type="button" id="motion-edit-parts" className={`${SECONDARY_BTN} inline-flex items-center justify-center gap-1.5`}
         onClick={() => motionLayers.convertMotionToParts(id)}>
         <Icon name="layers" size={14} /> Edit its parts

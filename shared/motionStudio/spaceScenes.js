@@ -325,7 +325,7 @@ export function pictureWall({ width, height, glyphs, seconds, heard, line: text,
  * thing sits in its own layer at the table's middle, a hair above the last: what
  * was put down later is on top, wherever on the table it is.
  */
-export function caseFile({ width, height, glyphs, seconds, heard, line: text, under, tag: label, pictures, picturesRatio, file: fileColor, look, side, flow }) {
+export function caseFile({ width, height, glyphs, seconds, heard, line: text, under, tag: label, pictures, picturesRatio, file: fileColor, surface, surfaceRatio, look, side, flow }) {
   const m = setOut(width, height); const c = roomOf(look); const u = m.u; const list = pictures?.length ? pictures : ['', '', '']; const n = list.length;
   const file = /^#[0-9a-f]{6}$/i.test(fileColor || '') ? fileColor : '#8C9BA8'; const sign = side === 'left' ? -1 : 1;
   const px = m.tall ? 0 : sign * width * 0.19; const py = m.tall ? -height * 0.13 : height * 0.03;
@@ -341,7 +341,7 @@ export function caseFile({ width, height, glyphs, seconds, heard, line: text, un
     const fall = 'cubic-bezier(0.5, 0, 0.9, 0.6)'; const high = u * 0.5;
     nodes.push(
       { ...shape(`${id}-shade`, 'Shadow', rect(w, h, u * 0.01), 0, 0, '#000000', { parent: below, in: at, transform: { rotation: turn, x: { k: gx.k.map((e, i) => ({ ...e, v: e.v + (i ? u * 0.008 : u * 0.16) })) }, y: { k: gy.k.map((e, i) => ({ ...e, v: e.v + (i ? u * 0.012 : u * 0.2) })) }, opacity: keys([[at, 0], [down, c.shade * 0.85, fall]]) }, effects: { blur: keys([[at, r1(u * 0.06)], [down, r1(u * 0.013), fall]]) } }) },
-      { id, name, kind: 'group', parent: mine, in: at, motionBlur: { shutter: 170, samples: 8 }, transform: { x: gx, y: gy, rotation: turn, z: keys([[at, -high], [down, -u * 0.001, fall]]), rotateX: keys([[at, 16], [down, 0, fall]]), rotateY: keys([[at, -sign * 14], [down, 0, fall]]) } },
+      { id, name, kind: 'group', parent: mine, in: at, motionBlur: { shutter: 170, samples: 8 }, transform: { x: gx, y: gy, rotation: turn, z: keys([[at, -high], [down, -u * 0.001, fall]]), rotateX: keys([[at, 16], [down, 0, fall]]) } },
       ...parts.map((q) => ({ ...q, parent: q.parent || id }))
     );
   };
@@ -384,7 +384,8 @@ export function caseFile({ width, height, glyphs, seconds, heard, line: text, un
   return sceneOf(width, height, mixColours(c.floor, c.wall, 0.45), [
     cam,
     { id: 'table', name: 'Table', kind: 'group', transform: { x: m.cx, y: m.cy, rotateX: keys([[0, 52], [seconds, 40, 'sine-in-out']]), rotation: keys([[0, -sign * 5], [seconds, -sign * 1.5, 'sine-in-out']]) } },
-    { ...shape('lamp', 'Lamp light on the table', circle(width * 1.9), px * 0.6, 0, light(mixColours(mixColours(c.floor, c.glow, 0.85), '#FFFFFF', 0.1)), { parent: 'table' }), transform: { x: px * 0.6, y: 0, z: u * 0.002 } },
+    ...(surface ? [{ id: 'surface', name: 'Table top', kind: 'media', parent: 'table', transform: { x: 0, y: 0, z: u * 0.004, opacity: 0.66 }, media: { source: surface, w: r1(Math.max(width * 2.1, height * 2.6 * (surfaceRatio || 1.5))), h: r1(Math.max(width * 2.1 / (surfaceRatio || 1.5), height * 2.6)), fit: 'cover' } }] : []),
+    { ...shape('lamp', 'Lamp light on the table', circle(width * 1.9), px * 0.6, 0, light(mixColours(mixColours(c.floor, c.glow, 0.85), '#FFFFFF', 0.1)), { parent: 'table' }), transform: { x: px * 0.6, y: 0, z: u * 0.002, opacity: surface ? 0.35 : 1 } },
     ...nodes
   ]);
 }
@@ -428,7 +429,7 @@ export const SPACE_SCENES = {
   pictureWall: { label: 'Wall of pictures', description: 'The camera backs away from one picture until a whole wall is in view.', duration: 4.5, build: pictureWall,
     fields: [say('line', 'Line', 'All of it, yours'), many('Pictures (the first is the one it starts on)', 15), LOOK, FLOW] },
   caseFile: { label: 'Case file on a table', description: 'A file opens, pictures drop in.', duration: 5, build: caseFile,
-    fields: [say('line', 'Line', 'Here is what we know'), maybe('under', 'Small line (optional)'), maybe('tag', 'Name on the file (optional)', 'CASE FILE'), many('Pictures, in the order they land', 6), LOOK, { key: 'file', label: 'File', type: 'colour', value: '#8C9BA8' }, { key: 'side', label: 'File on the', type: 'choice', value: 'right', options: [['left', 'Left'], ['right', 'Right']] }, FLOW] },
+    fields: [say('line', 'Line', 'Here is what we know'), maybe('under', 'Small line (optional)'), maybe('tag', 'Name on the file (optional)', 'CASE FILE'), many('Pictures, in the order they land', 6), LOOK, { key: 'file', label: 'File', type: 'colour', value: '#8C9BA8' }, pic('surface', 'Table top (optional)', 'Any picture: a map, wood, a photo.'), { key: 'side', label: 'File on the', type: 'choice', value: 'right', options: [['left', 'Left'], ['right', 'Right']] }, FLOW] },
   quietEnd: { label: 'Quiet ending', description: 'Your logo and one small line, in the light.', duration: 3.5, build: quietEnd,
     fields: [say('line', 'Line', 'Made with care'), pic('picture', 'Logo (optional)'), LOOK] }
 };

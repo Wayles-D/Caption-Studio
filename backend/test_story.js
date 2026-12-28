@@ -9,7 +9,7 @@ import { fileURLToPath } from 'node:url';
 import canvasPkg from '@napi-rs/canvas';
 import { scriptWords, readingTimes, timesFromVoice, timesFromPauses, speechSpans, splitBeats, planStory, storyScenes, keyWords, bigWord } from '../shared/story.js';
 import { timesFor, followVoice, cue, LEAD } from '../shared/motionStudio/voice.js';
-import { SPACE_SCENES, ROOMS } from '../shared/motionStudio/index.js';
+import { SPACE_SCENES, TABLE_SCENES, ROOMS } from '../shared/motionStudio/index.js';
 import { createMotionLayer, normalizeMotionLayer, drawMotionLayer, motionLayerScene, motionLayerPictureAssets, motionLayerShowsVideo, motionPictureSource } from '../shared/motionLayer.js';
 import { exportGlyphs } from './utils/motionGlyphs.js';
 
@@ -18,6 +18,7 @@ globalThis.Path2D = Path2D;
 const fonts = path.join(path.dirname(fileURLToPath(import.meta.url)), 'fonts');
 ['InstrumentSansNarrow-Regular.ttf', 'InstrumentSansNarrow-Bold.ttf'].forEach((f) => GlobalFonts.registerFromPath(path.join(fonts, f)));
 [400, 700].forEach((w) => exportGlyphs.readySync('Instrument Sans Narrow', w));
+GlobalFonts.registerFromPath(path.join(fonts, 'Kalam-Regular.ttf')); exportGlyphs.readySync('Kalam', 400);
 
 let passed = 0;
 const ok = (is, name) => check(name, () => assert.ok(is, name));
@@ -98,8 +99,8 @@ console.log('3D scenes');
 const card = createCanvas(300, 200); { const c = card.getContext('2d'); c.fillStyle = '#ff0000'; c.fillRect(0, 0, 300, 200); }
 const draw = (layer, time, W, H) => { const c = createCanvas(W, H); drawMotionLayer(c.getContext('2d'), layer, { canvasWidth: W, canvasHeight: H, time, glyphs: exportGlyphs, createCanvas: (w, h) => createCanvas(w, h), media: () => ({ image: card, width: 300, height: 200 }) }); return c.getContext('2d').getImageData(0, 0, W, H).data; };
 const isRed = (d, i) => d[i] > 200 && d[i + 1] < 60 && d[i + 2] < 60;
-const source = motionPictureSource('abc123'); const pictured = { picture: source, pictureRatio: 1.5, front: source, frontRatio: 1.5, pictures: [source, source, source], picturesRatio: 1.5 };
-for (const [id, def] of Object.entries(SPACE_SCENES)) {
+const source = motionPictureSource('abc123'); const pictured = { picture: source, pictureRatio: 1.5, front: source, frontRatio: 1.5, surface: source, surfaceRatio: 1.5, pictures: [source, source, source], picturesRatio: 1.5 };
+for (const [id, def] of Object.entries({ ...SPACE_SCENES, ...TABLE_SCENES })) {
   check(`${def.label}: fills every frame, wide and tall, short and long, in every room`, () => {
     [[320, 180], [180, 320], [240, 240]].forEach(([W, H]) => [1.2, def.duration, 11].forEach((duration, q) => {
       const l = createMotionLayer({ recipe: id, duration, params: { ...pictured, look: Object.keys(ROOMS)[q], flow: 'both' } });
@@ -122,6 +123,20 @@ check('a case file: closed, then open, then the pictures on it at full brightnes
     for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) if (white(d, (y * W + x) * 4)) { if (W > H ? x < first - 12 : y > low + 14) { ink += 1; if (x < W * 0.03 || x > W * 0.97) edge += 1; } }
     assert.ok(ink > 700, `words ${ink}`); assert.equal(edge, 0, 'words run off the frame');
   });
+});
+check('a trail: each clue is in view when it is said, and its photo is not hidden by its shadow', () => {
+  const heard2 = [['first', 0.5], ['then', 3], ['photo', 3.2], ['last', 6]].map(([w, t]) => ({ w, t, e: t + 0.3 }));
+  [[640, 360], [360, 640]].forEach(([W, H]) => {
+    const l = normalizeMotionLayer({ recipe: 'trail', start: 0, end: 8, follow: true, heard: heard2, params: { stops: 'First, + Then photo, Last', pictures: [source], picturesRatio: 1.5 } });
+    const red = (t) => { const d = draw(l, t, W, H); let n = 0; let edge = 0; for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) if (isRed(d, (y * W + x) * 4)) { n += 1; if (x < W * 0.04 || x > W * 0.96) edge += 1; } return [n, edge]; };
+    assert.ok(red(1.2)[0] < 200, 'not there before it is said'); const [n, edge] = red(4.2); assert.ok(n > 9000, `the photo, bright (${n})`); assert.equal(edge, 0, 'inside the frame'); assert.ok(red(7.6)[0] < 1500, 'and left behind after');
+  });
+});
+check('a stamp comes down when its word is said; a desk is cleared to the one thing', () => {
+  const ink = (d) => { let n = 0; for (let i = 0; i < d.length; i += 4) if (d[i] > 150 && d[i + 1] < 70 && d[i + 2] < 80) n += 1; return n; };
+  const s = normalizeMotionLayer({ recipe: 'stampIt', start: 0, end: 3, follow: true, heard: [{ w: 'go', t: 1.5, e: 1.8 }], params: { words: 'Go' } }); assert.ok(ink(draw(s, 1.3, 640, 360)) < 20); assert.ok(ink(draw(s, 1.9, 640, 360)) > 2500);
+  const c = createMotionLayer({ recipe: 'clearDesk', duration: 4, params: { line: 'The one', others: 'x' } }); const yellow = (d) => { let n = 0; for (let i = 0; i < d.length; i += 4) if (d[i] > 200 && d[i + 1] > 180 && d[i + 2] < 150) n += 1; return n; }; assert.ok(yellow(draw(c, 0.2, 640, 360)) > 5000); assert.equal(yellow(draw(c, 3.8, 640, 360)), 0);
+  const pen = draw(c, 3.8, 640, 360); let blue = 0; for (let i = 0; i < pen.length; i += 4) if (pen[i] < 70 && pen[i + 2] > 60 && pen[i + 2] > pen[i] + 25) blue += 1; assert.ok(blue > 600, `its words are there (${blue})`);
 });
 check('the pictures they show are kept for the export', () => assert.deepEqual(motionLayerPictureAssets([createMotionLayer({ recipe: 'photoWalk', params: { pictures: [motionPictureSource('one'), motionPictureSource('two')] } })]).map((a) => a.assetId), ['one', 'two']));
 check('a screen shows the video only when asked to', () => { assert.equal(motionLayerShowsVideo(createMotionLayer({ recipe: 'screenShow', params: { shows: 'video' } })), true); assert.equal(motionLayerShowsVideo(createMotionLayer({ recipe: 'screenShow' })), false); });

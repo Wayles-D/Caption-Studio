@@ -84,7 +84,10 @@ function scalesOf(s, r, base, env, at = [0, 0]) {
 function inDepthOrder(resolved, ids) {
   if (!resolved.view || ids.length < 2) return ids;
   const depth = (id) => { const r = resolved.get(id); return r?.world3 ? depthOf(r.world3, r.pivot?.[0], r.pivot?.[1]) : 0; };
-  return ids.map((id, i) => ({ id, i, z: depth(id) })).sort((a, b) => (b.z - a.z) || (a.i - b.i)).map((e) => e.id);
+  const all = ids.map((id, i) => ({ id, i, z: depth(id) })).sort((a, b) => (b.z - a.z) || (a.i - b.i));
+  // Parts at one depth keep the order they are listed in: sums that end a hair apart are the same depth.
+  for (let i = 0; i < all.length;) { let j = i + 1; while (j < all.length && all[j - 1].z - all[j].z < 1e-6) j += 1; if (j - i > 1) all.splice(i, j - i, ...all.slice(i, j).sort((a, b) => a.i - b.i)); i = j; }
+  return all.map((e) => e.id);
 }
 
 function drawNode(ctx, resolved, id, base, time, sources, env) {
@@ -318,6 +321,7 @@ function effectReach(r, k) {
  */
 function drawProjected(ctx, r, h, base, time, sources, env) {
   const lb = localBounds(ctx, r);
+  const lay = layFlat(r, h);
   const corners = lb ? [[lb.b[0], lb.b[1]], [lb.b[2], lb.b[1]], [lb.b[0], lb.b[3]], [lb.b[2], lb.b[3]]] : [];
   // Its sharpest place on the frame sets how finely the flat drawing is made.
   let s = 0;
@@ -337,7 +341,9 @@ function drawProjected(ctx, r, h, base, time, sources, env) {
   }
   const k = { world: s, scene: s / Math.max(1e-9, Math.hypot(r.world[0], r.world[1])) };
   const reach = effectReach(r, k) / s + lb.pad;
-  let x0 = lb.b[0] - reach; let y0 = lb.b[1] - reach; const x1 = lb.b[2] + reach; const y1 = lb.b[3] + reach;
+  let x0 = lb.b[0]; let y0 = lb.b[1]; let x1 = lb.b[2]; let y1 = lb.b[3];
+  if (lay) { const on = corners.map(([x, y]) => [lay[0] * x - lay[1] * y, lay[1] * x + lay[0] * y]); [x0, y0, x1, y1] = [Math.min(...on.map((c) => c[0])), Math.min(...on.map((c) => c[1])), Math.max(...on.map((c) => c[0])), Math.max(...on.map((c) => c[1]))]; }
+  x0 -= reach; y0 -= reach; x1 += reach; y1 += reach;
   // Held to a sensible size: a part seen very close is not drawn at many times the frame.
   s = Math.min(s, 2048 / Math.max(1e-9, x1 - x0), 2048 / Math.max(1e-9, y1 - y0));
   x0 = Math.floor(x0 * s) / s; y0 = Math.floor(y0 * s) / s;
@@ -346,11 +352,13 @@ function drawProjected(ctx, r, h, base, time, sources, env) {
   const fc = flat.getContext('2d');
   const styled = applyLook(fc, r, s, s / Math.max(1e-9, Math.hypot(r.world[0], r.world[1])), true);
   fc.globalCompositeOperation = 'source-over';
-  setM(fc, [s, 0, 0, s, -x0 * s, -y0 * s]);
+  setM(fc, lay ? [s * lay[0], s * lay[1], -s * lay[1], s * lay[0], -x0 * s, -y0 * s] : [s, 0, 0, s, -x0 * s, -y0 * s]);
   fc.globalAlpha = r.opacity * env.alpha;
+  // A picture that fills its box is cropped by the drawing's own edges; turned, it has to be cropped itself.
+  if (lay && r.media) { fc.beginPath(); fc.rect(lb.b[0], lb.b[1], lb.b[2] - lb.b[0], lb.b[3] - lb.b[1]); fc.clip(); }
   paintPart(fc, r, styled, time, sources);
   // flat px → its own space → the frame.
-  const H = mul3(h, [1 / s, 0, x0, 0, 1 / s, y0, 0, 0, 1]);
+  const H = mul3(lay ? mul3(h, [lay[0], lay[1], 0, -lay[1], lay[0], 0, 0, 0, 1]) : h, [1 / s, 0, x0, 0, 1 / s, y0, 0, 0, 1]);
   ctx.save();
   ctx.setTransform(1, 0, 0, 1, 0, 0);
   ctx.globalAlpha = 1;
@@ -358,6 +366,19 @@ function drawProjected(ctx, r, h, base, time, sources, env) {
   if (!drawTurned(ctx, flat, w, hh, H)) projectCanvasRegion(ctx, flat, 0, 0, H, { canvasWidth: ctx.canvas.width, canvasHeight: ctx.canvas.height, createOffscreenCanvas: sources.canvas });
   ctx.restore();
 }
+/**
+ * Something lying turned on a tilted table (V2.9.98): turned flat first, it is
+ * then a plane tilted only one way, which drawTurned draws many times quicker.
+ * [cos, sin] of that turn, or null: when the plane leans two ways, when it
+ * needs no turn, or when a shadow set off to one side would turn with it.
+ */
+function layFlat(r, h) {
+  const g = Math.hypot(h[6], h[7]); const e = Math.hypot(h[3], h[4]);
+  if (!(g > 1e-9) || !(e > 1e-9) || Math.abs(h[3] * h[7] - h[4] * h[6]) > 1e-6 * g * e) return null;
+  if (Math.abs(h[6]) < 1e-6 * g || (Number(r.effects?.shadowOpacity) > 0 && (r.media || Number(r.effects.shadowX) || Number(r.effects.shadowY)))) return null;
+  const k = h[7] < 0 ? -1 : 1; return [(h[7] / g) * k, (h[6] / g) * k];
+}
+
 /**
  * A plane turned only one way (rotateY seen by a level camera, or rotateX
  * alone) keeps its columns (or rows) straight, so each one-pixel strip of the
