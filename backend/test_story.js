@@ -187,6 +187,11 @@ check('rise: the pieces of one picture flow up, the front one first, and end exa
   assert.deepEqual(half(0).slice(0, 2), [0, 0]); let front = null; let behind = null; for (let t = 0; t < 1.5; t += 1 / 30) { const [a, b] = half(t); if (b > 50 && front === null) front = t; if (a > 50 && behind === null) behind = t; }
   assert.ok(front !== null && behind > front, `${front} then ${behind}`); const [a, b, low] = half(1.7); assert.ok(a > 5000 && b > 5000); assert.ok(Math.abs(low - 216) <= 4, `${low}`); assert.deepEqual(half(3.5).slice(0, 2).map((n) => Math.round(n / 400)), [a, b].map((n) => Math.round(n / 400)), 'it stays put');
 });
+check('small captions: words nobody says stay to the end, and a soft shade sits behind them', () => {
+  const make = (more) => createMotionLayer({ recipe: 'smallCaptions', duration: 3, params: { line: 'Built with us', ...more } }); const lit = (d) => { let n = 0; for (let i = 0; i < d.length; i += 4) if (d[i] > 190 && d[i + 3] > 200) n += 1; return n; };
+  const early = lit(draw(make(), 1.5, 640, 360)); assert.ok(early > 40); assert.ok(Math.abs(lit(draw(make(), 2.95, 640, 360)) - early) < 8, 'still there at the end');
+  const at = (d, x, y) => d[(y * 640 + x) * 4 + 3]; const plain = draw(make(), 1.5, 640, 360); const shaded = draw(make({ shade: 'soft' }), 1.5, 640, 360); assert.equal(at(plain, 20, 332), 0); assert.ok(at(shaded, 20, 332) > 90); assert.equal(at(shaded, 20, 60), 0, 'only behind the words');
+});
 check('a little theatre: the curtain is shut, opens, and can shut again', () => {
   const mid = (theatre, t) => { const d = draw(createMotionLayer({ recipe: 'comesAlive', duration: 4, params: { ...pictured, back: '', theatre, page: 'green', spots: '20 95 20 up; 80 95 20 up; 80 95 20 up' } }), t, 640, 360); const i = (150 * 640 + 300) * 4; return d[i] > d[i + 1]; };
   assert.ok(mid('open', 0.05) && !mid('open', 2) && !mid('close', 1) && mid('close', 3.97) && !mid('stage', 2));
