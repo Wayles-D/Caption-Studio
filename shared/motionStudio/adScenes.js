@@ -83,7 +83,7 @@ const onScreen = (id, name, source, w, h, r, parent, top = false) => [shape(id, 
 /** The same thing on a laptop and on a phone: each comes in as it is named. */
 export function bothScreens({ width, height, seconds, heard, line, pictures, page }) {
   const u = Math.min(width, height); const tall = height > width * 1.05; const cx = width / 2; const at = whens([...partsOf(line, 2), '', ''].slice(0, 2), heard, seconds); const [big, small] = pictures || []; const { node } = pageOf(width, height, page); const nodes = [node];
-  const W = tall ? width * 0.86 : height * 0.98; const H = W * 0.625; const rim = W * 0.016; const lx = tall ? cx - width * 0.01 : cx - u * 0.2; const ly = height * (tall ? 0.36 : 0.46); const ph = height * (tall ? 0.4 : 0.68); const pw = ph * 0.486; const px = tall ? cx + width * 0.17 : lx + W / 2 + u * 0.16; const py = height * (tall ? 0.6 : 0.55); const edge = ph * 0.014; const [a, b] = at;
+  const W = tall ? width * 0.86 : height * 0.98; const H = W * 0.625; const rim = W * 0.016; const lx = tall ? cx - width * 0.01 : cx - u * 0.2; const ly = height * (tall ? 0.378 : 0.46); const ph = height * (tall ? 0.4 : 0.68); const pw = ph * 0.486; const px = tall ? cx + width * 0.17 : lx + W / 2 + u * 0.16; const py = height * (tall ? 0.6 : 0.55); const edge = ph * 0.014; const [a, b] = at;
   const rises = (t, y, from) => keys([[Math.max(0, t - 0.15), from], [Math.max(0, t - 0.15) + 0.62, y, LAND], [Math.max(t + 0.7, seconds), y - u * 0.012, 'linear']]);
   nodes.push(
     { id: 'laptop', name: 'Laptop', kind: 'group', in: Math.max(0, a - 0.15), motionBlur: { shutter: 160, samples: 6 }, transform: { x: lx, y: rises(a, ly, height + H), scale: keys([[0, 1], [seconds, 1.03, 'linear']]) } },
