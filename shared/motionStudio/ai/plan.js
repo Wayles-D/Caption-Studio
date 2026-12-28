@@ -59,8 +59,11 @@ const settingsOf = (id) => MOTION_RECIPES[id].fields.filter((f) => !['picture', 
 /** Scenes made of someone's pictures: no use to a person who has none, so they are not told about (it keeps the brief short). */
 const needsPictures = (id) => (MOTION_RECIPES[id].space || MOTION_RECIPES[id].collage) && MOTION_RECIPES[id].fields.some((f) => ['picture', 'pictures'].includes(f.type)) && !['screenShow', 'quietEnd', 'fullStop'].includes(id);
 
+/** Scenes made by hand from the gallery, never offered here: they need the voice, your own logo and screenshots, or stops placed by eye, and the brief must stay short. */
+export const SET_BY_HAND = ['smallCaptions', 'cuedTitle', 'scrollPast', 'bothScreens', 'followUs'];
+
 export function planSystemPrompt({ pictures = true } = {}) {
-  const ready = MOTION_RECIPE_IDS.filter((id) => id !== 'smallCaptions' && (pictures || !needsPictures(id))).map((id) => `${id}(${settingsOf(id).join(', ')}) ${MOTION_RECIPES[id].description}`).join('\n');
+  const ready = MOTION_RECIPE_IDS.filter((id) => !SET_BY_HAND.includes(id) && (pictures || !needsPictures(id))).map((id) => `${id}(${settingsOf(id).join(', ')}) ${MOTION_RECIPES[id].description}`).join('\n');
   return `You are a senior motion designer. A person describes a motion graphic for their video in plain words. Answer with ONE JSON object: the plan BHYND builds it from. No other text.
 
 PLAN: {"note": string, "length": seconds, "background": null | ["#hex", ...], "camera": null | ${CAMERAS.join('|')}, "items": [item, ...]}

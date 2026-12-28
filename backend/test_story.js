@@ -9,7 +9,7 @@ import { fileURLToPath } from 'node:url';
 import canvasPkg from '@napi-rs/canvas';
 import { scriptWords, readingTimes, timesFromVoice, timesFromPauses, speechSpans, splitBeats, planStory, storyScenes, keyWords, bigWord } from '../shared/story.js';
 import { timesFor, followVoice, cue, LEAD } from '../shared/motionStudio/voice.js';
-import { SPACE_SCENES, TABLE_SCENES, FILM_SCENES, ALIVE_SCENES, ROOMS } from '../shared/motionStudio/index.js';
+import { SPACE_SCENES, TABLE_SCENES, FILM_SCENES, ALIVE_SCENES, AD_SCENES, ROOMS } from '../shared/motionStudio/index.js';
 import { createMotionLayer, normalizeMotionLayer, drawMotionLayer, motionLayerScene, motionLayerPictureAssets, motionLayerShowsVideo, motionPictureSource } from '../shared/motionLayer.js';
 import { exportGlyphs } from './utils/motionGlyphs.js';
 
@@ -100,7 +100,7 @@ const card = createCanvas(300, 200); { const c = card.getContext('2d'); c.fillSt
 const draw = (layer, time, W, H) => { const c = createCanvas(W, H); drawMotionLayer(c.getContext('2d'), layer, { canvasWidth: W, canvasHeight: H, time, glyphs: exportGlyphs, createCanvas: (w, h) => createCanvas(w, h), media: () => ({ image: card, width: 300, height: 200 }) }); return c.getContext('2d').getImageData(0, 0, W, H).data; };
 const isRed = (d, i) => d[i] > 200 && d[i + 1] < 60 && d[i + 2] < 60;
 const source = motionPictureSource('abc123'); const pictured = { picture: source, pictureRatio: 1.5, front: source, frontRatio: 1.5, surface: source, surfaceRatio: 1.5, back: source, backRatio: 1.5, pictures: [source, source, source], picturesRatio: 1.5 };
-const { smallCaptions, ...ALIVE } = ALIVE_SCENES; const FILLING = { ...FILM_SCENES, ...ALIVE }; // captions lie over the video: they never fill
+const { smallCaptions, ...ALIVE } = ALIVE_SCENES; const { cuedTitle, ...ADS } = AD_SCENES; const FILLING = { ...FILM_SCENES, ...ALIVE, ...ADS }; // captions lie over the video: they never fill
 for (const [id, def] of Object.entries({ ...SPACE_SCENES, ...TABLE_SCENES, ...FILLING })) {
   check(`${def.label}: fills every frame, wide and tall, short and long, in every room`, () => {
     [[320, 180], [180, 320], [240, 240]].forEach(([W, H]) => [1.2, def.duration, 11].forEach((duration, q) => {
@@ -109,6 +109,25 @@ for (const [id, def] of Object.entries({ ...SPACE_SCENES, ...TABLE_SCENES, ...FI
     }));
   });
 }
+const said = (list) => list.map(([w, t]) => ({ w, t, e: t + 0.3 })); const lit = (d, W, H, is) => { let [n, x0, x1, y0, y1] = [0, W, 0, H, 0]; for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) if (is(d, (y * W + x) * 4)) { n += 1; x0 = Math.min(x0, x); x1 = Math.max(x1, x); y0 = Math.min(y0, y); y1 = Math.max(y1, y); } return { n, x0, x1, y0, y1 }; };
+check('a title that listens: not there before its word, bigger on the next, moved on the next, inside the frame, clear around it', () => {
+  [[640, 360], [360, 640]].forEach(([W, H]) => {
+    const l = normalizeMotionLayer({ recipe: 'cuedTitle', start: 0, end: 6, follow: true, heard: said([['title', 1], ['bigger', 2.5], ['lower', 4]]), params: { line: 'SNOW', when: 'title, bigger, lower', stops: '50 30 10 pop; 50 30 24 pop; 50 70 24 glide', color: '#FFFFFF' } });
+    const at = (t) => lit(draw(l, t, W, H), W, H, (d, i) => d[i + 3] > 200); assert.equal(at(0.6).n, 0, 'before'); const [a, b, c] = [at(2.2), at(3.7), at(5.6)];
+    assert.ok(a.n > 40 && b.x1 - b.x0 > (a.x1 - a.x0) * 1.5, `bigger ${JSON.stringify([a, b])}`); assert.ok((c.y0 + c.y1) / 2 > (b.y0 + b.y1) / 2 + H * 0.3, 'lower'); [a, b, c].forEach((q) => assert.ok(q.x0 > 2 && q.x1 < W - 3)); assert.equal(draw(l, 5.6, W, H)[3], 0, 'see-through');
+  });
+});
+check('cut-outs on a see-through page let what is behind them show', () => {
+  const d = draw(createMotionLayer({ recipe: 'comesAlive', duration: 4, params: { page: 'none', pictures: [source], picturesRatio: 1.5, spots: '50 80 40 there' } }), 2, 320, 180); assert.equal(d[3], 0); assert.ok(lit(d, 320, 180, isRed).n > 2000);
+});
+check('Follow is pressed when it is said, its two colours change places, and the comment is typed after', () => {
+  [[640, 360], [360, 640]].forEach(([W, H]) => ['grey', 'night'].forEach((page) => {
+    const l = normalizeMotionLayer({ recipe: 'followUs', start: 0, end: 7, follow: true, heard: said([['follow', 2], ['comment', 4]]), params: { line: 'follow, comment', name: 'Us', under: 'Soon', button: 'Follow', pressed: 'Following', comment: 'Hello there', page } });
+    const dark = (d, i) => d[i] < 60 && d[i + 1] < 60 && d[i + 2] < 60; const mid = (t, is) => lit(draw(l, t, W, H), W, H, is).n; const [before, after] = [mid(1.8, dark), mid(3, dark)];
+    if (page === 'grey') assert.ok(before > after * 1.4, `black, then white (${before}, ${after})`); const white = (d, i) => d[i] > 250 && d[i + 1] > 250 && d[i + 2] > 250; assert.ok(mid(6.5, white) > mid(3, white) * 1.5, 'a box to type in');
+    const c = draw(l, 3, W, H); for (let i = 0; i < c.length; i += 4) assert.ok(!(c[i + 1] > c[i] + 45), 'nothing green');
+  }));
+});
 check('a picture that has settled can be seen, beside the words and not under them', () => {
   const l = createMotionLayer({ recipe: 'photoSlide', params: { ...pictured, line: 'Beside it', under: '' } }); const d = draw(l, 3, 640, 360); let left = 640; let red = 0;
   for (let y = 0; y < 360; y++) for (let x = 0; x < 640; x++) if (isRed(d, (y * 640 + x) * 4)) { red += 1; left = Math.min(left, x); }

@@ -1608,7 +1608,7 @@ export function App() {
             in what you can actually see rather than half under the panel. */}
         <main
           ref={stageRef}
-          className="bhynd-stage flex-1 flex flex-col items-center justify-center relative p-5 min-h-0 overflow-hidden lg:pr-[380px]"
+          className="bhynd-stage flex-1 flex flex-col items-center justify-center relative p-5 min-h-0 overflow-hidden max-lg:p-2.5 lg:pr-[380px]"
           style={studioOpen
             ? (isDesktop ? { paddingLeft: STUDIO_LEFT_WIDTH + PANEL_GAP * 2, paddingRight: 360 + PANEL_GAP } : undefined)
             : showMedia ? { [mediaSide === 'left' ? 'paddingLeft' : 'paddingRight']: (mediaSide === 'right' && isDesktop ? 380 : 20) + mediaWidth + PANEL_GAP } : undefined}
@@ -1706,7 +1706,7 @@ export function App() {
         <div
           id="sound-library-panel"
           className="sidebar-card flex flex-col fixed z-40 w-[300px] bg-[var(--bg-sidebar)]"
-          style={{ top: `calc(var(--stage-top, 56px) + ${PANEL_GAP}px)`, left: PANEL_GAP, bottom: `calc(var(--stage-bottom, calc(${DOCK_HEIGHT} + ${timelineHeight}px)) + ${PANEL_GAP}px)` }}
+          style={{ top: `calc(var(--stage-top, 56px) + ${PANEL_GAP}px)`, left: PANEL_GAP, bottom: `calc(var(--stage-bottom, calc(${DOCK_HEIGHT} + ${timelineHeight ?? 288}px)) + ${PANEL_GAP}px)` }}
         >
           <SoundLibraryPanel key={soundFindFree || 'library'} findFree={soundFindFree} onClose={closeSoundLibrary} replaceTargetId={soundReplaceTargetId} attachToTextElementId={soundAttachTargetId} placeAt={soundPlaceAt} placeWord={soundPlaceWord} />
         </div>
@@ -1743,7 +1743,7 @@ export function App() {
           id="desktop-side-panel"
           aria-label={PANEL_TITLES[desktopSidePanel] || 'Project'}
           className="sidebar-card flex flex-col fixed z-40 bg-[var(--bg-sidebar)]"
-          style={{ top: `calc(var(--stage-top, 56px) + ${PANEL_GAP}px)`, right: PANEL_GAP, width: 360 - PANEL_GAP, bottom: `calc(var(--stage-bottom, calc(${DOCK_HEIGHT} + ${timelineHeight}px)) + ${PANEL_GAP}px)`, ...(studioOpen ? { display: 'none' } : {}) }}
+          style={{ top: `calc(var(--stage-top, 56px) + ${PANEL_GAP}px)`, right: PANEL_GAP, width: 360 - PANEL_GAP, bottom: `calc(var(--stage-bottom, calc(${DOCK_HEIGHT} + ${timelineHeight ?? 288}px)) + ${PANEL_GAP}px)`, ...(studioOpen ? { display: 'none' } : {}) }}
         >
           <div className="flex items-center justify-between gap-2 h-12 pl-4 pr-2 border-b border-[var(--border-color)] shrink-0">
             <span className="flex items-center gap-2 min-w-0 text-[13px] font-semibold tracking-[-0.01em] text-[var(--text-primary)]">

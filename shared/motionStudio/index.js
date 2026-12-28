@@ -22,6 +22,7 @@ export { SPACE_SCENES, SPACE_SCENE_FONT, ROOMS } from './spaceScenes.js';
 export { TABLE_SCENES, TABLE_SCENE_FONT } from './tableScenes.js';
 export { ALIVE_SCENES } from './aliveScenes.js';
 export { FILM_SCENES, FILM_SCENE_FONT } from './filmScenes.js';
+export { AD_SCENES } from './adScenes.js';
 export { COLLAGE_SCENES, COLLAGE_FONT, COLLAGE_COLOURS, ARRIVALS, ARRIVE } from './collageScenes.js';
 export { placesIn, placeAt } from './worldMap.js';
 export { followVoice, timesFor, cue, heardDuring, cleanHeard, plainWord, numbersIn, numberCue } from './voice.js';

@@ -4553,6 +4553,19 @@ body.light-theme { --auth-error: #C62828; }
   .timeline-filmstrip-track { touch-action: pan-y; }
 }
 
+/* THE VIDEO COMES FIRST (V2.9.107): the timeline's height until it is dragged is
+   a share of what the header, the dock and the play bar leave (all of its 288px
+   where the video has 300 without it), and never more
+   than leaves the video a usable size (see TimelinePanel.jsx). */
+:root {
+  --work-h: calc(100dvh - 56px - var(--dock-h));
+  --timeline-auto-h: min(288px, max(140px, var(--work-h) * 0.46));
+  --timeline-max-h: max(140px, calc(var(--work-h) - 220px));
+}
+@media (max-width: 1023px) {
+  :root { --work-h: calc(100dvh - 56px - var(--dock-h) - 68px); --timeline-auto-h: min(288px, max(140px, var(--work-h) * 0.42, var(--work-h) - 300px)); }
+}
+
 /* LANDSCAPE ON A PHONE OR A FOLDABLE (V2.9.15): a short, wide screen. Stacked
    as in portrait, the timeline took the whole height and the video shrank to
    nothing. Side by side instead, as CapCut does it: the video on the left,
@@ -4570,7 +4583,7 @@ body.light-theme { --auth-error: #C62828; }
   .editor-body > .bhynd-stage { grid-column: 1; grid-row: 1 / 3; padding: 8px; border-right: 1px solid var(--border-color); }
   .editor-body > .editor-playback-row { grid-column: 2; grid-row: 1; }
   .editor-body > .editor-timeline { grid-column: 2; grid-row: 2; min-height: 0; display: flex; flex-direction: column; }
-  .editor-timeline #timeline-panel-container { height: auto !important; flex: 1; min-height: 0; }
+  .editor-timeline #timeline-panel-container { height: auto !important; max-height: none !important; flex: 1; min-height: 0; }
   /* No height to drag here: the column is the height. */
   .editor-timeline #timeline-resize-handle { display: none; }
 }

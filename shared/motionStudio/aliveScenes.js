@@ -29,7 +29,9 @@ export const PAGES = {
   red: { label: 'Red', colors: ['#9E1B26', '#BB2430', '#CC3340'], dark: '#32050A' },
   green: { label: 'Green', colors: ['#0F4A35', '#156045', '#227A5A'], dark: '#04190F' },
   night: { label: 'Night', colors: ['#06070B', '#0D1019', '#181D2B'], dark: '#000000' },
-  grey: { label: 'Light grey', colors: ['#E4E6E8', '#D9DCDF', '#CBCFD3'], dark: '#3A4048' }
+  grey: { label: 'Light grey', colors: ['#E4E6E8', '#D9DCDF', '#CBCFD3'], dark: '#3A4048' },
+  // Nothing behind the cut-outs: they stand in front of whatever is under them.
+  none: { label: 'See-through', colors: [], dark: '#000000' }
 };
 /** Seconds a sheet takes to come down out of the wind, and to flow up from below. */
 const PAPER = 1.45; const RISE = 1.2;
@@ -76,7 +78,7 @@ const FLOOR = 0.845;
 
 /** Cut-outs spring onto an empty page, each as it is named; the camera never stops. */
 export function comesAlive({ width, height, seconds, heard, line, page, back, backRatio, pictures, spots, camera, arrive, ending, shows, theatre }) {
-  const u = Math.min(width, height); const tall = height > width * 1.05; const cx = width / 2; const cy = height / 2; const look = PAGES[page] || PAGES.warm;
+  const u = Math.min(width, height); const tall = height > width * 1.05; const cx = width / 2; const cy = height / 2; const clear = page === 'none' && shows !== 'video' && !back; const look = clear ? PAGES.none : PAGES[page]?.colors.length ? PAGES[page] : PAGES.warm;
   const list = pictures?.length ? pictures : back || shows === 'video' ? [] : ['', '']; const n = list.length; const staged = theatre && theatre !== 'none'; const G = staged ? FLOOR + 0.02 : 1; const at = placesOf(spots, n, tall);
   const raw = String(line || '').split(/[,;\n]+/).map((s) => s.trim()).slice(0, Math.max(1, n)); while (raw.length < n) raw.push(''); const white = raw.map((s) => /\*/.test(s)); const said = raw.map((s) => s.replace(/\*/g, '').trim());
   const start = theatre === 'open' ? 0.42 : arrive && arrive !== 'cut' ? 0.12 : 0;
@@ -97,9 +99,9 @@ export function comesAlive({ width, height, seconds, heard, line, page, back, ba
   // Everything in the world moves by how near it is: 0 the sky, 1 right in front.
   const depth = (id, name, d, parent = 'world') => ({ id, name, kind: 'group', parent, transform: { y: camera === 'up' ? keys([[0, height * 0.5 * d], [run, 0, LAND]]) : 0, scale: keys(zoom.map((z, i) => [[0, run, seconds][i], r3(1 + (z - 1) * (0.25 + d)), i === 1 ? LAND : 'linear'])) } });
   const W = Math.hypot(width, height) * 1.12; nodes.push(depth('far', 'Page', 0));
-  nodes.push(shape('page', 'Page', rect(W, W), 0, 0, { gradient: { type: 'linear', angle: 90, colors: [look.colors[0], ...look.colors, look.colors[2]] } }, { parent: 'far' }));
+  if (!clear) nodes.push(shape('page', 'Page', rect(W, W), 0, 0, { gradient: { type: 'linear', angle: 90, colors: [look.colors[0], ...look.colors, look.colors[2]] } }, { parent: 'far' }));
   // One slow shaft of light, so the empty page is a place.
-  nodes.push(shape('shaft', 'Light', { type: 'svg', d: `M${r1(-u * 0.1)},${r1(-W / 2)} L${r1(u * 0.32)},${r1(-W / 2)} L${r1(u * 0.9)},${r1(W / 2)} L${r1(-u * 0.25)},${r1(W / 2)} Z` }, 0, 0, '#FFFFFF', { parent: 'far', transform: { x: keys([[0, -width * 0.25], [seconds, width * 0.1, 'linear']]), opacity: page === 'night' ? 0.05 : 0.14 }, effects: { blur: r1(u * 0.06) } }));
+  if (!clear) nodes.push(shape('shaft', 'Light', { type: 'svg', d: `M${r1(-u * 0.1)},${r1(-W / 2)} L${r1(u * 0.32)},${r1(-W / 2)} L${r1(u * 0.9)},${r1(W / 2)} L${r1(-u * 0.25)},${r1(W / 2)} Z` }, 0, 0, '#FFFFFF', { parent: 'far', transform: { x: keys([[0, -width * 0.25], [seconds, width * 0.1, 'linear']]), opacity: page === 'night' ? 0.05 : 0.14 }, effects: { blur: r1(u * 0.06) } }));
   if (shows === 'video') nodes.push(shape('video-back', 'Your video', rect(width * 1.26, height * 1.26), 0, 0, { color: '#101418', media: 'video', fit: 'cover' }, { parent: 'far' }));
   else if (back) {
     const R = backRatio > 0 ? backRatio : width / height; const bh = Math.max(height, width / R) * 1.2; const bw = bh * R;
@@ -155,7 +157,7 @@ export function comesAlive({ width, height, seconds, heard, line, page, back, ba
   // Turning into something else: the light blows out, then settles.
   swaps.forEach((t, i) => nodes.push(shape(`blown-${i + 1}`, 'Too much light', cover(width, height), cx, cy, '#FFFFFF', { in: Math.max(0, t - FRAME), out: t + 0.4, transform: { opacity: keys([[Math.max(0, t - FRAME), 0.55], [t + 0.01, 0.94, 'linear'], [t + FRAME * 2, 0.7, 'linear'], [t + 0.36, 0, 'cubic-out']]) } })));
   if (staged) nodes.push(...theatreParts(width, height, seconds, theatre));
-  return stage(width, height, look.colors[1], arrive, nodes);
+  return clear ? { width, height, nodes } : stage(width, height, look.colors[1], arrive, nodes);
 }
 
 /** When each word of `list` is said, after `from`; evenly without a voice. */
