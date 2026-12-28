@@ -83,6 +83,10 @@ test('one tap on a cut video: the speaker is found, followed through the footage
   // Drawn: the preview reads a mask while the word is up.
   expect(await page.evaluate((t) => window.__occlusion.debugOcclusionAt(t), relation.start + 0.5)).toMatchObject([{ hasMask: true }]);
 
+  // The person is drawn over the word, and the captions over the person: none of them vanish behind them.
+  const order = await page.evaluate(() => window.__layerStack.getLayerStack().map((e) => e.id));
+  expect(order.indexOf(first.id)).toBeLessThan(order.indexOf('captions'));
+
   // One Undo: the word back in its caption, behind nobody.
   await page.evaluate(() => document.activeElement?.blur());
   await page.keyboard.press('Control+z');
