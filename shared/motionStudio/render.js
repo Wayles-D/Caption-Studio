@@ -984,14 +984,14 @@ function drawSet(ctx, set, text) {
     const blank = !l.ch.trim();
     const last = runs[runs.length - 1];
     // A growing line's letters stand where the line puts them, piece by piece.
-    if (!alone && last && last.line === l.line && last.style === l.style && last.box === l.gradientBox && last.unit === l.unit && last.next === l.index) { last.str += l.ch; last.next += l.ch.length; last.w = l.x + l.w - last.x; return; }
+    if (!alone && last && last.line === l.line && last.style === l.style && !l.mv && !l.copy && !last.letter.mv && !last.letter.copy && last.letter.cut === l.cut && last.box === l.gradientBox && last.unit === l.unit && last.next === l.index) { last.str += l.ch; last.next += l.ch.length; last.w = l.x + l.w - last.x; return; }
     if (blank) return;
     runs.push({ str: l.ch, x: l.x, y: l.y, w: l.w, style: l.style, line: l.line, unit: l.unit, next: l.index + l.ch.length, box: l.gradientBox, letter: l });
   });
   // The pieces the entry moves turn and grow about the middle of the whole piece, not of each run in it.
   const pieces = new Map();
   if (set.states && !set.curve) set.letters.forEach((l) => { if (l.unit < 0) return; const p = pieces.get(l.unit); if (p) p.to = l.x + l.w; else pieces.set(l.unit, { from: l.x, to: l.x + l.w }); });
-  runs.forEach((run) => {
+  const paintRun = (run, half = 0) => {
     const st = set.states && run.unit >= 0 ? set.states[run.unit] : null;
     if (st && (!(st.alpha > 0.001) || !(st.scale > 0.001))) return;
     const { size, font } = run.style;
@@ -999,23 +999,46 @@ function drawSet(ctx, set, text) {
     const piece = pieces.get(run.unit);
     const cx = set.curve ? 0 : piece ? (piece.from + piece.to) / 2 : run.x + run.w / 2;
     const middleY = -set.size * 0.35;
+    const { mv, cut } = l;
+    if (mv && (!(mv.alpha > 0.001) || !(mv.sx > 0.002))) return;
     ctx.save();
+    // One half of a sliced word: only what is on its side of the cut, slipped along it.
+    const clipHalf = (y0, x0 = 0, x1 = 0) => {
+      const lean = set.curve ? 0 : (x1 - x0) * 0.06; const far = set.size * 4;
+      ctx.translate(half * cut.open, half * cut.open * 0.3);
+      ctx.beginPath(); ctx.moveTo(x0 - far, y0 + lean); ctx.lineTo(x0, y0 + lean); ctx.lineTo(x1, y0 - lean); ctx.lineTo(x1 + far, y0 - lean); ctx.lineTo(x1 + far, y0 + half * far); ctx.lineTo(x0 - far, y0 + half * far); ctx.closePath(); ctx.clip();
+    };
+    if (half && !set.curve) clipHalf(run.y - cut.size * 0.35, cut.x0, cut.x1);
     setCanvasFont(ctx, font);
-    ctx.globalAlpha = alpha * (st ? Math.min(1, st.alpha) : 1);
+    ctx.globalAlpha = alpha * (mv ? mv.alpha : 1) * (st ? Math.min(1, st.alpha) : 1);
     if (st && st.blur > 0.001) ctx.filter = `${filter} blur(${(st.blur * set.size * onScreen).toFixed(2)}px)`.trim();
-    if (set.curve) { ctx.translate(l.rx, l.ry); ctx.rotate(l.turn); } else ctx.translate(cx, run.y);
+    if (set.curve) { ctx.translate(l.rx, l.ry); ctx.rotate(l.turn); if (half) clipHalf(-cut.size * 0.35); } else ctx.translate(cx, run.y);
     ctx.translate((st?.dx || 0) * set.size, middleY + (st?.dy || 0) * set.size);
     if (st?.rotation) ctx.rotate((st.rotation * Math.PI) / 180);
     if (st && st.scale !== 1) ctx.scale(st.scale, st.scale);
-    const x = set.curve ? -run.w / 2 : run.x - cx; const y = -middleY;
+    let x = set.curve ? -run.w / 2 : run.x - cx;
+    if (mv) { ctx.translate(x + run.w / 2 + mv.dx, mv.dy); if (mv.rot) ctx.rotate((mv.rot * Math.PI) / 180); if (mv.sx !== 1 || mv.sy !== 1) ctx.scale(mv.sx, mv.sy); x = -run.w / 2; }
+    const y = -middleY;
     const tint = set.tint && st ? 1 - Math.max(0, Math.min(1, st.q ?? 1)) : 0;
     const paint = (c) => (tint > 0 && /^#[0-9a-f]{6}$/i.test(c) ? mixColours(c, set.tint, tint) : c);
-    const g = run.style.gradient;
+    const g = mv?.color ? null : run.style.gradient;
     if (g) { const b = run.box; ctx.fillStyle = gradientFor(ctx, { ...g, colors: g.colors.map(paint) }, { x: b.x - run.x + x, y: b.y - run.y + y, w: b.w, h: b.h }); }
-    else ctx.fillStyle = paint(run.style.color);
+    else ctx.fillStyle = paint(mv?.color || run.style.color);
     if (outline) { ctx.lineWidth = text.strokeWidth; ctx.strokeStyle = text.stroke; ctx.lineJoin = 'round'; ctx.strokeText(run.str, x, y); }
     ctx.fillText(run.str, x, y);
     ctx.restore();
+  };
+  runs.forEach((run) => { if (run.letter.cut?.open > 0.01) { paintRun(run, -1); paintRun(run, 1); } else paintRun(run); });
+  // The blade itself, thin, going through.
+  set.cuts.forEach((c) => {
+    if (!c.blade) return;
+    const over = c.size * 0.35; const from = c.x0 - over; const long = c.x1 - c.x0 + over * 2;
+    const lean = (x) => ((c.x0 + c.x1) / 2 - x) * 0.12; const mid = c.y - c.size * 0.35;
+    const steps = set.curve ? 24 : 1;
+    const pts = Array.from({ length: steps + 1 }, (_, i) => { const x = from + long * (c.blade[0] + ((c.blade[1] - c.blade[0]) * i) / steps); return set.curve ? set.curve(x, mid) : { x, y: mid + lean(x) }; }).filter(Boolean);
+    if (pts.length < 2) return;
+    ctx.beginPath(); pts.forEach((q, i) => (i ? ctx.lineTo(q.x, q.y) : ctx.moveTo(q.x, q.y)));
+    ctx.lineWidth = Math.max(1, c.size * 0.055); ctx.strokeStyle = c.color || c.letters[0].style.color; ctx.lineCap = 'round'; ctx.stroke();
   });
 }
 

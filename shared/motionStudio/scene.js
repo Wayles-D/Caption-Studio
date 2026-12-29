@@ -55,6 +55,7 @@ import { evaluateProp, normalizeKeys, isKeyframed } from './props.js';
 import { pathData, morphPath, specSize, boundsOfD, absolutePath } from './paths.js';
 import { runExpression, MAX_EXPRESSION_LENGTH } from './code.js';
 import { normalizeTextAnim, textUnits, textAnimSpans } from './textAnim.js';
+import { normalizeWordMoves, wordMoveSpans } from './wordMoves.js';
 import { normalizeWordStyles, typeset, isRichText, defaultMeasure, ON_PATH_DEFAULTS } from './typeset.js';
 import { GLASS_DEFAULTS, glassAt } from './glass.js';
 import { FLOW_EASE, normalizeFlow, normalizeHug, flowOffsets, unionBox, mapBox } from './fit.js';
@@ -159,6 +160,7 @@ export function normalizeScene(raw) {
       ...(nd.text ? { text: cleanGroup(nd.text, { content: '', font: 'Poppins', size: 64, weight: 700, color: '#FFFFFF', align: 'center' }) } : {}),
       ...(nd.kind === 'text' && normalizeTextAnim(nd.textAnim) ? { textAnim: normalizeTextAnim(nd.textAnim) } : {}),
       ...(nd.kind === 'text' && normalizeWordStyles(nd.wordStyles) ? { wordStyles: normalizeWordStyles(nd.wordStyles) } : {}),
+      ...(nd.kind === 'text' && normalizeWordMoves(nd.wordMoves) ? { wordMoves: normalizeWordMoves(nd.wordMoves) } : {}),
       ...(nd.kind === 'text' && nd.onPath?.target ? { onPath: cleanGroup(nd.onPath, ON_PATH_DEFAULTS) } : {}),
       ...(nd.kind === 'group' && normalizeFlow(nd.flow) ? { flow: cleanGroup(normalizeFlow(nd.flow)) } : {}),
       ...(nd.kind === 'shape' && normalizeHug(nd.hug) ? { hug: cleanGroup(normalizeHug(nd.hug)) } : {}),
@@ -498,6 +500,7 @@ export function sceneMotionSpans(scene) {
   scene.nodes.forEach((nd) => {
     visit(nd.camera); visit(nd.transform); visit(nd.shape); visit(nd.fill); visit(nd.stroke); visit(nd.glass); visit(nd.text); visit(nd.follow); visit(nd.effects); visit(nd.looks); visit(nd.shatter); visit(nd.onPath); visit(nd.hug); visit(nd.flow);
     (nd.wordStyles || []).forEach((s) => { if (s.marker?.start !== undefined) spans.push({ start: s.marker.start, end: s.marker.start + s.marker.each + 1 / 60 }); });
+    spans.push(...wordMoveSpans(nd.wordMoves));
     // A row makes room for a part as it comes, and closes up as it goes.
     if (nd.parent && flows.has(nd.parent)) ['in', 'out'].forEach((k) => { if (nd[k] !== undefined) spans.push({ start: nd[k], end: nd[k] + FLOW_EASE + 1 / 60 }); });
     if (nd.kind === 'particles') { const s = particleSpan(nd.particles); spans.push({ start: Math.max(nd.in ?? 0, s.start), end: Math.min(nd.out ?? Infinity, s.end) }); }

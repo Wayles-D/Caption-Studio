@@ -222,6 +222,10 @@ function __add(kind, spec) {
       if (!Array.isArray(spec.styles)) throw new Error('styles takes a list, like styles: [{ words: "free", color: "#FF3366" }].');
       node.wordStyles = spec.styles;
     }
+    if (spec.moves !== undefined) {
+      if (!Array.isArray(spec.moves)) throw new Error('moves takes a list, like moves: [{ words: "long", kind: "stretch", start: 1 }].');
+      node.wordMoves = spec.moves;
+    }
     if (typeof node.onPath === 'string') node.onPath = { target: node.onPath };
     node.text = t;
   } else if (spec.color !== undefined) {

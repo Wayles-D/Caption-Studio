@@ -12,6 +12,7 @@ export { normalizeParticles, particlesFromLook, liveParticles, particleState, pa
 export { LOOKS, LOOK_DEFAULTS, looksAt } from './looks.js';
 export { SHATTER_STYLES, SHATTER_DEFAULTS, SHATTER_LOOKS, shatterAt } from './shatter.js';
 export { normalizeTextAnim, textUnits, unitStates, unitDelays, entryLength, textAnimSpans, TEXT_ANIM_STYLES, TEXT_ANIM_ORDERS, TEXT_ANIM_BY, TEXT_ANIM_DEFAULTS, TEXT_ANIM_GAPS } from './textAnim.js';
+export { WORD_MOVES, ALL_WORDS, normalizeWordMoves } from './wordMoves.js';
 export { evaluateProp, keys, isKeyframed, normalizeKeys, DEFAULT_KEY_EASING } from './props.js';
 export { pathData, morphPath, specSize, boundsOfD } from './paths.js';
 export { BLOCKS, addPiece, takePiece, readPiece } from './pieces.js';

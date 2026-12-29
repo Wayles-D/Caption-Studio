@@ -33,6 +33,7 @@ export function startOfNode(node) {
   eachProp(node, (p) => { times.push(...p.k.map((k) => k.t)); return p; });
   ['in', 'out'].forEach((w) => { if (node.textAnim?.[w]) times.push(...(node.textAnim[w].at || [node.textAnim[w].start])); });
   (node.wordStyles || []).forEach((s) => { if (Number.isFinite(s.marker?.start)) times.push(s.marker.start); });
+  (node.wordMoves || []).forEach((m) => times.push(m.start));
   if (node.kind === 'particles' && !node.particles.already) times.push(node.particles.start);
   return Math.min(...times);
 }
@@ -49,6 +50,7 @@ export function delayNode(node, by) {
     ['in', 'out'].forEach((w) => { const e = out.textAnim[w]; if (e) out.textAnim[w] = { ...e, start: on(e.start), ...(e.at ? { at: e.at.map(on) } : {}) }; });
   }
   if (out.wordStyles) out.wordStyles = out.wordStyles.map((s) => (Number.isFinite(s.marker?.start) ? { ...s, marker: { ...s.marker, start: on(s.marker.start) } } : s));
+  if (out.wordMoves) out.wordMoves = out.wordMoves.map((m) => ({ ...m, start: on(m.start) }));
   if (out.kind === 'particles' && !out.particles.already) out.particles = { ...out.particles, start: on(out.particles.start), ...(out.particles.until > 0 ? { until: on(out.particles.until) } : {}) };
   return out;
 }

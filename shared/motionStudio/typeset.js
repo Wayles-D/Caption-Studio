@@ -12,6 +12,7 @@
  *   text.bend       degrees the line is bent into an arc: + arches up, - hangs down
  *   node.onPath = { target, start, offset }   the line runs along a shape's outline, from `start`
  *             (0..1, where its aligned edge sits), `offset` px above it (minus: below)
+ *   node.wordMoves    what one word does: stretch, slice, turn into another (./wordMoves.js)
  *   node.textAnim.in.color   the colour each piece arrives in, before it settles to its own
  *   node.textAnim.in.grow    the line is only as long as what has arrived, so it stays centred
  *
@@ -22,6 +23,7 @@
 import { setCanvasFont } from '../canvasFont.js';
 import { motionCanvasFont } from './textFont.js';
 import { textUnits, unitStates } from './textAnim.js';
+import { moveLine, ALL_WORDS } from './wordMoves.js';
 
 export const MAX_WORD_STYLES = 40;
 export const MARKER_KINDS = ['highlight', 'underline'];
@@ -81,7 +83,7 @@ export function findWords(content, style) {
 
 /** Whether a text needs this layout to be drawn (anything else keeps the plain drawing). */
 export function isRichText(node, text) {
-  return !!(node.wordStyles || node.onPath || node.textAnim?.in?.color || node.textAnim?.in?.grow
+  return !!(node.wordStyles || node.wordMoves || node.onPath || node.textAnim?.in?.color || node.textAnim?.in?.grow
     || isTextGradient(text?.gradient) || Math.abs(Number(text?.bend) || 0) > 0.01);
 }
 
@@ -155,11 +157,12 @@ export function typeset(node, text, time, measure, guide = null) {
   const arrived = (index) => (states && unitOf[index] >= 0 ? clamp(states[unitOf[index]].q ?? 1, 0, 1) : 1);
 
   const rows = content.split('\n');
-  const letters = []; const lines = [];
+  const letters = []; const lines = []; const cuts = [];
+  const hits = (move) => (move.words === ALL_WORDS ? [[0, content.length]] : findWords(content, move));
   let start = 0;
   rows.forEach((row, n) => {
     const y = (n - (rows.length - 1) / 2) * lineHeight;
-    const line = [];
+    let line = [];
     // Runs of one look, each measured whole so its letters keep the spacing the font gives them.
     let x = 0; let i = 0; let run = null;
     for (const ch of row) {
@@ -178,6 +181,10 @@ export function typeset(node, text, time, measure, guide = null) {
       const xs = line.map((l) => l.x); let at = 0;
       line.forEach((l, k) => { l.x = at; at += ((k + 1 < xs.length ? xs[k + 1] : full) - xs[k]) * l.share; });
       width = at;
+    }
+    if (node.wordMoves && line.length) {
+      const moved = moveLine(line, node.wordMoves, hits, { time, measure, track, width });
+      line = moved.line; width = moved.width; moved.cuts.forEach((c) => { c.y = y; cuts.push(c); });
     }
     const left = align === 'left' ? 0 : align === 'right' ? -width : -width / 2;
     line.forEach((l) => { l.x += left; });
@@ -231,8 +238,10 @@ export function typeset(node, text, time, measure, guide = null) {
       box = { x: Math.min(...xs), y: Math.min(...ys), w: Math.max(...xs) - Math.min(...xs), h: Math.max(...ys) - Math.min(...ys) };
     }
   }
-  const pad = tallest * (anim ? 2 : 0.45);
-  return { size, track, letters, lines, marks, units, states, curve, box, tint: !goingOut && HEX6.test(anim?.in?.color) ? anim.in.color : null, bounds: { x: box.x - pad, y: box.y - pad, w: box.w + pad * 2, h: box.h + pad * 2 } };
+  // Where each blade goes: right across its word, wherever that has ended up.
+  cuts.forEach((c) => { c.x0 = Math.min(...c.letters.map((l) => l.x)); c.x1 = Math.max(...c.letters.map((l) => l.x + l.w)); });
+  const pad = tallest * (anim || node.wordMoves ? 2 : 0.45);
+  return { size, track, letters, lines, marks, units, states, curve, box, cuts, tint: !goingOut && HEX6.test(anim?.in?.color) ? anim.in.color : null, bounds: { x: box.x - pad, y: box.y - pad, w: box.w + pad * 2, h: box.h + pad * 2 } };
 }
 
 /** The arc a line from `left` to `right` is bent into, by `bend` degrees in all. */

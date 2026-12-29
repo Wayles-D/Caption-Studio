@@ -147,3 +147,10 @@ told what to click; any picked parts can be kept as a piece of your own, on the 
 project. "Curves" on the timeline shows a setting as a line and shapes its speed by its handles.
 Rules: `shared/motionStudio/arrange.js`, `pieces.js`, `graph.js`. Proof:
 `backend/test_motion_arrange.js`, `tests/e2e/motion-arrange.spec.js`.
+
+**What one word does (V2.9.120).** "Move a word" on a text part: tap a word, tap Stretch, Slice, Turn
+into, Wave, Float, Shake, Beat or Colours; each choice plays the word itself. Stretch fills the room
+the frame has, Turn into slides the letters both words share to their new places. When someone is
+speaking, a move starts as its word is said, and one switch brings all the words in with the voice.
+Rules: `shared/motionStudio/wordMoves.js`, `voice.js`. Proof: `backend/test_motion_word_moves.js`,
+`tests/e2e/motion-word-moves.spec.js`.

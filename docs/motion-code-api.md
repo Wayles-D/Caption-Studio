@@ -61,6 +61,9 @@ SCENE CODE (builds the parts, run once when you press Run)
     styles: [{ words: "free", color: "#FF3366" }]   text only, words that look different. Each can have color or gradient,
              font, weight, italic, size (times the text's), nth (only the 2nd "free"), marker: { color, kind: "highlight" | "underline",
              start, each } (a marker pen; with start it is drawn then, without it comes with its words)
+    moves: [{ words: "long", kind: "stretch", start: 1, each: 0.8 }]   text only, what one word does: stretch (times: 8, letter: 1),
+             slice (color, stay: true), turn (to: "new", color), wave, float, shake, beat, colours; words "*" is all of them;
+             said: true starts it when a voice says the word
     bend: 90   text only, bends the line into an arc, in degrees (minus hangs down; can be keys)
     gradient: { type: "linear", angle: 0, colors: [ … ] }   text only, across all its words
     onPath: { target: id, start: 0.5, offset: -20 }   text only, written along a shape's outline: start is where its middle

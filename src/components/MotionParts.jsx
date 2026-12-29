@@ -35,6 +35,7 @@ import { AlignRow } from './motionStudio/MotionSeveral.jsx';
 import { ungroupPart, clickOn, alignParts } from '../../shared/motionStudio/arrange.js';
 import { useMotionStudioStore } from '../store/motionStudioStore.js';
 import { WordStylesCard, HugRows, FlowCard, GrowRows } from './motionStudio/MotionTextStyles.jsx';
+import { WordMovesCard } from './motionStudio/MotionWordMoves.jsx';
 import { REPEAT_DEFAULTS } from '../../shared/motionStudio/repeat.js';
 import { BLUR_AMOUNTS, BLUR_QUALITIES, MOTION_BLUR_DEFAULTS } from '../../shared/motionStudio/motionBlur.js';
 import { LOOKS } from '../../shared/motionStudio/looks.js';
@@ -700,6 +701,7 @@ export function PartCard({ layer, playhead }) {
         </div>
       )}
 
+      {node.kind === 'text' && <WordMovesCard key={`moves-${id}`} layer={layer} node={node} content={String(valueAt(node, 'text.content', t) ?? '')} t={t} />}
       {node.kind === 'text' && <WordStylesCard key={`words-${id}`} node={node} content={String(valueAt(node, 'text.content', t) ?? '')} t={t} change={(i, patch, o) => edit((s) => setWordStyle(s, id, i, patch), o)} />}
 
       {node.kind === 'group' && <FlowCard node={node} num={num} change={(patch) => edit((s) => setFlow(s, id, patch, t, { glyph: motionLayers.motionGlyphs.glyph }))} />}

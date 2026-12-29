@@ -11,6 +11,9 @@
  * scene's own timing), a word left out or added is.
  */
 
+import { findWords } from './typeset.js';
+import { ALL_WORDS } from './wordMoves.js';
+
 /** A word as it is compared: letters and numbers only, accents kept apart from nothing else. */
 export const plainWord = (w) => String(w ?? '').toLowerCase().normalize('NFKD').replace(/[\u0300-\u036f]/g, '').replace(/[^\p{L}\p{N}]+/gu, '');
 
@@ -95,9 +98,27 @@ export function cue(content, heard, otherwise) {
  * a time gets the moment of each word; one that comes in by the letter starts
  * with its first word. Parts whose words are not said keep their own timing.
  */
+/** The moves of a text part that wait for their word, started when it is said (one that turns into another: once it has been). */
+function movesSaid(nd, heard) {
+  if (!nd.wordMoves?.some((m) => m.said) || typeof nd.text?.content !== 'string') return nd;
+  const { content } = nd.text;
+  const at = timesFor(content, heard);
+  if (!at) return nd;
+  const places = [...content.matchAll(/\S+/g)].map((m) => m.index);
+  return { ...nd, wordMoves: nd.wordMoves.map((m) => {
+    if (!m.said) return m;
+    const from = m.words === ALL_WORDS ? 0 : findWords(content, m)[0]?.[0];
+    const t = from === undefined ? null : at[places.findLastIndex((p) => p <= from)];
+    if (t == null) return m;
+    const end = heard.find((h) => h.t === t)?.e ?? t;
+    return { ...m, start: Math.max(0, Math.round((m.kind === 'turn' ? end + 0.1 : t + 0.05) * 1000) / 1000) };
+  }) };
+}
+
 export function followVoice(scene, heard) {
   if (!heard?.length || !scene?.nodes) return scene;
-  return { ...scene, nodes: scene.nodes.map((nd) => {
+  return { ...scene, nodes: scene.nodes.map((node) => {
+    const nd = movesSaid(node, heard);
     const enter = nd.kind === 'text' ? nd.textAnim?.in : null;
     if (!enter || enter.at || typeof nd.text?.content !== 'string') return nd;
     const found = timesFor(nd.text.content, heard);

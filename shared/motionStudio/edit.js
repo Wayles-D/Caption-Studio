@@ -28,7 +28,8 @@ import { soundKeyframes, voiceCode } from './soundMotion.js';
 import { normalizeMotionBlur, MOTION_BLUR_DEFAULTS } from './motionBlur.js';
 import { LOOKS, LOOK_DEFAULTS } from './looks.js';
 import { SHATTER_DEFAULTS, SHATTER_LOOKS } from './shatter.js';
-import { normalizeWordStyles, MARKER_DEFAULTS, ON_PATH_DEFAULTS } from './typeset.js';
+import { normalizeWordStyles, typeset, findWords, defaultMeasure, MARKER_DEFAULTS, ON_PATH_DEFAULTS } from './typeset.js';
+import { normalizeWordMoves, stretchLetter, WORD_MOVES, STRETCH_TIMES } from './wordMoves.js';
 import { GLASS_DEFAULTS } from './glass.js';
 import { TAPER_DEFAULTS } from './line.js';
 import { FLOW_DEFAULTS, HUG_DEFAULTS, normalizeFlow, normalizeHug } from './fit.js';
@@ -279,6 +280,52 @@ export function setWordStyle(scene, id, index, patch) {
     if (clean) out.wordStyles = clean; else delete out.wordStyles;
     return out;
   });
+}
+
+const sameWords = (a, b) => a.words === b.words && (a.nth || 0) === (b.nth || 0);
+/** The move a word has, or null. */
+export const wordMoveOf = (node, target) => node?.wordMoves?.find((m) => sameWords(m, target)) || null;
+
+/**
+ * What one word does (V2.9.120, ./wordMoves.js): `target` is { words, nth }, `patch` changes its move
+ * (a new kind starts it afresh, at the same moment), null takes it away. A word has one move at a time.
+ * A stretch is as long as the frame has room for, at time `t`.
+ */
+export function setWordMove(scene, id, target, patch, t = 0) {
+  return updateNode(scene, id, (nd) => {
+    if (nd.kind !== 'text') return nd;
+    const list = nd.wordMoves || []; const now = list.find((m) => sameWords(m, target));
+    let next = null;
+    if (patch !== null) {
+      const fresh = patch.kind && patch.kind !== now?.kind;
+      const kept = fresh && now ? { start: now.start, said: now.said } : now || {};
+      next = { ...kept, ...patch, words: target.words, nth: target.nth };
+      if (fresh && next.each === undefined) next.each = WORD_MOVES.find((m) => m.id === patch.kind)?.each;
+      if (fresh && next.kind === 'stretch' && next.times === undefined) next.times = roomToStretch(scene, nd, target, t);
+    }
+    const clean = normalizeWordMoves(now ? list.map((m) => (m === now ? next : m)) : [...list, next]);
+    const { wordMoves: _w, ...rest } = nd;
+    return clean ? { ...rest, wordMoves: clean } : rest;
+  });
+}
+function roomToStretch(scene, nd, target, t) {
+  const text = Object.fromEntries(Object.keys(nd.text || {}).map((k) => [k, valueAt(nd, `text.${k}`, t)]));
+  const word = findWords(String(text.content ?? ''), target)[0];
+  if (!word) return STRETCH_TIMES;
+  const { letters, lines, track } = typeset({ ...nd, textAnim: undefined, wordMoves: undefined }, text, t, defaultMeasure());
+  const inside = letters.filter((l) => l.index >= word[0] && l.index < word[1]);
+  const letter = inside[Math.min(stretchLetter(inside.map((l) => l.ch).join('')), inside.length - 1)];
+  const scale = Math.abs((Number(valueAt(nd, 'transform.scale', t)) || 1) * (Number(valueAt(nd, 'transform.scaleX', t)) || 1));
+  const room = (scene.width * 0.88) / scale - lines[letter.line].width;
+  return Math.max(3, Math.min(14, Math.floor(room / (letter.w + track))));
+}
+
+/** The words come in one by one as a voice says them (./voice.js times them): on, or off. */
+export function setWordsWithVoice(scene, id, on, t = 0) {
+  const node = findNode(scene, id);
+  if (!on) return setTextAnim(scene, id, 'in', null);
+  const now = node?.textAnim?.in;
+  return setTextAnim(scene, id, 'in', { style: 'blur', start: t, each: 0.3, ...(now ? { style: now.style, start: now.start } : {}), by: 'word', order: 'start' });
 }
 
 /** Writes a text along a shape's outline (its id), or takes it off (null). It goes on the line itself: x and y start at 0. */

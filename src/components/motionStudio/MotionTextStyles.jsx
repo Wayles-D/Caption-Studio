@@ -21,7 +21,7 @@ import { Icon } from '../Icon.jsx';
 const MAX_CHIPS = 80;
 
 /** The words of a text without their punctuation: [{ word, nth, at }], nth only when a word is there twice. */
-function wordsOf(content) {
+export function wordsOf(content) {
   const found = [...content.matchAll(/[\p{L}\p{N}](?:[\p{L}\p{N}'’.-]*[\p{L}\p{N}])?/gu)].map((m) => ({ word: m[0], at: m.index }));
   return found.map((w) => {
     const all = findWords(content, { words: w.word });
