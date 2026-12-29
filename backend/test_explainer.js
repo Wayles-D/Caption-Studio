@@ -86,4 +86,11 @@ const node = (s, id) => s.nodes.find((n) => n.id === id);
   ok(s.nodes.at(-1).id === 'film-grain' && s.nodes.at(-2).id === 'light', 'light under the grain');
   for (const id of Object.keys(EXPLAINER_SCENES)) ok(node(sceneFor(id, { light: 'beam' }), 'light') && !node(sceneFor(id, { light: 'off' }), 'light'), `${id} light`);
 }
+{ // With a voice: the marker waits for its words, a bar for its number, a last note for the pull back.
+  const said = (text, from, each) => text.split(' ').map((w, i) => ({ w, t: from + i * each, e: from + i * each + each * 0.8 })); const withVoice = (recipe, params, duration, heard) => motionLayerScene(createMotionLayer({ recipe, start: 0, duration, params, follow: true, heard }), size);
+  const pen = (n) => n.wordStyles[0].marker.start; const line = { line: 'Nobody noticed until the next day', mark: 'next day' }; const heard = said('Nobody noticed until the next day.', 0.5, 0.5);
+  for (const [id, words] of [['pinBoard', 'slip-words'], ['paperCollage', 'line'], ['emptyFrame', 'line']]) { const at = pen(node(withVoice(id, line, 5, heard), words)); assert.ok(at >= 3 && at < 3.2, `${id} marks at ${at}`); ok(pen(node(sceneFor(id, line, 5), words)) < 2.6, `${id} without a voice as before`); }
+  const bars = withVoice('paperBars', { line: '', bars: 'to notice: 1 day; to find her: 28 months' }, 6, said('One day to notice she was gone Twenty-eight months to find her', 0.4, 0.4)); ok(Math.abs(node(bars, 'bar-1').in - 0.3) < 0.01 && Math.abs(node(bars, 'bar-2').in - 3.1) < 0.01, 'bars grow on their numbers');
+  const last = withVoice('piecesLand', { pictures: ['image:a', 'image:b'], notes: ';one of the most famous faces' }, 5, said('one of the most famous faces', 0.2, 0.2)); ok(node(last, 'scrap-2').in > 3, 'never while the camera is close');
+}
 console.log(`Explainer: ${checks} checks passed`);

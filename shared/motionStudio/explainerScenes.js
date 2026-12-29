@@ -13,7 +13,7 @@ import { keys } from './props.js';
 import { mixColours } from '../keyframes.js';
 import { landPath, flat, placesIn } from './worldMap.js';
 import { pathLength } from './scene.js';
-import { cue } from './voice.js';
+import { cue, timesFor, filledTimes, numberCue } from './voice.js';
 import { torn } from './storyScenes.js';
 import { fit, widthOf, shape, rect, circle, cover, frame, inkOn, say_, col, OUT } from './fullScenes.js';
 
@@ -71,11 +71,18 @@ function markedLines(content, mark) {
   return out.map(({ list, from }) => { const words = list.join(' ').replace(/[^\p{L}\p{N}]+$/u, ''); const size = list.length; let nth = 0; for (let i = 0; i <= from; i++) if (all.slice(i, i + size).map((x) => plain(x.w)).join(' ') === list.map(plain).join(' ')) nth += 1; return { words, nth }; });
 }
 /** The big line, with the highlighter drawn through the words that matter once they are there. */
+/** When the marked words have been said (the pen goes over them then), and when the whole line has: else what the scene had planned. */
+function penCue(content, mark, heard, marked, end) {
+  const at = heard?.length ? timesFor(content, heard) : null; if (!at || at.every((t) => t == null)) return { marked, end };
+  const times = filledTimes(at); const plain = (w) => w.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, ''); const all = content.split(/\s+/).filter(Boolean).map(plain); const want = mark.trim().split(/\s+/).map(plain).filter(Boolean);
+  let last = -1; if (want.length) for (let i = 0; i + want.length <= all.length; i++) if (want.every((w, j) => all[i + j] === w)) last = i + want.length - 1;
+  return { marked: last < 0 ? marked : times[last] + 0.05, end: Math.max(end, times.at(-1) + 0.3) };
+}
 function headline(id, glyphs, line, mark, x, y, w, max, { at = 0.2, color, pop, heard, lines = 3, maxH }) {
   const t = fit(glyphs, line.trim() || ' ', w, max, { ...HEAD, lines, maxH }); const count = line.trim().split(/\s+/).length; const start = cue(line, heard, at); if (!line.trim()) return { t, end: start, node: null };
-  const parts = markedLines(t.content, mark);
-  return { t, end: start + count * 0.09 + 0.2, node: { ...set(id, 'Line', HEAD, t, x, y, color, { anim: { start } }),
-    ...(parts.length ? { wordStyles: parts.map((p, i) => ({ ...p, color: inkOn(pop), marker: { color: pop, kind: 'highlight', start: start + count * 0.09 + 0.15 + i * 0.12, each: 0.4 } })) } : {}) } };
+  const parts = markedLines(t.content, mark); const said = penCue(line, mark || '', heard, start + count * 0.09 + 0.15, start + count * 0.09 + 0.2);
+  return { t, end: said.end, node: { ...set(id, 'Line', HEAD, t, x, y, color, { anim: { start } }),
+    ...(parts.length ? { wordStyles: parts.map((p, i) => ({ ...p, color: inkOn(pop), marker: { color: pop, kind: 'highlight', start: said.marked + i * 0.12, each: 0.4 } })) } : {}) } };
 }
 
 /** A pen line that draws itself. */
@@ -267,7 +274,7 @@ export function paperCollage({ width, height, glyphs, seconds = 4, heard, title,
   const at = flying + 0.3; const land = at + 0.42; const down = height - h / 2 + u * 0.03;
   // The line comes on a slip of paper once the picture is standing.
   const said = line.trim(); const lt = fit(glyphs, said || ' ', tall ? width * 0.76 : width * 0.36, u * 0.092, { ...HEAD, lines: tall ? 2 : 3 }); const lw = Math.max(...lt.content.split('\n').map((l) => wide(glyphs, l, HEAD))) * lt.size; const lx = tall ? cx : width * 0.25; const ly = tall ? height * 0.755 : height * 0.72; const la = Math.min(D * 0.55, Math.max(0.2, cue(said || ' ', heard, land + 0.25)));
-  const parts = said ? markedLines(lt.content, mark) : []; const count = said.split(/\s+/).length; const sheetH = lt.size * (1.02 * (lt.lines || 1) + 0.75);
+  const parts = said ? markedLines(lt.content, mark) : []; const count = said.split(/\s+/).length; const drawn = penCue(said, mark || '', heard, la + 0.2 + count * 0.07, 0).marked; const sheetH = lt.size * (1.02 * (lt.lines || 1) + 0.75);
   return { width, height, background: { color: wall, opacity: 1 }, handmade: { fps: 12, wobble: 1 }, nodes: [
     layer('cam-far', 'Camera: far', 1.1, 1.03), layer('cam-mid', 'Camera: middle', 1.16, 1.02), layer('cam-near', 'Camera: near', 1.3, 1.0),
     { id: 'news', name: 'Newsprint', kind: 'group', parent: 'cam-far', transform: { x: cx, y: cy, rotation: lean + 1 } }, ...newsprint(width, height, glyphs, wall, wallWords, 'news'),
@@ -278,7 +285,7 @@ export function paperCollage({ width, height, glyphs, seconds = 4, heard, title,
       .map((n) => (n.id === 'picture' ? { ...n, effects: under(u, 2.6), transform: { x: px, y: keys([[at, height + h * 0.6], [land, down - u * 0.022, OUT], [land + 0.12, down]]), rotation: keys([[at, 5], [land, -0.8, OUT], [land + 0.14, 0]]) } } : n)),
     ...(said ? [{ id: 'slip', name: 'Slip of paper', kind: 'group', parent: 'cam-near', in: la, transform: { x: lx, y: ly, ...slap(la, -8, -1.6) } },
       shape('slip-edge', 'Torn edge', torn(lw + lt.size * 1.25, sheetH + rough, rough * 0.7, 91), 0, 0, mixColours(slip, inkOn(slip) === '#FFFFFF' ? '#FFFFFF' : '#8A7B5C', 0.35), { parent: 'slip', effects: under(u, 1.6) }), shape('slip-sheet', 'Paper', torn(lw + lt.size * 1.1, sheetH, rough * 0.7, 97), 0, 0, slip, { parent: 'slip' }),
-      { ...set('line', 'Line', HEAD, lt, 0, 0, inkOn(slip), { parent: 'slip', anim: { style: 'fade', start: la + 0.12, gap: 0.07, each: 0.08 } }), ...(parts.length ? { wordStyles: parts.map((p, i) => ({ ...p, color: inkOn(pop), marker: { color: pop, kind: 'highlight', start: la + 0.2 + count * 0.07 + i * 0.12, each: 0.35 } })) } : {}) }] : []),
+      { ...set('line', 'Line', HEAD, lt, 0, 0, inkOn(slip), { parent: 'slip', anim: { style: 'fade', start: la + 0.12, gap: 0.07, each: 0.08 } }), ...(parts.length ? { wordStyles: parts.map((p, i) => ({ ...p, color: inkOn(pop), marker: { color: pop, kind: 'highlight', start: drawn + i * 0.12, each: 0.35 } })) } : {}) }] : []),
     ...filmGrain(width, height, grain)
   ] };
 }
@@ -300,12 +307,12 @@ function lightOn(kind, width, height, seconds) {
   return [{ ...shape('light', kind === 'beam' ? 'Beam of light' : 'Window light', svg(d), width / 2, height / 2, '#14161C', { blend: 'multiply', effects: { blur: Math.round(u * 0.024) }, transform: { x: keys([[0, width * 0.44], [seconds, width * 0.55, 'linear']]), y: height / 2, opacity: 0.5 } }), still: true, smooth: true }];
 }
 /** A slip of torn paper with words on it, slapped down at [x, y]. */
-function slipOf(id, glyphs, said, mark, x, y, w, max, { at, heard, sheet: color, pop, u, turn = -1.6, lines = 2, parent }) {
+function slipOf(id, glyphs, said, mark, x, y, w, max, { at, from = 0, heard, sheet: color, pop, u, turn = -1.6, lines = 2, parent }) {
   if (!said.trim()) return { nodes: [], end: at, h: 0 };
-  const t = fit(glyphs, said.trim(), w, max, { ...HEAD, lines }); const tw = Math.max(...t.content.split('\n').map((l) => wide(glyphs, l, HEAD))) * t.size; const h = t.size * (1.02 * (t.lines || 1) + 0.75); const rough = u * 0.009; const start = Math.max(0, cue(said, heard, at)); const count = said.trim().split(/\s+/).length; const parts = markedLines(t.content, mark || '');
-  return { h, end: start + 0.3 + count * 0.07, nodes: [{ id, name: 'Slip of paper', kind: 'group', ...(parent ? { parent } : {}), in: start, transform: { x, y, ...slap(start, turn * 5, turn) } },
+  const t = fit(glyphs, said.trim(), w, max, { ...HEAD, lines }); const tw = Math.max(...t.content.split('\n').map((l) => wide(glyphs, l, HEAD))) * t.size; const h = t.size * (1.02 * (t.lines || 1) + 0.75); const rough = u * 0.009; const start = Math.max(from, cue(said, heard, at)); const count = said.trim().split(/\s+/).length; const parts = markedLines(t.content, mark || ''); const drawn = penCue(said, mark || '', heard, start + 0.2 + count * 0.07, start + 0.3 + count * 0.07);
+  return { h, end: drawn.end, nodes: [{ id, name: 'Slip of paper', kind: 'group', ...(parent ? { parent } : {}), in: start, transform: { x, y, ...slap(start, turn * 5, turn) } },
     shape(`${id}-edge`, 'Torn edge', torn(tw + t.size * 1.25, h + rough * 1.4, rough, 91), 0, 0, mixColours(color, inkOn(color) === '#FFFFFF' ? '#FFFFFF' : '#8A7B5C', 0.35), { parent: id, effects: under(u, 1.6) }), shape(`${id}-sheet`, 'Paper', torn(tw + t.size * 1.1, h, rough, 97), 0, 0, color, { parent: id }),
-    { ...set(`${id}-words`, 'Line', HEAD, t, 0, 0, inkOn(color), { parent: id, anim: { style: 'fade', start: start + 0.12, gap: 0.07, each: 0.08 } }), ...(parts.length ? { wordStyles: parts.map((q, i) => ({ ...q, color: inkOn(pop), marker: { color: pop, kind: 'highlight', start: start + 0.2 + count * 0.07 + i * 0.12, each: 0.35 } })) } : {}) }] };
+    { ...set(`${id}-words`, 'Line', HEAD, t, 0, 0, inkOn(color), { parent: id, anim: { style: 'fade', start: start + 0.12, gap: 0.07, each: 0.08 } }), ...(parts.length ? { wordStyles: parts.map((q, i) => ({ ...q, color: inkOn(pop), marker: { color: pop, kind: 'highlight', start: Math.max(start + 0.25, drawn.marked) + i * 0.12, each: 0.35 } })) } : {}) }] };
 }
 
 /** Photos taped to a wall, pinned together with string, the one it is about in the middle. */
@@ -339,6 +346,11 @@ export function pinBoard({ width, height, glyphs, seconds = 4, heard, line, mark
   ]);
 }
 
+/** A bar grows when its number is said, if its name follows it; else when its name is. */
+function barCue({ label, shown }, heard, otherwise) {
+  const named = cue(label || shown, heard, null); const said = numberCue(number(shown), heard, null);
+  return said != null && (named == null || (named >= said && named - said < 3)) ? said : named ?? otherwise;
+}
 /** Where each cut-out ends up when the camera has pulled back: far ones first, the last one biggest and in front. Shares of the frame: middle x, foot y, the box it fits in. */
 const LANDING = { tall: [[0.25, 0.5, 0.58, 0.3], [0.77, 0.52, 0.52, 0.34], [0.2, 0.73, 0.46, 0.25], [0.84, 0.76, 0.38, 0.3], [0.17, 0.97, 0.42, 0.24], [0.85, 0.99, 0.38, 0.26], [0.5, 0.5, 0.36, 0.22]], wide: [[0.3, 0.66, 0.3, 0.52], [0.72, 0.68, 0.3, 0.58], [0.1, 0.72, 0.24, 0.5], [0.91, 0.74, 0.22, 0.56], [0.22, 1, 0.24, 0.5], [0.8, 1, 0.24, 0.5], [0.5, 0.6, 0.2, 0.4]] };
 /** Cut-outs drop onto old paper one by one with the camera close, then it pulls back and shows them all as one picture. */
@@ -367,7 +379,7 @@ export function piecesLand({ width, height, glyphs, seconds = 5, heard, title, l
   });
   // A scrap names the picture it is on; the one on the biggest picture is a line of its own.
   const scrapOf = (q, i) => { const [px, foot, bw] = spots[i]; const last = i === n - 1; const id = `scrap-${i + 1}`; if (!q) return [];
-    if (last) return slipOf(id, glyphs, q, '', cx, height * (tall ? 0.79 : 0.84), width * (tall ? 0.74 : 0.36), u * 0.085, { at: Math.min(D - 0.6, back + 0.75), heard, sheet: '#FBF7EE', pop, u, lines: 2, parent: 'world' }).nodes;
+    if (last) return slipOf(id, glyphs, q, '', cx, height * (tall ? 0.79 : 0.84), width * (tall ? 0.74 : 0.36), u * 0.085, { at: Math.min(D - 0.6, back + 0.75), from: Math.min(D - 0.6, back + 0.35), heard, sheet: '#FBF7EE', pop, u, lines: 2, parent: 'world' }).nodes;
     const at = Math.min(D - 0.4, times[i] + 0.3); const t = fit(glyphs, q, width * Math.min(bw, tall ? 0.36 : 0.2), u * 0.05, { ...BIG, lines: 2 }); const w = Math.max(...t.content.split('\n').map((l) => wide(glyphs, l, BIG))) * t.size + t.size; const h = t.size * ((t.lines || 1) + 0.8); const turn = i % 2 ? 3 : -4;
     return [{ id, name: 'Scrap', kind: 'group', parent: 'world', in: at, transform: { x: Math.max(w * 0.55, Math.min(width - w * 0.55, px * width)), y: (foot - spots[i][3] * 0.26) * height, ...slap(at, turn * 2, turn) } }, shape(`${id}-paper`, 'Its paper', torn(w, h, u * 0.007, 300 + i), 0, 0, '#F6EFDC', { parent: id, effects: under(u, 1.1) }), set(`${id}-words`, 'Its words', BIG, t, 0, 0, '#1B1915', { parent: id })]; };
   const tt = fit(glyphs, title.trim() || ' ', width * (tall ? 0.92 : 0.8), u * (tall ? 0.4 : 0.3), { ...BIG, lines: 1 }); const tw = wide(glyphs, title.trim() || ' ', BIG) * tt.size; const ty = height * (tall ? 0.155 : 0.17); const on = Math.min(D - 0.5, back + 0.35);
@@ -388,7 +400,7 @@ export function paperBars({ width, height, glyphs, seconds = 4, heard, line, mar
   const roll = dice(4); let base = `M${r1(cx - span / 2 - u * 0.02)},${r1(floor)}`; for (let i = 1; i <= 8; i++) base += `L${r1(cx - span / 2 - u * 0.02 + ((span + u * 0.04) * i) / 8)},${r1(floor + (roll() - 0.5) * u * 0.008)}`;
   const nodes = [pen('floor', 'Line under', base, ink, u * 0.008, start - 0.35, 0.35)]; let lastTop = null;
   list.forEach((b, i) => {
-    const x = cx - span / 2 + each * (i + 0.5); const a = Math.max(0.3, Math.min(D - 0.8, cue(b.label || b.shown, heard, start + i * gap))); const h = Math.max(u * 0.006, (b.value / most) * H); const last = i === n - 1; const grow = 0.25 + 0.65 * (b.value / most);
+    const x = cx - span / 2 + each * (i + 0.5); const a = Math.max(0.3, Math.min(D - 0.8, barCue(b, heard, start + i * gap))); const h = Math.max(u * 0.006, (b.value / most) * H); const last = i === n - 1; const grow = 0.25 + 0.65 * (b.value / most);
     const t = fit(glyphs, b.shown, each * 0.95, u * 0.12, { ...HEAD, lines: 1 }); const l = fit(glyphs, b.label || ' ', each * 0.92, u * 0.078, { ...PEN, lines: 2 }); const up = a + grow;
     nodes.push({ ...shape(`bar-${i + 1}`, `Bar ${i + 1}`, h > u * 0.04 ? cutOut(bw, h, 80 + i, Math.min(0.014, 0.014 * (h / bw))) : rect(bw, h), x, floor - h / 2, last ? pop : ink, { in: a, transform: { x, y: floor, anchorY: r1(h / 2), scaleY: keys([[a, 0.02], [up, 1, OUT]]) } }), effects: under(u, 0.7) },
       set(`value-${i + 1}`, 'Number', HEAD, t, x, floor - h - t.size * 0.62, ink, { in: a, transform: { y: keys([[a, floor - t.size * 0.28], [up, floor - h - t.size * 0.28, OUT]]) } }),
