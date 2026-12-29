@@ -38,7 +38,8 @@ test('a chart: its bars and line change, a blank stays blank, its colour is draw
 test('on a phone: the empty wall and its crowd', async ({ page }) => {
   test.setTimeout(120000);
   await demo(page, { width: 390, height: 844 });
-  await page.evaluate(async () => { const m = await import('/src/js/components/motionLayers.js'); m.addMotionLayer('emptyFrame'); });
+  await page.locator('#timeline-add-motion-btn').click();
+  const card = page.locator('[data-motion-recipe="emptyFrame"]'); await card.scrollIntoViewIfNeeded(); await card.click();
   await expect.poll(async () => (await layer(page))?.recipe).toBe('emptyFrame');
   await page.locator('#motion-crowd-on').scrollIntoViewIfNeeded(); await page.locator('#motion-crowd-on').click();
   await expect.poll(async () => (await layer(page)).params.crowd).toBe('on');
