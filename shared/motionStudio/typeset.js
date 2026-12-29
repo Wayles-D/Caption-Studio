@@ -19,6 +19,7 @@
  * preview and the export each measure with the very font they draw. Text with none of these is
  * drawn as it always was (./render.js drawText).
  */
+import { setCanvasFont } from '../canvasFont.js';
 import { motionCanvasFont } from './textFont.js';
 import { textUnits, unitStates } from './textAnim.js';
 
@@ -98,7 +99,7 @@ export function defaultMeasure() {
 }
 /** Measures with a drawing's own canvas. It changes that canvas's font: set yours before drawing. */
 export function measureWith(ctx) {
-  return (font, str) => { ctx.font = font; return ctx.measureText(str).width; };
+  return (font, str) => { setCanvasFont(ctx, font); return ctx.measureText(str).width; };
 }
 
 /** The text's font with one word style's changes. */

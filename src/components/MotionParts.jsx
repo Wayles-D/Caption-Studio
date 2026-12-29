@@ -382,8 +382,11 @@ export function PartsCard({ layer }) {
                   items={[
                     { label: 'Duplicate', icon: 'duplicate', onSelect: () => { let id = null; edit((s) => { const r = duplicateNode(s, node.id); id = r.id; return r.scene; }); if (id) motionLayers.selectMotionNode(id); } },
                     { label: 'Take the group apart', icon: 'ungroup', hidden: node.kind !== 'group' || !scene.nodes.some((nd) => nd.parent === node.id), onSelect: () => { let ids = []; edit((s) => { const r = ungroupPart(s, node.id, editTime(layer, getPlayheadTime())); ids = r.ids; return r.scene; }); motionLayers.selectMotionNodes(ids); } },
-                    { label: 'Bring forward', icon: 'arrow-up', onSelect: () => edit((s) => moveNodeOrder(s, node.id, 'up')) },
-                    { label: 'Send back', icon: 'arrow-down', onSelect: () => edit((s) => moveNodeOrder(s, node.id, 'down')) },
+                    // In a row or column the order is the place it stands in.
+                    ...((dir) => [
+                      { label: { row: 'Move right in the row', column: 'Move down in the column' }[dir] || 'Bring forward', icon: dir === 'row' ? 'chevron-right' : dir === 'column' ? 'arrow-down' : 'arrow-up', onSelect: () => edit((s) => moveNodeOrder(s, node.id, 'up')) },
+                      { label: { row: 'Move left in the row', column: 'Move up in the column' }[dir] || 'Send back', icon: dir === 'row' ? 'chevron-left' : dir === 'column' ? 'arrow-up' : 'arrow-down', onSelect: () => edit((s) => moveNodeOrder(s, node.id, 'down')) }
+                    ])(findNode(scene, node.parent)?.flow?.dir),
                     { label: hidden ? 'Show on the video' : 'Hide on the video', icon: hidden ? 'show' : 'hide', onSelect: () => edit((s) => setNodeFields(s, node.id, { visible: hidden })) },
                     { label: 'Delete', icon: 'trash', danger: true, onSelect: () => edit((s) => removeNode(s, node.id)) }
                   ]}

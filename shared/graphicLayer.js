@@ -31,6 +31,7 @@
  * piece's main surface can be glass (shared/glass.js), and a caption or a
  * word can BECOME a graphic (graphicFromCaption).
  */
+import { setCanvasFont } from './canvasFont.js';
 import { createClipId } from './audioTimeline.js';
 import { layerKeyframesField, layerAtTime, layerKeyframeSpans } from './layerKeyframes.js';
 import { fadeFactor, fadeSpans, normalizeFade } from './adjust.js';
@@ -384,7 +385,7 @@ const fontOf = (g, weight, size) => `${weight} ${Math.max(1, size).toFixed(2)}px
 
 function measureWith(ctx, font, str) {
   if (!ctx) return str.length * 0.56 * parseFloat(font.match(/([\d.]+)px/)[1]);
-  ctx.font = font;
+  setCanvasFont(ctx, font);
   return ctx.measureText(str).width;
 }
 
@@ -559,7 +560,7 @@ function paint(o, g, box, pin, local, mask = false, getPicture = null) {
       o.save();
       o.globalAlpha *= p1;
       o.fillStyle = col('textColor');
-      o.font = fontOf(g, 600, box.s1);
+      setCanvasFont(o, fontOf(g, 600, box.s1));
       o.textAlign = 'left';
       o.fillText(c.line1, -box.w / 2, top + box.s1 * 0.65 + (1 - p1) * box.s1 * 0.6);
       o.restore();
@@ -578,7 +579,7 @@ function paint(o, g, box, pin, local, mask = false, getPicture = null) {
       o.globalAlpha *= p2;
       o.beginPath(); o.rect(-box.w / 2, barY, barW * pb, barH); o.clip();
       o.fillStyle = col('accentText');
-      o.font = fontOf(g, 800, box.s2);
+      setCanvasFont(o, fontOf(g, 800, box.s2));
       o.fillText(c.line2, -box.w / 2 + box.pad, barY + barH / 2);
       o.restore();
     }
@@ -609,14 +610,14 @@ function paint(o, g, box, pin, local, mask = false, getPicture = null) {
     o.save();
     o.globalAlpha *= pN;
     o.fillStyle = col('textColor');
-    o.font = fontOf(g, 700, box.sN);
+    setCanvasFont(o, fontOf(g, 700, box.sN));
     o.fillText(c.name, left + box.bar + box.pad - (1 - pN) * box.pad * 2, top + box.pad * 0.8 + box.sN * 0.6);
     o.restore();
     // ...then the role fades in under it, in the accent colour.
     if (c.role) {
       o.globalAlpha *= step01(pin, 0.6, 1);
       o.fillStyle = col('accent');
-      o.font = fontOf(g, 500, box.sR);
+      setCanvasFont(o, fontOf(g, 500, box.sR));
       o.fillText(c.role, left + box.bar + box.pad, top + box.pad * 0.8 + box.sN * 1.2 + box.sR * 0.65);
     }
     o.restore();
@@ -630,7 +631,7 @@ function paint(o, g, box, pin, local, mask = false, getPicture = null) {
     surface('accent', { y: -box.h / 2, h: box.h }, true);
     if (mask) return;
     o.fillStyle = col('accentText');
-    o.font = fontOf(g, 800, box.s);
+    setCanvasFont(o, fontOf(g, 800, box.s));
     o.textAlign = 'left';
     let x = -box.w / 2 + box.padX;
     if (box.icon) { drawIcon(o, c.icon, x + box.icon / 2, 0, box.icon, col('accentText')); x += box.icon + box.s * 0.45; }
@@ -648,7 +649,7 @@ function paint(o, g, box, pin, local, mask = false, getPicture = null) {
     const typingFrom = Math.min(g.animIn, (g.end - g.start) / 2);
     const shown = Math.max(0, Math.floor((local - typingFrom) * (g.typeSpeed || 18)));
     o.fillStyle = col('textColor');
-    o.font = fontOf(g, 600, box.s);
+    setCanvasFont(o, fontOf(g, 600, box.s));
     o.textAlign = 'left';
     // Characters shown so far, line by line; the cursor follows the last one.
     let remaining = shown;
@@ -679,13 +680,13 @@ function paint(o, g, box, pin, local, mask = false, getPicture = null) {
     const top = -box.h / 2 + box.pad * 0.8;
     o.textAlign = 'center';
     o.fillStyle = col('accent');
-    o.font = fontOf(g, 800, box.sV);
+    setCanvasFont(o, fontOf(g, 800, box.sV));
     o.fillText(counterText(g, p), 0, top + box.sV * 0.58);
     if (c.label) {
       const pl = easeOut(step01(pin, 0.4, 1));
       o.globalAlpha *= pl;
       o.fillStyle = col('textColor');
-      o.font = fontOf(g, 600, box.sL);
+      setCanvasFont(o, fontOf(g, 600, box.sL));
       o.fillText(c.label, 0, top + box.sV * 1.1 + box.sL * 0.85 + (1 - pl) * box.sL * 0.5);
     }
     return;
@@ -703,7 +704,7 @@ function paint(o, g, box, pin, local, mask = false, getPicture = null) {
     const top = -box.h / 2 + box.pad;
     if (c.title) {
       o.fillStyle = col('textColor');
-      o.font = fontOf(g, 700, box.sT);
+      setCanvasFont(o, fontOf(g, 700, box.sT));
       o.textAlign = 'left';
       o.fillText(c.title, left, top + box.sT * 0.6);
     }
@@ -720,7 +721,7 @@ function paint(o, g, box, pin, local, mask = false, getPicture = null) {
       o.save();
       o.globalAlpha *= 0.7;
       o.fillStyle = col('textColor');
-      o.font = fontOf(g, 500, box.sL * 1.2);
+      setCanvasFont(o, fontOf(g, 500, box.sL * 1.2));
       o.textAlign = 'center';
       o.fillText('Add a name and a number, like Jan 12', 0, plotTop + box.plotH / 2);
       o.restore();
@@ -753,13 +754,13 @@ function paint(o, g, box, pin, local, mask = false, getPicture = null) {
         o.save();
         o.globalAlpha *= step01(grow, 0.6, 1);
         o.fillStyle = col('textColor');
-        o.font = valueFont;
+        setCanvasFont(o, valueFont);
         o.fillText(fmt(d.value), x + barW / 2, base - h - box.sL * 0.8);
         o.restore();
         o.save();
         o.globalAlpha *= 0.8 * step01(pin, 0.3, 1);
         o.fillStyle = col('textColor');
-        o.font = labelFont;
+        setCanvasFont(o, labelFont);
         o.fillText(d.label, x + barW / 2, base + box.sL * 1.05);
         o.restore();
       });
@@ -825,7 +826,7 @@ function paint(o, g, box, pin, local, mask = false, getPicture = null) {
       o.save();
       o.globalAlpha *= 0.8 * step01(pin, 0.3, 1);
       o.fillStyle = col('textColor');
-      o.font = labelFont;
+      setCanvasFont(o, labelFont);
       o.fillText(q.d.label, q.x, base + box.sL * 1.05);
       o.restore();
     });
@@ -834,7 +835,7 @@ function paint(o, g, box, pin, local, mask = false, getPicture = null) {
     o.save();
     o.globalAlpha *= step01(p, 0.85, 1);
     o.fillStyle = col('textColor');
-    o.font = valueFont;
+    setCanvasFont(o, valueFont);
     o.textAlign = n > 1 ? 'right' : 'center';
     o.fillText(fmt(last.d.value), last.x + (n > 1 ? box.sL * 0.3 : 0), last.y - box.sL * 1.1);
     o.restore();
@@ -891,7 +892,7 @@ function paint(o, g, box, pin, local, mask = false, getPicture = null) {
     o.restore();
     if (c.caption) {
       o.fillStyle = col('textColor');
-      o.font = fontOf(g, 600, box.sC);
+      setCanvasFont(o, fontOf(g, 600, box.sC));
       o.textAlign = 'center';
       o.fillText(c.caption, 0, py + box.photoH + box.bottom / 2);
     }
@@ -932,7 +933,7 @@ function paint(o, g, box, pin, local, mask = false, getPicture = null) {
       } else if (c.name) {
         // No logo: the name's first letter.
         o.fillStyle = col('accentText');
-        o.font = fontOf(g, 800, box.D * 0.46);
+        setCanvasFont(o, fontOf(g, 800, box.D * 0.46));
         o.textAlign = 'center';
         o.fillText(Array.from(c.name.trim())[0]?.toUpperCase() || '', 0, box.D * 0.03);
       }
@@ -946,7 +947,7 @@ function paint(o, g, box, pin, local, mask = false, getPicture = null) {
       o.save();
       o.globalAlpha *= pn;
       o.fillStyle = col('textColor');
-      o.font = fontOf(g, 800, box.sN);
+      setCanvasFont(o, fontOf(g, 800, box.sN));
       o.fillText(c.name, 0, y + box.sN * 0.6 + (1 - pn) * box.sN * 0.6);
       o.restore();
       y += box.sN * 1.25;
@@ -955,7 +956,7 @@ function paint(o, g, box, pin, local, mask = false, getPicture = null) {
       const pt = easeOut(step01(pin, 0.65, 1));
       o.globalAlpha *= pt * 0.9;
       o.fillStyle = col('textColor');
-      o.font = fontOf(g, 500, box.sT);
+      setCanvasFont(o, fontOf(g, 500, box.sT));
       o.fillText(c.tagline, 0, y + box.sT * 0.75);
     }
     return;
@@ -977,7 +978,7 @@ function paint(o, g, box, pin, local, mask = false, getPicture = null) {
     const pl = easeOut(step01(pin, 0.5, 1));
     o.globalAlpha *= pl;
     o.fillStyle = col('textColor');
-    o.font = fontOf(g, 700, box.sL);
+    setCanvasFont(o, fontOf(g, 700, box.sL));
     o.textAlign = 'center';
     o.fillText(c.label, 0, top + box.tile + box.sL * 1.05 + (1 - pl) * box.sL * 0.6);
   }

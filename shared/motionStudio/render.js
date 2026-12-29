@@ -16,6 +16,7 @@
  * The scene is authored in its own pixel size (scene.width × scene.height)
  * and fitted onto the canvas, so it looks the same at any resolution.
  */
+import { setCanvasFont } from '../canvasFont.js';
 import { gradientFor } from './gradient.js';
 import { evaluateScene, pathLength, pointAlong, glassSeesVideo, EFFECT_DEFAULTS, multiply, invert, IDENTITY } from './scene.js';
 import { copyTransform } from './repeat.js';
@@ -302,7 +303,7 @@ function localBounds(ctx, r) {
     // animated line can rise, drop or slide up to about twice the size.
     const size = Math.max(1, r.text.size || 64);
     ctx.save();
-    ctx.font = motionCanvasFont(r.text, size);
+    setCanvasFont(ctx, motionCanvasFont(r.text, size));
     ctx.textAlign = r.text.align || 'center';
     const lay = layoutText(ctx, String(r.text.content), size, r.text);
     ctx.restore();
@@ -881,7 +882,7 @@ function drawText(ctx, text, anim, time) {
   if (!text.content) return;
   const content = String(text.content);
   const size = Math.max(1, text.size || 64);
-  ctx.font = motionCanvasFont(text, size);
+  setCanvasFont(ctx, motionCanvasFont(text, size));
   ctx.textAlign = text.align || 'center';
   ctx.textBaseline = 'alphabetic';
   const outline = text.stroke && text.strokeWidth > 0;
@@ -999,7 +1000,7 @@ function drawSet(ctx, set, text) {
     const cx = set.curve ? 0 : piece ? (piece.from + piece.to) / 2 : run.x + run.w / 2;
     const middleY = -set.size * 0.35;
     ctx.save();
-    ctx.font = font;
+    setCanvasFont(ctx, font);
     ctx.globalAlpha = alpha * (st ? Math.min(1, st.alpha) : 1);
     if (st && st.blur > 0.001) ctx.filter = `${filter} blur(${(st.blur * set.size * onScreen).toFixed(2)}px)`.trim();
     if (set.curve) { ctx.translate(l.rx, l.ry); ctx.rotate(l.turn); } else ctx.translate(cx, run.y);
