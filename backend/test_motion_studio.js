@@ -234,4 +234,14 @@ console.log('  morph, parenting, follow-path, trim, mask, springs, safe data');
   ok(size({ type: 'ellipse', w: 200, h: 80 }) === '-100,-40,200,80', 'an ellipse as before');
 }
 
+// A line with no length, drawn on bit by bit (V2.9.115): it draws nothing. The
+// export's canvas throws on a dash of nothing, which stopped the whole export.
+{
+  const c = createCanvas(108, 192);
+  const blank = { width: 1080, height: 1920, nodes: [{ id: 'dot', kind: 'shape', shape: { type: 'svg', d: 'M0,0' }, stroke: { color: '#ffffff', width: 9, trimStart: 0, trimEnd: 0.5 } }] };
+  let error = null;
+  try { drawMotionScene(c.getContext('2d'), blank, { width: 108, height: 192, time: 0 }); } catch (e) { error = e; }
+  ok(!error, `a line with no length does not stop the export (${error?.message || 'fine'})`);
+}
+
 console.log(`\n✓ Motion Studio: ${checks} checks passed${FRAMES ? ` (frames in ${FRAMES})` : ''}`);

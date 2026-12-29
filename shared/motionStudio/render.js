@@ -773,6 +773,7 @@ function drawShape(ctx, r, time, sources) {
     }
     if (start > 0 || end < 1) {
       const length = pathLength(r.d);
+      if (!(length > 0)) return; // a line with no length has no stretch to draw, and the export's canvas throws on an empty dash
       const offset = ((stroke.trimOffset || 0) % 1) * length;
       ctx.setLineDash([(end - start) * length, length * 2]);
       ctx.lineDashOffset = -(start * length + offset);
