@@ -122,7 +122,10 @@ function photo(id, source, w, h, x, y, edge, u, rest = {}) {
     shape(`${id}-head`, 'Head', circle(s * 0.42), 0, h / 2 - s * 0.62, '#4A463F', { parent: id })];
 }
 /** Something slapped down: bigger, turned, then flat on the paper. */
-const slap = (at, turn, rest = 0) => ({ scale: keys([[at, 1.35], [at + 0.25, 0.97, OUT], [at + 0.38, 1]]), rotation: keys([[at, rest + turn], [at + 0.3, rest, OUT]]) });
+// Put down by hand: seen above the paper, lowered in half a second, slowing all the way.
+const slap = (at, turn, rest = 0) => ({ opacity: keys([[at, 0], [at + 0.12, 1, 'linear']]), scale: keys([[at, 1.2], [at + 0.52, 1, OUT]]), rotation: keys([[at, rest + turn * 0.7], [at + 0.56, rest, OUT]]) });
+/** The shadow of something being put down: wide and far while it is held up, close once it lies there. */
+const lowered = (u, k, at) => { const f = under(u, k); const down = (v, up) => keys([[at, Math.round(v * up)], [at + 0.52, v, OUT]]); return { ...f, shadowBlur: down(f.shadowBlur, 2.4), shadowX: down(f.shadowX, 3), shadowY: down(f.shadowY, 3.4) }; };
 
 // --- The scenes ---------------------------------------------------------------------------------
 
@@ -153,13 +156,13 @@ export function paperPhoto({ width, height, glyphs, seconds = 4, heard, line, ma
   const at = Math.min(D * 0.6, Math.max(head.end + 0.3, 1.5));
   return sceneOf(width, height, paper, grain, [
     shape('block', 'Block of colour', cutOut(w * 0.96, h * 0.98, 21), px + u * 0.05, py + u * 0.06, pop, { transform: { x: px + u * 0.05, y: py + u * 0.06, ...slap(0, -10, 4) }, effects: under(u, 0.6) }),
-    { id: 'print', name: 'Print', kind: 'group', transform: { x: px, y: py, ...slap(0, 9, -2.5) } },
+    { id: 'print', name: 'Print', kind: 'group', smooth: true, transform: { x: px, y: py, ...slap(0, 9, -2.5) } },
     shape('print-card', 'White edge', cutOut(w + b * 2, h + b * 2, 33, 0.006), 0, 0, '#FBF8F1', { parent: 'print', effects: under(u, 1.3) }),
     ...photo('picture', picture, w, h, 0, 0, false, u, { parent: 'print' }),
     ...(ring === 'on' ? [pen('ring', 'Drawn round it', handRing(w * 0.2, h * 0.24), pop, u * 0.011, at, 0.55, { parent: 'print', transform: { x: w * 0.12, y: h * 0.02 } })] : []),
     ...(head.node ? [head.node] : []),
     ...(note.trim() && tall ? (() => { const t = fit(glyphs, note, width * 0.6, u * 0.1, { ...PEN, lines: 1 }); const y = Math.min(height * 0.9, py + h / 2 + u * 0.25); const x = width * 0.56; return [set('note', 'Note', PEN, t, x, y, ink, { in: at, anim: { style: 'type', by: 'letter', start: at, gap: 0.03, each: 0.05 }, transform: { rotation: -3 } }), ...handArrow('arrow', [x + u * 0.12, y - t.size * 0.65], [px + w * 0.1, py + h * 0.24], 0.25, pop, u * 0.011, at + 0.55)]; })() : []),
-    ...(date.trim() ? [{ id: 'date', name: 'Date', kind: 'group', in: 0.5, transform: { x: px - w / 2 + dw * 0.42, y: py + h / 2 + b, ...slap(0.5, -14, -4) } },
+    ...(date.trim() ? [{ id: 'date', name: 'Date', kind: 'group', smooth: true, in: 0.5, transform: { x: px - w / 2 + dw * 0.42, y: py + h / 2 + b, ...slap(0.5, -14, -4) } },
       shape('date-tab', 'Tab', cutOut(dw, dt.size * 1.55, 41, 0.05), 0, 0, ink, { parent: 'date', effects: under(u, 0.7) }), set('date-words', 'Date', HEAD, dt, 0, 0, paper, { parent: 'date' })] : [])
   ]);
 }
@@ -231,7 +234,7 @@ export function paperMap({ width, height, glyphs, seconds = 4, heard, places, li
       // A name never leaves the frame, and goes under its place when the way arrives from above.
       const X = Math.max(-cx + w / 2 + u * 0.05, Math.min(width - cx - w / 2 - u * 0.05, s.x)); const below = n > 1 && s.y > 0 ? 1 : -1;
       return [shape(`pin-${i + 1}`, 'Pin', circle(u * 0.046), s.x, s.y, ink, { parent: 'map', in: at[i], transform: { scale: keys([[at[i], 0], [at[i] + 0.25, 1, BACK]]) } }), shape(`pin-in-${i + 1}`, 'Pin middle', circle(u * 0.024), s.x, s.y, last ? pop : '#FBF8F1', { parent: 'map', in: at[i], transform: { scale: keys([[at[i], 0], [at[i] + 0.25, 1, BACK]]) } }),
-        { id: `stop-${i + 1}`, name: s.name, kind: 'group', parent: 'map', in: at[i], transform: { x: r1(X), y: r1(s.y + below * u * 0.105), ...slap(at[i], i % 2 ? 12 : -12, i % 2 ? 2.5 : -3) } },
+        { id: `stop-${i + 1}`, name: s.name, kind: 'group', smooth: true, parent: 'map', in: at[i], transform: { x: r1(X), y: r1(s.y + below * u * 0.105), ...slap(at[i], i % 2 ? 12 : -12, i % 2 ? 2.5 : -3) } },
         shape(`tab-${i + 1}`, 'Tab', cutOut(w, size * 1.45, 70 + i, 0.05), 0, 0, last ? pop : ink, { parent: `stop-${i + 1}`, effects: under(u, 0.7) }), set(`place-${i + 1}`, 'Place', HEAD, { content: s.name, size, lines: 1 }, 0, 0, last ? inkOn(pop) : paper, { parent: `stop-${i + 1}` })];
     }),
     ...(head.node ? [shape('strip', 'Strip under the line', cutOut(Math.max(...head.t.content.split('\n').map((l) => wide(glyphs, l, HEAD))) * head.t.size + u * 0.11, head.t.size * head.t.lines + u * 0.085, 91, 0.03), cx, tall ? height * 0.19 : height * 0.12, '#FBF8F1', { in: 0.15, effects: under(u), transform: { x: cx, y: tall ? height * 0.19 : height * 0.12, ...slap(0.15, -6, -1) } }), head.node] : []),
@@ -256,7 +259,7 @@ function newsprint(width, height, glyphs, wall, words, parent) {
 /** One huge word on a wall of newsprint, a torn strip of colour under it, and a cut-out standing in front. The camera never stops. */
 export function paperCollage({ width, height, glyphs, seconds = 4, heard, title, line, mark, picture, pictureRatio, back, backRatio, behind, colours, wallWords, pop, titleColor, paper: wall, ink: slip, grain }) {
   const { u, cx, tall } = frame(width, height); const cy = height / 2; const D = seconds; const ratio = picture && pictureRatio > 0 ? pictureRatio : 0.8; const full = colours !== 'print';
-  const layer = (id, name, from, to, more = {}) => ({ id, name, kind: 'group', smooth: true, transform: { x: cx, y: cy, anchorX: cx, anchorY: cy, scale: keys([[0, from], [Math.min(1.1, D * 0.35), to + (from - to) * 0.28, OUT], [D, to, 'linear']]), ...more } });
+  const layer = (id, name, from, to, more = {}) => ({ id, name, kind: 'group', smooth: true, transform: { x: cx, y: cy, anchorX: cx, anchorY: cy, scale: keys([[0, from], [D, to, 'sine-out']]), ...more } });
   const px = tall ? cx : width * 0.69; let h = Math.min(height * (tall ? 0.66 : 0.94), (width * (tall ? 1.02 : 0.52)) / ratio); const w = h * ratio; const top = height - h;
   // The title is as wide as the frame allows, and the head comes up into it.
   const t = fit(glyphs, title.trim() || ' ', tall ? width * 0.94 : width * 0.62, u * (tall ? 0.62 : 0.46), { ...BIG, lines: tall ? 2 : 1, maxH: height * (tall ? 0.3 : 0.44) }); const deep = t.size * (0.74 + 1 * ((t.lines || 1) - 1));
@@ -266,24 +269,24 @@ export function paperCollage({ width, height, glyphs, seconds = 4, heard, title,
   const strip = behind === 'round' ? [
     shape('round', 'Round of colour', cutRound(u * (tall ? 0.98 : 0.86), 12), px, tall ? top + h * 0.42 : height * 0.56, pop, { parent: 'cam-mid', in: flying, transform: { x: px, y: tall ? top + h * 0.42 : height * 0.56, scale: keys([[flying, 0], [flying + 0.38, 1, BACK]]) }, effects: under(u, 1.4) })
   ] : behind === 'strip' ? [
-    { id: 'strip', name: 'Torn strip', kind: 'group', parent: 'cam-mid', still: true, transform: { x: keys([[flying, cx - sw * 1.05], [flying + 0.42, cx + u * 0.03, OUT], [flying + 0.54, cx], [D, cx + u * 0.012, 'linear']]), y: sy, rotation: lean } },
+    { id: 'strip', name: 'Torn strip', kind: 'group', parent: 'cam-mid', still: true, smooth: true, transform: { x: keys([[flying, cx - sw * 1.05], [flying + 0.6, cx, OUT], [D, cx + u * 0.012, 'linear']]), y: sy, rotation: lean } },
     shape('strip-edge', 'Torn edge', torn(sw, sh + rough * 3, rough, 41, 'tbr'), 0, 0, '#F7F2E8', { parent: 'strip', effects: under(u, 2.2) }),
     { ...shape('strip-sheet', 'Paper', torn(sw - rough * 2, sh, rough, 57, 'tbr'), 0, 0, pop, { parent: 'strip' }), mask: true },
     ...(back ? [{ id: 'strip-picture', name: 'Picture on it', kind: 'media', parent: 'strip-sheet', transform: { x: keys([[0, -u * 0.05], [D, u * 0.05, 'linear']]), y: 0, rotation: -lean }, media: { source: back, w: Math.round(Math.max(sw, (sh + sw * 0.13) * (backRatio || 1.5))), h: Math.round(Math.max(sw / (backRatio || 1.5), sh + sw * 0.13)), fit: 'cover' }, looks: { duotone: 1, duoDark: mixColours(pop, '#2A0E00', 0.62), duoLight: mixColours(pop, '#FFFFFF', 0.42) } }] : [])
   ] : [];
-  const at = flying + 0.3; const land = at + 0.42; const down = height - h / 2 + u * 0.03;
+  const at = flying + 0.25; const land = at + 0.62; const down = height - h / 2 + u * 0.03;
   // The line comes on a slip of paper once the picture is standing.
-  const said = line.trim(); const lt = fit(glyphs, said || ' ', tall ? width * 0.76 : width * 0.36, u * 0.092, { ...HEAD, lines: tall ? 2 : 3 }); const lw = Math.max(...lt.content.split('\n').map((l) => wide(glyphs, l, HEAD))) * lt.size; const lx = tall ? cx : width * 0.25; const ly = tall ? height * 0.755 : height * 0.72; const la = Math.min(D * 0.55, Math.max(0.2, cue(said || ' ', heard, land + 0.25)));
+  const said = line.trim(); const lt = fit(glyphs, said || ' ', tall ? width * 0.76 : width * 0.36, u * 0.092, { ...HEAD, lines: tall ? 2 : 3 }); const lw = Math.max(...lt.content.split('\n').map((l) => wide(glyphs, l, HEAD))) * lt.size; const lx = tall ? cx : width * 0.25; const ly = tall ? height * 0.755 : height * 0.72; const la = Math.min(D * 0.55, Math.max(land - 0.2, cue(said || ' ', heard, land + 0.05)));
   const parts = said ? markedLines(lt.content, mark) : []; const count = said.split(/\s+/).length; const drawn = penCue(said, mark || '', heard, la + 0.2 + count * 0.07, 0).marked; const sheetH = lt.size * (1.02 * (lt.lines || 1) + 0.75);
   return { width, height, background: { color: wall, opacity: 1 }, handmade: { fps: 12, wobble: 1 }, nodes: [
-    layer('cam-far', 'Camera: far', 1.1, 1.03), layer('cam-mid', 'Camera: middle', 1.16, 1.02), layer('cam-near', 'Camera: near', 1.3, 1.0),
+    layer('cam-far', 'Camera: far', 1.07, 1.03), layer('cam-mid', 'Camera: middle', 1.09, 1.02), layer('cam-near', 'Camera: near', 1.13, 1.0),
     { id: 'news', name: 'Newsprint', kind: 'group', parent: 'cam-far', transform: { x: cx, y: cy, rotation: lean + 1 } }, ...newsprint(width, height, glyphs, wall, wallWords, 'news'),
     ...strip,
     ...(title.trim() ? [{ ...set('title', 'Title', BIG, t, tx, ty, titleColor, { parent: 'cam-mid', matte: 'title-wipe', transform: { rotation: lean }, effects: under(u, 1) }) },
       { ...shape('title-wipe', 'Wipes the title on', torn(tw * 1.3, deep * 2.6, u * 0.02, 71, 'r'), 0, 0, '#FFFFFF', { parent: 'cam-mid', still: true, transform: { rotation: lean, x: keys([[flying + 0.18, tx - tw * 1.36], [flying + 0.18 + wipe, tx, 'sine-in-out']]), y: ty } }), visible: false }] : []),
     ...(picture ? [{ id: 'picture', name: 'Picture', kind: 'media', parent: 'cam-near', in: at, media: { source: picture, w: Math.round(w), h: Math.round(h), fit: 'cover' }, looks: full ? { outline: Math.round(u * 0.012), outlineColor: '#FBF7EE' } : { ...printed(u, true) } }] : photo('picture', '', w, h, px, down, true, u, { parent: 'cam-near', in: at }))
-      .map((n) => (n.id === 'picture' ? { ...n, effects: under(u, 2.6), transform: { x: px, y: keys([[at, height + h * 0.6], [land, down - u * 0.022, OUT], [land + 0.12, down]]), rotation: keys([[at, 5], [land, -0.8, OUT], [land + 0.14, 0]]) } } : n)),
-    ...(said ? [{ id: 'slip', name: 'Slip of paper', kind: 'group', parent: 'cam-near', in: la, transform: { x: lx, y: ly, ...slap(la, -8, -1.6) } },
+      .map((n) => (n.id === 'picture' ? { ...n, smooth: true, effects: under(u, 2.6), transform: { x: px, y: keys([[at, height + h * 0.6], [land, down, OUT]]), rotation: keys([[at, 4], [land + 0.1, 0, OUT]]) } } : n)),
+    ...(said ? [{ id: 'slip', name: 'Slip of paper', kind: 'group', smooth: true, parent: 'cam-near', in: la, transform: { x: lx, y: ly, ...slap(la, -8, -1.6) } },
       shape('slip-edge', 'Torn edge', torn(lw + lt.size * 1.25, sheetH + rough, rough * 0.7, 91), 0, 0, mixColours(slip, inkOn(slip) === '#FFFFFF' ? '#FFFFFF' : '#8A7B5C', 0.35), { parent: 'slip', effects: under(u, 1.6) }), shape('slip-sheet', 'Paper', torn(lw + lt.size * 1.1, sheetH, rough * 0.7, 97), 0, 0, slip, { parent: 'slip' }),
       { ...set('line', 'Line', HEAD, lt, 0, 0, inkOn(slip), { parent: 'slip', anim: { style: 'fade', start: la + 0.12, gap: 0.07, each: 0.08 } }), ...(parts.length ? { wordStyles: parts.map((p, i) => ({ ...p, color: inkOn(pop), marker: { color: pop, kind: 'highlight', start: drawn + i * 0.12, each: 0.35 } })) } : {}) }] : []),
     ...filmGrain(width, height, grain)
@@ -310,7 +313,7 @@ function lightOn(kind, width, height, seconds) {
 function slipOf(id, glyphs, said, mark, x, y, w, max, { at, from = 0, heard, sheet: color, pop, u, turn = -1.6, lines = 2, parent }) {
   if (!said.trim()) return { nodes: [], end: at, h: 0 };
   const t = fit(glyphs, said.trim(), w, max, { ...HEAD, lines }); const tw = Math.max(...t.content.split('\n').map((l) => wide(glyphs, l, HEAD))) * t.size; const h = t.size * (1.02 * (t.lines || 1) + 0.75); const rough = u * 0.009; const start = Math.max(from, cue(said, heard, at)); const count = said.trim().split(/\s+/).length; const parts = markedLines(t.content, mark || ''); const drawn = penCue(said, mark || '', heard, start + 0.2 + count * 0.07, start + 0.3 + count * 0.07);
-  return { h, end: drawn.end, nodes: [{ id, name: 'Slip of paper', kind: 'group', ...(parent ? { parent } : {}), in: start, transform: { x, y, ...slap(start, turn * 5, turn) } },
+  return { h, end: drawn.end, nodes: [{ id, name: 'Slip of paper', kind: 'group', smooth: true, ...(parent ? { parent } : {}), in: start, transform: { x, y, ...slap(start, turn * 5, turn) } },
     shape(`${id}-edge`, 'Torn edge', torn(tw + t.size * 1.25, h + rough * 1.4, rough, 91), 0, 0, mixColours(color, inkOn(color) === '#FFFFFF' ? '#FFFFFF' : '#8A7B5C', 0.35), { parent: id, effects: under(u, 1.6) }), shape(`${id}-sheet`, 'Paper', torn(tw + t.size * 1.1, h, rough, 97), 0, 0, color, { parent: id }),
     { ...set(`${id}-words`, 'Line', HEAD, t, 0, 0, inkOn(color), { parent: id, anim: { style: 'fade', start: start + 0.12, gap: 0.07, each: 0.08 } }), ...(parts.length ? { wordStyles: parts.map((q, i) => ({ ...q, color: inkOn(pop), marker: { color: pop, kind: 'highlight', start: Math.max(start + 0.25, drawn.marked) + i * 0.12, each: 0.35 } })) } : {}) }] };
 }
@@ -320,11 +323,11 @@ export function pinBoard({ width, height, glyphs, seconds = 4, heard, line, mark
   const { u, cx, tall } = frame(width, height); const D = seconds; const ratio = Math.max(0.68, Math.min(1.35, picture && pictureRatio > 0 ? pictureRatio : 0.8)); const midY = tall ? height * 0.55 : height * 0.56; const mx = tall ? cx : width * 0.5;
   const h = Math.min(height * (tall ? 0.33 : 0.58), (width * (tall ? 0.47 : 0.3)) / ratio); const w = h * ratio; const b = u * 0.024; const foot = name.trim() ? u * 0.1 : b; const list = pictures?.length ? pictures : ['', '', '', ''];
   const places = tall ? [[0.17, 0.35, -5], [0.84, 0.34, 4], [0.16, 0.81, 4], [0.85, 0.82, -5], [0.5, 0.88, 2], [0.5, 0.3, -2]] : [[0.15, 0.34, -5], [0.85, 0.32, 5], [0.15, 0.8, 4], [0.85, 0.8, -4], [0.32, 0.86, 2], [0.68, 0.86, -3]];
-  const corners = [[-1, -1], [1, -1], [-1, 1], [1, 1], [0, 1], [0, -1]]; const cw = tall ? width * 0.4 : width * 0.21; const ch = cw * 0.76; const nodes = []; const string = []; const pins = []; const ends = []; const start = 0.32; const strung = Math.min(D * 0.42, start + 0.55);
+  const corners = [[-1, -1], [1, -1], [-1, 1], [1, 1], [0, 1], [0, -1]]; const cw = tall ? width * 0.4 : width * 0.21; const ch = cw * 0.76; const nodes = []; const string = []; const pins = []; const ends = []; const start = 0.4; const strung = Math.min(D * 0.42, start + 0.6);
   const pinAt = (id, x, y, at) => pins.push({ id, name: 'Pin', kind: 'group', parent: 'wall', in: at, transform: { x, y, scale: keys([[at, 1.9], [at + 0.17, 1, OUT]]) } }, shape(`${id}-head`, 'Head', circle(u * 0.03), 0, 0, { gradient: { type: 'radial', cx: 0.36, cy: 0.32, radius: 0.75, colors: [mixColours(thread, '#FFFFFF', 0.55), thread, mixColours(thread, '#000000', 0.35)] } }, { parent: id, effects: { ...under(u, 0.8), shadowOpacity: 0.5 } }));
   list.slice(0, 6).forEach((src, i) => {
-    const [px, py, turn] = places[i]; const x = px * width; const y = py * height; const id = `photo-${i + 1}`; const at = 0.05 + i * 0.07;
-    nodes.push({ id, name: `Photo ${i + 1}`, kind: 'group', parent: 'wall', in: at, transform: { x, y, ...slap(at, i % 2 ? 7 : -7, turn) } }, shape(`${id}-card`, 'White edge', cutOut(cw + b, ch + b, 50 + i, 0.006), 0, 0, '#F3EFE6', { parent: id, effects: under(u, 1.2) }), ...photo(`${id}-picture`, src, cw, ch, 0, 0, false, u, { parent: id }),
+    const [px, py, turn] = places[i]; const x = px * width; const y = py * height; const id = `photo-${i + 1}`; const at = 0.05 + i * 0.12;
+    nodes.push({ id, name: `Photo ${i + 1}`, kind: 'group', smooth: true, parent: 'wall', in: at, transform: { x, y, ...slap(at, i % 2 ? 7 : -7, turn) } }, shape(`${id}-card`, 'White edge', cutOut(cw + b, ch + b, 50 + i, 0.006), 0, 0, '#F3EFE6', { parent: id, effects: lowered(u, 1.2, at) }), ...photo(`${id}-picture`, src, cw, ch, 0, 0, false, u, { parent: id }),
       shape(`${id}-tape`, 'Tape', cutOut(cw * 0.34, u * 0.045, 70 + i, 0.05), 0, -ch / 2, '#E9DFBE', { parent: id, transform: { x: 0, y: -ch / 2 - b * 0.2, rotation: i % 2 ? 5 : -4, opacity: 0.82 } }));
     const [sx, sy] = corners[i]; const from = [mx + sx * (w / 2 + b * 0.4), midY + (sy < 0 ? -h / 2 - b * 0.2 : h / 2 + foot * 0.55)]; const to = [x + Math.sign(px - 0.5) * cw * 0.04, y + (py > 0.55 ? 1 : -1) * ch * 0.12]; ends.push(to); const s = strung + i * 0.13; const d = `M${r1(from[0])},${r1(from[1])}Q${r1((from[0] + to[0]) / 2)},${r1((from[1] + to[1]) / 2 + u * 0.022)} ${r1(to[0])},${r1(to[1])}`;
     string.push({ ...pen(`string-${i + 1}`, 'String', d, thread, u * 0.0075, s, 0.3, { parent: 'wall', effects: { ...under(u, 0.6), shadowOpacity: 0.45 } }), boil: undefined, still: true }); pinAt(`pin-a${i + 1}`, from[0], from[1], s - 0.04); pinAt(`pin-b${i + 1}`, to[0], to[1], s + 0.27);
@@ -334,13 +337,13 @@ export function pinBoard({ width, height, glyphs, seconds = 4, heard, line, mark
   const n = fit(glyphs, name || ' ', w * 0.94, foot * 0.72, { ...PEN, lines: 1 }); const tab = label.trim() ? fit(glyphs, label.trim(), w * 0.8, u * 0.066, { ...HEAD, lines: 1 }) : null; const tw = tab ? wide(glyphs, label.trim(), HEAD) * tab.size + tab.size * 0.9 : 0; const tabAt = strung + 0.35;
   const said = slipOf('slip', glyphs, line, mark, cx, tall ? height * 0.15 : height * 0.12, width * (tall ? 0.8 : 0.6), u * 0.1, { at: Math.min(D * 0.3, 0.75), heard, sheet: '#FBF7EE', pop, u, lines: tall ? 2 : 1 }); const circled = Math.min(D * 0.72, Math.max(said.end + 0.1, tabAt + 0.4));
   return sceneOf(width, height, paper, grain, [
-    lens('wall', 'Camera', width, height, [[0, cx, midY + u * 0.05, 1.3], [Math.min(1, D * 0.3), cx, height / 2, 1.05, OUT], [Math.max(circled, D * 0.6), cx, midY, 1.07, 'linear'], [D, cx, midY, 1.16, 'sine-in-out']]),
+    lens('wall', 'Camera', width, height, [[0, cx, midY, 1.16], [D * 0.48, cx, height / 2, 1.03, 'sine-in-out'], [D, cx, midY, 1.12, 'sine-in-out']]),
     ...nodes, ...string.filter((q) => q.id.startsWith('round')),
-    { id: 'main', name: 'The one in the middle', kind: 'group', parent: 'wall', in: start, transform: { x: mx, y: midY, ...slap(start, 8, -1.2) } },
-    shape('main-card', 'White edge', cutOut(w + b * 2, h + b + foot, 33, 0.005), 0, (foot - b) / 2, '#FBF8F1', { parent: 'main', effects: under(u, 1.8) }), ...photo('picture', picture, w, h, 0, 0, false, u, { parent: 'main' }),
+    { id: 'main', name: 'The one in the middle', kind: 'group', smooth: true, parent: 'wall', in: start, transform: { x: mx, y: midY, ...slap(start, 8, -1.2) } },
+    shape('main-card', 'White edge', cutOut(w + b * 2, h + b + foot, 33, 0.005), 0, (foot - b) / 2, '#FBF8F1', { parent: 'main', effects: lowered(u, 1.8, start) }), ...photo('picture', picture, w, h, 0, 0, false, u, { parent: 'main' }),
     ...(name.trim() ? [set('name', 'Name', PEN, n, 0, h / 2 + foot * 0.46, ink, { parent: 'main', anim: { style: 'type', by: 'letter', start: start + 0.35, gap: 0.035, each: 0.05 } })] : []),
     ...string.filter((q) => !q.id.startsWith('round')), ...pins,
-    ...(tab ? [{ id: 'tab', name: 'Label', kind: 'group', parent: 'wall', in: tabAt, transform: { x: mx + w * 0.34, y: midY + h * 0.36, ...slap(tabAt, 14, -7) } }, shape('tab-paper', 'Its paper', cutOut(tw, tab.size * 1.5, 88, 0.03), 0, 0, ink, { parent: 'tab', effects: under(u, 1.1) }), set('label', 'Its words', HEAD, tab, 0, 0, inkOn(ink), { parent: 'tab' })] : []),
+    ...(tab ? [{ id: 'tab', name: 'Label', kind: 'group', smooth: true, parent: 'wall', in: tabAt, transform: { x: mx + w * 0.34, y: midY + h * 0.36, ...slap(tabAt, 14, -7) } }, shape('tab-paper', 'Its paper', cutOut(tw, tab.size * 1.5, 88, 0.03), 0, 0, ink, { parent: 'tab', effects: under(u, 1.1) }), set('label', 'Its words', HEAD, tab, 0, 0, inkOn(ink), { parent: 'tab' })] : []),
     ...(ring === 'on' ? [pen('ring', 'Drawn round it', handRing(w * 0.36, h * 0.34), thread, u * 0.014, circled, 0.5, { parent: 'wall', transform: { x: mx, y: midY - h * 0.1 } })] : []),
     ...said.nodes
   ]);
@@ -356,13 +359,18 @@ const LANDING = { tall: [[0.25, 0.5, 0.58, 0.3], [0.77, 0.52, 0.52, 0.34], [0.2,
 /** Cut-outs drop onto old paper one by one with the camera close, then it pulls back and shows them all as one picture. */
 export function piecesLand({ width, height, glyphs, seconds = 5, heard, title, line, notes, pictures, colours, pop, titleColor, paper: wall, grain }) {
   const { u, cx, tall } = frame(width, height); const cy = height / 2; const D = seconds; const list = pictures?.length ? pictures.slice(0, 8) : ['', '', '']; const n = list.length; const spots = [...LANDING[tall ? 'tall' : 'wide'].slice(0, n - 1), tall ? [0.5, 1.01, 0.94, 0.56] : [0.5, 1.02, 0.46, 0.8]];
-  // Each lands on its word when there is a voice, else evenly, leaving time to pull back.
-  const out = Math.max(0.5, D * 0.6); const names = String(line).split(/[,;\n]+/).map((q) => q.trim()); const times = [];
-  spots.forEach((_, i) => { const plain = 0.12 + (i * (out - 0.45)) / Math.max(1, n); const before = i ? times[i - 1] + 0.08 : 0.05; const said = names[i] ? cue(names[i], heard, plain) : plain; times.push(Math.max(before, Math.min(D * 0.8, said))); });
-  const back = Math.min(D * 0.84, Math.max(out, times[n - 1] + 0.3)); const settle = Math.min(D * 0.95, back + 0.85); const close = tall ? 1.75 : 1.8;
-  const look = (i) => [spots[i][0] * width, (spots[i][1] - spots[i][3] * 0.5) * height]; const stops = [[0, look(0)[0], look(0)[1] + u * 0.06, close]];
-  for (let i = 1; i < n; i++) { const [x, y] = look(i); const go = Math.max(stops.at(-1)[0] + 0.02, times[i] - 0.12); const [px, py] = look(i - 1); stops.push([go, px, py - u * 0.02, close - 0.03, 'linear'], [go + 0.34, x, y, i === n - 1 ? close * 0.8 : close, 'cubic-in-out']); }
-  if (back > stops.at(-1)[0] + 0.02) stops.push([back, stops.at(-1)[1], stops.at(-1)[2], stops.at(-1)[3] * 0.985, 'linear']); stops.push([settle, cx, cy, 1.035, 'cubic-in-out']); if (D > settle + 0.05) stops.push([D, cx, cy, 1, 'linear']);
+  // Each lands on its word when there is a voice, else evenly; the last one as the camera pulls back.
+  const names = String(line).split(/[,;\n]+/).map((q) => q.trim()); const times = []; const early = D * 0.44;
+  for (let i = 0; i < n - 1; i++) { const plain = 0.05 + (i * (early - 0.05)) / Math.max(1, n - 1); times.push(Math.max(i ? times[i - 1] + 0.08 : 0.05, Math.min(D * 0.62, names[i] ? cue(names[i], heard, plain) : plain))); }
+  const back = Math.min(D * 0.66, Math.max(D * 0.4, (times[n - 2] ?? 0) + 0.3)); const hero = back + Math.min(0.2, D * 0.04); times.push(names[n - 1] ? Math.max(hero, Math.min(D * 0.74, cue(names[n - 1], heard, hero))) : hero); const settle = Math.min(D * 0.92, back + Math.max(0.8, Math.min(1.6, D * 0.27)));
+  // The camera frames two at a time, always drifting a little, and glides from one pair to the next: never a jerk, never a dead stop.
+  const shots = []; for (let i = 0; i < n - 1; i += 2) { if (i === n - 2 && shots.length) shots.at(-1).push(i); else shots.push(i + 1 < n - 1 ? [i, i + 1] : [i]); } if (!shots.length) shots.push([0]);
+  const close = tall ? 1.26 : 1.3; const eye = (q) => { const mid = (k) => { const all = q.map((i) => (k ? spots[i][1] - spots[i][3] * 0.5 : spots[i][0])); return ((Math.min(...all) + Math.max(...all)) / 2) * (k ? height : width); }; return [mid(0), mid(1)]; };
+  const stops = [[0, eye(shots[0])[0] - width * 0.03, eye(shots[0])[1] - u * 0.04, close]];
+  shots.forEach((q, i) => { const [x, y] = eye(q); const next = shots[i + 1]; const leave = next ? Math.max(times[q.at(-1)] + 0.2, times[next[0]] - 0.55) : back; const from = stops.at(-1);
+    if (leave > from[0] + 0.05) stops.push([leave, x + width * 0.02, y + u * 0.03, close * (1 + 0.03 * (i % 2 ? -1 : 1)), i ? 'sine-out' : 'linear']);
+    if (next) { const [nx, ny] = eye(next); const start = stops.at(-1)[0]; stops.push([Math.min(back, start + Math.max(0.55, Math.min(1.1, (times[next.at(-1)] - start) * 1.1))), nx - width * 0.02, ny, close, 'sine-in-out']); } });
+  stops.push([Math.max(settle, stops.at(-1)[0] + 0.1), cx, cy, 1.025, 'sine-in-out']); if (D > stops.at(-1)[0] + 0.05) stops.push([D, cx, cy, 1, 'sine-out']);
   // The wall: torn sheets of old paper laid over each other.
   const roll = dice(29); const [cols, rows] = tall ? [3, 5] : [5, 3]; const tints = [wall, mixColours(wall, '#6B4A1E', 0.16), mixColours(wall, '#FFFFFF', 0.35), wall, mixColours(wall, '#6B4A1E', 0.26), pop, mixColours(wall, '#FFFFFF', 0.15)]; const wallNodes = []; const scraps = String(notes).split(/[;\n]/).map((q) => q.trim());
   for (let r = 0; r < rows; r++) for (let c = 0; c < cols; c++) {
@@ -373,17 +381,18 @@ export function piecesLand({ width, height, glyphs, seconds = 5, heard, title, l
   }
   const pieces = list.map((src, i) => {
     const [px, foot, bw, bh] = spots[i]; const [w, h] = [bw * width, bh * height]; const x = px * width; const y = foot * height; const t = times[i]; const side = i % 2 ? 1 : -1; const id = `piece-${i + 1}`; const lean = i === n - 1 ? 0 : side * 1.6;
-    const up = i === n - 1; const T = { x, y: keys([[t, up ? y + h * 1.1 : y - h * 0.55], [t + 0.26, up ? y - h * 0.025 : y + h * 0.012, OUT], [t + 0.38, y]]), scale: up ? 1 : keys([[t, 1.3], [t + 0.26, 0.98, OUT], [t + 0.38, 1]]), rotation: keys([[t, lean + side * 8], [t + 0.3, lean, OUT]]) };
-    const inner = src ? [{ id: `${id}-picture`, name: 'Picture', kind: 'media', parent: id, transform: { y: r1(-h / 2) }, media: { source: src, w: Math.round(w), h: Math.round(h), fit: 'contain', align: 'bottom' }, looks: colours === 'print' ? printed(u, true) : { outline: Math.round(u * 0.01), outlineColor: '#FBF7EE' }, effects: under(u, 2) }] : photo(`${id}-picture`, '', Math.min(w, h * 0.8), h, 0, -h / 2, true, u, { parent: id });
-    return [{ id, name: `Piece ${i + 1}`, kind: 'group', parent: 'world', in: t, transform: T }, ...inner];
+    const up = i === n - 1; const each = up ? 0.75 : 0.6;
+    const T = up ? { x, y: keys([[t, y + h * 0.75], [t + each, y, OUT]]), rotation: keys([[t, 3], [t + each, 0, OUT]]) } : { x, y: keys([[t, y - u * 0.09], [t + each, y, OUT]]), opacity: keys([[t, 0], [t + 0.12, 1, 'linear']]), scale: keys([[t, 1.16], [t + each, 1, OUT]]), rotation: keys([[t, lean + side * 5], [t + each, lean, OUT]]) };
+    const inner = src ? [{ id: `${id}-picture`, name: 'Picture', kind: 'media', parent: id, transform: { y: r1(-h / 2) }, media: { source: src, w: Math.round(w), h: Math.round(h), fit: 'contain', align: 'bottom' }, looks: colours === 'print' ? printed(u, true) : { outline: Math.round(u * 0.01), outlineColor: '#FBF7EE' }, effects: up ? under(u, 2) : lowered(u, 1.6, t) }] : photo(`${id}-picture`, '', Math.min(w, h * 0.8), h, 0, -h / 2, true, u, { parent: id });
+    return [{ id, name: `Piece ${i + 1}`, kind: 'group', smooth: true, parent: 'world', in: t, transform: T }, ...inner];
   });
   // A scrap names the picture it is on; the one on the biggest picture is a line of its own.
   const scrapOf = (q, i) => { const [px, foot, bw] = spots[i]; const last = i === n - 1; const id = `scrap-${i + 1}`; if (!q) return [];
-    if (last) return slipOf(id, glyphs, q, '', cx, height * (tall ? 0.79 : 0.84), width * (tall ? 0.74 : 0.36), u * 0.085, { at: Math.min(D - 0.6, back + 0.75), from: Math.min(D - 0.6, back + 0.35), heard, sheet: '#FBF7EE', pop, u, lines: 2, parent: 'world' }).nodes;
-    const at = Math.min(D - 0.4, times[i] + 0.3); const t = fit(glyphs, q, width * Math.min(bw, tall ? 0.36 : 0.2), u * 0.05, { ...BIG, lines: 2 }); const w = Math.max(...t.content.split('\n').map((l) => wide(glyphs, l, BIG))) * t.size + t.size; const h = t.size * ((t.lines || 1) + 0.8); const turn = i % 2 ? 3 : -4;
+    if (last) return slipOf(id, glyphs, q, '', cx, height * (tall ? 0.79 : 0.84), width * (tall ? 0.74 : 0.36), u * 0.085, { at: Math.min(D - 0.6, back + 0.75), from: Math.min(D - 0.6, back + (settle - back) * 0.55), heard, sheet: '#FBF7EE', pop, u, lines: 2, parent: 'world' }).nodes;
+    const at = Math.min(D - 0.4, times[i] + 0.45); const t = fit(glyphs, q, width * Math.min(bw, tall ? 0.36 : 0.2), u * 0.05, { ...BIG, lines: 2 }); const w = Math.max(...t.content.split('\n').map((l) => wide(glyphs, l, BIG))) * t.size + t.size; const h = t.size * ((t.lines || 1) + 0.8); const turn = i % 2 ? 3 : -4;
     return [{ id, name: 'Scrap', kind: 'group', parent: 'world', in: at, transform: { x: Math.max(w * 0.55, Math.min(width - w * 0.55, px * width)), y: (foot - spots[i][3] * 0.26) * height, ...slap(at, turn * 2, turn) } }, shape(`${id}-paper`, 'Its paper', torn(w, h, u * 0.007, 300 + i), 0, 0, '#F6EFDC', { parent: id, effects: under(u, 1.1) }), set(`${id}-words`, 'Its words', BIG, t, 0, 0, '#1B1915', { parent: id })]; };
-  const tt = fit(glyphs, title.trim() || ' ', width * (tall ? 0.92 : 0.8), u * (tall ? 0.4 : 0.3), { ...BIG, lines: 1 }); const tw = wide(glyphs, title.trim() || ' ', BIG) * tt.size; const ty = height * (tall ? 0.155 : 0.17); const on = Math.min(D - 0.5, back + 0.35);
-  const words = title.trim() ? [{ ...set('title', 'Title', BIG, tt, cx, ty, titleColor, { parent: 'world', matte: 'title-wipe', effects: under(u, 0.8) }) }, { ...shape('title-wipe', 'Wipes the title on', torn(tw * 1.3, tt.size * 1.8, u * 0.02, 71, 'r'), 0, 0, '#FFFFFF', { parent: 'world', still: true, transform: { x: keys([[on, cx - tw * 1.36], [on + 0.45, cx, 'sine-in-out']]), y: ty } }), visible: false }] : [];
+  const tt = fit(glyphs, title.trim() || ' ', width * (tall ? 0.92 : 0.8), u * (tall ? 0.4 : 0.3), { ...BIG, lines: 1 }); const tw = wide(glyphs, title.trim() || ' ', BIG) * tt.size; const ty = height * (tall ? 0.155 : 0.17); const on = Math.min(D - 0.7, back + (settle - back) * 0.6);
+  const words = title.trim() ? [{ ...set('title', 'Title', BIG, tt, cx, ty, titleColor, { parent: 'world', matte: 'title-wipe', effects: under(u, 0.8) }) }, { ...shape('title-wipe', 'Wipes the title on', torn(tw * 1.3, tt.size * 1.8, u * 0.02, 71, 'r'), 0, 0, '#FFFFFF', { parent: 'world', still: true, transform: { x: keys([[on, cx - tw * 1.36], [on + 0.65, cx, 'sine-in-out']]), y: ty } }), visible: false }] : [];
   // Behind the pieces, so that nothing it is about is written over.
   return { width, height, background: { color: wall, opacity: 1 }, handmade: { fps: 12, wobble: 1 }, nodes: [lens('world', 'Camera', width, height, stops), ...wallNodes, ...words, ...pieces.flatMap((q, i) => [...q, ...scrapOf(scraps[i], i)]), ...filmGrain(width, height, grain)] };
 }

@@ -62,7 +62,7 @@ const node = (s, id) => s.nodes.find((n) => n.id === id);
 { // The collage: layers glide while the paper moves in steps, the word is wiped on behind the cut-out, each part can be left out.
   const of = (params) => sceneFor('paperCollage', params); const s = of({}); const at = (id) => s.nodes.findIndex((n) => n.id === id);
   ok(['cam-far', 'cam-mid', 'cam-near'].every((id) => node(s, id).smooth) && at('news') < at('strip') && at('strip') < at('title') && at('title') < at('picture') && at('picture') < at('slip'), 'in front of one another');
-  const cam = (time, now) => evaluateScene(s, time, { now }).resolved.get('cam-near').world[0]; ok(cam(2, 2.01) !== cam(2, 2.06) && Math.abs(cam(0, 0) - 1.3) < 0.01 && Math.abs(cam(4, 4) - 1) < 0.01, 'the camera glides');
+  const cam = (time, now) => evaluateScene(s, time, { now }).resolved.get('cam-near').world[0]; ok(cam(2, 2.01) !== cam(2, 2.06) && Math.abs(cam(0, 0) - 1.13) < 0.01 && Math.abs(cam(4, 4) - 1) < 0.01, 'the camera glides');
   ok(!node(of({ title: '' }), 'title') && !node(of({ line: '' }), 'slip') && !node(of({ behind: 'none' }), 'strip') && node(of({ behind: 'round' }), 'round') && !node(of({ behind: 'round' }), 'strip'), 'left out');
   const p = { picture: 'image:x', pictureRatio: 0.7 }; ok(!node(of(p), 'picture').looks.duotone && node(of({ ...p, colours: 'print' }), 'picture').looks.duotone === 1 && node(of({ back: 'image:y', backRatio: 1.5 }), 'strip-picture').media.source === 'image:y', 'its pictures');
   ok(JSON.stringify(normalizeScene(JSON.parse(JSON.stringify(normalizeScene(s))))) === JSON.stringify(normalizeScene(s)), 'saved and opened the same');
@@ -78,7 +78,10 @@ const node = (s, id) => s.nodes.find((n) => n.id === id);
   ok(pics.every((_, i) => !i || (node(s, `piece-${i + 1}`).in > node(s, `piece-${i}`).in && at(`piece-${i + 1}`) > at(`piece-${i}`))), 'in turn');
   ok(node(s, 'scrap-1') && !node(s, 'scrap-2') && node(s, 'scrap-3') && node(s, 'scrap-4') && at('scrap-4') > at('piece-4'), 'a blank note is skipped, the rest keep their places');
   const cam = (t) => { const m = evaluateScene(s, t, { now: t }).resolved.get('world').world; return { k: m[0], x: m[4], y: m[5] }; };
-  ok(cam(0.2).k > 1.6 && Math.abs(cam(6).k - 1) < 0.01, 'close, then all of it'); for (let t = 0; t <= 6; t += 0.1) { const c = cam(t); assert.ok(c.k >= 0.999 && c.x <= 0.5 && c.y <= 0.5 && c.x + 1080 * c.k >= 1079.5 && c.y + 1920 * c.k >= 1919.5, `past the edge at ${t}`); } ok(true, 'never past the edge of the paper');
+  ok(cam(0.2).k > 1.2 && Math.abs(cam(6).k - 1) < 0.01, 'close, then all of it'); for (let t = 0; t <= 6; t += 0.1) { const c = cam(t); assert.ok(c.k >= 0.999 && c.x <= 0.5 && c.y <= 0.5 && c.x + 1080 * c.k >= 1079.5 && c.y + 1920 * c.k >= 1919.5, `past the edge at ${t}`); } ok(true, 'never past the edge of the paper');
+  // A camera held by a person: its speed changes a little at a time.
+  const k = 30; const path = Array.from({ length: 6 * k + 1 }, (_, i) => { const m = evaluateScene(s, i / k, { now: i / k }).resolved.get('world').world; return [(540 - m[4] * 1) / m[0], (960 - m[5]) / m[0]]; });
+  if (path.every((q) => q.every(Number.isFinite))) { const v = path.slice(1).map((q, i) => Math.hypot(q[0] - path[i][0], q[1] - path[i][1]) / 1080 * k); assert.ok(Math.max(...v) < 1.6, `fastest ${Math.max(...v)}`); assert.ok(v.slice(1).every((q, i) => Math.abs(q - v[i]) < 0.35), 'no jerk'); ok(true, 'smooth'); } else ok(false, 'camera not read');
   ok(sceneFor('piecesLand', { pictures: pics.concat(pics) }, 2).nodes.every((n) => !(n.in > 2)), 'eight in two seconds');
 }
 { // The pin board: string only between photos that are there; window light over everything but the grain, on any of the scenes.
@@ -91,6 +94,6 @@ const node = (s, id) => s.nodes.find((n) => n.id === id);
   const pen = (n) => n.wordStyles[0].marker.start; const line = { line: 'Nobody noticed until the next day', mark: 'next day' }; const heard = said('Nobody noticed until the next day.', 0.5, 0.5);
   for (const [id, words] of [['pinBoard', 'slip-words'], ['paperCollage', 'line'], ['emptyFrame', 'line']]) { const at = pen(node(withVoice(id, line, 5, heard), words)); assert.ok(at >= 3 && at < 3.2, `${id} marks at ${at}`); ok(pen(node(sceneFor(id, line, 5), words)) < 2.6, `${id} without a voice as before`); }
   const bars = withVoice('paperBars', { line: '', bars: 'to notice: 1 day; to find her: 28 months' }, 6, said('One day to notice she was gone Twenty-eight months to find her', 0.4, 0.4)); ok(Math.abs(node(bars, 'bar-1').in - 0.3) < 0.01 && Math.abs(node(bars, 'bar-2').in - 3.1) < 0.01, 'bars grow on their numbers');
-  const last = withVoice('piecesLand', { pictures: ['image:a', 'image:b'], notes: ';one of the most famous faces' }, 5, said('one of the most famous faces', 0.2, 0.2)); ok(node(last, 'scrap-2').in > 3, 'never while the camera is close');
+  const last = withVoice('piecesLand', { pictures: ['image:a', 'image:b'], notes: ';one of the most famous faces' }, 5, said('one of the most famous faces', 0.2, 0.2)); ok(node(last, 'scrap-2').in > 2.5, 'never while the camera is close');
 }
 console.log(`Explainer: ${checks} checks passed`);
