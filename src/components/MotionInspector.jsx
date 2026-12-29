@@ -136,6 +136,11 @@ function Gallery() {
       <button type="button" id="motion-make-story" className={`${SECONDARY_BTN} inline-flex items-center justify-center gap-1.5`} onClick={() => openStory()}>
         <Icon name="film" size={14} /> Make a story from a script
       </button>
+      <span className={`${GROUP_LABEL} mt-1`}>Explainer</span>
+      <p className={`${HINT} -mt-1`}>Paper, black and white cut-outs, a highlighter, a map and a chart, moving as if laid out by hand. Keep the same three colours and they belong together.</p>
+      <div className="grid grid-cols-2 gap-2" id="motion-explainer-scenes">
+        {MOTION_RECIPE_IDS.filter((id) => MOTION_RECIPES[id].explainer).map((recipe) => <RecipeCard key={recipe} recipe={recipe} />)}
+      </div>
       <span className={`${GROUP_LABEL} mt-1`}>Moving collage</span>
       <p className={`${HINT} -mt-1`}>Bold colour, big words and cut-out pictures. No two move the same way, and each can take over from the scene before it.</p>
       <div className="grid grid-cols-2 gap-2" id="motion-collage-scenes">
@@ -154,7 +159,7 @@ function Gallery() {
       <span className={`${GROUP_LABEL} mt-1`}>Or pick one</span>
       <p className={`${HINT} -mt-1`}>Each one plays here as it will on your video. It goes in at the playhead.</p>
       <div className="grid grid-cols-2 gap-2">
-        {MOTION_RECIPE_IDS.filter((id) => !MOTION_RECIPES[id].full && !MOTION_RECIPES[id].solid && !MOTION_RECIPES[id].effect && !MOTION_RECIPES[id].story && !MOTION_RECIPES[id].space && !MOTION_RECIPES[id].collage).map((recipe) => <RecipeCard key={recipe} recipe={recipe} />)}
+        {MOTION_RECIPE_IDS.filter((id) => !MOTION_RECIPES[id].full && !MOTION_RECIPES[id].solid && !MOTION_RECIPES[id].explainer && !MOTION_RECIPES[id].effect && !MOTION_RECIPES[id].story && !MOTION_RECIPES[id].space && !MOTION_RECIPES[id].collage).map((recipe) => <RecipeCard key={recipe} recipe={recipe} />)}
         {/* Stage 3: an empty scene, built part by part. */}
         <button
           type="button" data-motion-recipe="blank" title="An empty motion: add shapes, text and the video, then animate them."

@@ -1,0 +1,274 @@
+/**
+ * EXPLAINER SCENES (V2.9.122) — the paper cut-out look that history and news
+ * explainers are told in: grainy paper, black and white cut-outs with a white
+ * paper edge on one flat colour, a highlighter, pen marks that draw
+ * themselves, a map, a simple chart.
+ *
+ * They share one paper, one ink and one colour, so scenes made with the same
+ * three belong together. Everything on them moves a dozen pictures a second
+ * and is never quite still (scene.handmade, ./handmade.js), as if each
+ * picture had been laid out by hand. All of it is ordinary parts.
+ */
+import { keys } from './props.js';
+import { mixColours } from '../keyframes.js';
+import { landPath, flat, placesIn } from './worldMap.js';
+import { pathLength } from './scene.js';
+import { cue } from './voice.js';
+import { fit, widthOf, shape, rect, circle, cover, frame, inkOn, say_, col, OUT } from './fullScenes.js';
+
+const HEAD = { font: 'Instrument Sans Narrow', weight: 700, track: -0.025 };
+const PEN = { font: 'Caveat', weight: 700, track: 0 };
+const FONTS = [{ font: HEAD.font, weight: HEAD.weight, face: 'bold' }, { font: PEN.font, weight: PEN.weight, face: 'bold' }];
+const r1 = (v) => Math.round(v * 10) / 10;
+const r3 = (v) => Math.round(v * 1000) / 1000;
+const svg = (d) => ({ type: 'svg', d });
+const BACK = 'back-out';
+
+/** Numbers that look random and never change. */
+function dice(seed) {
+  let a = seed * 0x9E3779B1 >>> 0;
+  return () => { a = (a + 0x6D2B79F5) >>> 0; let t = Math.imul(a ^ (a >>> 15), 1 | a); t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t; return ((t ^ (t >>> 14)) >>> 0) / 4294967296; };
+}
+
+/** The sheet everything lies on: its colour, fibres and specks, a fold, and darker edges. */
+function sheet(width, height, color) {
+  const u = Math.min(width, height); const ink = inkOn(color); const area = Math.round((width * height) / (u * u) * 620);
+  const marks = (count, size, seed) => { const roll = dice(seed); let d = ''; for (let i = 0; i < count; i++) { const x = roll() * width; const y = roll() * height; const s = size * (0.15 + roll() ** 3 * 1.1); const turn = roll() * 6.3; const q = (k, far) => `${r1(x + Math.cos(turn + k) * s * far)},${r1(y + Math.sin(turn + k) * s * far)}`; d += `M${q(0, 1)}L${q(1.7, 0.5 + roll() * 0.5)}L${q(3.1, 0.6)}L${q(4.6, 0.3 + roll() * 0.6)}Z`; } return d; };
+  const roll = dice(9); let fibres = ''; for (let i = 0; i < area / 9; i++) { const x = roll() * width; const y = roll() * height; const a = roll() * 6.3; const l = u * (0.012 + roll() * 0.03); fibres += `M${r1(x)},${r1(y)}q${r1(Math.cos(a) * l * 0.5 + (roll() - 0.5) * l * 0.5)},${r1(Math.sin(a) * l * 0.5)} ${r1(Math.cos(a) * l)},${r1(Math.sin(a) * l)}`; }
+  const fold = height * 0.52;
+  const parts = [
+    shape('paper-light', 'Light on the paper', cover(width, height), width / 2, height / 2, { gradient: { type: 'radial', cx: 0.46, cy: 0.4, radius: 0.85, colors: [mixColours(color, '#FFFFFF', 0.22), color, mixColours(color, '#3A2A12', 0.2)] } }),
+    { ...shape('paper-fibres', 'Fibres', svg(fibres), 0, 0, null, { transform: { opacity: 0.24 } }), stroke: { color: ink, width: Math.max(1, u * 0.0011) } },
+    shape('paper-dark', 'Dark specks', svg(marks(area, u * 0.0042, 3)), 0, 0, ink, { transform: { opacity: 0.32 } }),
+    shape('paper-pale', 'Pale specks', svg(marks(area, u * 0.005, 5)), 0, 0, '#FFFFFF', { transform: { opacity: 0.38 } }),
+    shape('paper-fold', 'Fold', rect(width + 4, u * 0.035), width / 2, fold, { gradient: { type: 'linear', angle: 90, colors: [color, mixColours(color, '#3A2A12', 0.3), color] } }, { blend: 'multiply', transform: { opacity: 0.2 } })
+  ];
+  return parts.map((p) => ({ ...p, still: true }));
+}
+/** Film grain over everything: noise on a middle grey, which this blend leaves unseen but for the noise. */
+const GRAINS = { off: 0, fine: 0.2, strong: 0.38 };
+const filmGrain = (width, height, grain) => (GRAINS[grain] ? [{ ...shape('film-grain', 'Film grain', cover(width, height), width / 2, height / 2, '#808080', { blend: 'hard-light', looks: { grain: GRAINS[grain] } }), still: true }] : []);
+const sceneOf = (width, height, paper, grain, nodes) => ({ width, height, background: { color: paper, opacity: 1 }, handmade: { fps: 12, wobble: 1 }, nodes: [...sheet(width, height, paper), ...nodes, ...filmGrain(width, height, grain)] });
+const under = (u, k = 1) => ({ shadowColor: '#000000', shadowOpacity: 0.32, shadowBlur: Math.round(u * 0.016 * k), shadowX: Math.round(u * 0.007 * k), shadowY: Math.round(u * 0.013 * k) });
+
+const wide = (glyphs, s, face) => widthOf(glyphs, s, face.track, face.font, face.weight);
+/** Words in one of the two faces, their middle at (x, y). */
+const set = (id, name, face, t, x, y, color, { anim, transform = {}, align = 'center', ...rest } = {}) => ({
+  id, name, kind: 'text', ...rest, transform: { x, y: y + t.size * 0.34, ...transform },
+  text: { content: t.content, font: face.font, size: t.size, weight: face.weight, color, align, tracking: face.track, lineHeight: 1 },
+  ...(anim ? { textAnim: { in: { style: 'pop', by: 'word', order: 'start', each: 0.2, gap: 0.09, ...anim } } } : {})
+});
+/** The part of each line that belongs to the marked words: a phrase broken over two lines is marked line by line, in one stroke each. */
+function markedLines(content, mark) {
+  const plain = (w) => w.toLowerCase().replace(/^[^\p{L}\p{N}]+|[^\p{L}\p{N}]+$/gu, ''); const want = mark.trim().split(/\s+/).map(plain).filter(Boolean);
+  const all = content.split('\n').flatMap((l, line) => l.split(' ').map((w) => ({ w, line }))); if (!want.length) return [];
+  // The last place it is said: that is where a line lands.
+  let at = -1; for (let i = 0; i + want.length <= all.length; i++) if (want.every((w, j) => plain(all[i + j].w) === w)) at = i;
+  if (at < 0) return [];
+  const out = []; for (let i = at; i < at + want.length; i++) { const last = out[out.length - 1]; if (last && last.line === all[i].line) last.list.push(all[i].w); else out.push({ line: all[i].line, from: i, list: [all[i].w] }); }
+  return out.map(({ list, from }) => { const words = list.join(' ').replace(/[^\p{L}\p{N}]+$/u, ''); const size = list.length; let nth = 0; for (let i = 0; i <= from; i++) if (all.slice(i, i + size).map((x) => plain(x.w)).join(' ') === list.map(plain).join(' ')) nth += 1; return { words, nth }; });
+}
+/** The big line, with the highlighter drawn through the words that matter once they are there. */
+function headline(id, glyphs, line, mark, x, y, w, max, { at = 0.2, color, pop, heard, lines = 3, maxH }) {
+  const t = fit(glyphs, line.trim() || ' ', w, max, { ...HEAD, lines, maxH }); const count = line.trim().split(/\s+/).length; const start = cue(line, heard, at); if (!line.trim()) return { t, end: start, node: null };
+  const parts = markedLines(t.content, mark);
+  return { t, end: start + count * 0.09 + 0.2, node: { ...set(id, 'Line', HEAD, t, x, y, color, { anim: { start } }),
+    ...(parts.length ? { wordStyles: parts.map((p, i) => ({ ...p, color: inkOn(pop), marker: { color: pop, kind: 'highlight', start: start + count * 0.09 + 0.15 + i * 0.12, each: 0.4 } })) } : {}) } };
+}
+
+/** A pen line that draws itself. */
+const pen = (id, name, d, color, width, at, each, rest = {}) => ({ ...shape(id, name, svg(d), 0, 0, null, rest), in: at, stroke: { color, width: Math.max(2, r1(width)), cap: 'round', join: 'round', trimStart: 0, trimEnd: keys([[at, 0], [at + each, 1, 'sine-in-out']]) } });
+/** An arrow drawn by hand from one point to another: a bowed line, then its head. */
+export function handArrow(id, [x0, y0], [x1, y1], bow, color, width, at, rest) {
+  const [dx, dy] = [x1 - x0, y1 - y0]; const long = Math.hypot(dx, dy) || 1; const [nx, ny] = [-dy / long, dx / long];
+  const [mx, my] = [(x0 + x1) / 2 + nx * long * bow, (y0 + y1) / 2 + ny * long * bow]; const a = Math.atan2(y1 - my, x1 - mx); const h = Math.max(width * 5, Math.min(long * 0.3, width * 7));
+  const tip = (by) => `${r1(x1 - Math.cos(a + by) * h)},${r1(y1 - Math.sin(a + by) * h)}`;
+  return [pen(`${id}-line`, 'Arrow', `M${r1(x0)},${r1(y0)}Q${r1(mx)},${r1(my)} ${r1(x1)},${r1(y1)}`, color, width, at, 0.4, rest), pen(`${id}-head`, 'Arrow head', `M${tip(0.55)}L${r1(x1)},${r1(y1)}L${tip(-0.5)}`, color, width, at + 0.38, 0.17, rest)];
+}
+/** A ring drawn round something, going past where it began. */
+export const handRing = (rx, ry) => `M${r1(-rx * 0.72)},${r1(-ry * 0.8)}C${r1(-rx * 0.1)},${r1(-ry * 1.32)} ${r1(rx)},${r1(-ry * 1.1)} ${r1(rx)},${r1(-ry * 0.02)}C${r1(rx)},${r1(ry * 1.15)} ${r1(-rx * 0.35)},${r1(ry * 1.25)} ${r1(-rx * 0.86)},${r1(ry * 0.62)}C${r1(-rx * 1.18)},${r1(ry * 0.1)} ${r1(-rx * 0.8)},${r1(-ry * 0.95)} ${r1(-rx * 0.12)},${r1(-ry * 1.08)}`;
+
+/** A shape cut with scissors: straight-ish cuts, none of them quite true. */
+function cutOut(w, h, seed, rough = 0.02) {
+  const roll = dice(seed); const j = () => (roll() - 0.5) * Math.min(w, h) * rough * 2; const [a, b] = [w / 2, h / 2]; const pts = [];
+  [[-a, -b, a, -b], [a, -b, a, b], [a, b, -a, b], [-a, b, -a, -b]].forEach(([x0, y0, x1, y1]) => { for (let i = 0; i < 3; i++) pts.push([x0 + ((x1 - x0) * i) / 3 + j(), y0 + ((y1 - y0) * i) / 3 + j()]); });
+  return svg(`M${pts.map(([x, y]) => `${r1(x)},${r1(y)}`).join('L')}Z`);
+}
+/** A round cut with scissors: many short cuts. */
+function cutRound(d, seed) {
+  const roll = dice(seed); const n = 26; let out = '';
+  for (let i = 0; i < n; i++) { const a = (i / n) * Math.PI * 2; const r = (d / 2) * (0.975 + roll() * 0.05); out += `${i ? 'L' : 'M'}${r1(Math.cos(a) * r)},${r1(Math.sin(a) * r)}`; }
+  return svg(`${out}Z`);
+}
+/** Black and white, printed: with a white paper edge when it is a cut-out. */
+const printed = (u, edge) => ({ duotone: 1, duoDark: '#141210', duoLight: '#F6F1E6', ...(edge ? { outline: Math.round(u * 0.011), outlineColor: '#FFFFFF' } : {}) });
+/** A picture w × h, or a figure standing in for it until one is picked. */
+function photo(id, source, w, h, x, y, edge, u, rest = {}) {
+  const { transform = {}, ...more } = rest;
+  if (source) return [{ id, name: 'Picture', kind: 'media', ...more, transform: { x, y, ...transform }, media: { source, w: Math.round(w), h: Math.round(h), fit: 'cover' }, looks: printed(u, edge) }];
+  const s = Math.min(w, h);
+  return [{ id, name: 'Picture (pick one)', kind: 'group', ...more, transform: { x, y, ...transform } },
+    ...(edge ? [] : [shape(`${id}-back`, 'Print', rect(w, h), 0, 0, '#A9A49A', { parent: id })]),
+    shape(`${id}-body`, 'Shoulders', svg(`M${r1(-s * 0.46)},${r1(h / 2)}C${r1(-s * 0.46)},${r1(h / 2 - s * 0.55)} ${r1(s * 0.46)},${r1(h / 2 - s * 0.55)} ${r1(s * 0.46)},${r1(h / 2)}Z`), 0, 0, '#3A3732', { parent: id }),
+    shape(`${id}-head`, 'Head', circle(s * 0.42), 0, h / 2 - s * 0.62, '#4A463F', { parent: id })];
+}
+/** Something slapped down: bigger, turned, then flat on the paper. */
+const slap = (at, turn, rest = 0) => ({ scale: keys([[at, 1.35], [at + 0.25, 0.97, OUT], [at + 0.38, 1]]), rotation: keys([[at, rest + turn], [at + 0.3, rest, OUT]]) });
+
+// --- The scenes ---------------------------------------------------------------------------------
+
+/** A cut-out person on a round of colour, a line over them, and a name with an arrow. */
+export function paperPerson({ width, height, glyphs, seconds = 4, heard, line, mark, name, picture, pictureRatio, paper, ink, pop, grain }) {
+  const { u, cx, tall } = frame(width, height); const ratio = picture && pictureRatio > 0 ? pictureRatio : 0.8; const D = seconds;
+  const px = tall ? cx : width * 0.7; let h = Math.min(height * (tall ? 0.6 : 0.88), (width * (tall ? 0.92 : 0.5)) / ratio); const w = h * ratio; const top = height - h;
+  const round = Math.min(tall ? width * 0.86 : width * 0.44, h * 0.95); const lw = tall ? width * 0.86 : width * 0.44; const area = tall ? top - height * 0.1 : height * 0.5;
+  const head = headline('line', glyphs, line, mark, tall ? cx : width * 0.27, tall ? height * 0.085 + area * 0.5 : height * 0.42, lw, u * 0.16, { at: 0.55, color: ink, pop, heard, lines: tall ? 3 : 4, maxH: area });
+  const at = Math.min(D * 0.6, Math.max(head.end, 1.5)); const n = fit(glyphs, name || ' ', u * 0.42, u * 0.095, { ...PEN, lines: 1 });
+  const nw = wide(glyphs, name || ' ', PEN) * n.size; const from = tall ? [Math.max(width * 0.07 + nw / 2, width * 0.2), top + h * 0.1] : [width * 0.27, height * 0.82];
+  return sceneOf(width, height, paper, grain, [
+    shape('round', 'Round of colour', cutRound(round, 12), px, height - h * 0.52, pop, { in: 0.05, transform: { x: px, y: height - h * 0.52, scale: keys([[0.05, 0], [0.4, 1, BACK]]) }, effects: under(u, 0.6) }),
+    ...photo('picture', picture, w, h, px, height - h / 2 + u * 0.02, true, u, { in: 0.2, effects: under(u, 1.4), transform: { y: keys([[0.2, height + h * 0.55], [0.62, height - h / 2 + u * 0.005, OUT], [0.74, height - h / 2 + u * 0.02], [D, height - h / 2 + u * 0.02 - h * 0.008, 'linear']]), scale: keys([[0.6, 1], [D, 1.035, 'linear']]) } }),
+    ...(head.node ? [head.node] : []),
+    ...(name.trim() ? [set('name', 'Name', PEN, n, from[0], from[1], ink, { in: at, anim: { style: 'type', by: 'letter', start: at, gap: 0.035, each: 0.05 }, transform: { rotation: -5 } }),
+      ...handArrow('arrow', [from[0] + (tall ? nw * 0.1 : nw * 0.62), from[1] + (tall ? n.size * 0.6 : 0)], tall ? [px - w * 0.2, top + h * 0.34] : [px - w * 0.3, height * 0.7], tall ? 0.28 : 0.2, ink, u * 0.0085, at + 0.35)] : [])
+  ]);
+}
+
+/** A printed photo slapped onto the paper, something in it ringed in pen, a date on a tab. */
+export function paperPhoto({ width, height, glyphs, seconds = 4, heard, line, mark, date, note, picture, pictureRatio, ring, paper, ink, pop, grain }) {
+  const { u, cx, tall } = frame(width, height); const D = seconds; const ratio = Math.max(0.7, Math.min(1.6, picture && pictureRatio > 0 ? pictureRatio : 1.3));
+  const w = Math.min(width * (tall ? 0.88 : 0.5), height * (tall ? 0.5 : 0.7) * ratio); const h = w / ratio; const px = tall ? cx : width * 0.7; const py = tall ? height * 0.66 : height * 0.5; const b = u * 0.022;
+  const dt = fit(glyphs, date || ' ', u * 0.7, u * 0.06, { ...HEAD, lines: 1 }); const dw = wide(glyphs, date || ' ', HEAD) * dt.size + dt.size * 1.1;
+  const room = tall ? py - h / 2 - height * 0.2 : height * 0.5;
+  const head = headline('line', glyphs, line, mark, tall ? cx : width * 0.25, tall ? height * 0.12 + room * 0.5 : height * 0.5, tall ? width * 0.86 : width * 0.4, u * 0.15, { at: 0.15, color: ink, pop, heard, lines: tall ? 3 : 5, maxH: room });
+  const at = Math.min(D * 0.6, Math.max(head.end + 0.3, 1.5));
+  return sceneOf(width, height, paper, grain, [
+    shape('block', 'Block of colour', cutOut(w * 0.96, h * 0.98, 21), px + u * 0.05, py + u * 0.06, pop, { transform: { x: px + u * 0.05, y: py + u * 0.06, ...slap(0, -10, 4) }, effects: under(u, 0.6) }),
+    { id: 'print', name: 'Print', kind: 'group', transform: { x: px, y: py, ...slap(0, 9, -2.5) } },
+    shape('print-card', 'White edge', cutOut(w + b * 2, h + b * 2, 33, 0.006), 0, 0, '#FBF8F1', { parent: 'print', effects: under(u, 1.3) }),
+    ...photo('picture', picture, w, h, 0, 0, false, u, { parent: 'print' }),
+    ...(ring === 'on' ? [pen('ring', 'Drawn round it', handRing(w * 0.2, h * 0.24), pop, u * 0.011, at, 0.55, { parent: 'print', transform: { x: w * 0.12, y: h * 0.02 } })] : []),
+    ...(head.node ? [head.node] : []),
+    ...(note.trim() && tall ? (() => { const t = fit(glyphs, note, width * 0.6, u * 0.1, { ...PEN, lines: 1 }); const y = Math.min(height * 0.9, py + h / 2 + u * 0.25); const x = width * 0.56; return [set('note', 'Note', PEN, t, x, y, ink, { in: at, anim: { style: 'type', by: 'letter', start: at, gap: 0.03, each: 0.05 }, transform: { rotation: -3 } }), ...handArrow('arrow', [x + u * 0.12, y - t.size * 0.65], [px + w * 0.1, py + h * 0.24], 0.25, pop, u * 0.011, at + 0.55)]; })() : []),
+    ...(date.trim() ? [{ id: 'date', name: 'Date', kind: 'group', in: 0.5, transform: { x: px - w / 2 + dw * 0.42, y: py + h / 2 + b, ...slap(0.5, -14, -4) } },
+      shape('date-tab', 'Tab', cutOut(dw, dt.size * 1.55, 41, 0.05), 0, 0, ink, { parent: 'date', effects: under(u, 0.7) }), set('date-words', 'Date', HEAD, dt, 0, 0, paper, { parent: 'date' })] : [])
+  ]);
+}
+
+/** People seen from behind, cut out of paper, coming up along the bottom in two rows. */
+function watchers(width, height, u, ink, paper, top) {
+  const roll = dice(23); const nodes = [];
+  [[0.62, mixColours(ink, paper, 0.42), 0.35], [1, ink, 0.75]].forEach(([, colour, from], row) => {
+    const s = u * (row ? 0.27 : 0.2); const n = Math.ceil(width / (s * 0.98)) + 1; const y = row ? Math.max(top + u * 0.36, height - s * 0.55) : Math.max(top + u * 0.1, height - s * 1.6);
+    for (let i = 0; i < n; i++) {
+      const k = s * (0.88 + roll() * 0.24); const x = (i + 0.5 - (row ? 0.5 : 0)) * (width / (n - 1)) - width / (n - 1) / 2 + (roll() - 0.5) * s * 0.25; const Y = y + (roll() - 0.5) * s * 0.35; const at = from + roll() * 0.55; const hat = roll();
+      const head = `M${r1(-k * 0.19)},${r1(-k * 0.5)}a${r1(k * 0.19)},${r1(k * 0.23)} 0 1,1 ${r1(k * 0.38)},0a${r1(k * 0.19)},${r1(k * 0.23)} 0 1,1 ${r1(-k * 0.38)},0Z`;
+      const body = `M${r1(-k * 0.52)},${r1(height)}L${r1(-k * 0.5)},${r1(k * 0.1)}Q${r1(-k * 0.46)},${r1(-k * 0.22)} ${r1(-k * 0.1)},${r1(-k * 0.3)}L${r1(k * 0.1)},${r1(-k * 0.3)}Q${r1(k * 0.46)},${r1(-k * 0.22)} ${r1(k * 0.5)},${r1(k * 0.1)}L${r1(k * 0.52)},${r1(height)}Z`;
+      const q = (x, y) => `${r1(x * k)},${r1(y * k)}`;
+      // Each drawn the same way round as the head, so where they overlap stays filled.
+      const top_ = hat < 0.4 ? `M${q(-0.3, -0.6)}L${q(-0.3, -0.66)}L${q(-0.19, -0.66)}L${q(-0.18, -0.92)}L${q(0.18, -0.92)}L${q(0.19, -0.66)}L${q(0.3, -0.66)}L${q(0.3, -0.6)}Z` : hat < 0.7 ? `M${q(-0.31, -0.6)}Q${q(-0.3, -0.66)} ${q(-0.2, -0.65)}Q${q(-0.2, -0.86)} ${q(0, -0.86)}Q${q(0.2, -0.86)} ${q(0.2, -0.65)}Q${q(0.3, -0.66)} ${q(0.31, -0.6)}Z` : '';
+      nodes.push(shape(`person-${row + 1}-${i + 1}`, 'Someone watching', svg(body + head + top_), x, Y, colour, { in: at, effects: under(u, 0.8), transform: { x: r1(x), y: keys([[at, r1(Y + s * 1.6)], [at + 0.3, r1(Y - s * 0.05), OUT], [at + 0.4, r1(Y)]]) } }));
+    }
+  });
+  return nodes;
+}
+
+/** A picture in a frame on the wall; then it is gone, and only where it hung is left. */
+export function emptyFrame({ width, height, glyphs, seconds = 4, heard, line, mark, name, picture, pictureRatio, crowd, paper, ink, pop, grain }) {
+  const { u, cx, tall } = frame(width, height); const D = seconds; const people = crowd === 'on'; const ratio = Math.max(0.6, Math.min(1.5, picture && pictureRatio > 0 ? pictureRatio : 0.7));
+  const h = Math.min(height * (tall ? 0.42 : 0.7), (width * (tall ? 0.7 : 0.4)) / ratio); const w = h * ratio; const px = tall ? cx : width * 0.7; const py = tall ? height * 0.67 : height * 0.5; const b = u * 0.05; const off = people ? 0 : Math.min(1, D * 0.25);
+  const room = tall ? py - h / 2 - b - height * 0.17 : height * 0.5; const head = headline('line', glyphs, line, mark, tall ? cx : width * 0.25, tall ? height * 0.1 + room * 0.5 : height * 0.5, tall ? width * 0.86 : width * 0.4, u * 0.15, { at: off + 0.35, color: ink, pop, heard, lines: tall ? 3 : 5, maxH: room });
+  const at = Math.min(D * 0.62, head.end + 0.1); const W = w + b * 2; const H = h + b * 2; const n = fit(glyphs, name || ' ', w * 0.8, u * 0.11, { ...PEN, lines: 1 });
+  const dash = []; const step = u * 0.036; const side = (x0, y0, x1, y1) => { const l = Math.hypot(x1 - x0, y1 - y0); const k = Math.max(2, Math.round(l / step)); for (let i = 0; i < k; i++) { const p = i / k; const q = p + 0.55 / k; dash.push(`M${r1(x0 + (x1 - x0) * p)},${r1(y0 + (y1 - y0) * p)}L${r1(x0 + (x1 - x0) * q)},${r1(y0 + (y1 - y0) * q)}`); } };
+  side(-W / 2, -H / 2, W / 2, -H / 2); side(W / 2, -H / 2, W / 2, H / 2); side(W / 2, H / 2, -W / 2, H / 2); side(-W / 2, H / 2, -W / 2, -H / 2);
+  return sceneOf(width, height, paper, grain, [
+    { id: 'wall', name: 'Where it hung', kind: 'group', transform: { x: px, y: py } },
+    shape('wall-round', 'Patch of colour', cutOut(W * 1.16, H * 1.1, 52), 0, 0, pop, { parent: 'wall', in: 0.04, transform: { ...slap(0.04, 8, -2) }, effects: under(u, 0.6) }),
+    shape('wall-pale', 'Pale patch', rect(W, H), 0, 0, mixColours(pop, '#FFFFFF', 0.45), { parent: 'wall', in: 0.3 }),
+    { ...shape('wall-line', 'Its outline', svg(dash.join('')), 0, 0, null, { parent: 'wall', in: 0.3 }), stroke: { color: ink, width: Math.max(2, u * 0.006), cap: 'round' } },
+    shape('nail', 'Nail', circle(u * 0.022), 0, -H * 0.4, ink, { parent: 'wall', in: 0.3 }),
+    ...(name.trim() ? [set('name', 'Written where it was', PEN, n, 0, 0, ink, { parent: 'wall', in: at, anim: { style: 'type', by: 'letter', start: at, gap: 0.05, each: 0.05 }, transform: { rotation: -6 } })] : []),
+    ...(people ? watchers(width, height, u, ink, paper, py + H * 0.36) : [{ id: 'hung', name: 'The picture', kind: 'group', in: 0.18, out: off + 0.6, transform: { x: keys([[off, px], [off + 0.12, px - u * 0.03], [off + 0.55, px + width * 0.95, 'cubic-in']]), y: keys([[off, py], [off + 0.55, py - height * 0.12, 'cubic-in']]), scale: keys([[0.18, 1.3], [0.45, 1, OUT]]), rotation: keys([[0.18, -7], [0.45, 0, OUT], [off, 0], [off + 0.12, -4], [off + 0.55, 24, 'cubic-in']]) } },
+    shape('hung-frame', 'Frame', cutOut(W, H, 61, 0.006), 0, 0, ink, { parent: 'hung', effects: under(u, 1.5) }),
+    shape('hung-inner', 'Inner edge', rect(w + b * 0.7, h + b * 0.7), 0, 0, '#FBF8F1', { parent: 'hung' }),
+    ...photo('picture', picture, w, h, 0, 0, false, u, { parent: 'hung' })]),
+    ...(head.node ? [head.node] : [])
+  ]);
+}
+
+/** A paper map: the way between places drawn in dashes, each place on a tab. */
+export function paperMap({ width, height, glyphs, seconds = 4, heard, places, line, mark, note, paper, ink, pop, grain }) {
+  const { u, cx, tall } = frame(width, height); const D = seconds; const { known } = placesIn(places);
+  let lon = null; const raw = known.map((p) => { let x = p.lon; if (lon != null) { while (x - lon > 180) x -= 360; while (x - lon < -180) x += 360; } lon = x; const [mx, my] = flat(x, p.lat); return { name: p.name, x: mx, y: my }; });
+  if (!raw.length) raw.push({ name: '', x: 0, y: -30 });
+  const xs = raw.map((s) => s.x); const ys = raw.map((s) => s.y); const [x0, x1, y0, y1] = [Math.min(...xs), Math.max(...xs), Math.min(...ys), Math.max(...ys)];
+  // Close enough that the way crosses most of the frame, never closer than the coast is drawn for.
+  const k = Math.min(width * 0.52 / Math.max(1, x1 - x0), height * (tall ? 0.3 : 0.42) / Math.max(1, y1 - y0), u / 24); const midY = tall ? height * 0.6 : height * 0.56;
+  const stops = raw.map((s) => ({ ...s, x: r1((s.x - (x0 + x1) / 2) * k), y: r1((s.y - (y0 + y1) / 2) * k) }));
+  const copies = [-1, 0, 1].filter((m) => m * 360 + 180 > x0 - width / k && m * 360 - 180 < x1 + width / k); const shift = { x: r1(-((x0 + x1) / 2) * k), y: r1(-((y0 + y1) / 2) * k) };
+  const head = headline('line', glyphs, line, mark, cx, tall ? height * 0.19 : height * 0.12, width * 0.86, u * (tall ? 0.15 : 0.1), { at: 0.4, color: ink, pop, heard, lines: tall ? 3 : 1, maxH: height * (tall ? 0.2 : 0.14) });
+  const n = stops.length; const at = stops.map((s, i) => (i ? cue(s.name, heard, 0.7 + (i * (D * 0.55 - 0.4)) / Math.max(1, n - 1)) : 0.45)); for (let i = 1; i < n; i++) at[i] = Math.max(at[i], at[i - 1] + 0.3);
+  let d = `M${stops[0].x},${stops[0].y}`; let run = 0; const legs = [0];
+  for (let i = 1; i < n; i++) { const [a, b] = [stops[i - 1], stops[i]]; const long = Math.hypot(b.x - a.x, b.y - a.y); const q = `Q${r1((a.x + b.x) / 2 + (b.y - a.y) * 0.22)},${r1((a.y + b.y) / 2 - Math.max(long * 0.12, (b.x - a.x) * 0.22))} ${b.x},${b.y}`; run += pathLength(`M${a.x},${a.y}${q}`); d += q; legs.push(run); }
+  const trim = keys(n > 1 ? stops.map((_, i) => (i ? [at[i], r3(legs[i] / run), 'sine-in-out'] : [at[0] + 0.25, 0])) : [[0, 1]]);
+  const land = landPath(r3(k), copies); const roomy = { x: cx, y: midY };
+  return sceneOf(width, height, paper, grain, [
+    { id: 'map', name: 'Map', kind: 'group', transform: { ...roomy, scale: keys([[0, 1.12], [0.5, 1, OUT], [D, 1.05, 'linear']]), rotation: keys([[0, -2.5], [D, -0.5, 'linear']]) } },
+    shape('land-edge', 'Paper edge of the land', svg(land), shift.x, shift.y, '#FBF8F1', { parent: 'map', still: true, effects: under(u, 1.2) }),
+    { ...shape('land', 'Land', svg(land), shift.x, shift.y, mixColours(ink, paper, 0.72), { parent: 'map', still: true }), stroke: { color: '#FBF8F1', width: Math.max(2, u * 0.007) } },
+    ...(n > 1 ? [{ ...shape('way', 'The way', svg(d), 0, 0, null, { parent: 'map', still: true }), stroke: { color: ink, width: u * 0.021, cap: 'round', trimStart: 0, trimEnd: trim } }, { ...shape('way-colour', 'The way', svg(d), 0, 0, null, { parent: 'map', still: true }), stroke: { color: pop, width: u * 0.012, cap: 'round', trimStart: 0, trimEnd: trim } }] : []),
+    ...stops.flatMap((s, i) => {
+      if (!s.name) return []; const size = Math.min(u * 0.085, (width * 0.42) / Math.max(1, wide(glyphs, s.name, HEAD))); const w = wide(glyphs, s.name, HEAD) * size + size * 0.9; const last = i === n - 1 && n > 1;
+      // A name never leaves the frame, and goes under its place when the way arrives from above.
+      const X = Math.max(-cx + w / 2 + u * 0.05, Math.min(width - cx - w / 2 - u * 0.05, s.x)); const below = n > 1 && s.y > 0 ? 1 : -1;
+      return [shape(`pin-${i + 1}`, 'Pin', circle(u * 0.046), s.x, s.y, ink, { parent: 'map', in: at[i], transform: { scale: keys([[at[i], 0], [at[i] + 0.25, 1, BACK]]) } }), shape(`pin-in-${i + 1}`, 'Pin middle', circle(u * 0.024), s.x, s.y, last ? pop : '#FBF8F1', { parent: 'map', in: at[i], transform: { scale: keys([[at[i], 0], [at[i] + 0.25, 1, BACK]]) } }),
+        { id: `stop-${i + 1}`, name: s.name, kind: 'group', parent: 'map', in: at[i], transform: { x: r1(X), y: r1(s.y + below * u * 0.105), ...slap(at[i], i % 2 ? 12 : -12, i % 2 ? 2.5 : -3) } },
+        shape(`tab-${i + 1}`, 'Tab', cutOut(w, size * 1.45, 70 + i, 0.05), 0, 0, last ? pop : ink, { parent: `stop-${i + 1}`, effects: under(u, 0.7) }), set(`place-${i + 1}`, 'Place', HEAD, { content: s.name, size, lines: 1 }, 0, 0, last ? inkOn(pop) : paper, { parent: `stop-${i + 1}` })];
+    }),
+    ...(head.node ? [shape('strip', 'Strip under the line', cutOut(Math.max(...head.t.content.split('\n').map((l) => wide(glyphs, l, HEAD))) * head.t.size + u * 0.11, head.t.size * head.t.lines + u * 0.085, 91, 0.03), cx, tall ? height * 0.19 : height * 0.12, '#FBF8F1', { in: 0.15, effects: under(u), transform: { x: cx, y: tall ? height * 0.19 : height * 0.12, ...slap(0.15, -6, -1) } }), head.node] : []),
+    ...(note.trim() ? (() => { const t = fit(glyphs, note, width * 0.6, u * 0.1, { ...PEN, lines: 1 }); const s = stops[n - 1]; const a = Math.min(D * 0.75, at[n - 1] + 0.45); const y = Math.min(height * 0.9, midY + s.y + u * 0.33); const X = Math.max(width * 0.32, Math.min(width * 0.68, cx + s.x - u * 0.24)); return [set('note', 'Note', PEN, t, X, y, ink, { in: a, anim: { style: 'type', by: 'letter', start: a, gap: 0.035, each: 0.05 }, transform: { rotation: -4 } })]; })() : [])
+  ]);
+}
+
+const number = (v) => { const m = String(v).replace(/,/g, '').match(/-?\d+(?:\.\d+)?/); return m ? Number(m[0]) : 0; };
+/** Two to five things side by side as cut-out bars, each to its true height, with the last in colour. */
+export function paperBars({ width, height, glyphs, seconds = 4, heard, line, mark, bars, note, paper, ink, pop, grain }) {
+  const { u, cx, tall } = frame(width, height); const D = seconds;
+  const list = String(bars).split(/[\n;]+/).map((s) => s.trim()).filter(Boolean).slice(0, 5).map((s) => { const i = s.indexOf(':'); const [label, rest] = i < 0 ? ['', s] : [s.slice(0, i).trim(), s.slice(i + 1).trim()]; const [shown, real] = rest.split('=').map((x) => x.trim()); return { label, shown, value: Math.max(0, number(real ?? shown)) }; });
+  if (!list.length) list.push({ label: '', shown: '1', value: 1 });
+  const most = Math.max(...list.map((b) => b.value)) || 1; const n = list.length; const span = Math.min(width * 0.86, u * 0.44 * n); const each = span / n; const bw = each * 0.62; const floor = height * (tall ? 0.8 : 0.84);
+  const head = headline('line', glyphs, line, mark, cx, tall ? height * 0.17 : height * 0.13, width * 0.86, u * (tall ? 0.15 : 0.1), { at: 0.2, color: ink, pop, heard, lines: tall ? 3 : 1, maxH: height * (tall ? 0.18 : 0.14) });
+  const H = floor - height * (tall ? 0.41 : 0.36); const start = Math.min(D * 0.3, 0.85); const gap = Math.min(0.75, (D * 0.45) / n);
+  const roll = dice(4); let base = `M${r1(cx - span / 2 - u * 0.02)},${r1(floor)}`; for (let i = 1; i <= 8; i++) base += `L${r1(cx - span / 2 - u * 0.02 + ((span + u * 0.04) * i) / 8)},${r1(floor + (roll() - 0.5) * u * 0.008)}`;
+  const nodes = [pen('floor', 'Line under', base, ink, u * 0.008, start - 0.35, 0.35)]; let lastTop = null;
+  list.forEach((b, i) => {
+    const x = cx - span / 2 + each * (i + 0.5); const a = Math.max(0.3, Math.min(D - 0.8, cue(b.label || b.shown, heard, start + i * gap))); const h = Math.max(u * 0.006, (b.value / most) * H); const last = i === n - 1; const grow = 0.25 + 0.65 * (b.value / most);
+    const t = fit(glyphs, b.shown, each * 0.95, u * 0.12, { ...HEAD, lines: 1 }); const l = fit(glyphs, b.label || ' ', each * 0.92, u * 0.078, { ...PEN, lines: 2 }); const up = a + grow;
+    nodes.push({ ...shape(`bar-${i + 1}`, `Bar ${i + 1}`, h > u * 0.04 ? cutOut(bw, h, 80 + i, Math.min(0.014, 0.014 * (h / bw))) : rect(bw, h), x, floor - h / 2, last ? pop : ink, { in: a, transform: { x, y: floor, anchorY: r1(h / 2), scaleY: keys([[a, 0.02], [up, 1, OUT]]) } }), effects: under(u, 0.7) },
+      set(`value-${i + 1}`, 'Number', HEAD, t, x, floor - h - t.size * 0.62, ink, { in: a, transform: { y: keys([[a, floor - t.size * 0.28], [up, floor - h - t.size * 0.28, OUT]]) } }),
+      set(`label-${i + 1}`, 'Name', PEN, l, x, floor + u * 0.025 + l.size * (0.5 + 0.5 * ((l.lines || 1) - 1)), ink, { in: a, anim: { style: 'fade', start: a, gap: 0.06, each: 0.1 } }));
+    if (last) lastTop = [x - bw * 0.62, floor - h * 0.62, up];
+  });
+  if (note.trim() && n > 1) { const t = fit(glyphs, note, span / n * 0.95, u * 0.09, { ...PEN, lines: 3 }); const x = cx - span / 2 + each * (n - 1.55); const y = floor - H * 0.55; const a = Math.min(D * 0.78, lastTop[2] + 0.1); nodes.push(set('note', 'Note', PEN, t, x, y, ink, { in: a, anim: { style: 'type', by: 'letter', start: a, gap: 0.03, each: 0.05 }, transform: { rotation: -5 } }), ...handArrow('arrow', [x + u * 0.02, y + t.size * (0.5 * t.lines + 0.35)], [lastTop[0], lastTop[1] + H * 0.32], -0.3, ink, u * 0.0085, a + 0.45)); }
+  return sceneOf(width, height, paper, grain, [...nodes, ...(head.node ? [head.node] : [])]);
+}
+
+const pic = (label, hint) => ({ key: 'picture', label, type: 'picture', value: '', hint });
+const COLOURS = [col('pop', 'Colour', '#FFC928'), col('paper', 'Paper', '#EFE6D3'), col('ink', 'Ink', '#1B1915'), { key: 'grain', label: 'Film grain', type: 'choice', value: 'fine', columns: 3, options: [['off', 'Off'], ['fine', 'Fine'], ['strong', 'Strong']] }];
+const maybe = (...a) => ({ ...say_(...a), optional: true });
+const lined = (line, mark) => [maybe('line', 'Line', line), maybe('mark', 'Highlight these words', mark)];
+
+/** What the gallery offers and the panel edits. */
+export const EXPLAINER_SCENES = {
+  paperPerson: { label: 'Cut-out person', description: 'Someone cut out in black and white on a round of colour, named with a hand-drawn arrow.', duration: 4, build: paperPerson,
+    fields: [...lined('Almost nobody knew her name', 'nobody'), maybe('name', 'Name', 'This is her'), pic('Picture', 'A picture that is cut out looks best.'), ...COLOURS] },
+  paperPhoto: { label: 'Photo on paper', description: 'A black and white photo slapped down on paper, with a date and a pen ring.', duration: 4, build: paperPhoto,
+    fields: [...lined('It all started here', 'here'), maybe('date', 'Date or place', '21 August 1911'), maybe('note', 'Note in pen', ''), pic('Photo'), { key: 'ring', label: 'Pen ring', type: 'choice', value: 'off', columns: 2, options: [['off', 'Off'], ['on', 'On']] }, ...COLOURS] },
+  emptyFrame: { label: 'Gone from the wall', description: 'A framed picture is taken off the wall, and only its outline is left.', duration: 4, build: emptyFrame,
+    fields: [...lined('Then one day it was gone', 'gone'), maybe('name', 'Written where it was', 'missing'), pic('Picture'), { key: 'crowd', label: 'People come to look', type: 'choice', value: 'off', columns: 2, options: [['off', 'Off'], ['on', 'On']], hint: 'On: the picture is already gone, and a crowd looks at the empty wall.' }, ...COLOURS] },
+  paperMap: { label: 'Paper map', description: 'The way between places drawn on a paper map, each one on a tab.', duration: 5, build: paperMap,
+    fields: [...lined('It travelled across Europe', 'across Europe'), { key: 'places', label: 'Places, in order', type: 'text', value: 'Paris, Florence', hint: 'Cities or countries, with commas between.' }, maybe('note', 'Note', ''), ...COLOURS] },
+  paperBars: { label: 'Paper chart', description: 'Cut-out bars growing to their true heights, the last one in colour.', duration: 4, build: paperBars,
+    fields: [...lined('See the difference', 'difference'), { key: 'bars', label: 'Bars', type: 'text', value: 'Before: 12; After: 48', hint: 'A name, a colon, a number. A semicolon between bars.' }, maybe('note', 'Note', ''), ...COLOURS] }
+};
+export const EXPLAINER_FONT = { font: HEAD.font, weight: HEAD.weight, fonts: FONTS };

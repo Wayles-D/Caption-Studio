@@ -16,6 +16,7 @@
  * The scene is authored in its own pixel size (scene.width × scene.height)
  * and fitted onto the canvas, so it looks the same at any resolution.
  */
+import { handmadeTime } from './handmade.js';
 import { solidLayout, solidPose, solidBox } from './solid.js';
 import { setCanvasFont } from '../canvasFont.js';
 import { gradientFor } from './gradient.js';
@@ -42,6 +43,7 @@ let sourcesNow = {};
 /** Draws `scene` at scene time `time` onto `ctx` (a width × height canvas). */
 export function drawMotionScene(ctx, scene, { width, height, time, sources = {} }) {
   if (!scene?.nodes?.length && !scene?.background) return;
+  time = handmadeTime(scene.handmade, time);
   const k = Math.min(width / scene.width, height / scene.height);
   const base = [k, 0, 0, k, (width - scene.width * k) / 2, (height - scene.height * k) / 2];
   ctx.save();

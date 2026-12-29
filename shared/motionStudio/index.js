@@ -29,6 +29,8 @@ export { COLLAGE_SCENES, COLLAGE_FONT, COLLAGE_COLOURS, ARRIVALS, ARRIVE } from 
 export { placesIn, placeAt } from './worldMap.js';
 export { followVoice, timesFor, cue, heardDuring, cleanHeard, plainWord, numbersIn, numberCue } from './voice.js';
 export { STORY_SCENES, STORY_SCENE_FONT } from './storyScenes.js';
+export { EXPLAINER_SCENES, EXPLAINER_FONT } from './explainerScenes.js';
+export { HANDMADE_DEFAULTS, normalizeHandmade, handmadeTime, handmadeShift } from './handmade.js';
 export { gradientFor, GRADIENT_LOOKS, GRADIENT_DEFAULTS } from './gradient.js';
 export { loadMotionCode, motionCodeReady, onMotionCodeReady, runExpression, checkExpression, runSceneScript, codeProblem, onCodeProblems } from './code.js';
 export { MOTION_CODE_API, SCRIPT_EXAMPLES, EXPRESSION_EXAMPLES } from './codeApi.js';

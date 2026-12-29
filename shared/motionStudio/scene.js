@@ -15,6 +15,7 @@
  *     id, name, kind: 'group' | 'shape' | 'text' | 'media' | 'camera' | 'particles',
  *     parent: id | null,
  *     in, out,                          seconds of scene time it is on screen (optional)
+ *     still: true                       not moved by hand when the scene is (./handmade.js)
  *     visible: false                    a helper (a motion path) that is never drawn
  *     transform: { x, y, scale, scaleX, scaleY, rotation, skewX, opacity, anchorX, anchorY,
  *                  rotateX, rotateY, z }   the last three place it in 3D (./space3d.js, V2.9.65)
@@ -65,6 +66,7 @@ import { normalizeMotionBlur } from './motionBlur.js';
 import { normalizeParticles, particleSpan } from './particles.js';
 import { LOOK_DEFAULTS, LOOKS, looksMove } from './looks.js';
 import { SHATTER_DEFAULTS } from './shatter.js';
+import { normalizeHandmade, handmadeTime, handmadeShift } from './handmade.js';
 import { TRANSFORM_3D_DEFAULTS, CAMERA_DEFAULTS, I4, mul4, local3, sceneIs3d, viewFor } from './space3d.js';
 
 /** The properties code can drive: a group's field ('transform.x', 'fill.color') or the whole shape. */
@@ -142,6 +144,7 @@ export function normalizeScene(raw) {
       ...(Number.isFinite(nd.in) ? { in: nd.in } : {}),
       ...(Number.isFinite(nd.out) ? { out: nd.out } : {}),
       ...(nd.visible === false ? { visible: false } : {}),
+      ...(nd.still === true ? { still: true } : {}),
       // A path drawn on the video for one part (Stage 3): removed with it, replaced when it is redrawn.
       ...(typeof nd.drawnFor === 'string' && nd.drawnFor ? { drawnFor: nd.drawnFor } : {}),
       // A ready-made piece with something of its own to offer (./pieces.js): a pointer that can click.
@@ -186,7 +189,8 @@ export function normalizeScene(raw) {
   });
   // The backdrop behind every part: a colour (keyframe it to change colour) at an opacity.
   const background = raw?.background && typeof raw.background === 'object' ? cleanGroup(raw.background, BACKGROUND_DEFAULTS) : null;
-  return { width, height, ...(background ? { background } : {}), nodes };
+  const handmade = normalizeHandmade(raw?.handmade);
+  return { width, height, ...(background ? { background } : {}), ...(handmade ? { handmade } : {}), nodes };
 }
 
 // --- 2D matrices ([a, b, c, d, e, f], the canvas' own convention) ----------------------
@@ -389,6 +393,9 @@ export function evaluateScene(scene, t, sources = {}) {
       tr.rotation += (distance / Math.max(1e-3, radius)) * 180 / Math.PI;
     }
 
+    // Groups and cameras only hold other parts: moved as well, everything in them would shake twice.
+    if (scene.handmade && !nd.still && nd.kind !== 'group' && nd.kind !== 'camera') { const by = handmadeShift(scene.handmade, nd.id, t, Math.min(scene.width, scene.height)); if (by) { tr.x += by.x; tr.y += by.y; tr.rotation += by.rotation; } }
+
     const local = localMatrix(tr);
     const world = multiply(parentWorld, local);
     // In 3D, its place in space as well (a camera ignores what it sits in, other than to be placed).
@@ -497,7 +504,8 @@ export function glassSeesVideo(scene, nd) {
 }
 
 export function sceneMotionSpans(scene) {
-  const spans = [];
+  // Moved by hand, it is never still.
+  const spans = scene.handmade ? [{ start: 0, end: Infinity }] : [];
   const flows = new Set(scene.nodes.filter((nd) => nd.flow).map((nd) => nd.id));
   const visit = (v) => {
     if (isKeyframed(v) && v.k.length > 1) spans.push({ start: v.k[0].t, end: v.k[v.k.length - 1].t });

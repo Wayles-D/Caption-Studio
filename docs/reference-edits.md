@@ -154,3 +154,29 @@ the frame has, Turn into slides the letters both words share to their new places
 speaking, a move starts as its word is said, and one switch brings all the words in with the voice.
 Rules: `shared/motionStudio/wordMoves.js`, `voice.js`. Proof: `backend/test_motion_word_moves.js`,
 `tests/e2e/motion-word-moves.spec.js`.
+
+**Explainer look (V2.9.122).** Five scenes in one paper look: a cut-out person, a photo on paper, a
+picture gone from the wall (with a crowd, if wanted), a paper map, a chart. A scene can be moved by
+hand: `scene.handmade = { fps, wobble }` shows a dozen pictures a second, each part shifted a hair
+between them; `still: true` keeps a part out of it. Rules: `shared/motionStudio/handmade.js`,
+`explainerScenes.js`. Proof: `backend/test_explainer.js`.
+
+## A teaching video with a talking head (one reference, late December 2026)
+
+74 seconds, a new picture every 2 to 6 seconds, always one of two: his face filling the frame, or his
+face in a rounded card along the bottom with a graphic above. One or two words of caption at a time,
+between the two.
+
+| What they do | In BHYND |
+| --- | --- |
+| Captions one or two words at a time, an italic serif for the key phrase | Yes |
+| Face in a rounded card under a graphic | Yes, "Layouts" |
+| Head and hands reaching out over the card's top edge | Not yet |
+| Going back and forth between the face and the card by itself, at the right sentences | Not yet: each is placed by hand |
+| A glowing curve that draws itself, dots on it, each named as it is said, the camera moving along it | Line chart only |
+| Title in two faces, the second line in colour or on a block | By hand |
+| Pages laid out in a grid, one after another; pictures shuffling round each other | Partly |
+| Pale grid paper, black with a faint glow | By hand |
+
+How it holds attention, in its own words: open in the middle of something, bring a contrast or a
+shocking fact within ten seconds, then release and peak again, over and over, to the end.
