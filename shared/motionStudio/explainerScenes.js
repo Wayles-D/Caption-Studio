@@ -283,6 +283,99 @@ export function paperCollage({ width, height, glyphs, seconds = 4, heard, title,
   ] };
 }
 
+/** A camera on a flat scene: everything in the group is looked at from [x, y] at a zoom, gliding from stop to stop. Never past the edges. */
+function lens(id, name, width, height, stops) {
+  const inside = ([t, x, y, z, e]) => { const [a, b] = [width / 2 / z, height / 2 / z]; return [t, Math.max(a, Math.min(width - a, x)), Math.max(b, Math.min(height - b, y)), z, e]; };
+  const at = stops.map(inside); const of = (i) => keys(at.map((s) => [r3(s[0]), r3(s[i]), ...(s[4] ? [s[4]] : [])]));
+  return { id, name, kind: 'group', smooth: true, transform: { x: width / 2, y: height / 2, anchorX: of(1), anchorY: of(2), scale: of(3) } };
+}
+/** Light falling on the paper: through a window, or one beam from a corner. A dark sheet with the light cut out of it, soft at the edges, drifting. */
+function lightOn(kind, width, height, seconds) {
+  if (kind !== 'window' && kind !== 'beam') return [];
+  const u = Math.min(width, height); const [W, H] = [width * 1.7, height * 1.5]; let d = `M${r1(-W / 2)},${r1(-H / 2)}H${r1(W / 2)}V${r1(H / 2)}H${r1(-W / 2)}Z`;
+  const hole = (pts) => { d += `M${pts.map(([x, y]) => `${r1(x)},${r1(y)}`).join('L')}Z`; };
+  // The holes run the other way round, so they are holes.
+  if (kind === 'beam') hole([[width * 0.42, -H / 2], [-width * 0.62, H / 2], [width * 0.5, H / 2], [width * 0.78, -H / 2]]);
+  else { const [pw, ph, gap, slant] = [width * 0.42, height * 0.27, u * 0.05, 0.34]; for (let c = -1; c < 2; c++) for (let r = -1; r < 2; r++) { const x = c * (pw + gap); const y = r * (ph + gap) + x * slant; hole([[x - pw / 2, y - ph / 2 - (pw / 2) * slant], [x - pw / 2, y + ph / 2 - (pw / 2) * slant], [x + pw / 2, y + ph / 2 + (pw / 2) * slant], [x + pw / 2, y - ph / 2 + (pw / 2) * slant]]); } }
+  return [{ ...shape('light', kind === 'beam' ? 'Beam of light' : 'Window light', svg(d), width / 2, height / 2, '#14161C', { blend: 'multiply', effects: { blur: Math.round(u * 0.024) }, transform: { x: keys([[0, width * 0.44], [seconds, width * 0.55, 'linear']]), y: height / 2, opacity: 0.5 } }), still: true, smooth: true }];
+}
+/** A slip of torn paper with words on it, slapped down at [x, y]. */
+function slipOf(id, glyphs, said, mark, x, y, w, max, { at, heard, sheet: color, pop, u, turn = -1.6, lines = 2, parent }) {
+  if (!said.trim()) return { nodes: [], end: at, h: 0 };
+  const t = fit(glyphs, said.trim(), w, max, { ...HEAD, lines }); const tw = Math.max(...t.content.split('\n').map((l) => wide(glyphs, l, HEAD))) * t.size; const h = t.size * (1.02 * (t.lines || 1) + 0.75); const rough = u * 0.009; const start = Math.max(0, cue(said, heard, at)); const count = said.trim().split(/\s+/).length; const parts = markedLines(t.content, mark || '');
+  return { h, end: start + 0.3 + count * 0.07, nodes: [{ id, name: 'Slip of paper', kind: 'group', ...(parent ? { parent } : {}), in: start, transform: { x, y, ...slap(start, turn * 5, turn) } },
+    shape(`${id}-edge`, 'Torn edge', torn(tw + t.size * 1.25, h + rough * 1.4, rough, 91), 0, 0, mixColours(color, inkOn(color) === '#FFFFFF' ? '#FFFFFF' : '#8A7B5C', 0.35), { parent: id, effects: under(u, 1.6) }), shape(`${id}-sheet`, 'Paper', torn(tw + t.size * 1.1, h, rough, 97), 0, 0, color, { parent: id }),
+    { ...set(`${id}-words`, 'Line', HEAD, t, 0, 0, inkOn(color), { parent: id, anim: { style: 'fade', start: start + 0.12, gap: 0.07, each: 0.08 } }), ...(parts.length ? { wordStyles: parts.map((q, i) => ({ ...q, color: inkOn(pop), marker: { color: pop, kind: 'highlight', start: start + 0.2 + count * 0.07 + i * 0.12, each: 0.35 } })) } : {}) }] };
+}
+
+/** Photos taped to a wall, pinned together with string, the one it is about in the middle. */
+export function pinBoard({ width, height, glyphs, seconds = 4, heard, line, mark, name, label, picture, pictureRatio, pictures, ring, thread, paper, ink, pop, grain }) {
+  const { u, cx, tall } = frame(width, height); const D = seconds; const ratio = Math.max(0.68, Math.min(1.35, picture && pictureRatio > 0 ? pictureRatio : 0.8)); const midY = tall ? height * 0.55 : height * 0.56; const mx = tall ? cx : width * 0.5;
+  const h = Math.min(height * (tall ? 0.33 : 0.58), (width * (tall ? 0.47 : 0.3)) / ratio); const w = h * ratio; const b = u * 0.024; const foot = name.trim() ? u * 0.1 : b; const list = pictures?.length ? pictures : ['', '', '', ''];
+  const places = tall ? [[0.17, 0.35, -5], [0.84, 0.34, 4], [0.16, 0.81, 4], [0.85, 0.82, -5], [0.5, 0.88, 2], [0.5, 0.3, -2]] : [[0.15, 0.34, -5], [0.85, 0.32, 5], [0.15, 0.8, 4], [0.85, 0.8, -4], [0.32, 0.86, 2], [0.68, 0.86, -3]];
+  const corners = [[-1, -1], [1, -1], [-1, 1], [1, 1], [0, 1], [0, -1]]; const cw = tall ? width * 0.4 : width * 0.21; const ch = cw * 0.76; const nodes = []; const string = []; const pins = []; const ends = []; const start = 0.32; const strung = Math.min(D * 0.42, start + 0.55);
+  const pinAt = (id, x, y, at) => pins.push({ id, name: 'Pin', kind: 'group', parent: 'wall', in: at, transform: { x, y, scale: keys([[at, 1.9], [at + 0.17, 1, OUT]]) } }, shape(`${id}-head`, 'Head', circle(u * 0.03), 0, 0, { gradient: { type: 'radial', cx: 0.36, cy: 0.32, radius: 0.75, colors: [mixColours(thread, '#FFFFFF', 0.55), thread, mixColours(thread, '#000000', 0.35)] } }, { parent: id, effects: { ...under(u, 0.8), shadowOpacity: 0.5 } }));
+  list.slice(0, 6).forEach((src, i) => {
+    const [px, py, turn] = places[i]; const x = px * width; const y = py * height; const id = `photo-${i + 1}`; const at = 0.05 + i * 0.07;
+    nodes.push({ id, name: `Photo ${i + 1}`, kind: 'group', parent: 'wall', in: at, transform: { x, y, ...slap(at, i % 2 ? 7 : -7, turn) } }, shape(`${id}-card`, 'White edge', cutOut(cw + b, ch + b, 50 + i, 0.006), 0, 0, '#F3EFE6', { parent: id, effects: under(u, 1.2) }), ...photo(`${id}-picture`, src, cw, ch, 0, 0, false, u, { parent: id }),
+      shape(`${id}-tape`, 'Tape', cutOut(cw * 0.34, u * 0.045, 70 + i, 0.05), 0, -ch / 2, '#E9DFBE', { parent: id, transform: { x: 0, y: -ch / 2 - b * 0.2, rotation: i % 2 ? 5 : -4, opacity: 0.82 } }));
+    const [sx, sy] = corners[i]; const from = [mx + sx * (w / 2 + b * 0.4), midY + (sy < 0 ? -h / 2 - b * 0.2 : h / 2 + foot * 0.55)]; const to = [x + Math.sign(px - 0.5) * cw * 0.04, y + (py > 0.55 ? 1 : -1) * ch * 0.12]; ends.push(to); const s = strung + i * 0.13; const d = `M${r1(from[0])},${r1(from[1])}Q${r1((from[0] + to[0]) / 2)},${r1((from[1] + to[1]) / 2 + u * 0.022)} ${r1(to[0])},${r1(to[1])}`;
+    string.push({ ...pen(`string-${i + 1}`, 'String', d, thread, u * 0.0075, s, 0.3, { parent: 'wall', effects: { ...under(u, 0.6), shadowOpacity: 0.45 } }), boil: undefined, still: true }); pinAt(`pin-a${i + 1}`, from[0], from[1], s - 0.04); pinAt(`pin-b${i + 1}`, to[0], to[1], s + 0.27);
+  });
+  // And round the outside, from one photo to the next.
+  [[0, 1], [1, 3], [3, 2], [2, 0]].forEach(([a, z], i) => { if (!ends[a] || !ends[z] || Math.max(a, z) > 3) return; const [p, q] = [ends[a], ends[z]]; string.push({ ...pen(`round-${i + 1}`, 'String', `M${r1(p[0])},${r1(p[1])}Q${r1((p[0] + q[0]) / 2)},${r1((p[1] + q[1]) / 2 + (i % 2 ? 0 : u * 0.03))} ${r1(q[0])},${r1(q[1])}`, thread, u * 0.0075, strung + 0.5 + i * 0.12, 0.35, { parent: 'wall', effects: { ...under(u, 0.6), shadowOpacity: 0.45 } }), boil: undefined, still: true }); });
+  const n = fit(glyphs, name || ' ', w * 0.94, foot * 0.72, { ...PEN, lines: 1 }); const tab = label.trim() ? fit(glyphs, label.trim(), w * 0.8, u * 0.066, { ...HEAD, lines: 1 }) : null; const tw = tab ? wide(glyphs, label.trim(), HEAD) * tab.size + tab.size * 0.9 : 0; const tabAt = strung + 0.35;
+  const said = slipOf('slip', glyphs, line, mark, cx, tall ? height * 0.15 : height * 0.12, width * (tall ? 0.8 : 0.6), u * 0.1, { at: Math.min(D * 0.3, 0.75), heard, sheet: '#FBF7EE', pop, u, lines: tall ? 2 : 1 }); const circled = Math.min(D * 0.72, Math.max(said.end + 0.1, tabAt + 0.4));
+  return sceneOf(width, height, paper, grain, [
+    lens('wall', 'Camera', width, height, [[0, cx, midY + u * 0.05, 1.3], [Math.min(1, D * 0.3), cx, height / 2, 1.05, OUT], [Math.max(circled, D * 0.6), cx, midY, 1.07, 'linear'], [D, cx, midY, 1.16, 'sine-in-out']]),
+    ...nodes, ...string.filter((q) => q.id.startsWith('round')),
+    { id: 'main', name: 'The one in the middle', kind: 'group', parent: 'wall', in: start, transform: { x: mx, y: midY, ...slap(start, 8, -1.2) } },
+    shape('main-card', 'White edge', cutOut(w + b * 2, h + b + foot, 33, 0.005), 0, (foot - b) / 2, '#FBF8F1', { parent: 'main', effects: under(u, 1.8) }), ...photo('picture', picture, w, h, 0, 0, false, u, { parent: 'main' }),
+    ...(name.trim() ? [set('name', 'Name', PEN, n, 0, h / 2 + foot * 0.46, ink, { parent: 'main', anim: { style: 'type', by: 'letter', start: start + 0.35, gap: 0.035, each: 0.05 } })] : []),
+    ...string.filter((q) => !q.id.startsWith('round')), ...pins,
+    ...(tab ? [{ id: 'tab', name: 'Label', kind: 'group', parent: 'wall', in: tabAt, transform: { x: mx + w * 0.34, y: midY + h * 0.36, ...slap(tabAt, 14, -7) } }, shape('tab-paper', 'Its paper', cutOut(tw, tab.size * 1.5, 88, 0.03), 0, 0, ink, { parent: 'tab', effects: under(u, 1.1) }), set('label', 'Its words', HEAD, tab, 0, 0, inkOn(ink), { parent: 'tab' })] : []),
+    ...(ring === 'on' ? [pen('ring', 'Drawn round it', handRing(w * 0.36, h * 0.34), thread, u * 0.014, circled, 0.5, { parent: 'wall', transform: { x: mx, y: midY - h * 0.1 } })] : []),
+    ...said.nodes
+  ]);
+}
+
+/** Where each cut-out ends up when the camera has pulled back: far ones first, the last one biggest and in front. Shares of the frame: middle x, foot y, the box it fits in. */
+const LANDING = { tall: [[0.25, 0.5, 0.58, 0.3], [0.77, 0.52, 0.52, 0.34], [0.2, 0.73, 0.46, 0.25], [0.84, 0.76, 0.38, 0.3], [0.17, 0.97, 0.42, 0.24], [0.85, 0.99, 0.38, 0.26], [0.5, 0.5, 0.36, 0.22]], wide: [[0.3, 0.66, 0.3, 0.52], [0.72, 0.68, 0.3, 0.58], [0.1, 0.72, 0.24, 0.5], [0.91, 0.74, 0.22, 0.56], [0.22, 1, 0.24, 0.5], [0.8, 1, 0.24, 0.5], [0.5, 0.6, 0.2, 0.4]] };
+/** Cut-outs drop onto old paper one by one with the camera close, then it pulls back and shows them all as one picture. */
+export function piecesLand({ width, height, glyphs, seconds = 5, heard, title, line, notes, pictures, colours, pop, titleColor, paper: wall, grain }) {
+  const { u, cx, tall } = frame(width, height); const cy = height / 2; const D = seconds; const list = pictures?.length ? pictures.slice(0, 8) : ['', '', '']; const n = list.length; const spots = [...LANDING[tall ? 'tall' : 'wide'].slice(0, n - 1), tall ? [0.5, 1.01, 0.94, 0.56] : [0.5, 1.02, 0.46, 0.8]];
+  // Each lands on its word when there is a voice, else evenly, leaving time to pull back.
+  const out = Math.max(0.5, D * 0.6); const names = String(line).split(/[,;\n]+/).map((q) => q.trim()); const times = [];
+  spots.forEach((_, i) => { const plain = 0.12 + (i * (out - 0.45)) / Math.max(1, n); const before = i ? times[i - 1] + 0.08 : 0.05; const said = names[i] ? cue(names[i], heard, plain) : plain; times.push(Math.max(before, Math.min(D * 0.8, said))); });
+  const back = Math.min(D * 0.84, Math.max(out, times[n - 1] + 0.3)); const settle = Math.min(D * 0.95, back + 0.85); const close = tall ? 1.75 : 1.8;
+  const look = (i) => [spots[i][0] * width, (spots[i][1] - spots[i][3] * 0.5) * height]; const stops = [[0, look(0)[0], look(0)[1] + u * 0.06, close]];
+  for (let i = 1; i < n; i++) { const [x, y] = look(i); const go = Math.max(stops.at(-1)[0] + 0.02, times[i] - 0.12); const [px, py] = look(i - 1); stops.push([go, px, py - u * 0.02, close - 0.03, 'linear'], [go + 0.34, x, y, i === n - 1 ? close * 0.8 : close, 'cubic-in-out']); }
+  if (back > stops.at(-1)[0] + 0.02) stops.push([back, stops.at(-1)[1], stops.at(-1)[2], stops.at(-1)[3] * 0.985, 'linear']); stops.push([settle, cx, cy, 1.035, 'cubic-in-out']); if (D > settle + 0.05) stops.push([D, cx, cy, 1, 'linear']);
+  // The wall: torn sheets of old paper laid over each other.
+  const roll = dice(29); const [cols, rows] = tall ? [3, 5] : [5, 3]; const tints = [wall, mixColours(wall, '#6B4A1E', 0.16), mixColours(wall, '#FFFFFF', 0.35), wall, mixColours(wall, '#6B4A1E', 0.26), pop, mixColours(wall, '#FFFFFF', 0.15)]; const wallNodes = []; const scraps = String(notes).split(/[;\n]/).map((q) => q.trim());
+  for (let r = 0; r < rows; r++) for (let c = 0; c < cols; c++) {
+    const i = r * cols + c; const [pw, ph] = [(width / cols) * (1.25 + roll() * 0.35), (height / rows) * (1.2 + roll() * 0.4)]; const x = ((c + 0.5) / cols) * width + (roll() - 0.5) * u * 0.08; const y = ((r + 0.5) / rows) * height + (roll() - 0.5) * u * 0.08; const tint = tints[(i * 3 + r) % tints.length]; const id = `sheet-${i + 1}`; const rough = u * 0.012;
+    let print = ''; const step = u * 0.019; for (let ly = -ph * 0.36; ly < ph * 0.36; ly += step) { let lx = -pw * 0.38; const end = pw * (0.3 + roll() * 0.08); while (lx < end) { const w = u * (0.01 + roll() * 0.035); print += `M${r1(lx)},${r1(ly)}h${r1(Math.min(w, end - lx))}`; lx += w + u * 0.009; } }
+    wallNodes.push({ id, name: 'Old paper', kind: 'group', parent: 'world', transform: { x, y, rotation: r1((roll() - 0.5) * 9) } }, { ...shape(`${id}-edge`, 'Torn edge', torn(pw + rough * 1.6, ph + rough * 1.6, rough, 200 + i), 0, 0, '#F9F4E8', { parent: id, effects: under(u, 0.7) }), still: true }, { ...shape(`${id}-paper`, 'Paper', torn(pw, ph, rough, 230 + i), 0, 0, tint, { parent: id }), still: true },
+      ...(i % 2 ? [] : [{ ...shape(`${id}-print`, 'Small print', svg(print), 0, 0, null, { parent: id, transform: { opacity: 0.22 } }), still: true, stroke: { color: inkOn(tint), width: r1(u * 0.0055) } }]));
+  }
+  const pieces = list.map((src, i) => {
+    const [px, foot, bw, bh] = spots[i]; const [w, h] = [bw * width, bh * height]; const x = px * width; const y = foot * height; const t = times[i]; const side = i % 2 ? 1 : -1; const id = `piece-${i + 1}`; const lean = i === n - 1 ? 0 : side * 1.6;
+    const up = i === n - 1; const T = { x, y: keys([[t, up ? y + h * 1.1 : y - h * 0.55], [t + 0.26, up ? y - h * 0.025 : y + h * 0.012, OUT], [t + 0.38, y]]), scale: up ? 1 : keys([[t, 1.3], [t + 0.26, 0.98, OUT], [t + 0.38, 1]]), rotation: keys([[t, lean + side * 8], [t + 0.3, lean, OUT]]) };
+    const inner = src ? [{ id: `${id}-picture`, name: 'Picture', kind: 'media', parent: id, transform: { y: r1(-h / 2) }, media: { source: src, w: Math.round(w), h: Math.round(h), fit: 'contain', align: 'bottom' }, looks: colours === 'print' ? printed(u, true) : { outline: Math.round(u * 0.01), outlineColor: '#FBF7EE' }, effects: under(u, 2) }] : photo(`${id}-picture`, '', Math.min(w, h * 0.8), h, 0, -h / 2, true, u, { parent: id });
+    return [{ id, name: `Piece ${i + 1}`, kind: 'group', parent: 'world', in: t, transform: T }, ...inner];
+  });
+  // A scrap names the picture it is on; the one on the biggest picture is a line of its own.
+  const scrapOf = (q, i) => { const [px, foot, bw] = spots[i]; const last = i === n - 1; const id = `scrap-${i + 1}`; if (!q) return [];
+    if (last) return slipOf(id, glyphs, q, '', cx, height * (tall ? 0.79 : 0.84), width * (tall ? 0.74 : 0.36), u * 0.085, { at: Math.min(D - 0.6, back + 0.75), heard, sheet: '#FBF7EE', pop, u, lines: 2, parent: 'world' }).nodes;
+    const at = Math.min(D - 0.4, times[i] + 0.3); const t = fit(glyphs, q, width * Math.min(bw, tall ? 0.36 : 0.2), u * 0.05, { ...BIG, lines: 2 }); const w = Math.max(...t.content.split('\n').map((l) => wide(glyphs, l, BIG))) * t.size + t.size; const h = t.size * ((t.lines || 1) + 0.8); const turn = i % 2 ? 3 : -4;
+    return [{ id, name: 'Scrap', kind: 'group', parent: 'world', in: at, transform: { x: Math.max(w * 0.55, Math.min(width - w * 0.55, px * width)), y: (foot - spots[i][3] * 0.26) * height, ...slap(at, turn * 2, turn) } }, shape(`${id}-paper`, 'Its paper', torn(w, h, u * 0.007, 300 + i), 0, 0, '#F6EFDC', { parent: id, effects: under(u, 1.1) }), set(`${id}-words`, 'Its words', BIG, t, 0, 0, '#1B1915', { parent: id })]; };
+  const tt = fit(glyphs, title.trim() || ' ', width * (tall ? 0.92 : 0.8), u * (tall ? 0.4 : 0.3), { ...BIG, lines: 1 }); const tw = wide(glyphs, title.trim() || ' ', BIG) * tt.size; const ty = height * (tall ? 0.155 : 0.17); const on = Math.min(D - 0.5, back + 0.35);
+  const words = title.trim() ? [{ ...set('title', 'Title', BIG, tt, cx, ty, titleColor, { parent: 'world', matte: 'title-wipe', effects: under(u, 0.8) }) }, { ...shape('title-wipe', 'Wipes the title on', torn(tw * 1.3, tt.size * 1.8, u * 0.02, 71, 'r'), 0, 0, '#FFFFFF', { parent: 'world', still: true, transform: { x: keys([[on, cx - tw * 1.36], [on + 0.45, cx, 'sine-in-out']]), y: ty } }), visible: false }] : [];
+  // Behind the pieces, so that nothing it is about is written over.
+  return { width, height, background: { color: wall, opacity: 1 }, handmade: { fps: 12, wobble: 1 }, nodes: [lens('world', 'Camera', width, height, stops), ...wallNodes, ...words, ...pieces.flatMap((q, i) => [...q, ...scrapOf(scraps[i], i)]), ...filmGrain(width, height, grain)] };
+}
+
 const number = (v) => { const m = String(v).replace(/,/g, '').match(/-?\d+(?:\.\d+)?/); return m ? Number(m[0]) : 0; };
 /** Two to five things side by side as cut-out bars, each to its true height, with the last in colour. */
 export function paperBars({ width, height, glyphs, seconds = 4, heard, line, mark, bars, note, paper, ink, pop, grain }) {
@@ -307,7 +400,8 @@ export function paperBars({ width, height, glyphs, seconds = 4, heard, line, mar
 }
 
 const pic = (label, hint) => ({ key: 'picture', label, type: 'picture', value: '', hint });
-const COLOURS = [col('pop', 'Colour', '#FFC928'), col('paper', 'Paper', '#EFE6D3'), col('ink', 'Ink', '#1B1915'), { key: 'grain', label: 'Film grain', type: 'choice', value: 'fine', columns: 3, options: [['off', 'Off'], ['fine', 'Fine'], ['strong', 'Strong']] }];
+const GRAIN = { key: 'grain', label: 'Film grain', type: 'choice', value: 'fine', columns: 3, options: [['off', 'Off'], ['fine', 'Fine'], ['strong', 'Strong']] };
+const COLOURS = [col('pop', 'Colour', '#FFC928'), col('paper', 'Paper', '#EFE6D3'), col('ink', 'Ink', '#1B1915'), GRAIN];
 const maybe = (...a) => ({ ...say_(...a), optional: true });
 const lined = (line, mark) => [maybe('line', 'Line', line), maybe('mark', 'Highlight these words', mark)];
 
@@ -316,7 +410,13 @@ export const EXPLAINER_SCENES = {
   paperCollage: { label: 'Paper collage', description: 'One huge word on old newsprint, a torn strip of colour, and your cut-out standing in front of it.', duration: 4, build: paperCollage,
     fields: [maybe('title', 'Big word', 'Gone'), maybe('line', 'Line', 'Nobody saw it happen'), maybe('mark', 'Highlight these words', 'Nobody'), { ...pic('Picture', 'A picture that is cut out looks best.') }, { ...pic('Picture on the strip', 'A place or a background. It takes the strip\'s colour.'), key: 'back' },
       { key: 'behind', label: 'Behind them', type: 'choice', value: 'strip', columns: 3, options: [['strip', 'Torn strip'], ['round', 'Round'], ['none', 'Nothing']] }, { key: 'colours', label: 'Picture', type: 'choice', value: 'full', columns: 2, options: [['full', 'Full colour'], ['print', 'Black and white']] },
-      { key: 'wallWords', label: 'Words on the wall', type: 'text', value: 'The whole story' }, col('pop', 'Colour', '#FFC928'), col('titleColor', 'Big word colour', '#FBF1EA'), col('paper', 'Wall', '#1D1B1A'), col('ink', 'Slip of paper', '#FBF7EE'), COLOURS[3]] },
+      { key: 'wallWords', label: 'Words on the wall', type: 'text', value: 'The whole story' }, col('pop', 'Colour', '#FFC928'), col('titleColor', 'Big word colour', '#FBF1EA'), col('paper', 'Wall', '#1D1B1A'), col('ink', 'Slip of paper', '#FBF7EE'), GRAIN] },
+  piecesLand: { label: 'Pieces land', description: 'Your cut-outs drop onto old paper one by one, then the camera pulls back and shows them all.', duration: 6, build: piecesLand,
+    fields: [maybe('title', 'Big word', 'The whole story'), { key: 'pictures', label: 'Cut-outs, far to near', type: 'pictures', value: [], max: 8, hint: 'The last one is the biggest, in front.' }, { ...maybe('line', 'When each lands, with commas', ''), hint: 'A word from the voice for each picture.' }, { ...maybe('notes', 'A note on each picture', ''), hint: 'In the same order, a semicolon between them.', max: 200 },
+      { key: 'colours', label: 'Pictures', type: 'choice', value: 'full', columns: 2, options: [['full', 'Full colour'], ['print', 'Black and white']] }, col('pop', 'Colour', '#D8432B'), col('titleColor', 'Big word colour', '#1B1915'), col('paper', 'Old paper', '#DCC79C'), GRAIN] },
+  pinBoard: { label: 'Pin board', description: 'Photos taped to a wall and joined with red string, the one it is about in the middle.', duration: 5, build: pinBoard, light: 'window',
+    fields: [...lined('Nobody knew where it was', 'Nobody'), maybe('name', 'Written under it', 'Last seen here'), maybe('label', 'Label', 'Missing'), pic('In the middle'), { key: 'pictures', label: 'Photos around it', type: 'pictures', value: [], max: 6 }, { key: 'ring', label: 'Pen ring', type: 'choice', value: 'on', columns: 2, options: [['off', 'Off'], ['on', 'On']] },
+      col('thread', 'String', '#C8281E'), col('pop', 'Highlighter', '#FFC928'), col('paper', 'Wall', '#CFCAC0'), col('ink', 'Ink', '#1B1915'), GRAIN] },
   paperPerson: { label: 'Cut-out person', description: 'Someone cut out in black and white on a round of colour, named with a hand-drawn arrow.', duration: 4, build: paperPerson,
     fields: [...lined('Almost nobody knew her name', 'nobody'), maybe('name', 'Name', 'This is her'), pic('Picture', 'A picture that is cut out looks best.'), ...COLOURS] },
   paperPhoto: { label: 'Photo on paper', description: 'A black and white photo slapped down on paper, with a date and a pen ring.', duration: 4, build: paperPhoto,
@@ -328,4 +428,10 @@ export const EXPLAINER_SCENES = {
   paperBars: { label: 'Paper chart', description: 'Cut-out bars growing to their true heights, the last one in colour.', duration: 4, build: paperBars,
     fields: [...lined('See the difference', 'difference'), { key: 'bars', label: 'Bars', type: 'text', value: 'Before: 12; After: 48', hint: 'A name, a colon, a number. A semicolon between bars.' }, maybe('note', 'Note', ''), ...COLOURS] }
 };
+// Light over any of them: under the grain, over all the rest.
+Object.values(EXPLAINER_SCENES).forEach((def) => {
+  const { build, light = 'off' } = def; delete def.light;
+  def.fields = [...def.fields.slice(0, -1), { key: 'light', label: 'Light', type: 'choice', value: light, columns: 3, options: [['off', 'Even'], ['window', 'Window'], ['beam', 'Beam']] }, def.fields.at(-1)];
+  def.build = (o) => { const s = build(o); const over = lightOn(o.light, o.width, o.height, o.seconds || def.duration); if (!over.length) return s; const at = s.nodes.at(-1)?.id === 'film-grain' ? -1 : s.nodes.length; return { ...s, nodes: [...s.nodes.slice(0, at), ...over, ...s.nodes.slice(at)] }; };
+});
 export const EXPLAINER_FONT = { font: HEAD.font, weight: HEAD.weight, fonts: FONTS };

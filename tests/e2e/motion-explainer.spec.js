@@ -21,7 +21,7 @@ test('a chart: its bars and line change, a blank stays blank, its colour is draw
   const errors = []; page.on('pageerror', (e) => errors.push(e.message));
   await demo(page, { width: 1440, height: 1000 });
   await page.locator('#timeline-add-motion-btn').click();
-  await expect(page.locator('#motion-explainer-scenes [data-motion-recipe]')).toHaveCount(6);
+  await expect(page.locator('#motion-explainer-scenes [data-motion-recipe]')).toHaveCount(8);
   await page.locator('[data-motion-recipe="paperBars"]').click();
   await expect.poll(async () => (await layer(page))?.recipe).toBe('paperBars');
   await page.locator('#motion-bars').fill('Then: 5; Now: 50'); await page.locator('#motion-bars').press('Enter');
@@ -54,4 +54,14 @@ test('a paper collage: its words and what is behind them change', async ({ page 
   await page.locator('#motion-title').fill('Stolen'); await page.locator('#motion-title').blur();
   await page.locator('#motion-behind-round').click();
   await expect.poll(async () => { const p = await now(); return [p.title, p.behind]; }).toEqual(['Stolen', 'round']);
+});
+
+test('pieces land and the pin board: added, changed, lit', async ({ page }) => {
+  await demo(page, { width: 1500, height: 1000 });
+  const add = (id) => page.evaluate(async (r) => { const m = await import('/src/js/components/motionLayers.js'); m.addMotionLayer(r); }, id);
+  const now = () => page.evaluate(() => { const l = window.__appState.motionLayers.at(-1); return { recipe: l.recipe, ...l.params }; });
+  await add('pinBoard'); expect((await now()).light).toBe('window');
+  await page.locator('#motion-light-off').click(); await expect.poll(async () => (await now()).light).toBe('off');
+  await add('piecesLand'); await page.locator('#motion-notes').fill('Paris; Florence'); await page.locator('#motion-notes').blur();
+  await expect.poll(async () => { const p = await now(); return [p.recipe, p.notes]; }).toEqual(['piecesLand', 'Paris; Florence']);
 });

@@ -73,4 +73,17 @@ const node = (s, id) => s.nodes.find((n) => n.id === id);
   ok(d(3, 1).match(/-?[\d.]+,-?[\d.]+/g).every((q) => { const [x, y] = q.split(',').map(Number); return Math.abs(y) <= 3.1 && x > -3.1 && x < 403.1; }), 'only a little');
   const two = normalizeScene({ ...line(3), nodes: [{ ...line(3).nodes[0], shape: { type: 'svg', d: 'M0,0L9,0M20,0L30,0' } }] }); ok(evaluateScene(two, 1, {}).resolved.get('l').d === evaluateScene(two, 1.2, {}).resolved.get('l').d, 'several lines in one are left alone');
 }
+{ // Pieces land: one after another, the last in front, the camera close and then back with all of it in view; a note stays with its picture.
+  const pics = ['image:a', 'image:b', 'image:c', 'image:d']; const s = sceneFor('piecesLand', { pictures: pics, notes: 'One;;Three;The line', title: 'All' }, 6); const at = (id) => s.nodes.findIndex((n) => n.id === id);
+  ok(pics.every((_, i) => !i || (node(s, `piece-${i + 1}`).in > node(s, `piece-${i}`).in && at(`piece-${i + 1}`) > at(`piece-${i}`))), 'in turn');
+  ok(node(s, 'scrap-1') && !node(s, 'scrap-2') && node(s, 'scrap-3') && node(s, 'scrap-4') && at('scrap-4') > at('piece-4'), 'a blank note is skipped, the rest keep their places');
+  const cam = (t) => { const m = evaluateScene(s, t, { now: t }).resolved.get('world').world; return { k: m[0], x: m[4], y: m[5] }; };
+  ok(cam(0.2).k > 1.6 && Math.abs(cam(6).k - 1) < 0.01, 'close, then all of it'); for (let t = 0; t <= 6; t += 0.1) { const c = cam(t); assert.ok(c.k >= 0.999 && c.x <= 0.5 && c.y <= 0.5 && c.x + 1080 * c.k >= 1079.5 && c.y + 1920 * c.k >= 1919.5, `past the edge at ${t}`); } ok(true, 'never past the edge of the paper');
+  ok(sceneFor('piecesLand', { pictures: pics.concat(pics) }, 2).nodes.every((n) => !(n.in > 2)), 'eight in two seconds');
+}
+{ // The pin board: string only between photos that are there; window light over everything but the grain, on any of the scenes.
+  const s = sceneFor('pinBoard', { pictures: ['image:a', 'image:b'] }, 5); ok(node(s, 'string-2') && !node(s, 'string-3') && node(s, 'round-1') && !node(s, 'round-2') && !node(sceneFor('pinBoard', { ring: 'off', label: '' }), 'ring') && !node(sceneFor('pinBoard', { label: '' }), 'tab'), 'only what is there');
+  ok(s.nodes.at(-1).id === 'film-grain' && s.nodes.at(-2).id === 'light', 'light under the grain');
+  for (const id of Object.keys(EXPLAINER_SCENES)) ok(node(sceneFor(id, { light: 'beam' }), 'light') && !node(sceneFor(id, { light: 'off' }), 'light'), `${id} light`);
+}
 console.log(`Explainer: ${checks} checks passed`);

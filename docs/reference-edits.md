@@ -164,7 +164,9 @@ between them; `still: true` keeps a part out of it. Rules: `shared/motionStudio/
 **Paper collage (V2.9.123).** From seven more references: newsprint wall, a torn strip (or round) of colour that can carry
 a photo, one huge word wiped on, a full-colour cut-out in front of it, a line on a slip of paper. Three layers move at
 their own depth and glide (`smooth`) while the paper moves in steps. Pen lines are drawn afresh all the time (`boil`).
-Not yet: many cut-outs landing one by one while the camera pulls back, a pin board with string, moonlight or window light.
+
+**Pieces land, Pin board, Light (V2.9.124).** Up to eight cut-outs drop onto old paper with the camera close, then it pulls back
+to all of them, a note on each. Photos taped to a wall and joined with string. Window light or one beam over any Explainer scene.
 
 ## A teaching video with a talking head (one reference, late December 2026)
 
