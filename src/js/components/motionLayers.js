@@ -151,7 +151,7 @@ export function getSelectedMotionLayer() {
 // --- Building by hand (Stage 3) ------------------------------------------------------------
 
 /** The frame's size (a new scene is made in its shape): the export's frame, else the preview canvas. */
-function canvasSize() {
+export function canvasSize() {
   // The frame the export renders (the composition), once the video's size is known: right
   // after an import the on-screen canvas can still be mid-layout and the wrong shape.
   if (getSourceSize()) {

@@ -34,7 +34,7 @@ Runs on every frame. Its last line is the answer that gets drawn.
   A number setting must get a number; a colour setting a colour like "#FF3366"; text gets text.
 
 SCENE CODE (builds the parts, run once when you press Run)
-  shape({ ... })   text({ ... })   group({ ... })   video({ ... })   camera({ ... })   particles({ ... })   each returns the part's id
+  shape({ ... })   text({ ... })   group({ ... })   video({ ... })   camera({ ... })   particles({ ... })   solid({ ... })   each returns the part's id
   Settings you can give any part:
     name, parent (an id from earlier), in, out (seconds it is on screen)
     x, y, scale, scaleX, scaleY, rotation, opacity, anchorX, anchorY, skewX
@@ -91,6 +91,15 @@ SCENE CODE (builds the parts, run once when you press Run)
            every (a burst again every n seconds), until, already (in full flow from the start), life, size, sizeEnd (times), speed,
            angle (-90 up), spread, gravity, drag, wander, spin, areaW, areaH (where they start), twinkle, leave (they stay behind as it moves).
            These are plain values, not keys. Do not build confetti from many shapes: use this.
+  Real 3D: solid({ text: "HELLO", size: 220 }) words with thickness, light and shadow; solid({ shape: "donut" }) a solid shape: ball,
+           box, donut, coin, cone, gem, pill, star, heart, ring; solid({ type: "phone" }) or "laptop" with a picture on its screen, and
+           solid({ type: "picture" }) a logo cut out and given thickness (choose the picture in its settings afterwards).
+           Settings: size (pixels), look ("glossy" "matte" "metal" "glass" "glow"), color (front), side (side colour), depth (thickness, % of the
+           size), edge (rounding 0–12), turn, tilt, roll (degrees), light (where the light is, degrees), open (laptop, degrees), font, weight, tracking (%).
+           enter: "spin" "door" "grow" "tumble" "thick", or letter by letter "stand" "flip" "pop"; enterTime (seconds, from the part's in);
+           stay: "still" "spin" "swing" "float" "tumble"; pace (seconds a round); sway (degrees); leave (as enter), leaveTime.
+           size, turn, tilt, roll, open, light, depth and the colours can be keys: solid({ text: "GO", turn: keys([[0, -180], [1, 0, "cubic-out"]]) }).
+           Do not build thickness from many copies of a text: use this.
   Camera:  camera({ x, y, z, rotateX, rotateY, rotation, perspective }) — one per motion, never drawn: it looks at
            (x, y); z pushes it in (+ closer); rotateX / rotateY / rotation tilt, turn and roll it round that point;
            perspective 0 (flat) to 100 (wide lens). Any of them can be keys: a camera that glides or pushes in.

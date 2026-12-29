@@ -16,6 +16,7 @@
  * The scene is authored in its own pixel size (scene.width × scene.height)
  * and fitted onto the canvas, so it looks the same at any resolution.
  */
+import { solidLayout, solidPose, solidBox } from './solid.js';
 import { setCanvasFont } from '../canvasFont.js';
 import { gradientFor } from './gradient.js';
 import { evaluateScene, pathLength, pointAlong, glassSeesVideo, EFFECT_DEFAULTS, multiply, invert, IDENTITY } from './scene.js';
@@ -35,6 +36,9 @@ import { drawParticles } from './particles.js';
 import { looksAt, looksReach, raysReach, applyLooks } from './looks.js';
 import { shatterAt, drawPieces as drawShattered } from './shatter.js';
 
+// The letters' source for the drawing under way (boxes are asked for deep inside it; drawing never waits).
+let sourcesNow = {};
+
 /** Draws `scene` at scene time `time` onto `ctx` (a width × height canvas). */
 export function drawMotionScene(ctx, scene, { width, height, time, sources = {} }) {
   if (!scene?.nodes?.length && !scene?.background) return;
@@ -51,6 +55,7 @@ export function drawMotionScene(ctx, scene, { width, height, time, sources = {} 
   if (!scene.nodes.length) { ctx.restore(); return; }
   // Words are measured with the canvas they are drawn on, so nothing else can disagree about their size.
   if (!sources.measure) sources = { ...sources, measure: measureWith(ctx) };
+  sourcesNow = sources;
   const { resolved, roots } = evaluateScene(scene, time, sources);
   // Copies that wait behind a part (./repeat.js) see the scene at an earlier moment.
   const moments = new Map([[time, resolved]]);
@@ -144,7 +149,7 @@ function drawNode(ctx, resolved, id, base, time, sources, env) {
   ctx.restore();
 }
 
-const PAINTED = new Set(['shape', 'text', 'media', 'particles']);
+const PAINTED = new Set(['shape', 'text', 'media', 'particles', 'solid']);
 
 /** Whether a part is blurred and nothing else is asked of it or of what is inside it (V2.9.91). */
 function onlySoft(resolved, r) {
@@ -194,6 +199,7 @@ function paintPart(ctx, r, styled, time, sources, env = null) {
     else if (r.set) drawSet(to, r.set, r.text);
     else if (r.node.kind === 'text' && r.text) drawText(to, r.text, r.textAnim, time);
     else if (r.node.kind === 'media' && r.media) drawMedia(to, r.media, time, sources);
+    else if (r.solid) drawSolid(to, r, sources);
     else if (r.node.kind === 'particles') drawParticles(to, r.node.particles, time, r.node.particles.leave && env && !r.world3 ? leftBehind(r, env) : null);
   };
   // A glow is a soft copy behind it, in its colour, before the shadow pass.
@@ -296,6 +302,10 @@ function localBounds(ctx, r) {
   if (r.node.kind === 'media' && r.media) {
     const w = Number(r.media.w); const h = Number(r.media.h);
     return w > 0 && h > 0 ? { b: [-w / 2, -h / 2, w / 2, h / 2], pad: 0 } : null;
+  }
+  if (r.solid) {
+    const b = solidShown(r, sourcesNow)?.box;
+    return b ? { b: [-b.w / 2, -b.h / 2, b.w / 2, b.h / 2], pad: 0 } : null;
   }
   if (r.set) { const b = r.set.bounds; return { b: [b.x, b.y, b.x + b.w, b.y + b.h], pad: Number(r.text.strokeWidth) || 0 }; }
   if (r.node.kind === 'text' && r.text?.content) {
@@ -489,7 +499,7 @@ function drawsInOnePass(r) {
   if (fx && (Number(fx.glow) > 0 || Number(fx.shadowOpacity) > 0)) return false;
   if (r.node.kind === 'shape') return !(r.fill && r.stroke && Number(r.stroke.width) > 0);
   if (r.node.kind === 'text') return !(r.text?.stroke && Number(r.text.strokeWidth) > 0);
-  return r.node.kind === 'media';
+  return r.node.kind === 'media' || r.node.kind === 'solid';
 }
 
 /**
@@ -1096,6 +1106,24 @@ function drawPieces(ctx, layout, units, states, size, outline) {
     ctx.restore();
   });
   ctx.textAlign = align;
+}
+
+/** A 3D thing as it stands at its moment: { layout, pose, box }, or null until its letters are in. */
+function solidShown(r, sources) {
+  if (r.shown === undefined) {
+    const layout = solidLayout(r.solid, sources);
+    const pose = layout && solidPose(r.solid, r.solidAt.t, r.solidAt.life, layout.pieces.length);
+    r.shown = layout ? { layout, pose, box: layout.pieces.length ? solidBox(r.solid, layout, pose) : null } : null;
+  }
+  return r.shown;
+}
+
+/** Its picture, drawn by the device (preview) or sent with the export, laid on its middle. */
+function drawSolid(ctx, r, sources) {
+  const m = ctx.getTransform(); const shown = solidShown(r, sources);
+  if (shown && !shown.box) return;
+  const made = sources.solid?.({ id: r.node.id, solid: r.solid, at: r.solidAt, ...shown, scale: Math.max(Math.hypot(m.a, m.b), Math.hypot(m.c, m.d)) });
+  if (made?.image) ctx.drawImage(made.image, made.sx || 0, made.sy || 0, made.sw || made.image.width, made.sh || made.image.height, -made.w / 2, -made.h / 2, made.w, made.h);
 }
 
 function drawMedia(ctx, media, time, sources) {

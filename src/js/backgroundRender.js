@@ -13,6 +13,7 @@ import { collectEditedWords } from './components/transcriptEditorState.js';
 import { prepareObjectEffectsForExport } from './components/objectEffects.js';
 import { prepareOcclusionsForExport } from './components/occlusion.js';
 import { loudFollowReady } from './components/loudFollow.js';
+import { hasSolids, solidFramesForExport } from './components/solidBake.js';
 import { ensureServerHasProjectFiles } from './projectPersistence.js';
 import { useWorkspaceStore } from '../store/workspaceStore.js';
 
@@ -20,17 +21,20 @@ import { useWorkspaceStore } from '../store/workspaceStore.js';
 const SETTLE_MS = 3000;
 
 /** What /api/upload/regenerate (and /prerender) is sent: the project, exactly as the preview has it. */
-export async function exportPayload(exportSize) {
+export async function exportPayload(exportSize, { apiBase = '', onlyReady = false, signal = null, onSolid = null } = {}) {
   // Subject isolation and occlusion send the objects' MASKS with the style
   // params — they live in IndexedDB and may not be in memory yet.
   await prepareObjectEffectsForExport();
   await prepareOcclusionsForExport();
   // Motions that move with the voice: with the sound as it is on the timeline now.
   await loudFollowReady();
+  // 3D things: this device draws them. Never behind the editing (it would slow it down): only for an export.
+  const solidFrames = hasSolids() ? await solidFramesForExport(apiBase, { onlyReady, signal, onProgress: onSolid }) : undefined;
+  if (solidFrames === null) return null;
   return {
     baseName: appState.baseName,
     words: collectEditedWords(appState),
-    styles: getStyleParams(),
+    styles: { ...getStyleParams(), ...(solidFrames ? { solidFrames } : {}) },
     // 'hd' = a 1080p file (fast), 'original' = the source's own size.
     exportSize
   };
@@ -50,7 +54,9 @@ async function send(apiBase) {
   if (!eligible()) return;
   sending = true;
   try {
-    const body = JSON.stringify(await exportPayload(useWorkspaceStore.getState().exportSize));
+    const payload = await exportPayload(useWorkspaceStore.getState().exportSize, { apiBase, onlyReady: true });
+    if (!payload) return;
+    const body = JSON.stringify(payload);
     if (body === lastSent || !eligible()) return;
     const post = () => fetch(`${apiBase}/api/upload/prerender`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body });
     let res = await post();

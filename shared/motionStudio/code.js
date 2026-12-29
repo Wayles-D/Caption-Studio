@@ -189,6 +189,7 @@ function __setScene(w, h, d) { width = w; height = h; duration = d; }
 const SCRIPT_RUNTIME = String.raw`
 var __nodes = [], __used = {};
 var TRANSFORM_KEYS = ['x', 'y', 'scale', 'scaleX', 'scaleY', 'rotation', 'skewX', 'opacity', 'anchorX', 'anchorY', 'rotateX', 'rotateY', 'z'];
+var SOLID_KEYS = ['type', 'content', 'font', 'weight', 'size', 'tracking', 'lineHeight', 'align', 'shape', 'd', 'source', 'ratio', 'cut', 'depth', 'edge', 'look', 'color', 'side', 'open', 'tilt', 'turn', 'roll', 'light', 'enter', 'enterTime', 'stay', 'pace', 'sway', 'leave', 'leaveTime'];
 var TEXT_KEYS = ['content', 'font', 'size', 'weight', 'align', 'italic', 'tracking', 'lineHeight', 'bend', 'gradient'];
 function keys(list) {
   if (!Array.isArray(list)) throw new Error('keys() takes a list, like keys([[0, 100], [1, 300, "spring(0.4)"]]).');
@@ -239,6 +240,17 @@ function __add(kind, spec) {
     delete node.shape;
     node.particles = p;
   }
+  if (kind === 'solid') {
+    var o = Object.assign({}, spec.solid || {});
+    SOLID_KEYS.forEach(function (k) { if (spec[k] !== undefined) o[k] = spec[k]; });
+    if (typeof spec.text === 'string') { o.content = spec.text; o.type = o.type || 'text'; }
+    if (typeof spec.shape === 'object' && spec.shape) throw new Error('solid() takes a shape by its name, like solid({ shape: "donut" }).');
+    if (spec.picture !== undefined) { o.source = spec.picture; o.type = o.type || 'picture'; }
+    if (!o.type) o.type = o.shape ? 'shape' : 'text';
+    if (spec.side === undefined && o.color !== undefined && o.type === 'shape') o.side = o.color;
+    delete node.shape; delete node.fill; delete node.roll;
+    node.solid = o;
+  }
   if (kind === 'video') node.media = Object.assign({ source: 'video', fit: 'cover' }, node.media || {}, spec.w ? { w: spec.w } : {}, spec.h ? { h: spec.h } : {});
   if (kind === 'shape' && !node.shape) node.shape = { type: 'ellipse', w: 200, h: 200 };
   __nodes.push(node);
@@ -256,6 +268,7 @@ function row(spec) { return __flow('row', spec); }
 function column(spec) { return __flow('column', spec); }
 function video(spec) { return __add('video', spec); }
 function particles(spec) { return __add('particles', Object.assign({ x: width / 2, y: height / 2 }, spec || {})); }
+function solid(spec) { return __add('solid', Object.assign({ x: width / 2, y: height / 2 }, spec || {})); }
 function camera(spec) {
   if (__nodes.some(function (n) { return n.kind === 'camera'; })) throw new Error('A motion has one camera: change the one you made instead of making another.');
   spec = Object.assign({ x: width / 2, y: height / 2 }, spec || {});

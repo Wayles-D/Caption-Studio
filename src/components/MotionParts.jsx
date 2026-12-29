@@ -29,13 +29,14 @@ import {
   addNode, removeNode, duplicateNode, moveNodeOrder, setParent, setNodeFields, subtreeIds, defaultSpec, stopFollowing,
   ANIMATION_PRESETS, PRESET_GROUPS, CAMERA_PRESET_GROUP, applyAnimationPreset, TURN_INTO_OPTIONS, turnNodeInto, morphNodeInto, setShapeType, setTextAnim, textAnimLength, setRepeat, removeSoundMotion, setVoiceMotion, setCode, codeOf, setMotionBlur,
   setGlass, setLineGradient, setWordStyle, setOnPath, setHug, setFlow,
-  setLook, looksOn, setShatter, setParticles, setParticleLook
+  setLook, looksOn, setShatter, setParticles, setParticleLook, canBeSolid, makeSolid
 } from '../../shared/motionStudio/edit.js';
 import { AlignRow } from './motionStudio/MotionSeveral.jsx';
 import { ungroupPart, clickOn, alignParts } from '../../shared/motionStudio/arrange.js';
 import { useMotionStudioStore } from '../store/motionStudioStore.js';
 import { WordStylesCard, HugRows, FlowCard, GrowRows } from './motionStudio/MotionTextStyles.jsx';
 import { WordMovesCard } from './motionStudio/MotionWordMoves.jsx';
+import { SolidCard } from './motionStudio/MotionSolid.jsx';
 import { REPEAT_DEFAULTS } from '../../shared/motionStudio/repeat.js';
 import { BLUR_AMOUNTS, BLUR_QUALITIES, MOTION_BLUR_DEFAULTS } from '../../shared/motionStudio/motionBlur.js';
 import { LOOKS } from '../../shared/motionStudio/looks.js';
@@ -78,6 +79,8 @@ const PROP_LABELS = {
   'effects.blur': 'Blur', 'effects.shadowOpacity': 'Shadow strength', 'effects.shadowBlur': 'Shadow softness', 'effects.shadowX': 'Shadow across',
   'effects.shadowY': 'Shadow down', 'effects.shadowColor': 'Shadow colour', 'effects.glow': 'Glow', 'effects.glowColor': 'Glow colour',
   'shatter.amount': 'Broken apart',
+  'solid.turn': 'Turn sideways', 'solid.tilt': 'Tilt', 'solid.roll': 'Lean', 'solid.open': 'How far open', 'solid.light': 'Light from', 'solid.depth': 'How thick', 'solid.edge': 'Rounded edges', 'solid.size': '3D size',
+  'solid.color': 'Front colour', 'solid.side': 'Side colour', 'solid.content': 'Words', 'solid.sway': 'How far it swings', 'solid.tracking': 'Letter spacing', 'solid.lineHeight': 'Line height',
   ...Object.fromEntries(LOOKS.flatMap((l) => [[`looks.${l.id}`, l.label], ...(l.more || []).map((m) => [`looks.${m.key}`, m.label])]))
 };
 
@@ -103,6 +106,9 @@ const ADD_OPTIONS = [
   { value: 'group', label: 'Group', icon: 'group', kind: 'group' },
   { value: 'camera', label: 'Camera', icon: 'camera', kind: 'camera' }
 ];
+const ADD_3D = [
+  { value: 'text', label: 'Words' }, { value: 'picture', label: 'Logo' }, { value: 'shape', label: 'Shape' }, { value: 'phone', label: 'Phone' }, { value: 'laptop', label: 'Laptop' }
+];
 
 export function partIcon(node) {
   if (node.kind === 'group') return 'group';
@@ -110,12 +116,13 @@ export function partIcon(node) {
   if (node.kind === 'media') return 'video';
   if (node.kind === 'camera') return 'camera';
   if (node.kind === 'particles') return 'party';
+  if (node.kind === 'solid') return 'cube';
   const type = (node.shape?.k ? node.shape.k[0].v : node.shape)?.type;
   if (node.visible === false && type === 'svg') return 'route';
   return SHAPE_OPTIONS.find((o) => o.value === type)?.icon || 'shapes';
 }
 
-export const KIND_LABELS = { group: 'Group', text: 'Text', media: 'Video', shape: 'Shape', camera: 'Camera', particles: 'Particles' };
+export const KIND_LABELS = { group: 'Group', text: 'Text', media: 'Video', shape: 'Shape', camera: 'Camera', particles: 'Particles', solid: '3D' };
 
 // --- Shared bits ---------------------------------------------------------------------------
 
@@ -321,6 +328,16 @@ function AddPartMenu({ layer, parentId }) {
             </button>
           ))}
         </div>
+        <div role="menu" aria-label="Add something in 3D" className="mt-2 pt-2 border-t border-[var(--border-color)] grid grid-cols-2 gap-1">
+          <span className={`${GROUP_LABEL} col-span-2 px-2`}>In real 3D</span>
+          {ADD_3D.map((opt) => (
+            <button key={opt.value} type="button" role="menuitem" data-add-solid={opt.value}
+              className="flex items-center gap-2 h-9 px-2 rounded-[var(--radius-sm)] border-0 bg-transparent text-left text-[13px] cursor-pointer text-[var(--text-primary)] hover:bg-[var(--bg-input)] focus-visible:bg-[var(--bg-input)] outline-none"
+              onClick={() => add({ ...opt, kind: 'solid' })}>
+              <Icon name="cube" size={15} /> {opt.label}
+            </button>
+          ))}
+        </div>
         {parentId && <p className={`${HINT} mt-2`}>It goes inside the picked part.</p>}
       </PopoverContent>
     </Popover>
@@ -450,6 +467,8 @@ export function PartCard({ layer, playhead }) {
 
   return (
     <>
+      {node.kind === 'solid' && <SolidCard key={`solid-${id}`} node={node} t={t} edit={edit} keyButton={key} />}
+
       <div className={CARD} id="motion-part">
         <div className="flex items-center justify-between gap-2">
           <span className={SECTION_TITLE}>{KIND_LABELS[node.kind]}: {node.name}</span>
@@ -466,10 +485,16 @@ export function PartCard({ layer, playhead }) {
         </div>
         {outside && <p className={HINT} id="motion-part-outside">The playhead is outside this motion, so changes go to its nearest end.</p>}
         <TextRow id="motion-part-name" label="Name" required max={60} value={node.name} onCommit={(v) => edit((s) => setNodeFields(s, id, { name: v.trim() }))} />
-        {node.kind !== 'group' && node.kind !== 'camera' && node.kind !== 'particles' && (
+        {node.kind !== 'group' && node.kind !== 'camera' && node.kind !== 'particles' && node.kind !== 'solid' && (
           <SelectRow id="motion-part-turn-into" label="Turn it into" value=""
             options={[{ value: '', label: 'Pick what it becomes…' }, ...TURN_INTO_OPTIONS.filter((o) => o.value !== (node.kind === 'shape' ? `shape:${shapeType}` : node.kind))]}
             onChange={(v) => { if (v) edit((s) => turnNodeInto(s, id, v, t)); }} />
+        )}
+
+        {canBeSolid(node, t) && (
+          <button type="button" id="motion-make-solid" className={`${SECONDARY_BTN} px-3 inline-flex items-center justify-center gap-1.5`} onClick={() => edit((s) => makeSolid(s, id, t))}>
+            <Icon name="cube" size={14} /> Make it real 3D
+          </button>
         )}
 
         {node.kind === 'camera' ? (
@@ -501,11 +526,13 @@ export function PartCard({ layer, playhead }) {
             {num('transform.rotation', 'Turn', { unit: '°', digits: 0 })}
             {num('transform.opacity', 'Opacity', { unit: '%', scale: 100, min: 0, max: 100, digits: 0 })}
             <p className={HINT}>Drag it on the video too: the corners resize it and the round handle turns it.</p>
+            {node.kind !== 'solid' && <>
             <span className={`${GROUP_LABEL} mt-1`}>In 3D</span>
             {num('transform.rotateX', 'Tilt, top away', { unit: '°', digits: 0, min: -89, max: 89 })}
             {num('transform.rotateY', 'Turn sideways', { unit: '°', digits: 0 })}
             {num('transform.z', 'Depth', { unit: 'px', digits: 0 })}
             <p className={HINT}>Depth pushes it away from you, so it looks smaller; a minus number brings it closer. Parts inside it turn with it. Add a Camera to move round your parts.</p>
+            </>}
           </>
         )}
       </div>

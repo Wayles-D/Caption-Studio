@@ -868,6 +868,7 @@ export async function videoInfo(req, res) {
       width: sideways ? info.height : info.width,
       height: sideways ? info.width : info.height,
       duration: info.duration,
+      fps: info.fps,
       // How far the background render has got (null before it starts).
       prerender: prerenderStatus(baseName)
     });

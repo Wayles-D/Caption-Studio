@@ -18,10 +18,11 @@
  * structural edit re-flattens the tree depth-first, so sibling order is
  * stacking order.
  */
+import { SOLID_DEFAULTS } from './solid.js';
 import { gradientFromColour } from './gradient.js';
 import { evaluateProp, isKeyframed, DEFAULT_KEY_EASING } from './props.js';
 import { evaluateScene, invert, apply, EFFECT_DEFAULTS } from './scene.js';
-import { boundsOfD, absolutePath } from './paths.js';
+import { boundsOfD, absolutePath, pathData, isClosedSpec } from './paths.js';
 import { normalizeTextAnim, entryLength, textUnits, TEXT_ANIM_DEFAULTS, TEXT_ANIM_GAPS } from './textAnim.js';
 import { normalizeRepeat, REPEAT_DEFAULTS } from './repeat.js';
 import { soundKeyframes, voiceCode } from './soundMotion.js';
@@ -56,7 +57,8 @@ const GROUP_DEFAULTS = {
   glass: GLASS_DEFAULTS,
   effects: EFFECT_DEFAULTS,
   looks: LOOK_DEFAULTS,
-  shatter: SHATTER_DEFAULTS
+  shatter: SHATTER_DEFAULTS,
+  solid: SOLID_DEFAULTS
 };
 
 // --- Paths ---------------------------------------------------------------------------------
@@ -110,7 +112,7 @@ export function hasKeyAt(node, path, t) {
 export function animatedProps(node) {
   if (!node) return [];
   const out = [];
-  ['transform', 'fill', 'stroke', 'text', 'media', 'follow', 'onPath', 'hug', 'flow', 'glass', 'effects', 'looks', 'shatter'].forEach((group) => {
+  ['transform', 'fill', 'stroke', 'text', 'media', 'follow', 'onPath', 'hug', 'flow', 'glass', 'effects', 'looks', 'shatter', 'solid'].forEach((group) => {
     Object.entries(node[group] || {}).forEach(([field, prop]) => {
       if (isKeyframed(prop)) out.push({ root: `${group}.${field}`, keys: prop.k.map((key) => ({ t: key.t, e: key.e || DEFAULT_KEY_EASING })) });
     });
@@ -638,7 +640,7 @@ export function uniqueName(scene, base) {
 }
 
 const SHAPE_NAMES = { ellipse: 'Circle', rect: 'Square', star: 'Star', polygon: 'Hexagon', line: 'Line', icon: 'Icon' };
-const KIND_NAMES = { group: 'Group', text: 'Text', media: 'Video', camera: 'Camera', particles: 'Particles' };
+const KIND_NAMES = { group: 'Group', text: 'Text', media: 'Video', camera: 'Camera', particles: 'Particles', solid: '3D' };
 
 /** The shape a new part starts as. */
 export function defaultSpec(type, size = 240) {
@@ -661,7 +663,7 @@ export function defaultSpec(type, size = 240) {
  */
 export function addNode(scene, { kind = 'shape', shapeType = 'ellipse', parent = null, colour = '#7C5CFF', name, icon, look = 'confetti', at = 0 } = {}) {
   const iconName = shapeType === 'icon' && icon ? String(icon) : null;
-  const base = name || (iconName ? iconName.replace(/([a-z0-9])([A-Z])/g, '$1 $2') : kind === 'shape' ? SHAPE_NAMES[shapeType] || 'Shape' : KIND_NAMES[kind] || 'Part');
+  const base = name || (iconName ? iconName.replace(/([a-z0-9])([A-Z])/g, '$1 $2') : kind === 'shape' ? SHAPE_NAMES[shapeType] || 'Shape' : kind === 'solid' ? { picture: '3D logo', shape: '3D shape', phone: 'Phone', laptop: 'Laptop' }[shapeType] || '3D words' : KIND_NAMES[kind] || 'Part');
   const id = uniqueId(scene, base);
   // A camera sits at the top level: it looks at the middle of the scene.
   if (kind === 'camera') parent = null;
@@ -682,6 +684,8 @@ export function addNode(scene, { kind = 'shape', shapeType = 'ellipse', parent =
     const made = particlesFromLook(look, scene);
     node.particles = { ...made.particles, start: made.particles.already ? 0 : Math.round(at * 100) / 100 };
     if (!node.parent) { node.transform.x = made.x; node.transform.y = made.y; }
+  } else if (kind === 'solid') {
+    node.solid = newSolid(scene, shapeType);
   } else if (kind === 'camera') {
     node.camera = { ...CAMERA_DEFAULTS };
   }
@@ -707,6 +711,49 @@ export function addDrawnShape(scene, d, { colour = '#FFFFFF', width = 12, parent
   let next = { ...scene, nodes: flatten([...scene.nodes, node]) };
   if (parent && findNode(scene, parent)) next = setParent(next, id, parent, 0);
   return { scene: next, id };
+}
+
+/** A new 3D thing: its words, a logo, a shape, a phone or a laptop, at a size that suits the frame. */
+function newSolid(scene, what) {
+  const u = Math.min(scene.width, scene.height);
+  const s = { ...SOLID_DEFAULTS };
+  if (what === 'picture') return { ...s, type: 'picture', size: Math.round(u * 0.5), depth: 12, edge: 1.5, side: '#C9CED8', stay: 'swing' };
+  if (what === 'phone') return { ...s, type: 'phone', size: Math.round(u * 0.95), color: '#0B0D12', side: '#8E949F', turn: -28, tilt: 6, stay: 'float' };
+  if (what === 'laptop') return { ...s, type: 'laptop', size: Math.round(u * 0.8), color: '#0B0D12', side: '#B9BEC8', turn: -24, tilt: 14, stay: 'float' };
+  if (what && what !== 'text') return { ...s, type: 'shape', shape: what === 'shape' ? 'ball' : what, size: Math.round(u * 0.35), color: '#FF6A1F', side: '#FF6A1F', stay: 'spin' };
+  // Five letters fill about three quarters of the frame's width.
+  return { ...s, size: Math.round(Math.min(u * 0.4, scene.width * 0.22)) };
+}
+
+/** What a part can be given thickness from: its words, a closed shape, or a picture. */
+export const canBeSolid = (node, t = 0) => !!node && ((node.kind === 'text' && !!String(valueAt(node, 'text.content', t) || '').trim())
+  || (node.kind === 'shape' && isClosedSpec(valueAt(node, 'shape', t)) && !!node.fill)
+  || (node.kind === 'media' && /^image:/.test(String(valueAt(node, 'media.source', t)))));
+
+/** A flat part made into a real 3D one, where it is, with its own words, outline, picture and colour. */
+export function makeSolid(scene, id, t = 0) {
+  const node = findNode(scene, id);
+  if (!canBeSolid(node, t)) return scene;
+  const u = Math.min(scene.width, scene.height); const colour = partColour(node, t) || '#FFFFFF'; const side = colour === '#FF6A1F' ? '#FFFFFF' : '#FF6A1F';
+  let solid;
+  if (node.kind === 'shape' && valueAt(node, 'shape', t)?.type === 'glyph') {
+    const g = valueAt(node, 'shape', t);
+    solid = { ...SOLID_DEFAULTS, content: g.char, font: g.font || 'Poppins', size: Number(g.size) || 200, color: colour, side };
+  } else if (node.kind === 'text') {
+    const v = (k) => valueAt(node, `text.${k}`, t);
+    solid = { ...SOLID_DEFAULTS, content: String(v('content')), font: v('font'), weight: v('weight'), size: Number(v('size')) || 64, align: v('align') || 'center', color: colour, side };
+  } else if (node.kind === 'media') {
+    const w = Number(valueAt(node, 'media.w', t)) || u * 0.5; const h = Number(valueAt(node, 'media.h', t)) || w;
+    solid = { ...newSolid(scene, 'picture'), stay: 'still', source: valueAt(node, 'media.source', t), size: Math.max(w, h), ratio: w / h };
+  } else {
+    const d = pathData(valueAt(node, 'shape', t)); const b = boundsOfD(d); const k = 100 / Math.max(b.w, b.h, 1);
+    solid = { ...SOLID_DEFAULTS, type: 'shape', shape: 'path', d: absolutePath(d, k, -(b.x + b.w / 2) * k, -(b.y + b.h / 2) * k), size: Math.max(b.w, b.h), color: colour, side };
+  }
+  return updateNode(scene, id, (old) => {
+    const next = { ...old, kind: 'solid', solid };
+    ['text', 'shape', 'fill', 'stroke', 'media', 'textAnim', 'wordStyles', 'wordMoves', 'onPath', 'hug', 'mask', 'glass'].forEach((k) => delete next[k]);
+    return next;
+  });
 }
 
 /** An icon's outline width for its size: the library's own 2 in 24. */
@@ -832,7 +879,7 @@ export function nodeFrame(scene, id, t, sources = {}, now = null) {
   if (r.d) box = boundsOfD(r.d);
   else if (r.set) box = { ...r.set.box };
   // Words as they really measure, and a group by all that is in it (V2.9.118).
-  else if ((r.node.kind === 'text' || r.node.kind === 'group') && resolved.boxOf?.(id)?.w > 0) box = { ...resolved.boxOf(id) };
+  else if ((r.node.kind === 'text' || r.node.kind === 'group' || r.node.kind === 'solid') && resolved.boxOf?.(id)?.w > 0) box = { ...resolved.boxOf(id) };
   else if (r.node.kind === 'text' && r.text) {
     const size = Number(r.text.size) || 64;
     const { w, h, top } = textBlock(r.text.content, size, r.text.tracking, r.text.lineHeight);
@@ -1310,7 +1357,7 @@ const KIND_ROOTS = { shape: ['shape', 'fill', 'stroke'], text: ['text'], media: 
  */
 export function turnNodeInto(scene, id, target, t = 0) {
   const node = findNode(scene, id);
-  if (!node || node.kind === 'group' || !TURN_INTO_OPTIONS.some((o) => o.value === target)) return scene;
+  if (!node || node.kind === 'group' || node.kind === 'solid' || !TURN_INTO_OPTIONS.some((o) => o.value === target)) return scene;
   const [kind, shapeType] = target.startsWith('shape:') ? ['shape', target.slice(6)] : [target, null];
   if (kind === node.kind && (kind !== 'shape' || valueAt(node, 'shape', t)?.type === shapeType)) return scene;
   const colour = partColour(node, t) || (kind === 'media' ? null : '#FFFFFF');

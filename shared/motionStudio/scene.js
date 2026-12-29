@@ -50,6 +50,7 @@
  * plain numbers, paths and colours, with a world matrix each — what
  * ./render.js draws. Pure and deterministic.
  */
+import { SOLID_DEFAULTS, solidSafe, solidFace, solidSpans } from './solid.js';
 import { svgPathProperties } from 'svg-path-properties';
 import { evaluateProp, normalizeKeys, isKeyframed } from './props.js';
 import { pathData, morphPath, specSize, boundsOfD, absolutePath } from './paths.js';
@@ -90,7 +91,7 @@ function cleanCode(raw) {
   return Object.keys(out).length ? out : null;
 }
 
-export const NODE_KINDS = ['group', 'shape', 'text', 'media', 'camera', 'particles'];
+export const NODE_KINDS = ['group', 'shape', 'text', 'media', 'camera', 'particles', 'solid'];
 
 /**
  * EFFECTS on a part (V2.9.33), every one animatable: a blur, a drop shadow
@@ -152,6 +153,7 @@ export function normalizeScene(raw) {
       ...(nd.effects && typeof nd.effects === 'object' ? { effects: cleanGroup(nd.effects, EFFECT_DEFAULTS) } : {}),
       ...(nd.kind === 'shape' && nd.glass && typeof nd.glass === 'object' ? { glass: cleanGroup(nd.glass, GLASS_DEFAULTS) } : {}),
       ...(nd.kind === 'particles' ? { particles: normalizeParticles(nd.particles) } : {}),
+      ...(nd.kind === 'solid' ? { solid: cleanGroup(nd.solid || {}, SOLID_DEFAULTS) } : {}),
       ...(nd.looks && typeof nd.looks === 'object' && nd.kind !== 'camera' ? { looks: cleanGroup(nd.looks) } : {}),
       ...(nd.shatter && typeof nd.shatter === 'object' && nd.kind !== 'camera' ? { shatter: cleanGroup(nd.shatter, SHATTER_DEFAULTS) } : {}),
       ...(BLEND_MODES.includes(nd.blend) && nd.blend !== 'normal' ? { blend: nd.blend } : {}),
@@ -262,7 +264,7 @@ export function evaluateScene(scene, t, sources = {}) {
   const propOf = (nd, path, at) => {
     const [group, field] = path.split('.');
     const raw = path === 'shape' ? nd.shape : nd[group]?.[field];
-    const base = raw === undefined ? (group === 'transform' ? TRANSFORM_DEFAULTS[field] ?? TRANSFORM_3D_DEFAULTS[field] : group === 'camera' ? CAMERA_DEFAULTS[field] : group === 'looks' ? LOOK_DEFAULTS[field] : group === 'shatter' ? SHATTER_DEFAULTS[field] : undefined) : evaluateProp(raw, at, morph);
+    const base = raw === undefined ? (group === 'transform' ? TRANSFORM_DEFAULTS[field] ?? TRANSFORM_3D_DEFAULTS[field] : group === 'camera' ? CAMERA_DEFAULTS[field] : group === 'looks' ? LOOK_DEFAULTS[field] : group === 'shatter' ? SHATTER_DEFAULTS[field] : group === 'solid' ? SOLID_DEFAULTS[field] : undefined) : evaluateProp(raw, at, morph);
     return coded(nd, path, base, at);
   };
   function lookup(ref, path, at) {
@@ -313,6 +315,7 @@ export function evaluateScene(scene, t, sources = {}) {
   /** Its place in the scene from parents alone (what a box needs to know of the part it fits). */
   const chain = (nd) => { let m = IDENTITY; for (let p = nd, hops = 0; p && hops < 64; p = p.parent ? byId.get(p.parent) : null, hops += 1) m = multiply(localMatrix(placed(p) || TRANSFORM_DEFAULTS), m); return m; };
   const textOf = once((nd) => groupAt(nd, 'text'));
+  const solidOf = once((nd) => solidSafe(groupAt(nd, 'solid')));
   /** A shape's outline now, fitted round what it hugs when it does. */
   const outlined = once((nd) => {
     const spec = nd.shape ? coded(nd, 'shape', evaluateProp(nd.shape, t, morph), t) : null;
@@ -334,6 +337,7 @@ export function evaluateScene(scene, t, sources = {}) {
     if (nd.kind === 'text') return typeset(nd, textOf(nd), t, measureText).box;
     if (nd.kind === 'shape') { const { d } = outlined(nd) || {}; const b = d ? boundsOfD(d) : null; return b ? { x: b.x, y: b.y, w: b.w, h: b.h } : null; }
     if (nd.kind === 'media') { const m = groupAt(nd, 'media') || {}; const w = Number(m.w); const h = Number(m.h); return w > 0 && h > 0 ? { x: -w / 2, y: -h / 2, w, h } : null; }
+    if (nd.kind === 'solid') return solidFace(solidOf(nd), sources);
     if (nd.kind === 'group') return nd.flow ? flowed(nd)?.box || null : insideBox(nd);
     return null;
   });
@@ -417,6 +421,8 @@ export function evaluateScene(scene, t, sources = {}) {
       text: nd.kind === 'text' ? textOf(nd) : groupAt(nd, 'text'),
       textAnim: nd.textAnim || null,
       media: groupAt(nd, 'media'),
+      // A real 3D thing (./solid.js), with the moment it is at in its own life.
+      ...(nd.kind === 'solid' ? { solid: solidOf(nd), solidAt: { t: t - (nd.in ?? 0), life: (nd.out ?? (Number(sources.duration) || Infinity)) - (nd.in ?? 0), scene: t } } : {}),
       effects: groupAt(nd, 'effects'),
       looks: groupAt(nd, 'looks'),
       shatter: groupAt(nd, 'shatter'),
@@ -498,12 +504,13 @@ export function sceneMotionSpans(scene) {
     else if (v && typeof v === 'object' && !Array.isArray(v)) Object.values(v).forEach(visit);
   };
   scene.nodes.forEach((nd) => {
-    visit(nd.camera); visit(nd.transform); visit(nd.shape); visit(nd.fill); visit(nd.stroke); visit(nd.glass); visit(nd.text); visit(nd.follow); visit(nd.effects); visit(nd.looks); visit(nd.shatter); visit(nd.onPath); visit(nd.hug); visit(nd.flow);
+    visit(nd.camera); visit(nd.solid); visit(nd.transform); visit(nd.shape); visit(nd.fill); visit(nd.stroke); visit(nd.glass); visit(nd.text); visit(nd.follow); visit(nd.effects); visit(nd.looks); visit(nd.shatter); visit(nd.onPath); visit(nd.hug); visit(nd.flow);
     (nd.wordStyles || []).forEach((s) => { if (s.marker?.start !== undefined) spans.push({ start: s.marker.start, end: s.marker.start + s.marker.each + 1 / 60 }); });
     spans.push(...wordMoveSpans(nd.wordMoves));
     // A row makes room for a part as it comes, and closes up as it goes.
     if (nd.parent && flows.has(nd.parent)) ['in', 'out'].forEach((k) => { if (nd[k] !== undefined) spans.push({ start: nd[k], end: nd[k] + FLOW_EASE + 1 / 60 }); });
     if (nd.kind === 'particles') { const s = particleSpan(nd.particles); spans.push({ start: Math.max(nd.in ?? 0, s.start), end: Math.min(nd.out ?? Infinity, s.end) }); }
+    if (nd.kind === 'solid') solidSpans(nd.solid).forEach((s) => spans.push({ start: (nd.in ?? 0) + s.start, end: Math.min(nd.out ?? Infinity, (nd.in ?? 0) + s.end) }));
     if (looksMove(nd.looks)) spans.push({ start: nd.in ?? 0, end: nd.out ?? Infinity });
     if (nd.media?.source === 'video' || glassSeesVideo(scene, nd)) spans.push({ start: nd.in ?? 0, end: nd.out ?? Infinity, video: true });
     if (nd.code) spans.push({ start: nd.in ?? 0, end: nd.out ?? Infinity });

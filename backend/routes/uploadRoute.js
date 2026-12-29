@@ -1,8 +1,9 @@
-import { Router } from 'express';
+import express, { Router } from 'express';
 import path from 'path';
 import { uploadVideo, uploadAudio, uploadImage, uploadClip } from '../utils/multerConfig.js';
 import { analyzeLists } from '../services/listAnalysisService.js';
 import { uploadAndExtractAudio, transcribeVideo, workspaceCleanup, regenerateCaptions, uploadAudioAsset, analyzeContent, sessionStatus, restoreVideo, restoreAudio, uploadImageAsset, serveImageAsset, restoreImage, uploadClipAsset, serveClipAsset, restoreClip, proxyStatus, videoInfo, prerender, audioEnergy, analysisSound } from '../controllers/uploadController.js';
+import { storeSolid, hasSolid } from '../utils/solidFrames.js';
 import { blankCanvas } from '../utils/blankCanvas.js';
 import { streamProgress, cancelExport } from '../utils/exportProgress.js';
 
@@ -128,6 +129,21 @@ router.get('/image/:assetId', serveImageAsset);
  */
 router.post('/clip', uploadClip.single('clip'), uploadClipAsset);
 router.get('/clip/:assetId', serveClipAsset);
+
+/**
+ * @route   POST /api/upload/solid, GET /api/upload/solid/:id
+ * @desc    The pictures of the project's 3D things, drawn on the person's own
+ *          device for the export (utils/solidFrames.js; max 120MB) → { id };
+ *          and whether they are still here.
+ * @access  Public
+ */
+router.post('/solid', express.raw({ type: 'application/octet-stream', limit: '120mb' }), async (req, res) => {
+  try { res.status(200).json({ success: true, id: await storeSolid(req.body) }); } catch (err) {
+    if (!err.status) console.error('[Solid]', err);
+    res.status(err.status || 500).json({ success: false, message: err.status ? err.message : 'The 3D could not be stored on the server. Try again.' });
+  }
+});
+router.get('/solid/:id', (req, res) => (hasSolid(req.params.id) ? res.status(200).json({ success: true }) : res.status(404).json({ success: false, message: 'Not on the server.' })));
 
 /**
  * @route   POST /api/upload/audio

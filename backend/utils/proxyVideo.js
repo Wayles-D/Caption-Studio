@@ -72,6 +72,7 @@ export function probeVideo(inputPath) {
         height: parseInt(video[3], 10),
         rotation,
         duration: dur ? (+dur[1]) * 3600 + (+dur[2]) * 60 + parseFloat(dur[3]) : null,
+        fps: Number(block.match(/([\d.]+) fps\b/)?.[1]) || Number(block.match(/([\d.]+) tbr\b/)?.[1]) || null,
         hasAudio: /Stream #\d+:\d+[^\n]*Audio:/.test(stderr)
       });
     });

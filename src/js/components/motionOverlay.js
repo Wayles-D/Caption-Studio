@@ -110,7 +110,7 @@ export function syncMotionOverlay(time = lastTime) {
   root.classList.toggle('is-drawing', !!appState.motionPathDrawing);
   while (svg.firstChild) svg.removeChild(svg.firstChild);
   const t = time - p.layer.start;
-  const sources = { glyph: motionGlyphs.glyph, duration: p.layer.end - p.layer.start };
+  const sources = { glyph: motionGlyphs.glyph, advance: motionGlyphs.advance, duration: p.layer.end - p.layer.start };
 
   if (appState.motionPathDrawing) {
     hint.textContent = appState.motionPathDrawing.shape ? 'Drag on the video to draw the shape. Press Esc to stop.' : 'Drag on the video to draw the path. Press Esc to stop.';

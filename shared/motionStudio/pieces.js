@@ -20,7 +20,7 @@ export const MAX_PIECE_PARTS = 200;
 /** Every property of a node that can hold keys: fn(raw) puts another in its place. */
 function eachProp(node, fn) {
   const out = { ...node };
-  ['transform', 'fill', 'stroke', 'text', 'media', 'follow', 'onPath', 'hug', 'flow', 'glass', 'effects', 'looks', 'shatter', 'camera'].forEach((g) => {
+  ['transform', 'fill', 'stroke', 'text', 'media', 'follow', 'onPath', 'hug', 'flow', 'glass', 'effects', 'looks', 'shatter', 'camera', 'solid'].forEach((g) => {
     if (out[g] && typeof out[g] === 'object') out[g] = Object.fromEntries(Object.entries(out[g]).map(([k, v]) => [k, isKeyframed(v) ? fn(v) : v]));
   });
   if (isKeyframed(out.shape)) out.shape = fn(out.shape);
@@ -35,6 +35,7 @@ export function startOfNode(node) {
   (node.wordStyles || []).forEach((s) => { if (Number.isFinite(s.marker?.start)) times.push(s.marker.start); });
   (node.wordMoves || []).forEach((m) => times.push(m.start));
   if (node.kind === 'particles' && !node.particles.already) times.push(node.particles.start);
+  if (node.kind === 'solid' && node.solid.enter !== 'none') times.push(node.in ?? 0);
   return Math.min(...times);
 }
 
@@ -44,6 +45,7 @@ export function delayNode(node, by) {
   const on = (v) => r3(Math.max(0, v + by));
   const out = eachProp(node, (p) => ({ ...p, k: p.k.map((k) => ({ ...k, t: on(k.t) })) }));
   if (Number.isFinite(out.in)) out.in = on(out.in);
+  else if (out.kind === 'solid' && out.solid.enter !== 'none') out.in = on(0);
   if (Number.isFinite(out.out)) out.out = on(out.out);
   if (out.textAnim) {
     out.textAnim = { ...out.textAnim };

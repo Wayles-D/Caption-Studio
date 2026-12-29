@@ -93,6 +93,7 @@ import * as objectEffectsApi from './js/components/objectEffects.js';
 import * as occlusionApi from './js/components/occlusion.js';
 import * as bigWordBehindApi from './js/components/bigWordBehind.js';
 import * as listCardsApi from './js/components/listCards.js';
+import { SolidError } from './js/components/solidBake.js';
 import { exportPayload, startBackgroundRender, backgroundRenderSettled } from './js/backgroundRender.js';
 import * as segmentationApi from './js/components/objectSegmentation.js';
 import * as tamSegmentationApi from './js/components/tamSegmentation.js';
@@ -1358,10 +1359,12 @@ export function App() {
       await ensureServerHasProjectFiles(API_BASE_URL);
       // The same payload the background render was sent (backgroundRender.js):
       // the server reuses its chunks only for the identical project.
+      const payload = await exportPayload(exportSize, { apiBase: API_BASE_URL, signal, onSolid: (done, total) => useExportProgressStore.getState().solid(done, total) });
+      if (signal.aborted) throw new DOMException('Stopped', 'AbortError');
       const result = await fetchJson(`${API_BASE_URL}/api/upload/regenerate`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ ...(await exportPayload(exportSize)), loudness: useWorkspaceStore.getState().exportLoudness, progressId }),
+        body: JSON.stringify({ ...payload, loudness: useWorkspaceStore.getState().exportLoudness, progressId }),
         signal
       });
       useExportProgressStore.getState().rendered();
@@ -1399,7 +1402,7 @@ export function App() {
         return { ok: false, cancelled: true, renderedWithEffects: true };
       }
       console.error("Regeneration Error:", err, describeFetchError(err));
-      useExportProgressStore.getState().fail(err instanceof TypeError
+      useExportProgressStore.getState().fail(err instanceof SolidError ? `${err.message} Your project is safe.` : err instanceof TypeError
         ? 'The connection to the server was lost before your video was finished. Your project is safe — try again.'
         : 'Something went wrong while making your video. Your project is safe — try again.');
       return { ok: false, renderedWithEffects: true };

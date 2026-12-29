@@ -13,6 +13,7 @@
  * One draw for the preview and the export: drawMotionLayer(ctx, layer, …).
  * The scene's clock is the layer's own: 0 at the layer's start.
  */
+import { SOLID_SCENES } from './motionStudio/solidScenes.js';
 import { asksLoud, cleanLevels } from './motionStudio/soundMotion.js';
 import { normalizeScene, sceneMotionSpans, drawMotionScene, fullStopToBall, shapeReveal, appWindowClicks, FULL_SCENES, ALIVE_SCENES, AD_SCENES, EFFECT_SCENES, FULL_SCENE_FONT, STORY_SCENES, STORY_SCENE_FONT, SPACE_SCENES, SPACE_SCENE_FONT, TABLE_SCENES, TABLE_SCENE_FONT, FILM_SCENES, FILM_SCENE_FONT, COLLAGE_SCENES, COLLAGE_FONT, followVoice, cleanHeard } from './motionStudio/index.js';
 import { glassSeesVideo } from './motionStudio/scene.js';
@@ -104,7 +105,7 @@ export const MOTION_RECIPES = {
 };
 // The moving collage ones (V2.9.92, ./motionStudio/collageScenes.js), the story scenes (V2.9.87, ./motionStudio/storyScenes.js), the full scenes (V2.9.84, ./motionStudio/fullScenes.js) and the effects ones (V2.9.85,
 // ./motionStudio/effectScenes.js): each field carries its own starting value.
-[...Object.entries(COLLAGE_SCENES).map((e) => [...e, { collage: true, fills: true, ...COLLAGE_FONT }]), ...Object.entries(SPACE_SCENES).map((e) => [...e, { space: true, fills: true, ...SPACE_SCENE_FONT }]), ...Object.entries(TABLE_SCENES).map((e) => [...e, { space: true, table: true, fills: true, ...TABLE_SCENE_FONT }]), ...Object.entries({ ...ALIVE_SCENES, ...AD_SCENES, ...FILM_SCENES }).map((e) => [...e, { space: true, table: true, fills: true, ...FILM_SCENE_FONT }]), ...Object.entries(STORY_SCENES).map((e) => [...e, { story: true, ...STORY_SCENE_FONT }]), ...Object.entries(FULL_SCENES).map((e) => [...e, { full: true }]), ...Object.entries(EFFECT_SCENES).map((e) => [...e, { effect: true }])].forEach(([id, def, section]) => {
+[...Object.entries(COLLAGE_SCENES).map((e) => [...e, { collage: true, fills: true, ...COLLAGE_FONT }]), ...Object.entries(SPACE_SCENES).map((e) => [...e, { space: true, fills: true, ...SPACE_SCENE_FONT }]), ...Object.entries(TABLE_SCENES).map((e) => [...e, { space: true, table: true, fills: true, ...TABLE_SCENE_FONT }]), ...Object.entries({ ...ALIVE_SCENES, ...AD_SCENES, ...FILM_SCENES }).map((e) => [...e, { space: true, table: true, fills: true, ...FILM_SCENE_FONT }]), ...Object.entries(STORY_SCENES).map((e) => [...e, { story: true, ...STORY_SCENE_FONT }]), ...Object.entries(FULL_SCENES).map((e) => [...e, { full: true }]), ...Object.entries(EFFECT_SCENES).map((e) => [...e, { effect: true }]), ...Object.entries(SOLID_SCENES).map((e) => [...e, { solid: true }])].forEach(([id, def, section]) => {
   const { fields, build, ...rest } = def;
   MOTION_RECIPES[id] = {
     ...rest, ...FULL_SCENE_FONT, ...section, maxText: FULL_SCENE_MAX_TEXT, usesGlyphs: true, fields,
@@ -192,6 +193,19 @@ export function motionSceneSize(canvasWidth, canvasHeight) {
   return { width: SCENE_WIDTH, height: Math.round(SCENE_WIDTH * ratio) };
 }
 
+/** The fonts a scene's 3D words are cut from. */
+export function solidFonts(scene) {
+  const seen = new Map();
+  (scene?.nodes || []).forEach((nd) => {
+    if (nd.kind !== 'solid') return;
+    sourcesOf(nd.solid?.font ?? 'Poppins').forEach((font) => sourcesOf(nd.solid?.weight ?? 800).forEach((weight) => seen.set(`${font}|${Number(weight) >= 600}`, { font, weight })));
+  });
+  return [...seen.values()];
+}
+
+/** Whether a motion layer that is on has anything in real 3D (./motionStudio/solid.js) in it. */
+export const motionLayerHasSolids = (layer) => !!layer && layer.enabled !== false && (!!MOTION_RECIPES[layer.recipe]?.solid || !!layer.scene?.nodes?.some((nd) => nd.kind === 'solid'));
+
 /** Whether the letters a layer's recipe needs are in (always true when it needs none). */
 export function motionLayerGlyphsReady(layer, glyphs) {
   const def = MOTION_RECIPES[layer?.recipe];
@@ -201,6 +215,8 @@ export function motionLayerGlyphsReady(layer, glyphs) {
 
 /** Loads what a layer's recipe needs to draw (its font's letters); resolves true when it can. */
 export function prepareMotionLayer(layer, glyphs) {
+  const solids = solidFonts(layer?.scene);
+  if (solids.length && glyphs) return Promise.all(solids.map((f) => glyphs.ready(f.font, f.weight))).then((all) => all.every(Boolean));
   const def = MOTION_RECIPES[layer?.recipe];
   if (!def?.usesGlyphs || !glyphs) return Promise.resolve(true);
   return Promise.all(recipeFonts(def).map((f) => glyphs.ready(f.font, f.weight))).then((all) => all.every(Boolean));
@@ -237,7 +253,7 @@ export function motionLayerScene(layer, { canvasWidth, canvasHeight, glyphs } = 
  * `glyphs`, the letter source recipes are built with. Returns false when it
  * could not draw yet (letters loading).
  */
-export function drawMotionLayer(ctx, layer, { canvasWidth, canvasHeight, time, glyphs = null, media = null, createCanvas = null, blurCap = null }) {
+export function drawMotionLayer(ctx, layer, { canvasWidth, canvasHeight, time, glyphs = null, media = null, solid = null, createCanvas = null, blurCap = null }) {
   if (!isMotionLayerActive(layer, time)) return true;
   const scene = motionLayerScene(layer, { canvasWidth, canvasHeight, glyphs });
   if (!scene) return false;
@@ -250,6 +266,8 @@ export function drawMotionLayer(ctx, layer, { canvasWidth, canvasHeight, time, g
       duration: layer.end - layer.start,
       sound: layer.sound,
       glyph: glyphs ? glyphs.glyph : undefined,
+      advance: glyphs ? glyphs.advance : undefined,
+      solid: solid || undefined,
       media: media ? (source, t) => media(source, t + layer.start, t) : undefined,
       canvas: createCanvas || undefined,
       blurCap: blurCap || undefined
@@ -320,7 +338,7 @@ export function motionLayerPictureAssets(layers) {
     (MOTION_RECIPES[layer.recipe]?.fields || []).forEach((f) => { const id = f.type === 'picture' && motionPictureId(layer.params?.[f.key]); if (id) ids.add(id); if (f.type === 'pictures') (layer.params?.[f.key] || []).forEach((v) => ids.add(motionPictureId(v))); });
     [...sourcesOf(layer.scene?.background?.picture)].forEach((src) => { const id = motionPictureId(src); if (id) ids.add(id); });
     (layer.scene?.nodes || []).forEach((nd) => {
-      [...sourcesOf(nd.media?.source), ...sourcesOf(nd.fill?.media)].forEach((src) => {
+      [...sourcesOf(nd.media?.source), ...sourcesOf(nd.fill?.media), ...sourcesOf(nd.solid?.source)].forEach((src) => {
         const id = motionPictureId(src);
         if (id) ids.add(id);
       });

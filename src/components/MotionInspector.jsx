@@ -6,6 +6,7 @@
  * recipe's own (its words, its colours, the shape it starts as); timing is
  * the clip's, on the timeline or typed here.
  */
+import { liveSolids } from '../js/components/solidSource.js';
 import { useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { subscribe, appState } from '../js/state.js';
 import * as motionLayers from '../js/components/motionLayers.js';
@@ -25,6 +26,8 @@ import { getMediaItems } from '../js/components/mediaLibrary.js';
 import { DescribeBox } from './MotionDescribe.jsx';
 import { BetaBadge } from './ui/BetaBadge.jsx';
 import { CARD, SECTION_TITLE, HINT, SECONDARY_BTN, PRIMARY_BTN, GROUP_LABEL, INPUT, SELECT, SMALL_BTN, ColorRow, TimeField, Choice } from './LayerInspectorControls.jsx';
+
+const thumbSolids = liveSolids(() => {});
 
 const MAX_TEXT = 120;
 
@@ -78,7 +81,7 @@ function MotionThumb({ recipe }) {
       const t = time % cycle;
       drawMotionLayer(ctx, sample, {
         canvasWidth: canvas.width, canvasHeight: canvas.height, time: Math.min(t, def.duration - 0.001),
-        glyphs: motionLayers.motionGlyphs, createCanvas,
+        glyphs: motionLayers.motionGlyphs, createCanvas, solid: thumbSolids,
         media: (source) => (source === 'video' ? video(time) : null)
       });
     });
@@ -138,6 +141,11 @@ function Gallery() {
       <div className="grid grid-cols-2 gap-2" id="motion-collage-scenes">
         {MOTION_RECIPE_IDS.filter((id) => MOTION_RECIPES[id].collage).map((recipe) => <RecipeCard key={recipe} recipe={recipe} />)}
       </div>
+      <span className={`${GROUP_LABEL} mt-1`}>Real 3D</span>
+      <p className={`${HINT} -mt-1`}>Things with thickness, light and shadow. Add one, press Edit its parts to see how it is made, then make your own.</p>
+      <div className="grid grid-cols-2 gap-2" id="motion-solid-scenes">
+        {MOTION_RECIPE_IDS.filter((id) => MOTION_RECIPES[id].solid).map((recipe) => <RecipeCard key={recipe} recipe={recipe} />)}
+      </div>
       <span className={`${GROUP_LABEL} mt-1`}>3D scenes</span>
       <p className={`${HINT} -mt-1`}>Your pictures and words standing in a real room, with a camera moving past them. They fit the clip's length and can follow your voice.</p>
       <div className="grid grid-cols-2 gap-2" id="motion-space-scenes">
@@ -146,7 +154,7 @@ function Gallery() {
       <span className={`${GROUP_LABEL} mt-1`}>Or pick one</span>
       <p className={`${HINT} -mt-1`}>Each one plays here as it will on your video. It goes in at the playhead.</p>
       <div className="grid grid-cols-2 gap-2">
-        {MOTION_RECIPE_IDS.filter((id) => !MOTION_RECIPES[id].full && !MOTION_RECIPES[id].effect && !MOTION_RECIPES[id].story && !MOTION_RECIPES[id].space && !MOTION_RECIPES[id].collage).map((recipe) => <RecipeCard key={recipe} recipe={recipe} />)}
+        {MOTION_RECIPE_IDS.filter((id) => !MOTION_RECIPES[id].full && !MOTION_RECIPES[id].solid && !MOTION_RECIPES[id].effect && !MOTION_RECIPES[id].story && !MOTION_RECIPES[id].space && !MOTION_RECIPES[id].collage).map((recipe) => <RecipeCard key={recipe} recipe={recipe} />)}
         {/* Stage 3: an empty scene, built part by part. */}
         <button
           type="button" data-motion-recipe="blank" title="An empty motion: add shapes, text and the video, then animate them."

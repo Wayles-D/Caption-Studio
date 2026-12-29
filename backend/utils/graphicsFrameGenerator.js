@@ -58,6 +58,7 @@ import { normalizeGraphicLayerList, graphicLayerMotionSpans, drawGraphicLayer } 
 import { normalizeMotionLayerList, motionLayerMotionSpans, drawMotionLayer, motionLayerShowsVideo, motionLayerUsesCode, motionPictureId } from '../../shared/motionLayer.js';
 import { loadMotionCode } from '../../shared/motionStudio/code.js';
 import { exportGlyphs, loadMotionGlyphs } from './motionGlyphs.js';
+import { solidReader } from './solidFrames.js';
 import { glassLayers, glassSigmas, glassMotionSpans, drawGlassMasks, isGlassOnAt, glassItemSigma } from '../../shared/glassLayers.js';
 import { resolveLayerStack, layerRuns } from '../../shared/visualLayers.js';
 import { normalizeOcclusionList, occludedLayersAt, stackWithSubjects, isOcclusionActive } from '../../shared/objects/occlusion.js';
@@ -898,6 +899,8 @@ export async function createRunPainter({ drawable, params, canvasWidth, canvasHe
   }
   registerBackendCanvasFonts();
   const layouts = layoutsOf(normalizeTextElementList(params.textElements));
+  // 3D things: drawn by the person's device, read back here (solidFrames.js).
+  const solidsOf = solidReader(params.solidFrames);
   const outgoingPlacementAt = outgoing ? outgoingPlacement(outgoing) : null;
 
   const paint = async (canvas, shot) => {
@@ -928,6 +931,7 @@ export async function createRunPainter({ drawable, params, canvasWidth, canvasHe
         drawMotionLayer(ctx, element, {
           canvasWidth, canvasHeight, time: start, glyphs: exportGlyphs,
           createCanvas: (w, h) => createCanvas(w, h),
+          solid: solidsOf(element),
           media: (source) => {
             // A picture from Media (V2.9.34), decoded once for the whole export.
             const pictureId = motionPictureId(source);

@@ -23,6 +23,7 @@ Thumbs.db
 /backend/uploads/*
 !/backend/uploads/.gitkeep
 
+/backend/solids/
 /backend/output/*
 !/backend/output/.gitkeep
 
