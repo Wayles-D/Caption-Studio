@@ -39,7 +39,7 @@ const set = (id, name, face, italic, t, x, y, color, { anim, transform = {}, ...
 const shadow = (u, k = 1) => ({ shadowColor: '#000000', shadowOpacity: 0.45, shadowBlur: Math.round(u * 0.035 * k), shadowX: Math.round(u * 0.008 * k), shadowY: Math.round(u * 0.022 * k) });
 
 /** A sheet's outline torn by hand: long slow wobble, short sharp bites. `sides` that are torn: 'trbl'. */
-function torn(w, h, rough, seed, sides = 'trbl') {
+export function torn(w, h, rough, seed, sides = 'trbl') {
   const roll = dice(seed); const pts = [];
   const edge = (x0, y0, x1, y1, nx, ny, on) => {
     const n = on ? Math.max(6, Math.round(Math.hypot(x1 - x0, y1 - y0) / (rough * 1.5))) : 1;

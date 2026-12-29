@@ -14,11 +14,13 @@ import { mixColours } from '../keyframes.js';
 import { landPath, flat, placesIn } from './worldMap.js';
 import { pathLength } from './scene.js';
 import { cue } from './voice.js';
+import { torn } from './storyScenes.js';
 import { fit, widthOf, shape, rect, circle, cover, frame, inkOn, say_, col, OUT } from './fullScenes.js';
 
 const HEAD = { font: 'Instrument Sans Narrow', weight: 700, track: -0.025 };
 const PEN = { font: 'Caveat', weight: 700, track: 0 };
-const FONTS = [{ font: HEAD.font, weight: HEAD.weight, face: 'bold' }, { font: PEN.font, weight: PEN.weight, face: 'bold' }];
+const BIG = { font: 'PP Editorial New', weight: 800, track: -0.03 };
+const FONTS = [{ font: HEAD.font, weight: HEAD.weight, face: 'bold' }, { font: PEN.font, weight: PEN.weight, face: 'bold' }, { font: BIG.font, weight: BIG.weight, face: 'bold' }];
 const r1 = (v) => Math.round(v * 10) / 10;
 const r3 = (v) => Math.round(v * 1000) / 1000;
 const svg = (d) => ({ type: 'svg', d });
@@ -55,7 +57,7 @@ const wide = (glyphs, s, face) => widthOf(glyphs, s, face.track, face.font, face
 /** Words in one of the two faces, their middle at (x, y). */
 const set = (id, name, face, t, x, y, color, { anim, transform = {}, align = 'center', ...rest } = {}) => ({
   id, name, kind: 'text', ...rest, transform: { x, y: y + t.size * 0.34, ...transform },
-  text: { content: t.content, font: face.font, size: t.size, weight: face.weight, color, align, tracking: face.track, lineHeight: 1 },
+  text: { content: t.content, font: face.font, size: t.size, weight: face.weight, ...(face === BIG ? { italic: false } : {}), color, align, tracking: face.track, lineHeight: 1 },
   ...(anim ? { textAnim: { in: { style: 'pop', by: 'word', order: 'start', each: 0.2, gap: 0.09, ...anim } } } : {})
 });
 /** The part of each line that belongs to the marked words: a phrase broken over two lines is marked line by line, in one stroke each. */
@@ -77,7 +79,7 @@ function headline(id, glyphs, line, mark, x, y, w, max, { at = 0.2, color, pop, 
 }
 
 /** A pen line that draws itself. */
-const pen = (id, name, d, color, width, at, each, rest = {}) => ({ ...shape(id, name, svg(d), 0, 0, null, rest), in: at, stroke: { color, width: Math.max(2, r1(width)), cap: 'round', join: 'round', trimStart: 0, trimEnd: keys([[at, 0], [at + each, 1, 'sine-in-out']]) } });
+const pen = (id, name, d, color, width, at, each, rest = {}) => ({ ...shape(id, name, svg(d), 0, 0, null, rest), boil: r1(Math.max(1.2, width * 0.28)), in: at, stroke: { color, width: Math.max(2, r1(width)), cap: 'round', join: 'round', trimStart: 0, trimEnd: keys([[at, 0], [at + each, 1, 'sine-in-out']]) } });
 /** An arrow drawn by hand from one point to another: a bowed line, then its head. */
 export function handArrow(id, [x0, y0], [x1, y1], bow, color, width, at, rest) {
   const [dx, dy] = [x1 - x0, y1 - y0]; const long = Math.hypot(dx, dy) || 1; const [nx, ny] = [-dy / long, dx / long];
@@ -230,6 +232,57 @@ export function paperMap({ width, height, glyphs, seconds = 4, heard, places, li
   ]);
 }
 
+/** The wall behind a collage: old newsprint, set at a slant, too faint to read for long. */
+function newsprint(width, height, glyphs, wall, words, parent) {
+  const u = Math.min(width, height); const ink = inkOn(wall); const W = Math.hypot(width, height) * 1.25; const roll = dice(17); const nodes = []; let y = -W / 2; const say = (words.trim() || 'The whole story').toUpperCase();
+  let row = 0; const columns = Math.round(W / (u * 0.36)); const each = W / columns; let columnsD = '';
+  while (y < W / 2) {
+    const size = u * [0.085, 0.05][row % 2]; const long = Math.max(1, widthOf(glyphs, `${say}  `, 0, BIG.font, BIG.weight) * size); const n = Math.min(14, Math.ceil((W * 1.2) / long));
+    nodes.push({ id: `news-${row}`, name: 'Headline', kind: 'text', parent, still: true, transform: { x: -W / 2 - roll() * long * 0.8, y: y + size, opacity: 0.13 }, text: { content: Array(n).fill(say).join('   '), font: BIG.font, italic: false, size: r1(size), weight: BIG.weight, color: ink, align: 'left', tracking: 0, lineHeight: 1 } });
+    y += size * 1.35;
+    if (row % 2) { const rows = 9; const step = u * 0.0165; for (let c = 0; c < columns; c++) for (let i = 0; i < rows; i++) { let x = -W / 2 + c * each + u * 0.012; const end = x + each - u * 0.024 - (i === rows - 1 ? each * roll() * 0.6 : 0); while (x < end) { const w = Math.min(end - x, u * (0.008 + roll() * 0.03)); columnsD += `M${r1(x)},${r1(y + u * 0.02 + i * step)}h${r1(w)}`; x += w + u * 0.007; } } y += u * 0.02 + rows * step + u * 0.02; }
+    row += 1;
+  }
+  nodes.push({ ...shape('news-lines', 'Small print', svg(columnsD), 0, 0, null, { parent, still: true, transform: { opacity: 0.12 } }), stroke: { color: ink, width: r1(u * 0.005) } });
+  return nodes;
+}
+/** One huge word on a wall of newsprint, a torn strip of colour under it, and a cut-out standing in front. The camera never stops. */
+export function paperCollage({ width, height, glyphs, seconds = 4, heard, title, line, mark, picture, pictureRatio, back, backRatio, behind, colours, wallWords, pop, titleColor, paper: wall, ink: slip, grain }) {
+  const { u, cx, tall } = frame(width, height); const cy = height / 2; const D = seconds; const ratio = picture && pictureRatio > 0 ? pictureRatio : 0.8; const full = colours !== 'print';
+  const layer = (id, name, from, to, more = {}) => ({ id, name, kind: 'group', smooth: true, transform: { x: cx, y: cy, anchorX: cx, anchorY: cy, scale: keys([[0, from], [Math.min(1.1, D * 0.35), to + (from - to) * 0.28, OUT], [D, to, 'linear']]), ...more } });
+  const px = tall ? cx : width * 0.69; let h = Math.min(height * (tall ? 0.66 : 0.94), (width * (tall ? 1.02 : 0.52)) / ratio); const w = h * ratio; const top = height - h;
+  // The title is as wide as the frame allows, and the head comes up into it.
+  const t = fit(glyphs, title.trim() || ' ', tall ? width * 0.94 : width * 0.62, u * (tall ? 0.62 : 0.46), { ...BIG, lines: tall ? 2 : 1, maxH: height * (tall ? 0.3 : 0.44) }); const deep = t.size * (0.74 + 1 * ((t.lines || 1) - 1));
+  const ty = tall ? Math.max(height * 0.1 + deep / 2, Math.min(height * 0.42, top - deep * 0.12)) : height * 0.3; const tx = tall ? cx : width * 0.36; const lean = -7;
+  const tw = Math.max(...t.content.split('\n').map((l) => wide(glyphs, l, BIG))) * t.size; const wipe = Math.min(0.55, D * 0.16);
+  const sw = Math.hypot(width, height) * 1.12; const sh = height * (tall ? 0.27 : 0.5); const sy = tall ? ty + deep / 2 + sh * 0.44 : height * 0.62; const rough = u * 0.013; const flying = 0.08;
+  const strip = behind === 'round' ? [
+    shape('round', 'Round of colour', cutRound(u * (tall ? 0.98 : 0.86), 12), px, tall ? top + h * 0.42 : height * 0.56, pop, { parent: 'cam-mid', in: flying, transform: { x: px, y: tall ? top + h * 0.42 : height * 0.56, scale: keys([[flying, 0], [flying + 0.38, 1, BACK]]) }, effects: under(u, 1.4) })
+  ] : behind === 'strip' ? [
+    { id: 'strip', name: 'Torn strip', kind: 'group', parent: 'cam-mid', still: true, transform: { x: keys([[flying, cx - sw * 1.05], [flying + 0.42, cx + u * 0.03, OUT], [flying + 0.54, cx], [D, cx + u * 0.012, 'linear']]), y: sy, rotation: lean } },
+    shape('strip-edge', 'Torn edge', torn(sw, sh + rough * 3, rough, 41, 'tbr'), 0, 0, '#F7F2E8', { parent: 'strip', effects: under(u, 2.2) }),
+    { ...shape('strip-sheet', 'Paper', torn(sw - rough * 2, sh, rough, 57, 'tbr'), 0, 0, pop, { parent: 'strip' }), mask: true },
+    ...(back ? [{ id: 'strip-picture', name: 'Picture on it', kind: 'media', parent: 'strip-sheet', transform: { x: keys([[0, -u * 0.05], [D, u * 0.05, 'linear']]), y: 0, rotation: -lean }, media: { source: back, w: Math.round(Math.max(sw, (sh + sw * 0.13) * (backRatio || 1.5))), h: Math.round(Math.max(sw / (backRatio || 1.5), sh + sw * 0.13)), fit: 'cover' }, looks: { duotone: 1, duoDark: mixColours(pop, '#2A0E00', 0.62), duoLight: mixColours(pop, '#FFFFFF', 0.42) } }] : [])
+  ] : [];
+  const at = flying + 0.3; const land = at + 0.42; const down = height - h / 2 + u * 0.03;
+  // The line comes on a slip of paper once the picture is standing.
+  const said = line.trim(); const lt = fit(glyphs, said || ' ', tall ? width * 0.76 : width * 0.36, u * 0.092, { ...HEAD, lines: tall ? 2 : 3 }); const lw = Math.max(...lt.content.split('\n').map((l) => wide(glyphs, l, HEAD))) * lt.size; const lx = tall ? cx : width * 0.25; const ly = tall ? height * 0.755 : height * 0.72; const la = Math.min(D * 0.55, Math.max(0.2, cue(said || ' ', heard, land + 0.25)));
+  const parts = said ? markedLines(lt.content, mark) : []; const count = said.split(/\s+/).length; const sheetH = lt.size * (1.02 * (lt.lines || 1) + 0.75);
+  return { width, height, background: { color: wall, opacity: 1 }, handmade: { fps: 12, wobble: 1 }, nodes: [
+    layer('cam-far', 'Camera: far', 1.1, 1.03), layer('cam-mid', 'Camera: middle', 1.16, 1.02), layer('cam-near', 'Camera: near', 1.3, 1.0),
+    { id: 'news', name: 'Newsprint', kind: 'group', parent: 'cam-far', transform: { x: cx, y: cy, rotation: lean + 1 } }, ...newsprint(width, height, glyphs, wall, wallWords, 'news'),
+    ...strip,
+    ...(title.trim() ? [{ ...set('title', 'Title', BIG, t, tx, ty, titleColor, { parent: 'cam-mid', matte: 'title-wipe', transform: { rotation: lean }, effects: under(u, 1) }) },
+      { ...shape('title-wipe', 'Wipes the title on', torn(tw * 1.3, deep * 2.6, u * 0.02, 71, 'r'), 0, 0, '#FFFFFF', { parent: 'cam-mid', still: true, transform: { rotation: lean, x: keys([[flying + 0.18, tx - tw * 1.36], [flying + 0.18 + wipe, tx, 'sine-in-out']]), y: ty } }), visible: false }] : []),
+    ...(picture ? [{ id: 'picture', name: 'Picture', kind: 'media', parent: 'cam-near', in: at, media: { source: picture, w: Math.round(w), h: Math.round(h), fit: 'cover' }, looks: full ? { outline: Math.round(u * 0.012), outlineColor: '#FBF7EE' } : { ...printed(u, true) } }] : photo('picture', '', w, h, px, down, true, u, { parent: 'cam-near', in: at }))
+      .map((n) => (n.id === 'picture' ? { ...n, effects: under(u, 2.6), transform: { x: px, y: keys([[at, height + h * 0.6], [land, down - u * 0.022, OUT], [land + 0.12, down]]), rotation: keys([[at, 5], [land, -0.8, OUT], [land + 0.14, 0]]) } } : n)),
+    ...(said ? [{ id: 'slip', name: 'Slip of paper', kind: 'group', parent: 'cam-near', in: la, transform: { x: lx, y: ly, ...slap(la, -8, -1.6) } },
+      shape('slip-edge', 'Torn edge', torn(lw + lt.size * 1.25, sheetH + rough, rough * 0.7, 91), 0, 0, mixColours(slip, inkOn(slip) === '#FFFFFF' ? '#FFFFFF' : '#8A7B5C', 0.35), { parent: 'slip', effects: under(u, 1.6) }), shape('slip-sheet', 'Paper', torn(lw + lt.size * 1.1, sheetH, rough * 0.7, 97), 0, 0, slip, { parent: 'slip' }),
+      { ...set('line', 'Line', HEAD, lt, 0, 0, inkOn(slip), { parent: 'slip', anim: { style: 'fade', start: la + 0.12, gap: 0.07, each: 0.08 } }), ...(parts.length ? { wordStyles: parts.map((p, i) => ({ ...p, color: inkOn(pop), marker: { color: pop, kind: 'highlight', start: la + 0.2 + count * 0.07 + i * 0.12, each: 0.35 } })) } : {}) }] : []),
+    ...filmGrain(width, height, grain)
+  ] };
+}
+
 const number = (v) => { const m = String(v).replace(/,/g, '').match(/-?\d+(?:\.\d+)?/); return m ? Number(m[0]) : 0; };
 /** Two to five things side by side as cut-out bars, each to its true height, with the last in colour. */
 export function paperBars({ width, height, glyphs, seconds = 4, heard, line, mark, bars, note, paper, ink, pop, grain }) {
@@ -260,6 +313,10 @@ const lined = (line, mark) => [maybe('line', 'Line', line), maybe('mark', 'Highl
 
 /** What the gallery offers and the panel edits. */
 export const EXPLAINER_SCENES = {
+  paperCollage: { label: 'Paper collage', description: 'One huge word on old newsprint, a torn strip of colour, and your cut-out standing in front of it.', duration: 4, build: paperCollage,
+    fields: [maybe('title', 'Big word', 'Gone'), maybe('line', 'Line', 'Nobody saw it happen'), maybe('mark', 'Highlight these words', 'Nobody'), { ...pic('Picture', 'A picture that is cut out looks best.') }, { ...pic('Picture on the strip', 'A place or a background. It takes the strip\'s colour.'), key: 'back' },
+      { key: 'behind', label: 'Behind them', type: 'choice', value: 'strip', columns: 3, options: [['strip', 'Torn strip'], ['round', 'Round'], ['none', 'Nothing']] }, { key: 'colours', label: 'Picture', type: 'choice', value: 'full', columns: 2, options: [['full', 'Full colour'], ['print', 'Black and white']] },
+      { key: 'wallWords', label: 'Words on the wall', type: 'text', value: 'The whole story' }, col('pop', 'Colour', '#FFC928'), col('titleColor', 'Big word colour', '#FBF1EA'), col('paper', 'Wall', '#1D1B1A'), col('ink', 'Slip of paper', '#FBF7EE'), COLOURS[3]] },
   paperPerson: { label: 'Cut-out person', description: 'Someone cut out in black and white on a round of colour, named with a hand-drawn arrow.', duration: 4, build: paperPerson,
     fields: [...lined('Almost nobody knew her name', 'nobody'), maybe('name', 'Name', 'This is her'), pic('Picture', 'A picture that is cut out looks best.'), ...COLOURS] },
   paperPhoto: { label: 'Photo on paper', description: 'A black and white photo slapped down on paper, with a date and a pen ring.', duration: 4, build: paperPhoto,

@@ -21,7 +21,7 @@ test('a chart: its bars and line change, a blank stays blank, its colour is draw
   const errors = []; page.on('pageerror', (e) => errors.push(e.message));
   await demo(page, { width: 1440, height: 1000 });
   await page.locator('#timeline-add-motion-btn').click();
-  await expect(page.locator('#motion-explainer-scenes [data-motion-recipe]')).toHaveCount(5);
+  await expect(page.locator('#motion-explainer-scenes [data-motion-recipe]')).toHaveCount(6);
   await page.locator('[data-motion-recipe="paperBars"]').click();
   await expect.poll(async () => (await layer(page))?.recipe).toBe('paperBars');
   await page.locator('#motion-bars').fill('Then: 5; Now: 50'); await page.locator('#motion-bars').press('Enter');
@@ -44,4 +44,14 @@ test('on a phone: the empty wall and its crowd', async ({ page }) => {
   await page.locator('#motion-crowd-on').scrollIntoViewIfNeeded(); await page.locator('#motion-crowd-on').click();
   await expect.poll(async () => (await layer(page)).params.crowd).toBe('on');
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
+});
+
+test('a paper collage: its words and what is behind them change', async ({ page }) => {
+  await demo(page, { width: 1500, height: 1000 });
+  await page.evaluate(async () => { const m = await import('/src/js/components/motionLayers.js'); m.addMotionLayer('paperCollage'); });
+  const now = () => page.evaluate(() => { const l = window.__appState.motionLayers.at(-1); return { recipe: l.recipe, ...l.params }; });
+  expect((await now()).recipe).toBe('paperCollage');
+  await page.locator('#motion-title').fill('Stolen'); await page.locator('#motion-title').blur();
+  await page.locator('#motion-behind-round').click();
+  await expect.poll(async () => { const p = await now(); return [p.title, p.behind]; }).toEqual(['Stolen', 'round']);
 });

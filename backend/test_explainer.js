@@ -59,4 +59,18 @@ const node = (s, id) => s.nodes.find((n) => n.id === id);
   const [off, fine, strong] = ['off', 'fine', 'strong'].map((g) => spread(draw(g, 3))); ok(fine.dev > off.dev + 1 && strong.dev > fine.dev + 1 && Math.abs(fine.mean - off.mean) < 14, 'noise, and the colour stays');
   ok(!Buffer.from(draw('fine', 3)).equals(Buffer.from(draw('fine', 3.1))) && Buffer.from(draw('fine', 3)).equals(Buffer.from(draw('fine', 3.05))), 'it moves with the pictures');
 }
+{ // The collage: layers glide while the paper moves in steps, the word is wiped on behind the cut-out, each part can be left out.
+  const of = (params) => sceneFor('paperCollage', params); const s = of({}); const at = (id) => s.nodes.findIndex((n) => n.id === id);
+  ok(['cam-far', 'cam-mid', 'cam-near'].every((id) => node(s, id).smooth) && at('news') < at('strip') && at('strip') < at('title') && at('title') < at('picture') && at('picture') < at('slip'), 'in front of one another');
+  const cam = (time, now) => evaluateScene(s, time, { now }).resolved.get('cam-near').world[0]; ok(cam(2, 2.01) !== cam(2, 2.06) && Math.abs(cam(0, 0) - 1.3) < 0.01 && Math.abs(cam(4, 4) - 1) < 0.01, 'the camera glides');
+  ok(!node(of({ title: '' }), 'title') && !node(of({ line: '' }), 'slip') && !node(of({ behind: 'none' }), 'strip') && node(of({ behind: 'round' }), 'round') && !node(of({ behind: 'round' }), 'strip'), 'left out');
+  const p = { picture: 'image:x', pictureRatio: 0.7 }; ok(!node(of(p), 'picture').looks.duotone && node(of({ ...p, colours: 'print' }), 'picture').looks.duotone === 1 && node(of({ back: 'image:y', backRatio: 1.5 }), 'strip-picture').media.source === 'image:y', 'its pictures');
+  ok(JSON.stringify(normalizeScene(JSON.parse(JSON.stringify(normalizeScene(s))))) === JSON.stringify(normalizeScene(s)), 'saved and opened the same');
+}
+{ // A pen line drawn afresh: never the same for long, never far off, whole again without it.
+  const line = (boil) => normalizeScene({ width: 600, height: 600, handmade: true, nodes: [{ id: 'l', kind: 'shape', boil, shape: { type: 'svg', d: 'M0,0L400,0' }, stroke: { color: '#000', width: 8 }, transform: { x: 0, y: 0 } }] });
+  const d = (boil, t) => evaluateScene(line(boil), t, {}).resolved.get('l').d; ok(d(3, 1) !== d(3, 1.2) && d(3, 1) === d(3, 1.05) && d(0, 1) === d(0, 1.2), 'alive');
+  ok(d(3, 1).match(/-?[\d.]+,-?[\d.]+/g).every((q) => { const [x, y] = q.split(',').map(Number); return Math.abs(y) <= 3.1 && x > -3.1 && x < 403.1; }), 'only a little');
+  const two = normalizeScene({ ...line(3), nodes: [{ ...line(3).nodes[0], shape: { type: 'svg', d: 'M0,0L9,0M20,0L30,0' } }] }); ok(evaluateScene(two, 1, {}).resolved.get('l').d === evaluateScene(two, 1.2, {}).resolved.get('l').d, 'several lines in one are left alone');
+}
 console.log(`Explainer: ${checks} checks passed`);

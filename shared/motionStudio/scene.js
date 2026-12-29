@@ -16,6 +16,8 @@
  *     parent: id | null,
  *     in, out,                          seconds of scene time it is on screen (optional)
  *     still: true                       not moved by hand when the scene is (./handmade.js)
+ *     smooth: true                      its transform glides although the scene moves in steps (a camera's drift)
+ *     boil:   pixels                    its outline is drawn afresh all the time, this far off (one line only)
  *     visible: false                    a helper (a motion path) that is never drawn
  *     transform: { x, y, scale, scaleX, scaleY, rotation, skewX, opacity, anchorX, anchorY,
  *                  rotateX, rotateY, z }   the last three place it in 3D (./space3d.js, V2.9.65)
@@ -66,7 +68,7 @@ import { normalizeMotionBlur } from './motionBlur.js';
 import { normalizeParticles, particleSpan } from './particles.js';
 import { LOOK_DEFAULTS, LOOKS, looksMove } from './looks.js';
 import { SHATTER_DEFAULTS } from './shatter.js';
-import { normalizeHandmade, handmadeTime, handmadeShift } from './handmade.js';
+import { normalizeHandmade, handmadeTime, handmadeShift, boiled } from './handmade.js';
 import { TRANSFORM_3D_DEFAULTS, CAMERA_DEFAULTS, I4, mul4, local3, sceneIs3d, viewFor } from './space3d.js';
 
 /** The properties code can drive: a group's field ('transform.x', 'fill.color') or the whole shape. */
@@ -145,6 +147,8 @@ export function normalizeScene(raw) {
       ...(Number.isFinite(nd.out) ? { out: nd.out } : {}),
       ...(nd.visible === false ? { visible: false } : {}),
       ...(nd.still === true ? { still: true } : {}),
+      ...(nd.smooth === true ? { smooth: true } : {}),
+      ...(Number(nd.boil) > 0 ? { boil: Math.min(60, Number(nd.boil)) } : {}),
       // A path drawn on the video for one part (Stage 3): removed with it, replaced when it is redrawn.
       ...(typeof nd.drawnFor === 'string' && nd.drawnFor ? { drawnFor: nd.drawnFor } : {}),
       // A ready-made piece with something of its own to offer (./pieces.js): a pointer that can click.
@@ -283,7 +287,8 @@ export function evaluateScene(scene, t, sources = {}) {
     const codes = nd.code ? Object.keys(nd.code).filter((p) => p.startsWith(`${name}.`)) : [];
     if (!group && !codes.length) return undefined;
     const out = {};
-    Object.entries(group || {}).forEach(([k, v]) => { out[k] = evaluateProp(v, t, morph); });
+    const at = nd.smooth && name === 'transform' ? sources.now ?? t : t;
+    Object.entries(group || {}).forEach(([k, v]) => { out[k] = evaluateProp(v, at, morph); });
     codes.forEach((p) => { const field = p.slice(name.length + 1); out[field] = coded(nd, p, out[field], t); });
     return out;
   };
@@ -323,7 +328,7 @@ export function evaluateScene(scene, t, sources = {}) {
   /** A shape's outline now, fitted round what it hugs when it does. */
   const outlined = once((nd) => {
     const spec = nd.shape ? coded(nd, 'shape', evaluateProp(nd.shape, t, morph), t) : null;
-    if (!spec || !nd.hug) return { spec, d: spec ? pathData(spec, sources) : '' };
+    if (!spec || !nd.hug) { const d = spec ? pathData(spec, sources) : ''; return { spec, d: nd.boil && d ? boiled(d, measure(d), nd.boil, scene.handmade, nd.id, t) : d }; }
     const hug = groupAt(nd, 'hug');
     const target = hug.target ? byId.get(hug.target) || scene.nodes.find((n) => n.name === hug.target) : null;
     let b = null;

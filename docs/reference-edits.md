@@ -161,6 +161,11 @@ hand: `scene.handmade = { fps, wobble }` shows a dozen pictures a second, each p
 between them; `still: true` keeps a part out of it. Rules: `shared/motionStudio/handmade.js`,
 `explainerScenes.js`. Proof: `backend/test_explainer.js`.
 
+**Paper collage (V2.9.123).** From seven more references: newsprint wall, a torn strip (or round) of colour that can carry
+a photo, one huge word wiped on, a full-colour cut-out in front of it, a line on a slip of paper. Three layers move at
+their own depth and glide (`smooth`) while the paper moves in steps. Pen lines are drawn afresh all the time (`boil`).
+Not yet: many cut-outs landing one by one while the camera pulls back, a pin board with string, moonlight or window light.
+
 ## A teaching video with a talking head (one reference, late December 2026)
 
 74 seconds, a new picture every 2 to 6 seconds, always one of two: his face filling the frame, or his

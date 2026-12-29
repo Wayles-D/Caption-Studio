@@ -27,3 +27,18 @@ export function handmadeShift(hand, id, t, u) {
   const h = hash(`${id}:${Math.floor((t * hand.fps) / 2 + 1e-6)}`); const n = (at) => ((h >>> at) & 1023) / 511.5 - 1;
   return { x: n(0) * u * 0.0012 * hand.wobble, y: n(10) * u * 0.0012 * hand.wobble, rotation: n(20) * 0.22 * hand.wobble };
 }
+
+/**
+ * A line drawn afresh for every second picture, so its edge is alive: the path is walked
+ * and each few steps of it lie up to `amount` off where they were. `m` measures the path
+ * (svg-path-properties). One line only: a path of several pieces is left as it is.
+ */
+export function boiled(d, m, amount, hand, id, t) {
+  if (!(amount > 0) || !m || (d.match(/[Mm]/g) || []).length !== 1) return d;
+  const length = m.getTotalLength(); const n = Math.min(160, Math.max(6, Math.round(length / (amount * 9)))); if (!(length > 0)) return d;
+  const key = `${id}:${Math.floor((t * (hand?.fps || 12)) / 2 + 1e-6)}`; const closed = /[Zz]\s*$/.test(d); const pts = [];
+  for (let i = 0; i < (closed ? n : n + 1); i++) { const p = m.getPointAtLength((length * i) / n); const h = hash(`${key}:${i}`); pts.push([p.x + (((h & 1023) / 511.5) - 1) * amount, p.y + ((((h >>> 10) & 1023) / 511.5) - 1) * amount]); }
+  const f = (v) => Math.round(v * 10) / 10; const mid = (a, b) => `${f((a[0] + b[0]) / 2)},${f((a[1] + b[1]) / 2)}`; const at = (p) => `${f(p[0])},${f(p[1])}`;
+  if (closed) return `M${mid(pts[pts.length - 1], pts[0])}${pts.map((p, i) => `Q${at(p)} ${mid(p, pts[(i + 1) % pts.length])}`).join('')}Z`;
+  return `M${at(pts[0])}${pts.slice(1, -1).map((p, i) => `Q${at(p)} ${mid(p, pts[i + 2])}`).join('')}L${at(pts[pts.length - 1])}`;
+}
