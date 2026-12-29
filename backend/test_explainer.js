@@ -89,6 +89,15 @@ const node = (s, id) => s.nodes.find((n) => n.id === id);
   ok(s.nodes.at(-1).id === 'film-grain' && s.nodes.at(-2).id === 'light', 'light under the grain');
   for (const id of Object.keys(EXPLAINER_SCENES)) ok(node(sceneFor(id, { light: 'beam' }), 'light') && !node(sceneFor(id, { light: 'off' }), 'light'), `${id} light`);
 }
+{ // Inside a photo: they are gone before the ring, the camera ends on the spot, and the ring and the words stay in what it sees.
+  for (const [canvasWidth, canvasHeight] of [[1080, 1920], [1920, 1080]]) for (const spot of ['tl', 'tc', 'tr', 'cl', 'cc', 'cr', 'bl', 'bc', 'br']) {
+    const s = sceneFor('insidePhoto', { spot, name: 'right in here', people: 'image:a' }, 7, { ...size, canvasWidth, canvasHeight }); ok(node(s, 'people').out <= node(s, 'ring').in && node(s, 'slip').out <= node(s, 'slip-after').in + 0.01, 'one thing at a time');
+    const { resolved } = evaluateScene(s, 6.9, {}); const at = (id) => resolved.get(id).world; const r = at('ring'); assert.ok(r[4] > canvasWidth * 0.2 && r[4] < canvasWidth * 0.8 && r[5] > canvasHeight * 0.12 && r[5] < canvasHeight * 0.88, `${spot} ring at ${r[4]}, ${r[5]}`); const n = at('name'); assert.ok(n[4] > canvasWidth * 0.1 && n[4] < canvasWidth * 0.9 && n[5] > 0 && n[5] < canvasHeight, `${spot} words at ${n[4]}, ${n[5]}`); ok(true, 'seen');
+  }
+  for (const frame of [size, { ...size, canvasWidth: 1920, canvasHeight: 1080 }]) for (const title of ['Sold?', 'Colleague?', 'A']) for (const count of [2, 3, 6]) { const board = sceneFor('piecesLand', { title, pictures: Array.from({ length: count }, (_, i) => `image:p${i}`) }, 5, frame); const t = node(board, 'title'); const top = t.transform.y - t.text.size * 0.74; assert.ok(top > board.height * 0.03, `${title} over ${count}: top at ${top}`); } ok(true, 'the big word stays in the frame');
+  const long = sceneFor('paperPerson', { name: 'Vincenzo Peruggia', picture: 'image:a', pictureRatio: 0.38 }); ok(node(long, 'name').text.content.includes('\n') && !node(sceneFor('paperPerson', { name: 'Vincenzo Peruggia', picture: 'image:a', pictureRatio: 0.8 }), 'name').text.content.includes('\n'), 'a long name beside someone narrow');
+  ok(node(sceneFor('insidePhoto', { after: '' }, 6), 'people').out == null && !node(sceneFor('insidePhoto', { after: '' }, 6), 'slip-after'), 'without a second line they stay');
+}
 { // With a voice: the marker waits for its words, a bar for its number, a last note for the pull back.
   const said = (text, from, each) => text.split(' ').map((w, i) => ({ w, t: from + i * each, e: from + i * each + each * 0.8 })); const withVoice = (recipe, params, duration, heard) => motionLayerScene(createMotionLayer({ recipe, start: 0, duration, params, follow: true, heard }), size);
   const pen = (n) => n.wordStyles[0].marker.start; const line = { line: 'Nobody noticed until the next day', mark: 'next day' }; const heard = said('Nobody noticed until the next day.', 0.5, 0.5);

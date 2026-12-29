@@ -167,6 +167,8 @@ their own depth and glide (`smooth`) while the paper moves in steps. Pen lines a
 
 **Pieces land, Pin board, Light (V2.9.124).** Up to eight cut-outs drop onto old paper with the camera close, then it pulls back
 to all of them, a note on each. Photos taped to a wall and joined with string. Window light or one beam over any Explainer scene.
+Inside a photo (V2.9.127): someone stands in a photo that fills the frame, they leave, the camera glides to one place and a
+pen rings it. The second line is the turn: everything lands on it.
 With a voice (V2.9.125) the highlighter waits until its words have been said, and a bar grows when its number is.
 Camera (V2.9.126): two pictures to a shot, one to one and a half seconds a move, easing at both ends and drifting between, as measured in the references;
 pictures are lowered on in half a second with their shadow closing under them.

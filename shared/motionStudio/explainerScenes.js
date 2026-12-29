@@ -135,14 +135,16 @@ export function paperPerson({ width, height, glyphs, seconds = 4, heard, line, m
   const px = tall ? cx : width * 0.7; let h = Math.min(height * (tall ? 0.6 : 0.88), (width * (tall ? 0.92 : 0.5)) / ratio); const w = h * ratio; const top = height - h;
   const round = Math.min(tall ? width * 0.86 : width * 0.44, h * 0.95); const lw = tall ? width * 0.86 : width * 0.44; const area = tall ? top - height * 0.1 : height * 0.5;
   const head = headline('line', glyphs, line, mark, tall ? cx : width * 0.27, tall ? height * 0.085 + area * 0.5 : height * 0.42, lw, u * 0.16, { at: 0.55, color: ink, pop, heard, lines: tall ? 3 : 4, maxH: area });
-  const at = Math.min(D * 0.6, Math.max(head.end, 1.5)); const n = fit(glyphs, name || ' ', u * 0.42, u * 0.095, { ...PEN, lines: 1 });
-  const nw = wide(glyphs, name || ' ', PEN) * n.size; const from = tall ? [Math.max(width * 0.07 + nw / 2, width * 0.2), top + h * 0.1] : [width * 0.27, height * 0.82];
+  const at = Math.min(D * 0.6, Math.max(head.end, 1.5)); let n = fit(glyphs, name || ' ', u * 0.42, u * 0.095, { ...PEN, lines: 1 }); let nw = wide(glyphs, name || ' ', PEN) * n.size;
+  // Beside someone narrow there is room for a name: a long one goes on two lines, never behind them.
+  const free = px - w * 0.42 - width * 0.07; if (tall && w < width * 0.6 && nw > free && free > width * 0.12) { n = fit(glyphs, name, free, u * 0.085, { ...PEN, lines: 2 }); nw = Math.max(...n.content.split('\n').map((l) => wide(glyphs, l, PEN))) * n.size; }
+  const from = tall ? [Math.max(width * 0.07 + nw / 2, Math.min(width * 0.2, width * 0.07 + Math.max(nw, free) / 2)), top + h * 0.1] : [width * 0.27, height * 0.82];
   return sceneOf(width, height, paper, grain, [
     shape('round', 'Round of colour', cutRound(round, 12), px, height - h * 0.52, pop, { in: 0.05, transform: { x: px, y: height - h * 0.52, scale: keys([[0.05, 0], [0.4, 1, BACK]]) }, effects: under(u, 0.6) }),
     ...photo('picture', picture, w, h, px, height - h / 2 + u * 0.02, true, u, { in: 0.2, effects: under(u, 1.4), transform: { y: keys([[0.2, height + h * 0.55], [0.62, height - h / 2 + u * 0.005, OUT], [0.74, height - h / 2 + u * 0.02], [D, height - h / 2 + u * 0.02 - h * 0.008, 'linear']]), scale: keys([[0.6, 1], [D, 1.035, 'linear']]) } }),
     ...(head.node ? [head.node] : []),
     ...(name.trim() ? [set('name', 'Name', PEN, n, from[0], from[1], ink, { in: at, anim: { style: 'type', by: 'letter', start: at, gap: 0.035, each: 0.05 }, transform: { rotation: -5 } }),
-      ...handArrow('arrow', [from[0] + (tall ? nw * 0.1 : nw * 0.62), from[1] + (tall ? n.size * 0.6 : 0)], tall ? [px - w * 0.2, top + h * 0.34] : [px - w * 0.3, height * 0.7], tall ? 0.28 : 0.2, ink, u * 0.0085, at + 0.35)] : [])
+      ...handArrow('arrow', [from[0] + (tall ? nw * 0.1 : nw * 0.62), from[1] + (tall ? n.size * (0.6 + 1.0 * ((n.lines || 1) - 1)) : 0)], tall ? [px - w * 0.2, top + h * 0.34] : [px - w * 0.3, height * 0.7], tall ? 0.28 : 0.2, ink, u * 0.0085, at + 0.35)] : [])
   ]);
 }
 
@@ -391,7 +393,9 @@ export function piecesLand({ width, height, glyphs, seconds = 5, heard, title, l
     if (last) return slipOf(id, glyphs, q, '', cx, height * (tall ? 0.79 : 0.84), width * (tall ? 0.74 : 0.36), u * 0.085, { at: Math.min(D - 0.6, back + 0.75), from: Math.min(D - 0.6, back + (settle - back) * 0.55), heard, sheet: '#FBF7EE', pop, u, lines: 2, parent: 'world' }).nodes;
     const at = Math.min(D - 0.4, times[i] + 0.45); const t = fit(glyphs, q, width * Math.min(bw, tall ? 0.36 : 0.2), u * 0.05, { ...BIG, lines: 2 }); const w = Math.max(...t.content.split('\n').map((l) => wide(glyphs, l, BIG))) * t.size + t.size; const h = t.size * ((t.lines || 1) + 0.8); const turn = i % 2 ? 3 : -4;
     return [{ id, name: 'Scrap', kind: 'group', parent: 'world', in: at, transform: { x: Math.max(w * 0.55, Math.min(width - w * 0.55, px * width)), y: (foot - spots[i][3] * 0.26) * height, ...slap(at, turn * 2, turn) } }, shape(`${id}-paper`, 'Its paper', torn(w, h, u * 0.007, 300 + i), 0, 0, '#F6EFDC', { parent: id, effects: under(u, 1.1) }), set(`${id}-words`, 'Its words', BIG, t, 0, 0, '#1B1915', { parent: id })]; };
-  const tt = fit(glyphs, title.trim() || ' ', width * (tall ? 0.92 : 0.8), u * (tall ? 0.4 : 0.3), { ...BIG, lines: 1 }); const tw = wide(glyphs, title.trim() || ' ', BIG) * tt.size; const ty = height * (tall ? 0.155 : 0.17); const on = Math.min(D - 0.7, back + (settle - back) * 0.6);
+  const highest = Math.min(...spots.slice(0, n - 1).map((q) => q[1] - q[3]), 1) * height; const roof = height * (tall ? 0.082 : 0.05); // Over the pieces, but never out of the frame.
+  const tt = fit(glyphs, title.trim() || ' ', width * (tall ? 0.92 : 0.8), Math.max(u * 0.25, Math.min(u * (tall ? 0.4 : 0.3), (highest - roof) / 0.8)), { ...BIG, lines: 1 }); const tw = wide(glyphs, title.trim() || ' ', BIG) * tt.size; const ty = Math.max(roof + tt.size * 0.4, Math.min(height * (tall ? 0.155 : 0.17), highest - tt.size * 0.42));
+  const on = Math.min(D - 0.7, back + (settle - back) * 0.6);
   const words = title.trim() ? [{ ...set('title', 'Title', BIG, tt, cx, ty, titleColor, { parent: 'world', matte: 'title-wipe', effects: under(u, 0.8) }) }, { ...shape('title-wipe', 'Wipes the title on', torn(tw * 1.3, tt.size * 1.8, u * 0.02, 71, 'r'), 0, 0, '#FFFFFF', { parent: 'world', still: true, transform: { x: keys([[on, cx - tw * 1.36], [on + 0.65, cx, 'sine-in-out']]), y: ty } }), visible: false }] : [];
   // Behind the pieces, so that nothing it is about is written over.
   return { width, height, background: { color: wall, opacity: 1 }, handmade: { fps: 12, wobble: 1 }, nodes: [lens('world', 'Camera', width, height, stops), ...wallNodes, ...words, ...pieces.flatMap((q, i) => [...q, ...scrapOf(scraps[i], i)]), ...filmGrain(width, height, grain)] };
@@ -420,6 +424,32 @@ export function paperBars({ width, height, glyphs, seconds = 4, heard, line, mar
   return sceneOf(width, height, paper, grain, [...nodes, ...(head.node ? [head.node] : [])]);
 }
 
+/** Where the look goes: thirds of the photo. */
+const SPOTS = { tl: [0.24, 0.2], tc: [0.5, 0.2], tr: [0.76, 0.2], cl: [0.24, 0.5], cc: [0.5, 0.5], cr: [0.76, 0.5], bl: [0.24, 0.82], bc: [0.5, 0.82], br: [0.76, 0.82] };
+/** A photo as big as the frame, someone standing in it. They go; the camera glides to one place, and a pen rings it. */
+export function insidePhoto({ width, height, glyphs, seconds = 6, heard, line, mark, after, afterMark, name, picture, pictureRatio, people, peopleRatio, side, spot, paper, ink, pop, grain }) {
+  const { u, cx, tall } = frame(width, height); const cy = height / 2; const D = seconds; const [kx, ky] = SPOTS[spot] || SPOTS.bl; const rx = width * (tall ? 0.27 : 0.15); const ry = height * (tall ? 0.115 : 0.2);
+  // The whole ring stays in the picture.
+  const [sx, sy] = [Math.max(rx * 1.2, Math.min(width - rx * 1.2, kx * width)), Math.max(ry * 1.35, Math.min(height - ry * 1.35, ky * height))];
+  // The second line is the turn: everything leads up to it, and it leaves time to look.
+  const turn = Math.max(D * 0.3, Math.min(D * 0.78, cue(after || ' ', heard, D * 0.58))); const gone = Math.max(D * 0.2, turn - 0.75); const there = Math.min(D - 0.35, turn + Math.min(1.3, D * 0.2)); const close = tall ? 1.42 : 1.5;
+  const h = height * (tall ? 0.56 : 0.8); const ratio = people && peopleRatio > 0 ? peopleRatio : 0.6; const wide_ = Math.min(h * ratio, width * (tall ? 0.7 : 0.42)); const high = wide_ / ratio; const right = side !== 'left'; const px = right ? width - wide_ * 0.5 - width * 0.03 : wide_ * 0.5 + width * 0.03; const off = right ? width + wide_ * 0.75 : -wide_ * 0.75; const py = height - high / 2 + u * 0.02;
+  const top = height * (tall ? 0.17 : 0.14); const first = slipOf('slip', glyphs, line, mark, cx, top, width * (tall ? 0.8 : 0.6), u * 0.1, { at: Math.min(D * 0.2, 0.6), heard, sheet: '#FBF7EE', pop, u, lines: tall ? 2 : 1 });
+  const second = slipOf('slip-after', glyphs, after, afterMark, cx, ky < 0.35 ? height * 0.84 : top, width * (tall ? 0.8 : 0.6), u * 0.1, { at: turn, from: turn, heard, sheet: '#FBF7EE', pop, u, turn: 1.4, lines: tall ? 2 : 1 });
+  const ringAt = Math.min(D - 0.6, turn + 0.55);
+  const n = fit(glyphs, name.trim() || ' ', width * 0.3, u * 0.085, { ...PEN, lines: 1 }); const half = width / 2 / (close * 1.03); const seen = Math.max(half, Math.min(width - half, sx)); const room = half - (wide(glyphs, name.trim() || ' ', PEN) * n.size) / 2 - u * 0.04; const nx = Math.max(seen - room, Math.min(seen + room, sx + (kx > 0.5 ? -1 : 1) * width * (tall ? 0.3 : 0.24))); const ny = sy - (ky < 0.3 ? -1 : 1) * height * (tall ? 0.145 : 0.24); const said = Math.min(D - 0.4, ringAt + 0.45);
+  const leave = after.trim() ? [{ t: gone, y: 0 }] : [];
+  return { width, height, background: { color: ink, opacity: 1 }, handmade: { fps: 12, wobble: 1 }, nodes: [
+    lens('room', 'Camera', width, height, [[0, cx, cy, 1.1], [turn, cx, cy, 1.03, 'sine-out'], [there, sx, sy, close, 'sine-in-out'], ...(D > there + 0.05 ? [[D, sx, sy, close * 1.03, 'sine-out']] : [])]),
+    ...photo('picture', picture, width, height, cx, cy, false, u, { parent: 'room', still: true }),
+    { ...shape('dim', 'Everything else goes dark', cover(width * 1.6, height * 1.6), sx, sy, { gradient: { type: 'radial', cx: 0.5, cy: 0.5, radius: 0.5, colors: ['#FFFFFF', '#F4EFE6', '#4A453E', '#2B2824'] } }, { parent: 'room', blend: 'multiply', transform: { x: sx, y: sy, opacity: keys([[turn, 0], [there, 1, 'sine-in-out']]) } }), still: true },
+    ...photo('people', people, wide_, high, px, py, true, u, { parent: 'room', in: 0.1, ...(leave.length ? { out: Math.min(D, gone + 0.95) } : {}) }).map((q) => (q.id === 'people' ? { ...q, name: 'Standing in it', smooth: true, effects: under(u, 2.4), transform: { x: leave.length ? keys([[0.1, px], [gone, px], [gone + 0.95, off, 'sine-in']]) : px, y: keys([[0.1, height + high * 0.6], [0.8, py, OUT]]), rotation: keys([[0.1, right ? 4 : -4], [0.85, 0, OUT]]) } } : q)),
+    pen('ring', 'Drawn round it', handRing(rx, ry), pop, u * 0.013, ringAt, 0.6, { parent: 'room', transform: { x: sx, y: sy } }),
+    ...(name.trim() ? [set('name', 'Written by it', PEN, n, nx, ny, pop, { parent: 'room', in: said, anim: { style: 'type', by: 'letter', start: said, gap: 0.035, each: 0.05 }, transform: { rotation: -5 } })] : []),
+    ...first.nodes.map((q) => (q.id === 'slip' && after.trim() ? { ...q, out: turn } : q)), ...second.nodes, ...filmGrain(width, height, grain)
+  ] };
+}
+
 const pic = (label, hint) => ({ key: 'picture', label, type: 'picture', value: '', hint });
 const GRAIN = { key: 'grain', label: 'Film grain', type: 'choice', value: 'fine', columns: 3, options: [['off', 'Off'], ['fine', 'Fine'], ['strong', 'Strong']] };
 const COLOURS = [col('pop', 'Colour', '#FFC928'), col('paper', 'Paper', '#EFE6D3'), col('ink', 'Ink', '#1B1915'), GRAIN];
@@ -438,6 +468,9 @@ export const EXPLAINER_SCENES = {
   pinBoard: { label: 'Pin board', description: 'Photos taped to a wall and joined with red string, the one it is about in the middle.', duration: 5, build: pinBoard, light: 'window',
     fields: [...lined('Nobody knew where it was', 'Nobody'), maybe('name', 'Written under it', 'Last seen here'), maybe('label', 'Label', 'Missing'), pic('In the middle'), { key: 'pictures', label: 'Photos around it', type: 'pictures', value: [], max: 6 }, { key: 'ring', label: 'Pen ring', type: 'choice', value: 'on', columns: 2, options: [['off', 'Off'], ['on', 'On']] },
       col('thread', 'String', '#C8281E'), col('pop', 'Highlighter', '#FFC928'), col('paper', 'Wall', '#CFCAC0'), col('ink', 'Ink', '#1B1915'), GRAIN] },
+  insidePhoto: { label: 'Inside a photo', description: 'Someone stands in a photo that fills the frame. They leave, the camera glides to one place, and a pen rings it.', duration: 7, build: insidePhoto,
+    fields: [...lined('They looked around and left', 'left'), maybe('after', 'Second line', 'It was there all along'), maybe('afterMark', 'Highlight these words in it', 'all along'), maybe('name', 'Written by the ring', 'here'), pic('Photo', 'A room or a place. It fills the frame.'), { ...pic('Standing in it', 'Someone cut out looks best.'), key: 'people' },
+      { key: 'side', label: 'They stand on the', type: 'choice', value: 'right', columns: 2, options: [['left', 'Left'], ['right', 'Right']] }, { key: 'spot', label: 'Where the camera goes', type: 'choice', value: 'bl', columns: 3, options: [['tl', 'Top left'], ['tc', 'Top'], ['tr', 'Top right'], ['cl', 'Left'], ['cc', 'Middle'], ['cr', 'Right'], ['bl', 'Bottom left'], ['bc', 'Bottom'], ['br', 'Bottom right']] }, ...COLOURS] },
   paperPerson: { label: 'Cut-out person', description: 'Someone cut out in black and white on a round of colour, named with a hand-drawn arrow.', duration: 4, build: paperPerson,
     fields: [...lined('Almost nobody knew her name', 'nobody'), maybe('name', 'Name', 'This is her'), pic('Picture', 'A picture that is cut out looks best.'), ...COLOURS] },
   paperPhoto: { label: 'Photo on paper', description: 'A black and white photo slapped down on paper, with a date and a pen ring.', duration: 4, build: paperPhoto,

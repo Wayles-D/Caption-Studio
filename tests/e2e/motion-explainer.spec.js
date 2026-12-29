@@ -21,7 +21,7 @@ test('a chart: its bars and line change, a blank stays blank, its colour is draw
   const errors = []; page.on('pageerror', (e) => errors.push(e.message));
   await demo(page, { width: 1440, height: 1000 });
   await page.locator('#timeline-add-motion-btn').click();
-  await expect(page.locator('#motion-explainer-scenes [data-motion-recipe]')).toHaveCount(8);
+  await expect(page.locator('#motion-explainer-scenes [data-motion-recipe]')).toHaveCount(9);
   await page.locator('[data-motion-recipe="paperBars"]').click();
   await expect.poll(async () => (await layer(page))?.recipe).toBe('paperBars');
   await page.locator('#motion-bars').fill('Then: 5; Now: 50'); await page.locator('#motion-bars').press('Enter');
