@@ -153,7 +153,11 @@ function __compile(src) {
   try { f = new Function('return (\n' + src + '\n)'); }
   catch (e) {
     var body = new Function(src);
-    if (/\breturn\b/.test(src)) { f = body; form = 1; }
+    var answers = /\breturn\b/.test(src);
+    // "return" inside a helper of the code's own is not the code's answer: only one that would
+    // be out of place in plain statements is (a class's static block takes none, and is never run here).
+    if (answers) { try { new Function('if (0) { class A { static {\n' + src + '\n} } }'); answers = false; } catch (e) { /* its own return */ } }
+    if (answers) { f = body; form = 1; }
     else { f = new Function('__src', 'return eval(__src)').bind(null, src); form = 2; }
   }
   __fns.push(f);

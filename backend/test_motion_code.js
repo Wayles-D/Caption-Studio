@@ -47,6 +47,9 @@ const run = (code, extra = {}) => runExpression(code, { value: 100, time: 1, nod
   ok(run('width + height + duration', { width: 1080, height: 1920, duration: 4 }).value === 3004, 'width, height, duration');
   ok(run('index * 2', { index: 3 }).value === 6, 'index');
   ok(run('let a = 2;\nreturn a * value').value === 200, 'several lines with return');
+  ok(run('const twice = (v) => { return v * 2; };\ntwice(value)').value === 200, 'a return inside a helper of its own, the answer on the last line');
+  ok(run('const twice = (v) => { return v * 2; };\nreturn twice(value) + 1').value === 201, 'and with a return of its own too');
+  ok(run('if (value > 1) { return 7; }\nvalue').value === 7, 'a return inside an if is the answer');
   ok(run('const a = 3;\na * value').value === 300, 'several lines, last line is the answer');
   ok(run('clamp(value, 0, 50) + lerp(0, 10, 0.5) + linear(0.5, 0, 1, 0, 100)').value === 105, 'clamp, lerp, linear');
   ok(Math.abs(run('ease(1, 0, 2, 0, 100, "linear")').value - 50) < 1e-9, 'ease with a curve');
