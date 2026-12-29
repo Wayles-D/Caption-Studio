@@ -90,6 +90,8 @@ HELPERS (both kinds of code)
   random(lo, hi)          a random number that stays the same every frame (random() is 0–1; add a third value to get a different one)
   Math.random()           changes every frame, but the same frame always gets the same number
   seed(n)                 a different set of random numbers
+  loud()                  how loud the voice is now, 0 (silent) to 1 (its loudest); loud(time - 0.2) a moment ago.
+                          Without a voice: the music, else the video's own sound
   loop(period)            time going 0 → period, over and over;  pingpong(period) goes there and back
   hsl(hue, sat, light)  rgb(r, g, b)  mix(colourA, colourB, p)   colours
 `;
@@ -99,6 +101,7 @@ export const EXPRESSION_EXAMPLES = [
   { id: 'wiggle', label: 'Wander about', code: 'wiggle(2, 30)', fits: 'number' },
   { id: 'bob', label: 'Bob up and down', code: 'value + sin(time * 4) * 40', fits: 'number' },
   { id: 'spin', label: 'Keep turning', code: 'value + time * 90', fits: 'number' },
+  { id: 'loud', label: 'Move with the voice', code: 'value * (1 + loud() * 0.5)', fits: 'number' },
   { id: 'pulse', label: 'Pulse', code: 'value * (1 + sin(time * 6) * 0.08)', fits: 'number' },
   { id: 'blink', label: 'Blink', code: 'floor(time * 2) % 2 ? 0 : value', fits: 'number' },
   { id: 'follow', label: 'Follow another part, late', code: 'prop("Circle", "transform.x", time - 0.2)', fits: 'number' },

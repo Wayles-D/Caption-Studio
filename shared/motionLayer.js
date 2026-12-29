@@ -13,6 +13,7 @@
  * One draw for the preview and the export: drawMotionLayer(ctx, layer, …).
  * The scene's clock is the layer's own: 0 at the layer's start.
  */
+import { asksLoud, cleanLevels } from './motionStudio/soundMotion.js';
 import { normalizeScene, sceneMotionSpans, drawMotionScene, fullStopToBall, shapeReveal, appWindowClicks, FULL_SCENES, ALIVE_SCENES, AD_SCENES, EFFECT_SCENES, FULL_SCENE_FONT, STORY_SCENES, STORY_SCENE_FONT, SPACE_SCENES, SPACE_SCENE_FONT, TABLE_SCENES, TABLE_SCENE_FONT, FILM_SCENES, FILM_SCENE_FONT, COLLAGE_SCENES, COLLAGE_FONT, followVoice, cleanHeard } from './motionStudio/index.js';
 import { MAX_SCRIPT_LENGTH } from './motionStudio/code.js';
 
@@ -136,6 +137,10 @@ const finite = (v, fallback) => (Number.isFinite(Number(v)) ? Number(v) : fallba
 
 const MAX_PLAN_LENGTH = 12000;
 
+const listens = (def, scene) => (def ? !!def.listens : !!scene?.nodes?.some((n) => n.code && Object.values(n.code).some(asksLoud)));
+/** Whether anything in it moves with how loud the sound is: its code asks loud(). */
+export const motionLayerListens = (layer) => !!layer && listens(layer.recipe ? MOTION_RECIPES[layer.recipe] : null, layer.scene);
+
 export function normalizeMotionLayer(raw) {
   if (!raw || typeof raw !== 'object') return null;
   const scene = raw.scene && typeof raw.scene === 'object' ? normalizeScene(raw.scene) : null;
@@ -156,6 +161,8 @@ export function normalizeMotionLayer(raw) {
     scene: recipe ? null : scene,
     // It follows the voice (V2.9.91): what is said while it is on, in its own seconds (./motionStudio/voice.js).
     ...(raw.follow === true ? { follow: true, heard: cleanHeard(raw.heard) } : {}),
+    // How loud it is while it is on, for code that asks loud() (V2.9.114, ./motionStudio/soundMotion.js).
+    ...(raw.sound?.length && listens(def, scene) ? { sound: cleanLevels(raw.sound) } : {}),
     // The code the scene was built from (Stage 4), kept so it can be changed
     // and run again. Never run when drawing: the scene it made is what draws.
     ...(!recipe && typeof raw.script === 'string' && raw.script.trim() ? { script: raw.script.slice(0, MAX_SCRIPT_LENGTH) } : {}),
@@ -240,6 +247,7 @@ export function drawMotionLayer(ctx, layer, { canvasWidth, canvasHeight, time, g
     time: local,
     sources: {
       duration: layer.end - layer.start,
+      sound: layer.sound,
       glyph: glyphs ? glyphs.glyph : undefined,
       media: media ? (source, t) => media(source, t + layer.start, t) : undefined,
       canvas: createCanvas || undefined,
@@ -269,7 +277,7 @@ export function motionLayerMotionSpans(layer, { canvasWidth = 1080, canvasHeight
 
 /** Whether any part of the layer's scene runs code on a property (the export loads the code engine first). */
 export function motionLayerUsesCode(layer) {
-  return !!layer && layer.enabled !== false && !!layer.scene?.nodes?.some((n) => n.code && Object.keys(n.code).length);
+  return !!layer && layer.enabled !== false && (!!MOTION_RECIPES[layer.recipe]?.usesCode || !!layer.scene?.nodes?.some((n) => n.code && Object.keys(n.code).length));
 }
 
 /** Whether the layer's scene shows the video itself (the export then pulls its frames). */

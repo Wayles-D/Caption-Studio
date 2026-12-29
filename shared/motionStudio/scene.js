@@ -240,7 +240,7 @@ export function evaluateScene(scene, t, sources = {}) {
   // Code on a property (./code.js): run on the property's own value at that
   // moment; its answer replaces it. prop('Ball', 'transform.x') reads another
   // part's property (its own value, code included — not where a path puts it).
-  const env = { width: scene.width, height: scene.height, duration: Number(sources.duration) || 0 };
+  const env = { width: scene.width, height: scene.height, duration: Number(sources.duration) || 0, sound: sources.sound || null };
   const indexOf = new Map(scene.nodes.map((nd, i) => [nd.id, i]));
   const coded = (nd, path, base, at) => {
     const src = nd.code?.[path];

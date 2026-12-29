@@ -60,7 +60,7 @@ const settingsOf = (id) => MOTION_RECIPES[id].fields.filter((f) => !['picture', 
 const needsPictures = (id) => (MOTION_RECIPES[id].space || MOTION_RECIPES[id].collage) && MOTION_RECIPES[id].fields.some((f) => ['picture', 'pictures'].includes(f.type)) && !['screenShow', 'quietEnd', 'fullStop'].includes(id);
 
 /** Scenes made by hand from the gallery, never offered here: they need the voice, your own logo and screenshots, or stops placed by eye, and the brief must stay short. */
-export const SET_BY_HAND = ['smallCaptions', 'cuedTitle', 'scrollPast', 'bothScreens', 'followUs'];
+export const SET_BY_HAND = ['smallCaptions', 'cuedTitle', 'scrollPast', 'bothScreens', 'followUs', 'voiceWave'];
 
 export function planSystemPrompt({ pictures = true } = {}) {
   const ready = MOTION_RECIPE_IDS.filter((id) => !SET_BY_HAND.includes(id) && (pictures || !needsPictures(id))).map((id) => `${id}(${settingsOf(id).join(', ')}) ${MOTION_RECIPES[id].description}`).join('\n');

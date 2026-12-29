@@ -24,6 +24,7 @@
  * The full list of what code can use is ./codeApi.js (it is also the brief
  * an AI is given in Stage 5).
  */
+import { LOUD_RATE, LOUD_BEFORE } from './soundMotion.js';
 import { applyEasing, isEasing } from '../motion/easing.js';
 
 /** Time limits (ms): one expression on one frame, and one scene script. */
@@ -130,6 +131,13 @@ function random(lo, hi, key) {
   if (hi === undefined) { hi = lo; lo = 0; }
   return lo + (hi - lo) * r;
 }
+var __levels = null;
+function loud(t) {
+  if (!__levels || !__levels.length) return 0;
+  var at = clamp(((t === undefined ? time : t) + ${LOUD_BEFORE}) * ${LOUD_RATE}, 0, __levels.length - 1), i = Math.floor(at);
+  return lerp(__levels[i], __levels[Math.min(i + 1, __levels.length - 1)], at - i) / 100;
+}
+function __setLevels(json) { __levels = json ? JSON.parse(json) : null; }
 function loop(period, t) { var at = t === undefined ? time : t; return period > 0 ? ((at % period) + period) % period : at; }
 function pingpong(period, t) { var at = loop(period * 2, t); return at > period ? period * 2 - at : at; }
 function seed(n) { __partSeed = __seedOf(n); __rcount = 0; __rand.seed(__partSeed); }
@@ -327,6 +335,8 @@ let vm = null;
 let runFn = null;
 let compileFn = null;
 let setSceneFn = null;
+let setLevelsFn = null;
+let levelsIn = null; // the sound the sandbox holds now
 let deadline = 0;
 let depth = 0;
 let loopHit = false;
@@ -335,9 +345,9 @@ let lookupStack = [];
 const compiled = new Map(); // code → { index } | { error }
 
 function disposeVm() {
-  try { runFn?.dispose(); compileFn?.dispose(); setSceneFn?.dispose(); } catch { /* already gone */ }
+  try { runFn?.dispose(); compileFn?.dispose(); setSceneFn?.dispose(); setLevelsFn?.dispose(); } catch { /* already gone */ }
   try { vm?.runtime?.dispose ? (vm.dispose(), vm.runtime.dispose()) : vm?.dispose(); } catch { /* a runtime that died with work in it */ }
-  vm = null; runFn = null; compileFn = null; setSceneFn = null;
+  vm = null; runFn = null; compileFn = null; setSceneFn = null; setLevelsFn = null; levelsIn = null;
   compiled.clear();
 }
 
@@ -383,6 +393,7 @@ function makeVm() {
   runFn = ctx.getProp(ctx.global, '__run');
   compileFn = ctx.getProp(ctx.global, '__compile');
   setSceneFn = ctx.getProp(ctx.global, '__setScene');
+  setLevelsFn = ctx.getProp(ctx.global, '__setLevels');
 }
 
 function ensureVm() {
@@ -456,7 +467,7 @@ const seedFor = (s) => {
  * when the code cannot run), with `error` when it failed and `pending` when
  * the engine is not in yet (it starts loading).
  */
-export function runExpression(code, { time = 0, value, nodeId = '', name = '', path = '', index = 0, width = 0, height = 0, duration = 0, lookup = null } = {}) {
+export function runExpression(code, { time = 0, value, nodeId = '', name = '', path = '', index = 0, width = 0, height = 0, duration = 0, sound = null, lookup = null } = {}) {
   const key = `${nodeId}|${path}`;
   if (!QJS) { loadMotionCode(); return { value, pending: true }; }
   if (!ensureVm()) return { value, pending: true };
@@ -477,6 +488,11 @@ export function runExpression(code, { time = 0, value, nodeId = '', name = '', p
       const sh = [num(width), num(height), num(duration)];
       const r0 = vm.callFunction(setSceneFn, vm.undefined, ...sh);
       if (r0.error) r0.error.dispose(); else r0.value.dispose();
+      if ((sound || null) !== levelsIn) {
+        const r1 = vm.callFunction(setLevelsFn, vm.undefined, str(sound?.length ? JSON.stringify(sound) : ''));
+        if (r1.error) r1.error.dispose(); else r1.value.dispose();
+        levelsIn = sound || null;
+      }
     }
     const frameSeed = Math.round(time * 1000) | 0;
     result = vm.callFunction(runFn, vm.undefined,

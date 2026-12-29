@@ -127,7 +127,7 @@ test('the ready-made ones: a card shows its effect, words change, it opens as pa
   test.setTimeout(120000);
   await demo(page);
   await page.locator('#timeline-add-motion-btn').click();
-  await expect(page.locator('#motion-effect-scenes [data-motion-recipe]')).toHaveCount(13);
+  await expect(page.locator('#motion-effect-scenes [data-motion-recipe]')).toHaveCount(14);
   // The neon card is drawn with its effect: pink, not plain words.
   const neon = page.locator('[data-motion-thumb="neonSign"]');
   await neon.scrollIntoViewIfNeeded();

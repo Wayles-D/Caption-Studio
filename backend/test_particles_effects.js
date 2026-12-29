@@ -161,7 +161,7 @@ ok(await loadMotionCode(), 'the code engine starts');
 
 // ── The ready-made ones ──
 const READY = MOTION_RECIPE_IDS.filter((id) => MOTION_RECIPES[id].effect);
-ok(READY.length === 13, 'thirteen of them');
+ok(READY.length === 14, 'fourteen of them');
 const video = createCanvas(320, 180); { const c = video.getContext('2d'); c.fillStyle = '#4488AA'; c.fillRect(0, 0, 320, 180); }
 const canvas = newCanvas();
 for (const id of READY) {

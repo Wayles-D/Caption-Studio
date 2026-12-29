@@ -27,7 +27,7 @@ import { appState } from '../js/state.js';
 import {
   findNode, valueAt, fillKind, setFillKind, isAnimated, hasKeyAt, toggleKey, setValue, animatedProps, neighbourKey,
   addNode, removeNode, duplicateNode, moveNodeOrder, setParent, setNodeFields, subtreeIds, defaultSpec, stopFollowing,
-  ANIMATION_PRESETS, PRESET_GROUPS, CAMERA_PRESET_GROUP, applyAnimationPreset, TURN_INTO_OPTIONS, turnNodeInto, morphNodeInto, setShapeType, setTextAnim, textAnimLength, setRepeat, removeSoundMotion, setMotionBlur,
+  ANIMATION_PRESETS, PRESET_GROUPS, CAMERA_PRESET_GROUP, applyAnimationPreset, TURN_INTO_OPTIONS, turnNodeInto, morphNodeInto, setShapeType, setTextAnim, textAnimLength, setRepeat, removeSoundMotion, setVoiceMotion, setCode, codeOf, setMotionBlur,
   setLook, looksOn, setShatter, setParticles, setParticleLook
 } from '../../shared/motionStudio/edit.js';
 import { REPEAT_DEFAULTS } from '../../shared/motionStudio/repeat.js';
@@ -36,8 +36,9 @@ import { LOOKS } from '../../shared/motionStudio/looks.js';
 import { SHATTER_STYLES, SHATTER_LIMITS } from '../../shared/motionStudio/shatter.js';
 import { PARTICLE_LOOKS, PARTICLE_LIMITS } from '../../shared/motionStudio/particles.js';
 import { getPlayheadTime } from '../js/components/textElements.js';
-import { SOUND_TARGETS } from '../../shared/motionStudio/soundMotion.js';
+import { SOUND_TARGETS, isVoiceCode } from '../../shared/motionStudio/soundMotion.js';
 import { makeMoveWithSound, soundSourceLabel } from '../js/components/soundMotion.js';
+import { loudSourceLabel } from '../js/components/loudFollow.js';
 import { useSoundMotionChoice } from '../store/soundMotionStore.js';
 import { isClosedSpec } from '../../shared/motionStudio/paths.js';
 import { GRADIENT_LOOKS, MAX_GRADIENT_COLOURS, MIN_GRADIENT_COLOURS, gradientOfType, addGradientColour, removeGradientColour } from '../../shared/motionStudio/gradient.js';
@@ -946,9 +947,17 @@ function PlainSlider({ id, label, value, min, max, step, format, onChange }) {
 function SoundMotionCard({ layer, node, t, edit }) {
   const choice = useSoundMotionChoice();
   const [state, setState] = useState({ busy: false, message: null, problem: false });
-  const source = soundSourceLabel();
+  const source = choice.mode === 'voice' ? loudSourceLabel() : soundSourceLabel();
   const moving = SOUND_TARGETS.filter((x) => Number.isFinite(node.soundBase?.[x.path]));
+  const withVoice = SOUND_TARGETS.filter((x) => isVoiceCode(codeOf(node, x.path)));
   const go = async () => {
+    if (choice.mode === 'voice') {
+      const has = codeOf(node, choice.path);
+      if (has && !isVoiceCode(has)) { setState({ busy: false, message: 'This already moves by its own code. Take that code off first.', problem: true }); return; }
+      edit((s) => setVoiceMotion(s, node.id, choice.path, choice.amount));
+      setState({ busy: false, message: 'Done: it moves with the voice.', problem: false });
+      return;
+    }
     setState({ busy: true, message: 'Listening to the sound…', problem: false });
     const r = await makeMoveWithSound(layer.id, node.id, choice.path, { mode: choice.mode, amount: choice.amount, settle: choice.settle, smooth: choice.smooth, t });
     setState(r.problem
@@ -958,21 +967,27 @@ function SoundMotionCard({ layer, node, t, edit }) {
   return (
     <div className={CARD} id="motion-part-sound">
       <span className={SECTION_TITLE}>Moves with the sound</span>
-      <p className={HINT} id="motion-sound-source">{source ? `Listens to: ${source}. Change that in Rhythm.` : 'There is no sound to follow yet.'}</p>
+      <p className={HINT} id="motion-sound-source">{!source ? 'There is no sound to follow yet.' : choice.mode === 'voice' ? `Listens to: ${source}. It stays with it when you move or cut it.` : `Listens to: ${source}. Change that in Rhythm.`}</p>
       <Choice idPrefix="motion-sound-what" label="What moves" columns={3} value={choice.path}
         options={SOUND_TARGETS.map((x) => ({ value: x.path, label: x.label }))} onChoose={choice.setPath} />
-      <Choice idPrefix="motion-sound-mode" label="Moves with" columns={2} value={choice.mode}
-        options={[{ value: 'beats', label: 'The beats' }, { value: 'loudness', label: 'How loud it is' }]} onChoose={choice.setMode} />
+      <Choice idPrefix="motion-sound-mode" label="Moves with" columns={3} value={choice.mode}
+        options={[{ value: 'voice', label: 'The voice' }, { value: 'beats', label: 'The beats' }, { value: 'loudness', label: 'How loud it is' }]} onChoose={choice.setMode} />
       <PlainSlider id="motion-sound-amount" label="How strong" value={Math.round(choice.amount * 100)} min={0} max={100} step={5} format={(v) => `${v}%`} onChange={(v) => choice.setAmount(v / 100)} />
       {choice.mode === 'beats'
         ? <PlainSlider id="motion-sound-settle" label="Settles back in" value={choice.settle} min={0.05} max={1} step={0.05} format={(v) => `${v.toFixed(2)} s`} onChange={choice.setSettle} />
-        : <PlainSlider id="motion-sound-smooth" label="Smooth" value={Math.round(choice.smooth * 100)} min={0} max={100} step={5} format={(v) => `${v}%`} onChange={(v) => choice.setSmooth(v / 100)} />}
+        : choice.mode === 'loudness' && <PlainSlider id="motion-sound-smooth" label="Smooth" value={Math.round(choice.smooth * 100)} min={0} max={100} step={5} format={(v) => `${v}%`} onChange={(v) => choice.setSmooth(v / 100)} />}
       <button type="button" id="motion-sound-go" className={`${SECONDARY_BTN} inline-flex items-center justify-center gap-1.5`} disabled={state.busy || !source} onClick={go}>
         <Icon name={state.busy ? 'loading' : 'sound'} size={14} className={state.busy ? 'animate-spin' : ''} /> {state.busy ? 'Listening…' : 'Move it with the sound'}
       </button>
       {state.message && <p id="motion-sound-status" role="status" className={state.problem ? 'text-[12px] text-[var(--error)] m-0' : HINT}>{state.message}</p>}
-      {moving.length > 0 && (
+      {moving.length + withVoice.length > 0 && (
         <ul className="flex flex-col gap-1.5 m-0 p-0 list-none" aria-label="Moving with the sound">
+          {withVoice.map((x) => (
+            <li key={`voice-${x.path}`} className="flex items-center justify-between gap-2">
+              <span className="text-[12px] text-[var(--text-primary)]">{x.label} moves with the voice</span>
+              <button type="button" id={`motion-voice-off-${x.path.replace('.', '-')}`} className={`${SMALL_BTN} px-3`} onClick={() => edit((s) => setCode(s, node.id, x.path, ''))}>Take it off</button>
+            </li>
+          ))}
           {moving.map((x) => (
             <li key={x.path} className="flex items-center justify-between gap-2">
               <span className="text-[12px] text-[var(--text-primary)]">{x.label} moves with the sound</span>
@@ -981,7 +996,7 @@ function SoundMotionCard({ layer, node, t, edit }) {
           ))}
         </ul>
       )}
-      <p className={HINT}>It writes keyframes, so you can change any of them on the Keys timeline. Pressing again replaces them.</p>
+      {choice.mode !== 'voice' && <p className={HINT}>It writes keyframes, so you can change any of them on the Keys timeline. Pressing again replaces them.</p>}
     </div>
   );
 }

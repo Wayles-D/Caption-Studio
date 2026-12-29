@@ -12,6 +12,7 @@ import { appState, subscribe, getStyleParams } from './state.js';
 import { collectEditedWords } from './components/transcriptEditorState.js';
 import { prepareObjectEffectsForExport } from './components/objectEffects.js';
 import { prepareOcclusionsForExport } from './components/occlusion.js';
+import { loudFollowReady } from './components/loudFollow.js';
 import { ensureServerHasProjectFiles } from './projectPersistence.js';
 import { useWorkspaceStore } from '../store/workspaceStore.js';
 
@@ -24,6 +25,8 @@ export async function exportPayload(exportSize) {
   // params — they live in IndexedDB and may not be in memory yet.
   await prepareObjectEffectsForExport();
   await prepareOcclusionsForExport();
+  // Motions that move with the voice: with the sound as it is on the timeline now.
+  await loudFollowReady();
   return {
     baseName: appState.baseName,
     words: collectEditedWords(appState),

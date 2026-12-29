@@ -98,6 +98,25 @@ function oldFilm({ width, height }) {
     flying(f, 'dust', 'specks', 'Specks', { colors: ['#FFFFFF', '#1A120A'], count: 14, life: 0.3, size: 10, speed: 0, wander: 0, twinkle: false })]);
 }
 
+/** Fine threads across the frame that open, turn over and close with how loud it is. */
+function voiceWave({ width, height, c1, c2, place, size }) {
+  const f = frame(width, height); const N = 6; const M = 7;
+  const cy = Math.round(height * { top: 0.24, middle: 0.5, bottom: 0.74 }[place]);
+  const high = Math.round(height * { small: 0.1, medium: 0.19, big: 0.34 }[size]);
+  const strand = (g) => `let d = ''; const W = width;
+for (let j = 0; j < ${M}; j++) {
+  const u = ((j * ${N} + ${g}) / ${N * M - 1}) * 2 - 1;
+  for (let i = 0; i <= 68; i++) {
+    const s = (i / 68) * 2 - 1, r = abs(s), a = 0.05 + loud(time - r * 0.24);
+    const y = ${cy} + exp(-r * r * 2.1) * (a * ${high} * (sin(s * 4.4 - time * 5.2 + u * 1.2) * 0.62 + sin(s * 9.4 + time * 3.3 - u * 2) * 0.38) + u * ${Math.round(high * 0.85)} * (0.16 + a * 0.85) * cos(s * 3 + time * 0.8 + u * 0.35));
+    d += (i ? 'L' : 'M') + (W * (s + 1) / 2).toFixed(1) + ',' + y.toFixed(1);
+  }
+}
+({ type: 'svg', d })`;
+  return scene(f, Array.from({ length: N }, (_, g) => ({ id: `threads-${g + 1}`, name: `Threads ${g + 1}`, kind: 'shape', transform: { x: 0, y: 0, opacity: Math.round((1 - g * 0.13) * 100) / 100 }, shape: { type: 'svg', d: `M0,${cy} L${width},${cy}` },
+    stroke: { color: g % 2 ? c2 : c1, width: Math.max(1, Math.round(f.u * 0.02) / 10) }, code: { shape: strand(g) } })));
+}
+
 const party = [C('c1', 'First colour', '#FF4D6D'), C('c2', 'Second colour', '#FFC93C'), C('c3', 'Third colour', '#4DD0E1')];
 export const EFFECT_SCENES = {
   confettiPop: { label: 'Confetti', description: 'A pop of confetti.', duration: 4, build: only('confetti', 'Confetti'), fields: party },
@@ -105,6 +124,8 @@ export const EFFECT_SCENES = {
   fireworks: { label: 'Fireworks', description: 'One burst after another.', duration: 6, build: only('fireworks', 'Fireworks'), fields: party },
   snowfall: { label: 'Snow', description: 'Soft snow falling over your video.', duration: 8, build: only('snow', 'Snow'), fields: [C('c1', 'Colour', '#FFFFFF')] },
   goldDust: { label: 'Gold dust', description: 'Little lights drifting and twinkling.', duration: 8, build: only('dust', 'Gold dust'), fields: [C('c1', 'First colour', '#FFD166'), C('c2', 'Second colour', '#FFF3C4')] },
+  voiceWave: { label: 'Voice wave', description: 'Silky lines that swell with the voice.', duration: 6, build: voiceWave, usesCode: true, listens: true,
+    fields: [C('c1', 'First colour', '#FFFFFF'), C('c2', 'Second colour', '#A3AFC0'), { key: 'size', label: 'Size', type: 'choice', value: 'medium', options: [['small', 'Small'], ['medium', 'Medium'], ['big', 'Big']] }, { key: 'place', label: 'Where', type: 'choice', value: 'middle', options: [['top', 'Top'], ['middle', 'Middle'], ['bottom', 'Bottom']] }] },
   heartsUp: { label: 'Hearts', description: 'Hearts float up the screen.', duration: 6, build: only('hearts', 'Hearts'), fields: [C('c1', 'First colour', '#FF4D6D'), C('c2', 'Second colour', '#FF8FA3')] },
   burstWord: { label: 'Burst apart', description: 'Your words land, then blow into pieces in a shower of sparks.', duration: 3.8, build: burstWord, fields: [T('word', 'The words', 'BOOM'), white, C('c1', 'Spark colour', '#FFC93C'), C('c2', 'Second spark colour', '#FF8A1E')] },
   dustWord: { label: 'Made of dust', description: 'Your words form out of dust, then blow away.', duration: 5, build: dustWord, fields: [T('word', 'The words', 'Remember this'), white, C('c1', 'Dust colour', '#FFD166')] },

@@ -106,6 +106,7 @@ import { PasteEditsSheet } from './components/PasteEditsSheet.jsx';
 import { CutoutSheet } from './components/CutoutSheet.jsx';
 import { StorySheet, BlankStart } from './components/StorySheet.jsx';
 import { openStory, blankCanvasFile } from './js/components/story.js';
+import './js/components/loudFollow.js'; // keeps motions that move with the voice in step with it
 import { MediaPanel } from './components/MediaPanel.jsx';
 import { useMediaPanelStore, MEDIA_PANEL_WIDTH, MEDIA_RAIL_WIDTH, PANEL_GAP } from './store/mediaPanelStore.js';
 import * as objectClipboardApi from './js/components/objectClipboard.js';

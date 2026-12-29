@@ -17,6 +17,8 @@ import { LayerOrderControls } from './LayerControls.jsx';
 import { openMotionStudio } from '../js/motionStudioRoute.js';
 import { useMotionStudioView } from '../store/motionStudioStore.js';
 import { Icon } from './Icon.jsx';
+import { heardLevels } from '../../shared/motionStudio/soundMotion.js';
+import { loadMotionCode } from '../../shared/motionStudio/code.js';
 import { hasSpokenWords } from '../js/components/voiceFollow.js';
 import { openStory, changeSceneKind, lookEverywhere } from '../js/components/story.js';
 import { getMediaItems } from '../js/components/mediaLibrary.js';
@@ -58,6 +60,9 @@ function MotionThumb({ recipe }) {
     recipeFonts(def).forEach((f) => loadLocalFontFace(f.font, f.face));
     const cycle = def.duration + 0.8;
     const sample = createMotionLayer({ recipe, start: 0, duration: def.duration });
+    // One that moves with the voice is shown with a made-up sentence.
+    if (def.listens) sample.sound = heardLevels((t) => (Math.sin(t * 1.9) > -0.5 ? 0.45 + 0.55 * Math.abs(Math.sin(t * 6.3) * Math.sin(t * 2.7)) : 0), def.duration);
+    if (def.usesCode) loadMotionCode();
     const video = standInVideo();
     prepareMotionLayer(sample, motionLayers.motionGlyphs);
     // Only a card that can be seen draws, and each plays its whole motion on
@@ -245,7 +250,7 @@ export function MotionTimingCard({ layer, children }) {
         <TimeField id="motion-duration" label="Duration" value={layer.end - layer.start} onCommit={(v) => motionLayers.trimMotionLayer(id, 'end', layer.start + v)} />
       </div>
       <p className={HINT}>{MOTION_RECIPES[layer.recipe]?.fills ? 'This scene fits itself to the clip: make it longer and it moves more slowly.' : 'The motion keeps its own timing: making the clip shorter cuts it off, it does not speed it up.'}</p>
-      {(layer.follow || hasSpokenWords()) && (
+      {!MOTION_RECIPES[layer.recipe]?.listens && (layer.follow || hasSpokenWords()) && (
         <label className="flex items-start gap-2 text-[13px] text-[var(--text-primary)] cursor-pointer min-h-8">
           <input type="checkbox" id="motion-follow" className="mt-0.5" checked={!!layer.follow} onChange={(e) => motionLayers.updateMotionLayer(id, { follow: e.target.checked })} />
           <span className="flex flex-col"><span className="font-semibold">Follow the voice</span><span className="text-[12px] text-[var(--text-secondary)]">Each word here comes in as it is said.</span></span>

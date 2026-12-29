@@ -16,7 +16,8 @@ export function soundSourceLabel() {
 }
 
 const envelopes = new Map();
-async function envelopeOf(source) {
+/** How loud a source is over its own length (read once): { points, duration }. */
+export async function envelopeOf(source) {
   if (!envelopes.has(source.url)) {
     envelopes.set(source.url, decodeMono(source.url, source.fallbackUrl).then(({ samples, sampleRate, duration }) => ({ points: loudnessEnvelope(samples, sampleRate, 30), duration })));
     envelopes.get(source.url).catch(() => envelopes.delete(source.url));

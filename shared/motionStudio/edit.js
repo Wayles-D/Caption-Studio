@@ -24,7 +24,7 @@ import { evaluateScene, invert, apply, EFFECT_DEFAULTS } from './scene.js';
 import { boundsOfD, absolutePath } from './paths.js';
 import { normalizeTextAnim, entryLength, textUnits, TEXT_ANIM_DEFAULTS, TEXT_ANIM_GAPS } from './textAnim.js';
 import { normalizeRepeat, REPEAT_DEFAULTS } from './repeat.js';
-import { soundKeyframes } from './soundMotion.js';
+import { soundKeyframes, voiceCode } from './soundMotion.js';
 import { normalizeMotionBlur, MOTION_BLUR_DEFAULTS } from './motionBlur.js';
 import { LOOKS, LOOK_DEFAULTS } from './looks.js';
 import { SHATTER_DEFAULTS, SHATTER_LOOKS } from './shatter.js';
@@ -385,6 +385,15 @@ export function setCode(scene, id, path, code) {
     const { code: _drop, ...rest } = nd;
     return Object.keys(next).length ? { ...rest, code: next } : rest;
   });
+}
+
+/** A property moving with the voice for as long as there is one: code, so it stays with the voice wherever that goes. */
+export function setVoiceMotion(scene, id, path, amount) {
+  const code = voiceCode(path, amount);
+  if (!code) return scene;
+  // A glow needs the part's effects to be there to add to.
+  const ready = path.startsWith('effects.') ? updateNode(scene, id, (nd) => (nd.effects ? nd : { ...nd, effects: { ...EFFECT_DEFAULTS } })) : scene;
+  return setCode(ready, id, path, code);
 }
 
 /** The code on a property (its root), or ''. */
