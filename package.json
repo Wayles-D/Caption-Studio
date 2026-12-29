@@ -1,7 +1,7 @@
 {
   "name": "caption-studio",
   "private": true,
-  "version": "2.9.116",
+  "version": "2.9.117",
   "type": "module",
   "scripts": {
     "dev": "vite",

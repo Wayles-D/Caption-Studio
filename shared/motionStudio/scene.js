@@ -56,6 +56,7 @@ import { pathData, morphPath, specSize, boundsOfD, absolutePath } from './paths.
 import { runExpression, MAX_EXPRESSION_LENGTH } from './code.js';
 import { normalizeTextAnim, textUnits, textAnimSpans } from './textAnim.js';
 import { normalizeWordStyles, typeset, isRichText, defaultMeasure, ON_PATH_DEFAULTS } from './typeset.js';
+import { GLASS_DEFAULTS, glassAt } from './glass.js';
 import { FLOW_EASE, normalizeFlow, normalizeHug, flowOffsets, unionBox, mapBox } from './fit.js';
 import { normalizeRepeat, repeatTail } from './repeat.js';
 import { normalizeMotionBlur } from './motionBlur.js';
@@ -146,6 +147,7 @@ export function normalizeScene(raw) {
       ...(nd.fill ? { fill: cleanGroup(nd.fill) } : {}),
       ...(nd.stroke ? { stroke: cleanGroup(nd.stroke, { color: '#FFFFFF', width: 4, trimStart: 0, trimEnd: 1, trimOffset: 0 }) } : {}),
       ...(nd.effects && typeof nd.effects === 'object' ? { effects: cleanGroup(nd.effects, EFFECT_DEFAULTS) } : {}),
+      ...(nd.kind === 'shape' && nd.glass && typeof nd.glass === 'object' ? { glass: cleanGroup(nd.glass, GLASS_DEFAULTS) } : {}),
       ...(nd.kind === 'particles' ? { particles: normalizeParticles(nd.particles) } : {}),
       ...(nd.looks && typeof nd.looks === 'object' && nd.kind !== 'camera' ? { looks: cleanGroup(nd.looks) } : {}),
       ...(nd.shatter && typeof nd.shatter === 'object' && nd.kind !== 'camera' ? { shatter: cleanGroup(nd.shatter, SHATTER_DEFAULTS) } : {}),
@@ -407,6 +409,7 @@ export function evaluateScene(scene, t, sources = {}) {
       d,
       fill: groupAt(nd, 'fill'),
       stroke: groupAt(nd, 'stroke'),
+      ...(nd.kind === 'shape' && nd.glass ? { glass: glassAt(groupAt(nd, 'glass')) } : {}),
       text: nd.kind === 'text' ? textOf(nd) : groupAt(nd, 'text'),
       textAnim: nd.textAnim || null,
       media: groupAt(nd, 'media'),
@@ -473,6 +476,13 @@ function followStartTime(nd) {
  * first-to-last key; a part with code, all the time it is on) — what the
  * exporter samples densely.
  */
+/** Whether glass can have the video behind it: always, unless the scene has a solid background of its own. */
+export function glassSeesVideo(scene, nd) {
+  if (!nd.glass) return false;
+  const bg = scene.background;
+  return !(bg && typeof bg.color === 'string' && (bg.opacity ?? 1) === 1 && !scene.background.picture);
+}
+
 export function sceneMotionSpans(scene) {
   const spans = [];
   const flows = new Set(scene.nodes.filter((nd) => nd.flow).map((nd) => nd.id));
@@ -481,13 +491,13 @@ export function sceneMotionSpans(scene) {
     else if (v && typeof v === 'object' && !Array.isArray(v)) Object.values(v).forEach(visit);
   };
   scene.nodes.forEach((nd) => {
-    visit(nd.camera); visit(nd.transform); visit(nd.shape); visit(nd.fill); visit(nd.stroke); visit(nd.text); visit(nd.follow); visit(nd.effects); visit(nd.looks); visit(nd.shatter); visit(nd.onPath); visit(nd.hug); visit(nd.flow);
+    visit(nd.camera); visit(nd.transform); visit(nd.shape); visit(nd.fill); visit(nd.stroke); visit(nd.glass); visit(nd.text); visit(nd.follow); visit(nd.effects); visit(nd.looks); visit(nd.shatter); visit(nd.onPath); visit(nd.hug); visit(nd.flow);
     (nd.wordStyles || []).forEach((s) => { if (s.marker?.start !== undefined) spans.push({ start: s.marker.start, end: s.marker.start + s.marker.each + 1 / 60 }); });
     // A row makes room for a part as it comes, and closes up as it goes.
     if (nd.parent && flows.has(nd.parent)) ['in', 'out'].forEach((k) => { if (nd[k] !== undefined) spans.push({ start: nd[k], end: nd[k] + FLOW_EASE + 1 / 60 }); });
     if (nd.kind === 'particles') { const s = particleSpan(nd.particles); spans.push({ start: Math.max(nd.in ?? 0, s.start), end: Math.min(nd.out ?? Infinity, s.end) }); }
     if (looksMove(nd.looks)) spans.push({ start: nd.in ?? 0, end: nd.out ?? Infinity });
-    if (nd.media?.source === 'video') spans.push({ start: nd.in ?? 0, end: nd.out ?? Infinity, video: true });
+    if (nd.media?.source === 'video' || glassSeesVideo(scene, nd)) spans.push({ start: nd.in ?? 0, end: nd.out ?? Infinity, video: true });
     if (nd.code) spans.push({ start: nd.in ?? 0, end: nd.out ?? Infinity });
     if (nd.textAnim) spans.push(...textAnimSpans(nd.textAnim, mostUnits(nd)));
   });

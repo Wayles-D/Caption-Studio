@@ -227,6 +227,10 @@ const SETTINGS = [
   { path: 'stroke.width', fits: 'number', kinds: ['shape'], note: 'Pixels.' },
   { path: 'stroke.trimStart', fits: 'number', kinds: ['shape'], note: '0 to 1 of the outline.' },
   { path: 'stroke.trimEnd', fits: 'number', kinds: ['shape'], note: '0 to 1 of the outline.' },
+  { path: 'stroke.taperStart', fits: 'number', kinds: ['shape'], note: '0 to 1 of the line thins to a point.' },
+  { path: 'stroke.taperEnd', fits: 'number', kinds: ['shape'], note: '0 to 1 of the line thins to a point.' },
+  { path: 'glass.blur', fits: 'number', kinds: ['shape'], glass: true, note: 'Pixels of softness.' },
+  { path: 'glass.tint', fits: 'number', kinds: ['shape'], glass: true, note: '0 is clear, 1 is solid.' },
   { path: 'text.content', fits: 'text', kinds: ['text'], note: 'The words shown.' },
   { path: 'text.size', fits: 'number', kinds: ['text'], note: 'Pixels.' },
   { path: 'text.color', fits: 'colour', kinds: ['text'], note: 'A colour like "#FF3366".' },
@@ -241,7 +245,7 @@ const SETTINGS = [
 const settingOf = (path) => SETTINGS.find((s) => s.path === path) || { path, fits: 'number', note: '' };
 const settingsFor = (node) => SETTINGS.filter((s) => (!s.kinds || s.kinds.includes(node.kind)) && (!s.follows || node.follow?.target) && (!s.onPath || node.onPath?.target)
   // An effect's setting is offered once the part has that effect.
-  && (!s.look || node.looks?.[s.look] !== undefined) && (!s.shatter || node.shatter));
+  && (!s.look || node.looks?.[s.look] !== undefined) && (!s.shatter || node.shatter) && (!s.glass || node.glass));
 const examplesFor = (fits) => EXPRESSION_EXAMPLES.filter((x) => x.fits === fits);
 export const codeFieldId = (path) => `motion-code-${path.replace(/\./g, '-')}`;
 const fieldId = codeFieldId;

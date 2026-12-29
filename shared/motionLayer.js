@@ -15,6 +15,7 @@
  */
 import { asksLoud, cleanLevels } from './motionStudio/soundMotion.js';
 import { normalizeScene, sceneMotionSpans, drawMotionScene, fullStopToBall, shapeReveal, appWindowClicks, FULL_SCENES, ALIVE_SCENES, AD_SCENES, EFFECT_SCENES, FULL_SCENE_FONT, STORY_SCENES, STORY_SCENE_FONT, SPACE_SCENES, SPACE_SCENE_FONT, TABLE_SCENES, TABLE_SCENE_FONT, FILM_SCENES, FILM_SCENE_FONT, COLLAGE_SCENES, COLLAGE_FONT, followVoice, cleanHeard } from './motionStudio/index.js';
+import { glassSeesVideo } from './motionStudio/scene.js';
 import { MAX_SCRIPT_LENGTH } from './motionStudio/code.js';
 
 export const DEFAULT_MOTION_DURATION = 5;
@@ -287,7 +288,7 @@ export function motionLayerShowsVideo(layer) {
   // Some show it only when asked to: `showsVideo` names the setting.
   if (shows) return shows === true || layer.params?.[shows] === 'video';
   const scene = layer.scene;
-  return !!scene?.nodes?.some((n) => n.media?.source === 'video' || n.fill?.media === 'video');
+  return !!scene?.nodes?.some((n) => n.media?.source === 'video' || n.fill?.media === 'video' || glassSeesVideo(scene, n));
 }
 
 // ── PICTURES IN A SCENE (V2.9.34) ────────────────────────────────────────

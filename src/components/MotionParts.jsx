@@ -28,7 +28,7 @@ import {
   findNode, valueAt, fillKind, setFillKind, isAnimated, hasKeyAt, toggleKey, setValue, animatedProps, neighbourKey,
   addNode, removeNode, duplicateNode, moveNodeOrder, setParent, setNodeFields, subtreeIds, defaultSpec, stopFollowing,
   ANIMATION_PRESETS, PRESET_GROUPS, CAMERA_PRESET_GROUP, applyAnimationPreset, TURN_INTO_OPTIONS, turnNodeInto, morphNodeInto, setShapeType, setTextAnim, textAnimLength, setRepeat, removeSoundMotion, setVoiceMotion, setCode, codeOf, setMotionBlur,
-  setWordStyle, setOnPath, setHug, setFlow,
+  setGlass, setLineGradient, setWordStyle, setOnPath, setHug, setFlow,
   setLook, looksOn, setShatter, setParticles, setParticleLook
 } from '../../shared/motionStudio/edit.js';
 import { WordStylesCard, HugRows, FlowCard, GrowRows } from './motionStudio/MotionTextStyles.jsx';
@@ -66,7 +66,8 @@ const PROP_LABELS = {
   'transform.anchorX': 'Pivot across', 'transform.anchorY': 'Pivot up and down',
   'transform.rotateX': 'Tilt', 'transform.rotateY': 'Turn sideways', 'transform.z': 'Depth', 'camera.perspective': 'Lens',
   shape: 'Shape', 'fill.color': 'Fill colour', 'fill.gradient': 'Gradient', 'stroke.color': 'Outline colour', 'stroke.width': 'Outline width',
-  'stroke.trimStart': 'Drawn from', 'stroke.trimEnd': 'Drawn to', 'stroke.trimOffset': 'Drawn offset',
+  'stroke.trimStart': 'Drawn from', 'stroke.trimEnd': 'Drawn to', 'stroke.trimOffset': 'Drawn offset', 'stroke.gradient': 'Outline gradient', 'stroke.taperStart': 'Thin at the start', 'stroke.taperEnd': 'Thin at the end',
+  'glass.blur': 'Glass softness', 'glass.tint': 'Glass tint', 'glass.edge': 'Glass rim',
   'text.content': 'Words', 'text.size': 'Text size', 'text.tracking': 'Letter spacing', 'text.lineHeight': 'Line height', 'text.color': 'Text colour', 'text.bend': 'Curve', 'text.gradient': 'Text gradient',
   'onPath.start': 'Along the line', 'onPath.offset': 'Off the line', 'hug.padX': 'Space at the sides', 'hug.padY': 'Space above and below', 'flow.gap': 'Space between',
   'media.w': 'Video width', 'media.h': 'Video height', 'follow.progress': 'Along the path',
@@ -562,6 +563,21 @@ export function PartCard({ layer, playhead }) {
         </div>
       )}
 
+      {node.kind === 'shape' && node.visible !== false && (!spec || isClosedSpec(spec)) && (
+        <div className={CARD} id="motion-part-glass">
+          <span className={SECTION_TITLE}>Frosted glass</span>
+          <Toggle id="motion-glass" label="Soften what is behind it" on={!!node.glass} onChange={(on) => edit((s) => setGlass(s, id, on))} />
+          {node.glass && (
+            <>
+              {num('glass.blur', 'How soft', { unit: 'px', min: 0, max: 400, digits: 0 })}
+              {num('glass.tint', 'Its own colour', { unit: '%', scale: 100, min: 0, max: 100, digits: 0 })}
+              {num('glass.edge', 'Light on the rim', { unit: '%', scale: 100, min: 0, max: 100, digits: 0 })}
+            </>
+          )}
+          <p className={HINT}>{node.glass ? 'It sees the video and every part stacked under it. Tilted in 3D, only its colour shows.' : 'The video and the parts under it show through, blurred.'}</p>
+        </div>
+      )}
+
       {node.visible !== false && node.kind !== 'camera' && (
         <div className={CARD} id="motion-part-effects">
           <span className={SECTION_TITLE}>Effects</span>
@@ -606,11 +622,23 @@ export function PartCard({ layer, playhead }) {
       {node.kind === 'shape' && node.visible !== false && (
         <div className={CARD} id="motion-part-outline">
           <span className={SECTION_TITLE}>Outline</span>
-          {colour('stroke.color', 'Outline colour')}
+          <Choice idPrefix="motion-line-fill" label="Coloured with" columns={2} value={valueAt(node, 'stroke.gradient', t) ? 'gradient' : 'colour'}
+            options={[{ value: 'colour', label: 'One colour' }, { value: 'gradient', label: 'Gradient' }]}
+            onChoose={(v) => edit((s) => setLineGradient(s, id, v === 'gradient', t))} />
+          {valueAt(node, 'stroke.gradient', t) ? (
+            <>
+              <Toggle id="motion-line-along" label="Colours run along the line" on={!!valueAt(node, 'stroke.gradient', t).along}
+                onChange={(on) => { const { along: _a, ...g } = valueAt(node, 'stroke.gradient', t); set('stroke.gradient', on ? { ...g, along: true } : g); }} />
+              <GradientFill idBase="motion-line-gradient" coloursOnly={!!valueAt(node, 'stroke.gradient', t).along} value={valueAt(node, 'stroke.gradient', t)}
+                write={(g, o) => set('stroke.gradient', g, o)} openField={openField} setOpenField={setOpenField} keyButton={key('stroke.gradient')} />
+            </>
+          ) : colour('stroke.color', 'Outline colour')}
           {num('stroke.width', 'Width', { unit: 'px', min: 0 })}
           {num('stroke.trimStart', 'Drawn from', { unit: '%', scale: 100, min: 0, max: 100, digits: 0 })}
           {num('stroke.trimEnd', 'Drawn to', { unit: '%', scale: 100, min: 0, max: 100, digits: 0 })}
-          <p className={HINT}>Animate &quot;Drawn to&quot; from 0 to 100% and the outline draws itself on.</p>
+          {num('stroke.taperStart', 'Thin at the start', { unit: '%', scale: 100, min: 0, max: 100, digits: 0, fallback: 0 })}
+          {num('stroke.taperEnd', 'Thin at the end', { unit: '%', scale: 100, min: 0, max: 100, digits: 0, fallback: 0 })}
+          <p className={HINT}>Thin at the end 100% goes from thick to a point. Animate &quot;Drawn to&quot; from 0 to 100% and the outline draws itself on.</p>
         </div>
       )}
 
@@ -1214,9 +1242,10 @@ const swatch = (colors) => ({ backgroundImage: `linear-gradient(90deg, ${colors.
  * straight or round, its 2 to 6 colours, which way it goes and whether it
  * melts away at the edge. Its diamond keyframes all of it at once.
  */
-export function GradientFill({ value: g, idBase = 'motion-gradient', write, openField, setOpenField, keyButton }) {
+export function GradientFill({ value: g, idBase = 'motion-gradient', coloursOnly = false, write, openField, setOpenField, keyButton }) {
   const patch = (p, o) => write({ ...g, ...p }, o);
-  const radial = g.type === 'radial';
+  const radial = !coloursOnly && g.type === 'radial';
+  const swirl = !coloursOnly && g.type === 'conic';
   const share = (v, fallback) => Math.round((Number.isFinite(v) ? v : fallback) * 100);
   const hex = (c) => (/^#[0-9a-f]{6}/i.test(c) ? c.slice(0, 7).toUpperCase() : '#FFFFFF');
   return (
@@ -1233,9 +1262,11 @@ export function GradientFill({ value: g, idBase = 'motion-gradient', write, open
             style={swatch(look.colors)} onClick={() => patch({ colors: look.colors.slice() })} />
         ))}
       </div>
-      <Choice idPrefix={`${idBase}-type`} label="Gradient shape" columns={2} value={g.type === 'radial' ? 'radial' : 'linear'}
-        options={[{ value: 'linear', label: 'Straight' }, { value: 'radial', label: 'Round' }]}
-        onChoose={(v) => write(gradientOfType(g, v))} />
+      {!coloursOnly && (
+        <Choice idPrefix={`${idBase}-type`} label="Gradient shape" columns={3} value={radial ? 'radial' : swirl ? 'conic' : 'linear'}
+          options={[{ value: 'linear', label: 'Straight' }, { value: 'radial', label: 'Round' }, { value: 'conic', label: 'Swirl' }]}
+          onChoose={(v) => write(gradientOfType(g, v))} />
+      )}
       {g.colors.map((c, i) => (
         // The list is only ever changed at a known place, so its position is its identity.
         <div className="flex items-center gap-2" key={i}>
@@ -1259,21 +1290,25 @@ export function GradientFill({ value: g, idBase = 'motion-gradient', write, open
         )}
         <button type="button" id={`${idBase}-flip`} className={`${SMALL_BTN} px-3`} onClick={() => patch({ colors: g.colors.slice().reverse() })}>Flip</button>
       </div>
-      {!radial && (
-        <GestureSlider id={`${idBase}-angle`} label="Direction" value={Number.isFinite(g.angle) ? g.angle : 90} min={0} max={360} step={1}
+      {!radial && !coloursOnly && (
+        <GestureSlider id={`${idBase}-angle`} label="Direction" value={Number.isFinite(g.angle) ? g.angle : swirl ? 0 : 90} min={0} max={360} step={1}
           format={(v) => `${Math.round(v)}°`} write={(v, o) => patch({ angle: v }, o)} />
       )}
-      {radial && (
+      {(radial || swirl) && (
         <>
-          <GestureSlider id={`${idBase}-radius`} label="Reach" value={share(g.radius, 0.6)} min={5} max={150} step={1}
-            format={(v) => `${v}%`} write={(v, o) => patch({ radius: v / 100 }, o)} />
+          {swirl && (
+            <GestureSlider id={`${idBase}-turns`} label="Times round" value={g.turns || 1} min={1} max={8} step={1}
+              format={(v) => `${v}`} write={(v, o) => patch({ turns: v }, o)} />
+          )}
+          {radial && <GestureSlider id={`${idBase}-radius`} label="Reach" value={share(g.radius, 0.6)} min={5} max={150} step={1}
+            format={(v) => `${v}%`} write={(v, o) => patch({ radius: v / 100 }, o)} />}
           <GestureSlider id={`${idBase}-cx`} label="Middle, across" value={share(g.cx, 0.5)} min={0} max={100} step={1}
             format={(v) => `${v}%`} write={(v, o) => patch({ cx: v / 100 }, o)} />
           <GestureSlider id={`${idBase}-cy`} label="Middle, down" value={share(g.cy, 0.5)} min={0} max={100} step={1}
             format={(v) => `${v}%`} write={(v, o) => patch({ cy: v / 100 }, o)} />
         </>
       )}
-      <Toggle id={`${idBase}-fade`} label="Fade away at the end" on={!!g.fade} onChange={(on) => { const { fade, ...rest } = g; write(on ? { ...rest, fade: true } : rest); }} />
+      {!swirl && !coloursOnly && <Toggle id={`${idBase}-fade`} label="Fade away at the end" on={!!g.fade} onChange={(on) => { const { fade, ...rest } = g; write(on ? { ...rest, fade: true } : rest); }} />}
       <p className={HINT}>{g.fade ? 'A round gradient that fades on a big circle looks like soft light.' : 'Its diamond animates the whole gradient: change the colours further along and they blend.'}</p>
     </div>
   );

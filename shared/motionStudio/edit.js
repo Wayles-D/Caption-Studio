@@ -29,6 +29,8 @@ import { normalizeMotionBlur, MOTION_BLUR_DEFAULTS } from './motionBlur.js';
 import { LOOKS, LOOK_DEFAULTS } from './looks.js';
 import { SHATTER_DEFAULTS, SHATTER_LOOKS } from './shatter.js';
 import { normalizeWordStyles, MARKER_DEFAULTS, ON_PATH_DEFAULTS } from './typeset.js';
+import { GLASS_DEFAULTS } from './glass.js';
+import { TAPER_DEFAULTS } from './line.js';
 import { FLOW_DEFAULTS, HUG_DEFAULTS, normalizeFlow, normalizeHug } from './fit.js';
 import { particlesFromLook, normalizeParticles } from './particles.js';
 import { CAMERA_DEFAULTS, planeHomography } from './space3d.js';
@@ -50,6 +52,7 @@ const GROUP_DEFAULTS = {
   onPath: ON_PATH_DEFAULTS,
   hug: HUG_DEFAULTS,
   flow: FLOW_DEFAULTS,
+  glass: GLASS_DEFAULTS,
   effects: EFFECT_DEFAULTS,
   looks: LOOK_DEFAULTS,
   shatter: SHATTER_DEFAULTS
@@ -74,7 +77,7 @@ function setIn(obj, segs, value) {
   return { ...base, [head]: setIn(base[head], rest, value) };
 }
 
-const rootDefault = (rootSegs) => (rootSegs[0] === 'shape' ? undefined : GROUP_DEFAULTS[rootSegs[0]]?.[rootSegs[1]]);
+const rootDefault = (rootSegs) => (rootSegs[0] === 'shape' ? undefined : rootSegs[1] in TAPER_DEFAULTS ? 0 : GROUP_DEFAULTS[rootSegs[0]]?.[rootSegs[1]]);
 const sameTime = (a, b) => Math.abs(a - b) < KEY_TOLERANCE;
 
 // --- Reading ------------------------------------------------------------------------------
@@ -103,7 +106,7 @@ export function hasKeyAt(node, path, t) {
 export function animatedProps(node) {
   if (!node) return [];
   const out = [];
-  ['transform', 'fill', 'stroke', 'text', 'media', 'follow', 'onPath', 'hug', 'flow', 'effects', 'looks', 'shatter'].forEach((group) => {
+  ['transform', 'fill', 'stroke', 'text', 'media', 'follow', 'onPath', 'hug', 'flow', 'glass', 'effects', 'looks', 'shatter'].forEach((group) => {
     Object.entries(node[group] || {}).forEach(([field, prop]) => {
       if (isKeyframed(prop)) out.push({ root: `${group}.${field}`, keys: prop.k.map((key) => ({ t: key.t, e: key.e || DEFAULT_KEY_EASING })) });
     });
@@ -294,6 +297,26 @@ export function setHug(scene, id, patch) {
     if (patch === null) return rest;
     const clean = normalizeHug({ ...HUG_DEFAULTS, ...hug, ...patch });
     return { ...rest, hug: clean };
+  });
+}
+
+/** Makes a shape frosted glass (./glass.js), or solid again. */
+export function setGlass(scene, id, on) {
+  return updateNode(scene, id, (nd) => {
+    if (nd.kind !== 'shape') return nd;
+    const { glass, ...rest } = nd;
+    return on ? { ...rest, glass: glass || { ...GLASS_DEFAULTS } } : rest;
+  });
+}
+
+/** Gives a shape's outline a gradient (running along it), or one colour again: the gradient's first. */
+export function setLineGradient(scene, id, on, t = 0) {
+  return updateNode(scene, id, (nd) => {
+    if (nd.kind !== 'shape') return nd;
+    const now = valueAt(nd, 'stroke.gradient', t);
+    if (!!now === !!on) return nd;
+    const { gradient, ...stroke } = { ...GROUP_DEFAULTS.stroke, ...nd.stroke };
+    return { ...nd, stroke: on ? { ...stroke, ...(stroke.width === 0 ? { width: 12 } : {}), gradient: { ...gradientFromColour(valueAt(nd, 'stroke.color', t)), along: true } } : { ...stroke, color: now.colors[0] } };
   });
 }
 

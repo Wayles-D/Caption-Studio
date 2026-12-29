@@ -127,3 +127,12 @@ bubble, a button or a typed box never needs its width guessed. The same settings
 `styles`, `gradient`, `bend`, `onPath`, `hug`, `row()`, `column()`. Rules:
 `shared/motionStudio/typeset.js`, `shared/motionStudio/fit.js`. Proof:
 `backend/test_motion_typeset.js`, `tests/e2e/motion-text-styles.spec.js`.
+
+**Colour, glass and lines (V2.9.117).** A gradient can be a swirl round any middle, its colours
+coming round up to eight times. A shape can be frosted glass: it softens the video and every part
+under it, with a tint and a light on its rim, without the browser's own blur (Safari has none on a
+canvas). An outline can carry a gradient along its length and thin to a point at either end, and
+keeps both as it draws itself on. "Two colours" turns any picture, video or part into a dark and a
+light colour of your choosing. In code: `type: "conic"`, `glass`, `stroke.gradient`,
+`stroke.taperStart/End`, `looks.duotone`. Rules: `shared/motionStudio/glass.js`, `line.js`,
+`gradient.js`, `looks.js`. Proof: `backend/test_motion_paint.js`, `tests/e2e/motion-paint.spec.js`.

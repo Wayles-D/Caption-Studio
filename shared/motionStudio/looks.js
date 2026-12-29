@@ -16,6 +16,7 @@ import { random01 } from '../motion/noise.js';
  */
 export const LOOKS = [
   { id: 'white', label: 'Turn white', unit: '%', start: 1, hint: 'Only its shape, in white. Bring it back to 0 and people look at it.' },
+  { id: 'duotone', label: 'Two colours', unit: '%', start: 1, hint: 'Its dark parts in one colour and its light parts in another.', more: [{ key: 'duoDark', label: 'Dark parts', colour: true }, { key: 'duoLight', label: 'Light parts', colour: true }] },
   { id: 'glitch', label: 'Glitch', unit: '%', start: 0.5, live: true, hint: 'Slices jump and the colours come apart.' },
   { id: 'split', label: 'Colour split', unit: 'px', max: 200, start: 14, hint: 'Red and blue pulled to the sides.' },
   { id: 'liquid', label: 'Liquid', unit: '%', start: 0.4, live: true, hint: 'It flows like it is under water.' },
@@ -32,7 +33,7 @@ export const LOOKS = [
 ];
 export const LOOK_DEFAULTS = {
   ...Object.fromEntries(LOOKS.map((l) => [l.id, 0])),
-  rippleSize: 160, outlineColor: '#FFFFFF', neonColor: '#FF2FD0', dissolveColor: '#FF8A1E'
+  rippleSize: 160, outlineColor: '#FFFFFF', neonColor: '#FF2FD0', dissolveColor: '#FF8A1E', duoDark: '#1B0B5E', duoLight: '#FF7A59'
 };
 
 const HEX = /^#[0-9a-f]{6}$/i;
@@ -46,7 +47,7 @@ export function looksAt(raw) {
   LOOKS.forEach((l) => { out[l.id] = clamp(Number(raw[l.id]) || 0, 0, l.max || 1); if (out[l.id] > 0) on = true; });
   if (!on) return null;
   out.rippleSize = clamp(Number(raw.rippleSize) || LOOK_DEFAULTS.rippleSize, 10, 2000);
-  ['outlineColor', 'neonColor', 'dissolveColor'].forEach((key) => { out[key] = HEX.test(raw[key]) ? raw[key] : LOOK_DEFAULTS[key]; });
+  ['outlineColor', 'neonColor', 'dissolveColor', 'duoDark', 'duoLight'].forEach((key) => { out[key] = HEX.test(raw[key]) ? raw[key] : LOOK_DEFAULTS[key]; });
   return out;
 }
 /** Whether a part's looks move on their own (they need every frame, keys or not). */
@@ -58,7 +59,7 @@ export function looksReach(l) {
 }
 export const raysReach = (l) => l.rays * 0.8;
 
-const usesPixels = (l) => l.glitch > 0 || l.split > 0 || l.liquid > 0 || l.ripple > 0 || l.pixels > 0 || l.dots > 0 || l.grain > 0 || l.lines > 0 || l.dissolve > 0;
+const usesPixels = (l) => l.duotone > 0 || l.glitch > 0 || l.split > 0 || l.liquid > 0 || l.ripple > 0 || l.pixels > 0 || l.dots > 0 || l.grain > 0 || l.lines > 0 || l.dissolve > 0;
 
 /**
  * Works the looks into `canvas` (its top-left w × h px). `k`: its pixels per
@@ -75,6 +76,7 @@ export function applyLooks(canvas, w, h, l, { k, t, middle, span = w, scratch })
     const img = ctx.getImageData(0, 0, w, h);
     let px = img.data;
     if (l.liquid > 0 || l.ripple > 0) px = bend(px, w, h, l, k, t);
+    if (l.duotone > 0) duotone(px, l.duotone, rgb(l.duoDark), rgb(l.duoLight));
     if (l.glitch > 0) px = glitch(px, w, h, l.glitch, k, t);
     if (l.pixels > 0) blocks(px, w, h, l.pixels * k);
     if (l.dots > 0) dots(px, w, h, Math.max(3, l.dots * k));
@@ -207,6 +209,15 @@ function distances(px, w, h) {
 }
 
 // --- On the pixels ----------------------------------------------------------------------------
+
+/** Every pixel's lightness, laid between two colours. */
+function duotone(px, amount, dark, light) {
+  for (let j = 0; j < px.length; j += 4) {
+    if (!px[j + 3]) continue;
+    const p = (px[j] * 0.299 + px[j + 1] * 0.587 + px[j + 2] * 0.114) / 255;
+    for (let c = 0; c < 3; c++) px[j + c] += (dark[c] + (light[c] - dark[c]) * p - px[j + c]) * amount;
+  }
+}
 
 /** Liquid and ripple: every pixel read from a little way off, smoothly. */
 function bend(src, w, h, l, k, t) {

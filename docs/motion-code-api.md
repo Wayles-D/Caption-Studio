@@ -23,6 +23,7 @@ Runs on every frame. Its last line is the answer that gets drawn.
             stroke.trimStart  stroke.trimEnd (0–1)  text.content  text.size  text.color  text.tracking (letter spacing, share of the size: 0.1 = 10%)
             text.lineHeight (times the size, 1.2 default; lines come from a line break in the words)  follow.progress (0–1)  shape
             text.bend (degrees of curve)  onPath.start (0–1)  onPath.offset  hug.padX  hug.padY  flow.gap
+            stroke.taperStart  stroke.taperEnd  glass.blur  glass.tint  glass.edge
             effects.blur  effects.glow  effects.shadowOpacity (0–1)  effects.shadowBlur  effects.shadowX  effects.shadowY
             effects.shadowColor  effects.glowColor
             looks.glitch  looks.liquid  looks.ripple  looks.neon  looks.rays  looks.grain  looks.lines  looks.dissolve  looks.white  looks.flutter (0–1)
@@ -39,12 +40,17 @@ SCENE CODE (builds the parts, run once when you press Run)
     fill: { color } or, for a gradient inside a shape,
            fill: { gradient: { type: "linear", angle: 90, colors: ["#1E3CFF", "#FFC7A1", "#FF4A1C"] } } (2 to 6 colours;
            angle 0 left to right, 90 top to bottom) or type: "radial" (from the middle out; cx, cy 0 to 1 move the middle,
-           radius 0.5 reaches the edge). fade: true melts it to nothing at its end: a circle filled so is a soft light.
-    stroke: { color, width, trimStart, trimEnd, trimOffset }
+           radius 0.5 reaches the edge), or type: "conic" (a swirl round cx, cy; angle turns it, turns: 1 to 8 repeats its
+           colours; keys on the whole gradient make it spin). fade: true melts it to nothing at its end: a circle filled so is a soft light.
+    stroke: { color, width, trimStart, trimEnd, trimOffset, taperStart, taperEnd }   taper: 0 to 1 of the line thins to a point at
+             that end. gradient: { along: true, colors: [ … ] } in place of color runs the colours along the line;
+             without along it lies across the shape like a fill's
+    glass: { blur: 28, tint: 0.25, edge: 0.5 }   a shape that softens what is behind it, the video too: tint is how much of its
+             fill lies over that, edge the light on its rim (all can be keys)
     mask: true (its shape cuts out its children)   matte: id (seen only inside that part)
     effects: { blur, glow, glowColor, shadowOpacity, shadowBlur, shadowX, shadowY, shadowColor }   (all can be keys)
-    looks: { glitch, liquid, ripple, neon, rays, grain, lines, dissolve, white, flutter (0 to 1), split, pixels, dots, outline (pixels),
-             neonColor, outlineColor, dissolveColor, rippleSize }   special effects, any together, strengths can be keys
+    looks: { duotone, glitch, liquid, ripple, neon, rays, grain, lines, dissolve, white, flutter (0 to 1), split, pixels, dots, outline (pixels),
+             duoDark, duoLight (the two colours of duotone), neonColor, outlineColor, dissolveColor, rippleSize }   special effects, any together, strengths can be keys
     shatter: { amount: keys([[2, 0], [3.2, 1, "cubic-in"]]), style: "shards" | "squares" | "dust", pieces, power, gravity, spin }
              amount 0 is whole, 1 is flown apart and gone; run it 1 to 0 and the pieces come together. Works on groups too.
     blend: "multiply" | "screen" | "overlay" | "soft-light" | "difference" | … (how it mixes with what is under it)

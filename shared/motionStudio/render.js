@@ -17,7 +17,7 @@
  * and fitted onto the canvas, so it looks the same at any resolution.
  */
 import { gradientFor } from './gradient.js';
-import { evaluateScene, pathLength, EFFECT_DEFAULTS, multiply, invert, IDENTITY } from './scene.js';
+import { evaluateScene, pathLength, pointAlong, glassSeesVideo, EFFECT_DEFAULTS, multiply, invert, IDENTITY } from './scene.js';
 import { copyTransform } from './repeat.js';
 import { blurMoments, blurNeeded, blurSteps, BLUR_FRAME } from './motionBlur.js';
 import { planeHomography, affineOf, depthOf } from './space3d.js';
@@ -27,6 +27,8 @@ import { boundsOfD, outlinesOf } from './paths.js';
 import { textUnits, unitStates } from './textAnim.js';
 import { motionCanvasFont } from './textFont.js';
 import { measureWith } from './typeset.js';
+import { isShapedLine, drawShapedLine } from './line.js';
+import { softBehind } from './glass.js';
 import { mixColours } from '../keyframes.js';
 import { drawParticles } from './particles.js';
 import { looksAt, looksReach, raysReach, applyLooks } from './looks.js';
@@ -52,7 +54,8 @@ export function drawMotionScene(ctx, scene, { width, height, time, sources = {} 
   // Copies that wait behind a part (./repeat.js) see the scene at an earlier moment.
   const moments = new Map([[time, resolved]]);
   // pre: a 2D matrix in the scene's plane before a part's own place (copies); null = none.
-  const env = { scene, alpha: 1, pre: null, copying: new Set(), styled: new Set(), blurring: false, at: (t) => { if (!moments.has(t)) moments.set(t, evaluateScene(scene, t, sources).resolved); return moments.get(t); } };
+  // frame, onto: what is on the frame so far, and how it lies on a canvas a part is drawn on first (glass looks through both).
+  const env = { scene, frame: ctx.canvas, onto: IDENTITY, alpha: 1, pre: null, copying: new Set(), styled: new Set(), blurring: false, at: (t) => { if (!moments.has(t)) moments.set(t, evaluateScene(scene, t, sources).resolved); return moments.get(t); } };
   inDepthOrder(resolved, roots).forEach((id) => drawNode(ctx, resolved, id, base, time, sources, env));
   ctx.restore();
 }
@@ -120,7 +123,7 @@ function drawNode(ctx, resolved, id, base, time, sources, env) {
   const projected = !!screen.h && paints;
   // Effects and blending: a group passes them to every part inside it.
   const k = projected ? null : scalesOf(screen, r, base, env);
-  const styled = projected || env.soft === id ? null : applyLook(ctx, r, k.world, k.scene, !!sources.canvas);
+  const styled = projected || env.soft === id ? null : applyLook(ctx, r, k.world, k.scene, !!sources.canvas && !r.glass);
   if (r.visible && r.opacity > 0 && paints) {
     if (projected) drawProjected(ctx, r, screen.h, base, time, sources, env);
     else {
@@ -174,7 +177,7 @@ function drawSoft(ctx, resolved, id, base, time, sources, env) {
   const own = scratch(sources, w, h, `soft${env.blurring ? 'B' : ''}`); const oc = own.getContext('2d');
   oc.save(); oc.setTransform(1, 0, 0, 1, 0, 0); oc.globalAlpha = 1; oc.globalCompositeOperation = 'source-over'; oc.filter = 'none';
   oc.clearRect(0, 0, w, h); oc.beginPath(); oc.rect(0, 0, w, h); oc.clip();
-  drawNode(oc, resolved, id, multiply([1, 0, 0, 1, -x0, -y0], base), time, sources, { ...env, soft: id });
+  drawNode(oc, resolved, id, multiply([1, 0, 0, 1, -x0, -y0], base), time, sources, { ...env, soft: id, onto: multiply([1, 0, 0, 1, -x0, -y0], env.onto) });
   oc.restore();
   ctx.save(); ctx.setTransform(1, 0, 0, 1, 0, 0); ctx.globalAlpha = 1;
   ctx.beginPath(); ctx.rect(Math.max(0, x0 - reach), Math.max(0, y0 - reach), Math.min(W, x1 + reach) - Math.max(0, x0 - reach), Math.min(H, y1 + reach) - Math.max(0, y0 - reach)); ctx.clip();
@@ -186,7 +189,7 @@ function drawSoft(ctx, resolved, id, base, time, sources, env) {
 /** The part's own drawing, with its glow, in the matrix and alpha already set. */
 function paintPart(ctx, r, styled, time, sources, env = null) {
   const paint = (to = ctx) => {
-    if (r.node.kind === 'shape' && r.d) drawShape(to, r, time, sources);
+    if (r.node.kind === 'shape' && r.d) drawShape(to, r, time, sources, env);
     else if (r.set) drawSet(to, r.set, r.text);
     else if (r.node.kind === 'text' && r.text) drawText(to, r.text, r.textAnim, time);
     else if (r.node.kind === 'media' && r.media) drawMedia(to, r.media, time, sources);
@@ -270,6 +273,7 @@ function drawStyled(ctx, resolved, id, base, time, sources, env) {
   oc.setTransform(1, 0, 0, 1, 0, 0); oc.globalAlpha = 1; oc.globalCompositeOperation = 'source-over'; oc.filter = 'none';
   oc.clearRect(0, 0, w, h);
   oc.beginPath(); oc.rect(0, 0, w, h); oc.clip();
+  inner.onto = multiply([q, 0, 0, q, -x0 * q, -y0 * q], env.onto);
   drawNode(oc, resolved, id, multiply([q, 0, 0, q, -x0 * q, -y0 * q], base), time, sources, inner);
   oc.restore();
   if (looks) applyLooks(own, w, h, looks, { k: k * q, t: time, middle: [(middle[0] - x0) * q, (middle[1] - y0) * q], span: span * q, scratch: (slot) => scratch(sources, w, h, `look${level}${slot}`) });
@@ -479,7 +483,7 @@ function paintBox(ctx, resolved, id, base, env, box = { x0: Infinity, y0: Infini
  * shadow) or mixed in another way (a blend).
  */
 function drawsInOnePass(r) {
-  if (!r || r.children?.length || r.looks || r.shatter || r.node.kind === 'particles' || r.node.repeat || r.node.blend || r.node.mask || r.node.matte) return false;
+  if (!r || r.children?.length || r.glass || r.looks || r.shatter || r.node.kind === 'particles' || r.node.repeat || r.node.blend || r.node.mask || r.node.matte) return false;
   const fx = r.effects ? { ...EFFECT_DEFAULTS, ...r.effects } : null;
   if (fx && (Number(fx.glow) > 0 || Number(fx.shadowOpacity) > 0)) return false;
   if (r.node.kind === 'shape') return !(r.fill && r.stroke && Number(r.stroke.width) > 0);
@@ -511,6 +515,7 @@ function drawBlurred(ctx, id, base, time, sources, env) {
   const x1 = box ? Math.min(W, Math.ceil(box.x1) + 2) : W; const y1 = box ? Math.min(H, Math.ceil(box.y1) + 2) : H;
   const w = x1 - x0; const h = y1 - y0;
   if (w <= 0 || h <= 0) return;
+  env = { ...env, onto: multiply([1, 0, 0, 1, -x0, -y0], env.onto) };
   const shifted = [base[0], base[1], base[2], base[3], base[4] - x0, base[5] - y0];
   // The drawings are added in small groups, then the groups added: every
   // addition rounds to whole colour levels, and fewer, larger shares keep a
@@ -717,16 +722,93 @@ const TRIM_PIECES = new Map();
 function trimPieces(d) {
   let pieces = TRIM_PIECES.get(d);
   if (!pieces) {
-    pieces = outlinesOf(d).map((sub) => ({ path: new Path2D(sub), length: pathLength(sub) })).filter((p) => p.length > 0);
+    pieces = outlinesOf(d).map((sub) => ({ d: sub, path: new Path2D(sub), length: pathLength(sub) })).filter((p) => p.length > 0);
     if (TRIM_PIECES.size > 200) TRIM_PIECES.clear();
     TRIM_PIECES.set(d, pieces);
   }
   return pieces;
 }
 
-function drawShape(ctx, r, time, sources) {
+/**
+ * Frosted glass (./glass.js): what is on the frame behind the shape, and the
+ * video behind that, softened inside its outline. The shape's fill goes over it after.
+ */
+function drawGlass(ctx, r, path, time, sources, env) {
+  const m = ctx.getTransform?.(); const b = boundsOfD(r.d);
+  if (!m || !b) return;
+  // Its shadow falls outside it only: under glass it would show through.
+  if (ctx.shadowColor && !/^(transparent|rgba\(.*,\s*0\))$/.test(ctx.shadowColor)) {
+    ctx.save();
+    const out = new Path2D(r.d); const far = 1e5; out.rect(b.x - far, b.y - far, b.w + far * 2, b.h + far * 2);
+    ctx.clip(out, 'evenodd'); ctx.fillStyle = '#000000'; ctx.fill(path);
+    ctx.restore();
+  }
+  ctx.shadowColor = 'transparent';
+  if (!(r.glass.blur > 0)) return;
+  const W = ctx.canvas.width; const H = ctx.canvas.height;
+  const on = [[b.x, b.y], [b.x + b.w, b.y], [b.x, b.y + b.h], [b.x + b.w, b.y + b.h]].map(([x, y]) => [m.a * x + m.c * y + m.e, m.b * x + m.d * y + m.f]);
+  const region = { x0: Math.max(0, Math.floor(Math.min(...on.map((p) => p[0])))), y0: Math.max(0, Math.floor(Math.min(...on.map((p) => p[1])))), x1: Math.min(W, Math.ceil(Math.max(...on.map((p) => p[0])))), y1: Math.min(H, Math.ceil(Math.max(...on.map((p) => p[1])))) };
+  if (!(region.x1 > region.x0) || !(region.y1 > region.y0)) return;
+  const level = `glass${env.styled.size}${env.blurring ? 'B' : ''}`;
+  const { frame, onto } = env; const video = glassSeesVideo(env.scene, r.node) ? sources.media?.('video', time) : null;
+  const scale = Math.hypot(onto[0], onto[1]) * Math.min(frame.width / env.scene.width, frame.height / env.scene.height);
+  // The edge of the frame, as it lies on this canvas: past it there is nothing to see.
+  const soft = softBehind(region, r.glass.blur * scale, {
+    W: Math.ceil(onto[4] + frame.width * onto[0]), H: Math.ceil(onto[5] + frame.height * onto[3]),
+    scratch: (slot, w, h) => scratch(sources, w, h, `${level}${slot}`),
+    behind: (c, x, y, q) => {
+      c.setTransform(onto[0] * q, onto[1] * q, onto[2] * q, onto[3] * q, (onto[4] - x) * q, (onto[5] - y) * q);
+      if (video) drawCover(c, video, 0, 0, frame.width, frame.height);
+      c.drawImage(frame, 0, 0);
+      if (ctx.canvas !== frame) { c.setTransform(q, 0, 0, q, -x * q, -y * q); c.drawImage(ctx.canvas, 0, 0); }
+    }
+  });
+  ctx.save();
+  // What is there sharp gives way to the soft copy of it.
+  if (ctx.globalCompositeOperation === 'source-over') { ctx.globalCompositeOperation = 'destination-out'; ctx.fillStyle = '#000000'; ctx.fill(path); ctx.globalCompositeOperation = 'source-over'; }
+  ctx.clip(path); ctx.setTransform(1, 0, 0, 1, 0, 0);
+  ctx.imageSmoothingEnabled = true;
+  ctx.drawImage(soft.image, 0, 0, soft.sw, soft.sh, soft.x, soft.y, soft.w, soft.h);
+  ctx.restore();
+}
+
+/** The light on the rim of glass, just inside its outline. */
+function drawGlassEdge(ctx, r, path) {
+  const b = boundsOfD(r.d); const g = ctx.createLinearGradient(b.x, b.y, b.x + b.w, b.y + b.h); const at = (a) => `rgba(255, 255, 255, ${(a * r.glass.edge).toFixed(3)})`;
+  g.addColorStop(0, at(0.95)); g.addColorStop(0.45, at(0.18)); g.addColorStop(1, at(0.6));
+  ctx.save(); ctx.clip(path); ctx.lineWidth = Math.max(3, Math.min(b.w, b.h) * 0.018); ctx.strokeStyle = g; ctx.stroke(path); ctx.restore();
+}
+
+/**
+ * A line whose colour or thickness changes along it (./line.js), made on its
+ * own canvas first: it is many small pieces, and a shadow, a glow or see-through
+ * must fall on the whole of it once.
+ */
+function drawOwnLine(ctx, r, sources, env, from, to, gradient) {
+  const pieces = trimPieces(r.d); const lb = localBounds(ctx, r); const m = ctx.getTransform?.();
+  const draw = (c) => drawShapedLine(c, pieces, r.stroke, from, to, pointAlong, gradient ? gradientFor(c, gradient, boundsOfD(r.d)) : null, m ? 1 / Math.max(1e-6, Math.hypot(m.a, m.b)) : 1);
+  if (!m || !sources.canvas || !lb) { draw(ctx); return; }
+  const on = [[lb.b[0] - lb.pad, lb.b[1] - lb.pad], [lb.b[2] + lb.pad, lb.b[1] - lb.pad], [lb.b[0] - lb.pad, lb.b[3] + lb.pad], [lb.b[2] + lb.pad, lb.b[3] + lb.pad]].map(([x, y]) => [m.a * x + m.c * y + m.e, m.b * x + m.d * y + m.f]);
+  const reach = 200; // what is just off the frame can still cast its glow onto it
+  const x0 = Math.floor(Math.max(-reach, Math.min(...on.map((p) => p[0])))); const y0 = Math.floor(Math.max(-reach, Math.min(...on.map((p) => p[1]))));
+  const x1 = Math.ceil(Math.min(ctx.canvas.width + reach, Math.max(...on.map((p) => p[0])))); const y1 = Math.ceil(Math.min(ctx.canvas.height + reach, Math.max(...on.map((p) => p[1]))));
+  const w = x1 - x0; const h = y1 - y0;
+  if (!(w > 0) || !(h > 0)) return;
+  const own = scratch(sources, w, h, `line${env?.styled?.size || 0}`); const c = own.getContext('2d');
+  c.save(); c.setTransform(1, 0, 0, 1, 0, 0); c.clearRect(0, 0, w, h); c.beginPath(); c.rect(0, 0, w, h); c.clip();
+  c.setTransform(m.a, m.b, m.c, m.d, m.e - x0, m.f - y0); draw(c); c.restore();
+  ctx.save(); ctx.setTransform(1, 0, 0, 1, 0, 0); ctx.drawImage(own, 0, 0, w, h, x0, y0, w, h); ctx.restore();
+}
+
+function drawShape(ctx, r, time, sources, env = null) {
   const path = new Path2D(r.d);
   const { fill, stroke } = r;
+  const whole = ctx.globalAlpha;
+  if (r.glass) {
+    // Tilted toward the camera there is no telling what is behind it: its tint alone.
+    if (env?.frame && sources.canvas) drawGlass(ctx, r, path, time, sources, env);
+    ctx.globalAlpha = whole * r.glass.tint;
+  }
   if (fill) {
     if (fill.media) {
       const media = sources.media?.(fill.media, time);
@@ -745,12 +827,18 @@ function drawShape(ctx, r, time, sources) {
       ctx.fill(path);
     }
   }
-  if (stroke && stroke.width > 0 && stroke.color && stroke.color !== 'none') {
+  if (r.glass) { ctx.globalAlpha = whole; if (r.glass.edge > 0) drawGlassEdge(ctx, r, path); }
+  if (stroke && stroke.width > 0 && (stroke.gradient || (stroke.color && stroke.color !== 'none'))) {
     const start = clamp01(Math.min(stroke.trimStart ?? 0, stroke.trimEnd ?? 1));
     const end = clamp01(Math.max(stroke.trimStart ?? 0, stroke.trimEnd ?? 1));
     if (end - start <= 0.0005) return;
+    if (isShapedLine(stroke)) {
+      const total = trimPieces(r.d).reduce((n, p) => n + p.length, 0); const offset = ((stroke.trimOffset || 0) % 1) * total;
+      drawOwnLine(ctx, r, sources, env, start * total + offset, end * total + offset, stroke.gradient && !stroke.gradient.along ? stroke.gradient : null);
+      return;
+    }
     ctx.lineWidth = stroke.width;
-    ctx.strokeStyle = stroke.color;
+    ctx.strokeStyle = stroke.gradient ? gradientFor(ctx, stroke.gradient, boundsOfD(r.d)) : stroke.color;
     ctx.lineCap = stroke.cap || 'round';
     ctx.lineJoin = 'round';
     // Trim paths: only the stretch [start, end] of its length is drawn (offset slides it).
