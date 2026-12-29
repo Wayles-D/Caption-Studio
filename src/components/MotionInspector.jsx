@@ -363,7 +363,7 @@ function MotionEditor({ layer }) {
 }
 
 const subscribeAll = (fn) => subscribe('*', fn);
-const snapshot = () => `${appState.selectedMotionLayerId}|${appState.selectedMotionNodeId}|${JSON.stringify(appState.motionPathDrawing || null)}|${JSON.stringify((appState.motionLayers || []).find((m) => m.id === appState.selectedMotionLayerId) || null)}`;
+const snapshot = () => `${appState.selectedMotionLayerId}|${appState.selectedMotionNodeId}|${(appState.motionPickedIds || []).join()}|${JSON.stringify(appState.motionPathDrawing || null)}|${JSON.stringify((appState.motionLayers || []).find((m) => m.id === appState.selectedMotionLayerId) || null)}`;
 
 export function MotionInspector() {
   // Re-rendered when the picked motion (or which one is picked) changes.

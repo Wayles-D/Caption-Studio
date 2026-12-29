@@ -142,6 +142,8 @@ export function normalizeScene(raw) {
       ...(nd.visible === false ? { visible: false } : {}),
       // A path drawn on the video for one part (Stage 3): removed with it, replaced when it is redrawn.
       ...(typeof nd.drawnFor === 'string' && nd.drawnFor ? { drawnFor: nd.drawnFor } : {}),
+      // A ready-made piece with something of its own to offer (./pieces.js): a pointer that can click.
+      ...(nd.block === 'pointer' ? { block: 'pointer' } : {}),
       transform: cleanGroup(nd.transform, TRANSFORM_DEFAULTS),
       ...(nd.shape ? { shape: cleanProp(nd.shape) } : {}),
       ...(nd.fill ? { fill: cleanGroup(nd.fill) } : {}),
@@ -425,6 +427,9 @@ export function evaluateScene(scene, t, sources = {}) {
 
   scene.nodes.forEach((nd) => resolve(nd));
   scene.nodes.forEach((nd) => { if (nd.parent && resolved.has(nd.parent)) resolved.get(nd.parent).children.push(nd.id); });
+  // What a part takes up in its own space, for whoever needs it (./edit.js nodeFrame).
+  // A row's parts can be moved from their places in it: this is the box round where they are.
+  resolved.boxOf = (id) => { const nd = byId.get(id); return nd ? (nd.flow && insideBox(nd)) || contentBox(nd) : null; };
   // 3D: what the motion is seen through at t (the first camera on screen, else the default one).
   // Kept on the map, so a moment fetched again for copies or motion blur carries its own view.
   if (in3d) {

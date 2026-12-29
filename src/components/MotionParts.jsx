@@ -31,6 +31,9 @@ import {
   setGlass, setLineGradient, setWordStyle, setOnPath, setHug, setFlow,
   setLook, looksOn, setShatter, setParticles, setParticleLook
 } from '../../shared/motionStudio/edit.js';
+import { AlignRow } from './motionStudio/MotionSeveral.jsx';
+import { ungroupPart, clickOn, alignParts } from '../../shared/motionStudio/arrange.js';
+import { useMotionStudioStore } from '../store/motionStudioStore.js';
 import { WordStylesCard, HugRows, FlowCard, GrowRows } from './motionStudio/MotionTextStyles.jsx';
 import { REPEAT_DEFAULTS } from '../../shared/motionStudio/repeat.js';
 import { BLUR_AMOUNTS, BLUR_QUALITIES, MOTION_BLUR_DEFAULTS } from '../../shared/motionStudio/motionBlur.js';
@@ -116,7 +119,7 @@ export const KIND_LABELS = { group: 'Group', text: 'Text', media: 'Video', shape
 // --- Shared bits ---------------------------------------------------------------------------
 
 /** The scene time to edit at: the playhead inside the motion (held to its ends). */
-function editTime(layer, playhead) {
+export function editTime(layer, playhead) {
   return Math.max(0, Math.min(layer.end - layer.start, playhead - layer.start));
 }
 
@@ -326,6 +329,10 @@ function AddPartMenu({ layer, parentId }) {
 export function PartsCard({ layer }) {
   const scene = layer.scene;
   const picked = appState.selectedMotionNodeId;
+  const several = motionLayers.pickedMotionNodes(layer);
+  const many = useMotionStudioStore((s) => s.many);
+  // Shift, Ctrl or Cmd adds a part to the picked ones; so does a tap while Select several is on.
+  const pick = (e, id) => (many || e.shiftKey || e.ctrlKey || e.metaKey ? motionLayers.toggleMotionNode(id) : motionLayers.selectMotionNode(id));
   const pickedNode = findNode(scene, picked);
   const rows = rowsFrontFirst(scene);
   const edit = (fn) => motionLayers.editMotionScene(layer.id, fn);
@@ -333,7 +340,16 @@ export function PartsCard({ layer }) {
     <div className={CARD} id="motion-parts">
       <div className="flex items-center justify-between gap-2">
         <span className={SECTION_TITLE}>Parts</span>
-        <AddPartMenu layer={layer} parentId={pickedNode?.kind === 'group' ? pickedNode.id : null} />
+        <div className="flex items-center gap-1.5">
+          {rows.length > 1 && (
+            <button type="button" id="motion-pick-many" aria-pressed={many} aria-label="Select several parts" title={many ? 'Each press adds a part. Press to stop' : 'Select several parts (or hold Shift)'}
+              className={`${SMALL_BTN} h-ctl-lg w-ctl-lg px-0 inline-flex items-center justify-center ${many ? 'border-[var(--accent-color)] text-[var(--accent-color)]' : ''}`}
+              onClick={() => useMotionStudioStore.setState({ many: !many })}>
+              <Icon name="select-several" size={15} />
+            </button>
+          )}
+          <AddPartMenu layer={layer} parentId={pickedNode?.kind === 'group' && several.length < 2 ? pickedNode.id : null} />
+        </div>
       </div>
       {appState.motionPathDrawing?.shape && (
         <button type="button" id="motion-drawing-shape" aria-pressed="true"
@@ -344,9 +360,9 @@ export function PartsCard({ layer }) {
       )}
       {!rows.length && <p className={HINT}>No parts yet. Add a shape, some text or the video to start.</p>}
       {rows.length > 0 && (
-        <ul className="flex flex-col gap-0.5 m-0 p-0 list-none" role="listbox" aria-label="Parts, front-most first">
+        <ul className="flex flex-col gap-0.5 m-0 p-0 list-none" role="listbox" aria-multiselectable="true" aria-label="Parts, front-most first">
           {rows.map(({ node, depth }) => {
-            const selected = node.id === picked;
+            const selected = several.includes(node.id);
             const hidden = node.visible === false;
             return (
               <li key={node.id} role="option" aria-selected={selected} data-part-id={node.id}
@@ -354,8 +370,8 @@ export function PartsCard({ layer }) {
                   ${selected ? 'border-[var(--accent-color)] bg-[var(--bg-input)]' : 'border-transparent hover:bg-[var(--bg-input)]'}`}
                 style={{ paddingLeft: 8 + depth * 14 }}
                 tabIndex={0}
-                onClick={() => motionLayers.selectMotionNode(node.id)}
-                onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); motionLayers.selectMotionNode(node.id); } }}
+                onClick={(e) => pick(e, node.id)}
+                onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); pick(e, node.id); } }}
               >
                 <span className={hidden ? 'text-[var(--text-secondary)]' : 'text-[var(--text-primary)]'}><Icon name={partIcon(node)} size={14} /></span>
                 <span className={`flex-1 truncate text-[13px] ${hidden ? 'text-[var(--text-secondary)] italic' : 'text-[var(--text-primary)]'}`}>{node.name || KIND_LABELS[node.kind]}</span>
@@ -365,6 +381,7 @@ export function PartsCard({ layer }) {
                   label={`More actions for ${node.name || KIND_LABELS[node.kind]}`}
                   items={[
                     { label: 'Duplicate', icon: 'duplicate', onSelect: () => { let id = null; edit((s) => { const r = duplicateNode(s, node.id); id = r.id; return r.scene; }); if (id) motionLayers.selectMotionNode(id); } },
+                    { label: 'Take the group apart', icon: 'ungroup', hidden: node.kind !== 'group' || !scene.nodes.some((nd) => nd.parent === node.id), onSelect: () => { let ids = []; edit((s) => { const r = ungroupPart(s, node.id, editTime(layer, getPlayheadTime())); ids = r.ids; return r.scene; }); motionLayers.selectMotionNodes(ids); } },
                     { label: 'Bring forward', icon: 'arrow-up', onSelect: () => edit((s) => moveNodeOrder(s, node.id, 'up')) },
                     { label: 'Send back', icon: 'arrow-down', onSelect: () => edit((s) => moveNodeOrder(s, node.id, 'down')) },
                     { label: hidden ? 'Show on the video' : 'Hide on the video', icon: hidden ? 'show' : 'hide', onSelect: () => edit((s) => setNodeFields(s, node.id, { visible: hidden })) },
@@ -376,7 +393,7 @@ export function PartsCard({ layer }) {
           })}
         </ul>
       )}
-      <p className={HINT}>Pick a part to change it here and drag it on the video. A hidden part, like a path, is never drawn.</p>
+      <p className={HINT}>{many ? 'Press each part you want. Press Select several again when you are done.' : 'Press a part here or on the video to pick it. Shift picks several. A hidden part, like a path, is never drawn.'}</p>
     </div>
   );
 }
@@ -468,6 +485,12 @@ export function PartCard({ layer, playhead }) {
         ) : (
           <>
             <span className={`${GROUP_LABEL} mt-1`}>Position and size</span>
+            <AlignRow idPrefix="motion-align-frame" onAlign={(how) => edit((s) => alignParts(s, [id], how, t))} />
+            {node.block === 'pointer' && scene.nodes.length > 1 && (
+              <SelectRow id="motion-pointer-click" label="Clicks on" value=""
+                options={[{ value: '', label: 'Pick what it clicks…' }, ...rowsFrontFirst(scene).filter(({ node: nd }) => nd.id !== id && !['camera', 'particles'].includes(nd.kind) && nd.visible !== false).map(({ node: nd }) => ({ value: nd.id, label: nd.name || KIND_LABELS[nd.kind] }))]}
+                onChange={(v) => { if (v) edit((s) => clickOn(s, id, v, t, { length: layer.end - layer.start })); }} />
+            )}
             {num('transform.x', 'Across', { unit: 'px' })}
             {num('transform.y', 'Up and down', { unit: 'px' })}
             {num('transform.scale', 'Size', { unit: '%', scale: 100, min: 1, digits: 0 })}

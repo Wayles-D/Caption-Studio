@@ -93,6 +93,9 @@ export function valueAt(node, path, t) {
   return sub.length ? getIn(v, sub) : v;
 }
 
+/** A property as it is stored: its value, or its keys. */
+export const getProp = (node, path) => (node ? getIn(node, propRoot(path).rootSegs) : undefined);
+
 /** Whether the property at `path` (its root) has keyframes. */
 export const isAnimated = (node, path) => isKeyframed(getIn(node, propRoot(path).rootSegs));
 
@@ -571,7 +574,7 @@ export function subtreeIds(scene, id) {
   return out;
 }
 
-function uniqueId(scene, base) {
+export function uniqueId(scene, base) {
   const taken = new Set(scene.nodes.map((nd) => nd.id));
   const stem = String(base || 'part').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') || 'part';
   let id = stem; let i = 2;
@@ -579,7 +582,7 @@ function uniqueId(scene, base) {
   return id;
 }
 
-function uniqueName(scene, base) {
+export function uniqueName(scene, base) {
   const taken = new Set(scene.nodes.map((nd) => nd.name));
   if (!taken.has(base)) return base;
   let i = 2;
@@ -774,13 +777,15 @@ function textBlock(content, size, tracking, lineHeight) {
   return { w, h: size + (lines.length - 1) * lh, top: -((lines.length - 1) / 2) * lh };
 }
 
-export function nodeFrame(scene, id, t, sources = {}) {
-  const { resolved } = evaluateScene(scene, t, sources);
+export function nodeFrame(scene, id, t, sources = {}, now = null) {
+  const { resolved } = now || evaluateScene(scene, t, sources);
   const r = resolved.get(id);
   if (!r) return null;
   let box;
   if (r.d) box = boundsOfD(r.d);
   else if (r.set) box = { ...r.set.box };
+  // Words as they really measure, and a group by all that is in it (V2.9.118).
+  else if ((r.node.kind === 'text' || r.node.kind === 'group') && resolved.boxOf?.(id)?.w > 0) box = { ...resolved.boxOf(id) };
   else if (r.node.kind === 'text' && r.text) {
     const size = Number(r.text.size) || 64;
     const { w, h, top } = textBlock(r.text.content, size, r.text.tracking, r.text.lineHeight);
@@ -1073,7 +1078,7 @@ export const CAMERA_PRESET_GROUP = { id: 'camera', label: 'Camera moves' };
 const r3 = (x) => Math.round(x * 1000) / 1000;
 
 /** Replaces a property's keys between `from` and `to` with `keys` (others are kept). */
-function writeKeys(scene, id, root, keys, from, to) {
+export function writeKeys(scene, id, root, keys, from, to) {
   const { rootSegs } = propRoot(root);
   return updateNode(scene, id, (nd) => {
     const raw = getIn(nd, rootSegs);

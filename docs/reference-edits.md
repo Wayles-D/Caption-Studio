@@ -136,3 +136,14 @@ keeps both as it draws itself on. "Two colours" turns any picture, video or part
 light colour of your choosing. In code: `type: "conic"`, `glass`, `stroke.gradient`,
 `stroke.taperStart/End`, `looks.duotone`. Rules: `shared/motionStudio/glass.js`, `line.js`,
 `gradient.js`, `looks.js`. Proof: `backend/test_motion_paint.js`, `tests/e2e/motion-paint.spec.js`.
+
+**Several parts, pieces and curves (V2.9.118).** On the Motion Studio page a part is picked by
+pressing it on the video, and several with Shift, a box dragged across them, or "Select several"
+on a phone. Together they can be moved, lined up with each other or the frame, spaced evenly,
+grouped, coloured, or given one animation a moment apart; a part being dragged catches on the
+frame's and its neighbours' edges and middles. "Ready-made pieces" (chat bubble, conversation,
+button, pointer, phone, card, search bar) go in with one press and stay editable; a pointer can be
+told what to click; any picked parts can be kept as a piece of your own, on the device, for every
+project. "Curves" on the timeline shows a setting as a line and shapes its speed by its handles.
+Rules: `shared/motionStudio/arrange.js`, `pieces.js`, `graph.js`. Proof:
+`backend/test_motion_arrange.js`, `tests/e2e/motion-arrange.spec.js`.

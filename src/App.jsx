@@ -70,7 +70,8 @@ import { Icon } from './components/Icon.jsx';
 import { MotionStudioHeader, StudioLeftColumn, StudioSettings, StudioTimelineDock, StudioPhonePanel, useStudioLayer } from './components/motionStudio/MotionStudioPage.jsx';
 import { initMotionStudioRoute, closeMotionStudio, dropMotionStudio } from './js/motionStudioRoute.js';
 import { useMotionStudioStore } from './store/motionStudioStore.js';
-import { removeNode } from '../shared/motionStudio/edit.js';
+import { removeParts } from '../shared/motionStudio/arrange.js';
+import { partShortcut } from './js/components/motionPicked.js';
 import * as graphicLayersApi from './js/components/graphicLayers.js';
 import { MAX_STORY_SECONDS } from '../shared/story.js';
 import * as motionLayersApi from './js/components/motionLayers.js';
@@ -1099,12 +1100,16 @@ export function App() {
       if ((e.key === 'Delete' || e.key === 'Backspace') && !typing(document.activeElement) && !layerOpen) {
         e.preventDefault();
         if (e.target.closest?.('#motion-timeline')) return;
-        const nodeId = appState.selectedMotionNodeId;
-        if (nodeId && studioId) motionLayersApi.editMotionScene(studioId, (sc) => removeNode(sc, nodeId));
+        const ids = motionLayersApi.pickedMotionNodes();
+        if (ids.length && studioId) motionLayersApi.editMotionScene(studioId, (sc) => removeParts(sc, ids));
       }
+      // Copy, paste, duplicate and group the picked parts (V2.9.118).
+      if ((e.ctrlKey || e.metaKey) && !e.altKey && !typing(document.activeElement) && !layerOpen && studioId && partShortcut(studioId, e)) { e.preventDefault(); e.stopPropagation(); }
     };
     const after = (e) => {
       if (e.key !== 'Escape' || e.defaultPrevented || layerOpen || typing(document.activeElement) || appState.motionPathDrawing) return;
+      // Several picked: let them go first.
+      if (motionLayersApi.pickedMotionNodes().length > 1) { motionLayersApi.selectMotionNode(null); return; }
       closeMotionStudio();
     };
     window.addEventListener('keydown', before, true);

@@ -29,6 +29,8 @@ export const SHAPE_LAYER_DEFAULTS = {
   selectedMotionLayerId: null,
   // Stage 3: the part picked in the selected motion, and "draw a path" in progress — not saved.
   selectedMotionNodeId: null,
+  // Every picked part when there are several (V2.9.118), selectedMotionNodeId among them; [] for one or none.
+  motionPickedIds: [],
   motionPathDrawing: null,
   // V2.9.30: the caption or word the Graphics gallery is picking a graphic
   // for ({ captionEventId, text } or { wordIndex, text }) — not saved.

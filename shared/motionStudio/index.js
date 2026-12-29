@@ -14,6 +14,7 @@ export { SHATTER_STYLES, SHATTER_DEFAULTS, SHATTER_LOOKS, shatterAt } from './sh
 export { normalizeTextAnim, textUnits, unitStates, unitDelays, entryLength, textAnimSpans, TEXT_ANIM_STYLES, TEXT_ANIM_ORDERS, TEXT_ANIM_BY, TEXT_ANIM_DEFAULTS, TEXT_ANIM_GAPS } from './textAnim.js';
 export { evaluateProp, keys, isKeyframed, normalizeKeys, DEFAULT_KEY_EASING } from './props.js';
 export { pathData, morphPath, specSize, boundsOfD } from './paths.js';
+export { BLOCKS, addPiece, takePiece, readPiece } from './pieces.js';
 export { createGlyphSource } from './glyphs.js';
 export { fullStopToBall, shapeReveal, appWindowClicks } from './recipes.js';
 export { EFFECT_SCENES } from './effectScenes.js';

@@ -4,6 +4,11 @@
  * scale it, the top handle to turn it; its motion path is drawn while it
  * follows one; and "Draw a path" lets you drag a path straight on the video.
  *
+ * On the Motion Studio page (V2.9.118) the frame itself takes the pointer: press a
+ * part to pick it (its group first, then what is inside), hold Shift to pick
+ * several, drag across empty space to pick all it touches. A part being moved catches on
+ * the frame's and the other parts' edges and middles (hold Ctrl or Alt to stop it).
+ *
  * Like every edit in the app, a gesture is ONE Undo (captureDocument on
  * press, live writes without history, commitAsOneUndo on release), and
  * writes at the playhead: once a property has keyframes the move becomes a
@@ -16,9 +21,11 @@
 import { appState, updateState, subscribe, captureDocument, commitAsOneUndo } from '../state.js';
 import { getCanvasContentRect } from '../utils/canvasGeometry.js';
 import { motionLayerScene, isMotionLayerActive } from '../../../shared/motionLayer.js';
-import { findNode, nodeFrame, screenDeltaToLocal, valueAt, setValue, pathFromPoints, followDrawnPath, addDrawnShape } from '../../../shared/motionStudio/edit.js';
+import { findNode, nodeFrame, valueAt, setValue, pathFromPoints, followDrawnPath, addDrawnShape } from '../../../shared/motionStudio/edit.js';
+import { boxOnFrame, boxRound, dragParts, partAt, partsIn, snapBox, topParts } from '../../../shared/motionStudio/arrange.js';
 import { evaluateScene } from '../../../shared/motionStudio/scene.js';
-import { getMotionLayer, motionGlyphs, editMotionScene, selectMotionNode } from './motionLayers.js';
+import { getMotionLayer, motionGlyphs, editMotionScene, selectMotionNode, selectMotionNodes, toggleMotionNode, pickedMotionNodes } from './motionLayers.js';
+import { useMotionStudioStore } from '../../store/motionStudioStore.js';
 import { getPlayheadTime } from './textElements.js';
 
 const SVG_NS = 'http://www.w3.org/2000/svg';
@@ -28,6 +35,7 @@ let hint = null;
 let gesture = null;
 let drawing = null; // { points: [[x, y]] } while a path is being drawn
 let lastTime = 0;
+let marquee = null; // { x0, y0, x1, y1 } in scene px, while a box is dragged across parts
 
 function el(tag, attrs = {}, parent = svg) {
   const node = document.createElementNS(SVG_NS, tag);
@@ -59,9 +67,12 @@ function picked() {
   const layer = getMotionLayer(appState.selectedMotionLayerId);
   // Drawing a new shape (V2.9.66) needs only the motion, not a picked part.
   if (appState.motionPathDrawing?.shape && layer?.scene && appState.motionPathDrawing.layerId === layer.id) return { layer, nodeId: null };
-  const nodeId = appState.selectedMotionNodeId;
-  if (!layer?.scene || !nodeId || !findNode(layer.scene, nodeId)) return null;
-  return { layer, nodeId };
+  if (!layer?.scene) return null;
+  const ids = pickedMotionNodes(layer);
+  // On the page the frame takes the pointer even with nothing picked: that is how a part is picked.
+  const onPage = useMotionStudioStore.getState().layerId === layer.id;
+  if (!ids.length && !onPage) return null;
+  return { layer, nodeId: ids[ids.length - 1] || null, ids, onPage };
 }
 
 /** Scene pixels → overlay CSS pixels, for this frame's rect and the canvas's shape. */
@@ -113,6 +124,31 @@ export function syncMotionOverlay(time = lastTime) {
   }
   hint.hidden = true;
 
+  if (p.onPage) {
+    const catcher = el('rect', { x: 0, y: 0, width: '100%', height: '100%', class: 'cs-motion-catch' });
+    catcher.addEventListener('pointerdown', (e) => pressFrame(e, p, scene, map, sources));
+  }
+  (gesture?.lines || []).forEach(({ axis, at }) => {
+    const [x, y] = map.toCss([at, at]);
+    el('line', axis === 'x' ? { x1: x, x2: x, y1: 0, y2: '100%', class: 'cs-motion-snap' } : { y1: y, y2: y, x1: 0, x2: '100%', class: 'cs-motion-snap' });
+  });
+  if (marquee) {
+    const [x, y] = map.toCss([Math.min(marquee.x0, marquee.x1), Math.min(marquee.y0, marquee.y1)]);
+    el('rect', { x, y, width: Math.abs(marquee.x1 - marquee.x0) * map.s, height: Math.abs(marquee.y1 - marquee.y0) * map.s, class: 'cs-motion-marquee' });
+  }
+  if (!p.nodeId) return;
+  if (p.ids.length > 1) {
+    // Several: an outline each, and one box round them all to move them by.
+    const now = evaluateScene(scene, t, sources);
+    p.ids.forEach((id) => { const f = nodeFrame(scene, id, t, sources, now); if (f) el('polygon', { points: f.corners.map((c) => map.toCss(c).join(',')).join(' '), class: 'cs-motion-outline' }); });
+    const all = boxRound(p.ids.map((id) => boxOnFrame(scene, id, t, sources, now)));
+    if (!all) return;
+    const [x, y] = map.toCss([all.x, all.y]);
+    const box = el('rect', { x, y, width: all.w * map.s, height: all.h * map.s, class: 'cs-motion-box' });
+    box.addEventListener('pointerdown', (e) => startMove(e, p, scene, map, sources));
+    return;
+  }
+
   const node = findNode(scene, p.nodeId);
   // Its path, while it follows one (the path's own world matrix applied to its outline).
   if (node.follow?.target || node.onPath?.target) {
@@ -129,7 +165,7 @@ export function syncMotionOverlay(time = lastTime) {
   if (!frame) return;
   const corners = frame.corners.map(map.toCss);
   const body = el('polygon', { points: corners.map((c) => c.join(',')).join(' '), class: 'cs-motion-box' });
-  body.addEventListener('pointerdown', (e) => startGesture(e, 'move', p, scene, map, frame));
+  body.addEventListener('pointerdown', (e) => startMove(e, p, scene, map, sources));
   corners.forEach(([x, y], i) => {
     const h = el('rect', { x: x - 6, y: y - 6, width: 12, height: 12, rx: 2, class: 'cs-motion-handle', 'data-corner': i });
     h.addEventListener('pointerdown', (e) => startGesture(e, 'scale', p, scene, map, frame));
@@ -148,7 +184,72 @@ export function syncMotionOverlay(time = lastTime) {
   el('circle', { cx: ox, cy: oy, r: 3.5, class: 'cs-motion-origin' });
 }
 
-function startGesture(e, mode, p, scene, map, frame) {
+/** Which part a press means: the outermost group there, a neighbour of the one picked, or (pressed again) what is inside it. */
+function meantBy(hit, scene, picked, again) {
+  const at = hit.chain.indexOf(picked);
+  if (at >= 0) return again ? hit.chain[Math.min(at + 1, hit.chain.length - 1)] : picked;
+  const home = findNode(scene, picked)?.parent;
+  return (home && hit.chain[hit.chain.indexOf(home) + 1 || 0]) || hit.chain[0];
+}
+const adding = (e) => e.shiftKey || useMotionStudioStore.getState().many;
+
+/** A press on the frame, away from the picked part's handles. */
+function pressFrame(e, p, scene, map, sources) {
+  if (e.button > 0) return;
+  e.preventDefault();
+  document.activeElement?.blur?.();
+  const local = (ev) => map.toScene(ev.clientX - map.rect.left, ev.clientY - map.rect.top);
+  const from = local(e); const t = getPlayheadTime() - p.layer.start;
+  const hit = partAt(scene, ...from, t, sources);
+  if (hit) {
+    const id = meantBy(hit, scene, p.nodeId, false);
+    if (adding(e)) { toggleMotionNode(id); return; }
+    selectMotionNode(id);
+    startMove(e, { ...p, nodeId: id, ids: [id], fresh: true }, scene, map, sources);
+    return;
+  }
+  // Nothing there: a box dragged from here picks what it touches; a plain press lets go.
+  const before = adding(e) ? p.ids : [];
+  const move = (ev) => {
+    const [x, y] = local(ev);
+    if (!marquee && Math.hypot(x - from[0], y - from[1]) * map.s < 4) return;
+    marquee = { x0: from[0], y0: from[1], x1: x, y1: y };
+    const box = { x: Math.min(from[0], x), y: Math.min(from[1], y), w: Math.abs(x - from[0]), h: Math.abs(y - from[1]) };
+    selectMotionNodes([...before, ...partsIn(scene, box, t, sources)]);
+    syncMotionOverlay();
+  };
+  const up = () => {
+    window.removeEventListener('pointermove', move);
+    window.removeEventListener('pointerup', up);
+    window.removeEventListener('pointercancel', up);
+    if (!marquee && !before.length) selectMotionNode(null);
+    marquee = null;
+    syncMotionOverlay();
+  };
+  window.addEventListener('pointermove', move);
+  window.addEventListener('pointerup', up);
+  window.addEventListener('pointercancel', up);
+}
+
+/** Moving what is picked, one part or several. */
+function startMove(e, p, scene, map, sources) {
+  if (e.button > 0) return;
+  const t = getPlayheadTime() - p.layer.start;
+  const ids = topParts(scene, p.ids);
+  const now = evaluateScene(scene, t, sources);
+  const starts = ids.filter((id) => findNode(scene, id).kind !== 'camera').map((id) => ({ id, parentWorld: nodeFrame(scene, id, t, sources, now).parentWorld, x: Number(valueAt(findNode(scene, id), 'transform.x', t)) || 0, y: Number(valueAt(findNode(scene, id), 'transform.y', t)) || 0 }));
+  // What it can catch on: the frame, and the parts beside it.
+  const homes = new Set([null, ...ids.map((id) => findNode(scene, id).parent || null)]);
+  const mine = new Set(ids); ids.forEach((id) => { for (let up = findNode(scene, id).parent; up; up = findNode(scene, up)?.parent) mine.add(up); });
+  const beside = scene.nodes.filter((nd) => homes.has(nd.parent || null) && !mine.has(nd.id) && ['shape', 'text', 'media', 'group'].includes(nd.kind) && now.resolved.get(nd.id)?.visible && now.resolved.get(nd.id).opacity > 0.01).slice(-40);
+  startGesture(e, 'move', p, scene, map, { ...nodeFrame(scene, p.nodeId, t, sources, now) }, {
+    starts, box: boxRound(ids.map((id) => boxOnFrame(scene, id, t, sources, now))), others: beside.map((nd) => boxOnFrame(scene, nd.id, t, sources, now)).filter(Boolean),
+    frame: { x: 0, y: 0, w: scene.width, h: scene.height }, reach: 6 / map.s, px: map.s,
+    press: { add: adding(e), fresh: !!p.fresh, scene, sources, p }
+  });
+}
+
+function startGesture(e, mode, p, scene, map, frame, more = {}) {
   e.preventDefault();
   e.stopPropagation();
   const t = getPlayheadTime() - p.layer.start;
@@ -160,7 +261,8 @@ function startGesture(e, mode, p, scene, map, frame) {
     x: Number(valueAt(node, 'transform.x', t)) || 0,
     y: Number(valueAt(node, 'transform.y', t)) || 0,
     scale: Number(valueAt(node, 'transform.scale', t)) || 1,
-    rotation: Number(valueAt(node, 'transform.rotation', t)) || 0
+    rotation: Number(valueAt(node, 'transform.rotation', t)) || 0,
+    ...more
   };
   // On the window: the handles are redrawn every frame, so the element pressed is soon gone.
   window.addEventListener('pointermove', moveGesture);
@@ -172,13 +274,16 @@ function moveGesture(e) {
   const g = gesture;
   if (!g) return;
   const [px, py] = g.local(e.clientX, e.clientY);
+  if (g.mode === 'move') {
+    let dx = px - g.start[0]; let dy = py - g.start[1];
+    if (!g.moved && Math.hypot(dx, dy) * g.px < 3) return;
+    g.moved = true;
+    const snap = g.box && !e.ctrlKey && !e.altKey && !e.metaKey ? snapBox({ ...g.box, x: g.box.x + dx, y: g.box.y + dy }, g.others, g.frame, g.reach) : { dx: 0, dy: 0, lines: [] };
+    dx += snap.dx; dy += snap.dy; g.lines = snap.lines;
+    editMotionScene(g.layerId, (scene) => dragParts(scene, g.starts, dx, dy, g.t), { recordHistory: false });
+    return;
+  }
   editMotionScene(g.layerId, (scene) => {
-    if (g.mode === 'move') {
-      const [lx, ly] = screenDeltaToLocal(g.parentWorld, px - g.start[0], py - g.start[1]);
-      let next = setValue(scene, g.nodeId, 'transform.x', Math.round((g.x + lx) * 10) / 10, g.t);
-      next = setValue(next, g.nodeId, 'transform.y', Math.round((g.y + ly) * 10) / 10, g.t);
-      return next;
-    }
     const [cx, cy] = g.origin;
     if (g.mode === 'scale') {
       const from = Math.hypot(g.start[0] - cx, g.start[1] - cy) || 1;
@@ -197,8 +302,16 @@ function endGesture() {
   window.removeEventListener('pointermove', moveGesture);
   window.removeEventListener('pointerup', endGesture);
   window.removeEventListener('pointercancel', endGesture);
-  if (gesture) commitAsOneUndo(gesture.captured);
+  const g = gesture;
   gesture = null;
+  if (g?.mode === 'move' && !g.moved) {
+    // Pressed, not dragged, on what was already picked: what is inside it, or in front of it, is meant.
+    const { add, fresh, scene, sources, p } = g.press;
+    const hit = !fresh && p.onPage && partAt(scene, ...g.start, g.t, sources);
+    if (hit && add) toggleMotionNode(p.ids.find((id) => hit.chain.includes(id)) || meantBy(hit, scene, p.nodeId, false));
+    else if (hit) selectMotionNode(meantBy(hit, scene, p.nodeId, true));
+  } else if (g) commitAsOneUndo(g.captured);
+  syncMotionOverlay();
 }
 
 // --- Drawing a path ----------------------------------------------------------------------
@@ -259,5 +372,6 @@ function startDraw(e, p, scene, map) {
 }
 
 // The handles follow the picked part and the drawing mode, not only the preview's frames.
-['selectedMotionNodeId', 'selectedMotionLayerId', 'motionLayers', 'motionPathDrawing'].forEach((key) => subscribe(key, () => syncMotionOverlay()));
+['selectedMotionNodeId', 'motionPickedIds', 'selectedMotionLayerId', 'motionLayers', 'motionPathDrawing'].forEach((key) => subscribe(key, () => syncMotionOverlay()));
+useMotionStudioStore.subscribe(() => syncMotionOverlay());
 window.addEventListener('resize', () => syncMotionOverlay());

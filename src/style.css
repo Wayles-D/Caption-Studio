@@ -569,6 +569,11 @@ body.light-theme .phone-frame.is-playing {
   height: 100%;
   overflow: visible;
 }
+.cs-motion-catch { fill: transparent; pointer-events: all; cursor: default; touch-action: none; }
+.cs-motion-outline { fill: none; stroke: var(--accent-color); stroke-width: 1.5; }
+.cs-motion-snap { stroke: #FF3D8B; stroke-width: 1; }
+.cs-motion-marquee { fill: color-mix(in srgb, var(--accent-color) 16%, transparent); stroke: var(--accent-color); stroke-width: 1; }
+.cs-motion-box, .cs-motion-handle { touch-action: none; }
 .cs-motion-box {
   fill: transparent;
   stroke: var(--accent-color);

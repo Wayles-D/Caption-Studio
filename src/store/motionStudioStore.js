@@ -17,8 +17,9 @@ export const STUDIO_TIMELINE_HEIGHT = { min: 160, max: 560, initial: 260 };
 export const STUDIO_TABS = ['parts', 'settings', 'keyframes', 'code', 'ai'];
 export const STUDIO_LEFT_TABS = ['parts', 'ai', 'code'];
 
-// keyClip: keyframes copied on the page's timeline (this session).
-export const useMotionStudioStore = create(() => ({ layerId: null, keyClip: null }));
+// keyClip: keyframes copied on the page's timeline; partClip: parts copied (V2.9.118); many: a tap adds a part to the
+// picked ones, for a screen with no Shift key. This session only.
+export const useMotionStudioStore = create(() => ({ layerId: null, keyClip: null, partClip: null, many: false }));
 
 export const useMotionStudioView = create(persist(
   (set) => ({
@@ -27,6 +28,9 @@ export const useMotionStudioView = create(persist(
     tab: 'parts',
     loop: true,
     leftTab: 'parts',
+    // The timeline shows its keyframes as rows, or one setting as a curve (V2.9.118).
+    curves: false,
+    setCurves: (curves) => set({ curves: !!curves }),
     setZoom: (zoom) => set({ zoom: Math.round(Math.max(STUDIO_ZOOM.min, Math.min(STUDIO_ZOOM.max, zoom))) }),
     setTimelineHeight: (h) => set({ timelineHeight: Math.round(Math.max(STUDIO_TIMELINE_HEIGHT.min, Math.min(STUDIO_TIMELINE_HEIGHT.max, h))) }),
     setTab: (tab) => set(STUDIO_TABS.includes(tab) ? { tab, ...(STUDIO_LEFT_TABS.includes(tab) ? { leftTab: tab } : {}) } : {}),

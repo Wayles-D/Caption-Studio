@@ -32,6 +32,7 @@ import { useMotionStudioStore, useMotionStudioView, STUDIO_ZOOM } from '../../st
 import { rowsFrontFirst, partIcon, KIND_LABELS, propLabel } from '../MotionParts.jsx';
 import { EasingPicker } from '../EasingPicker.jsx';
 import { Icon } from '../Icon.jsx';
+import { MotionGraph } from './MotionGraph.jsx';
 import { useVideoPlaying, togglePlayback, stepFrames, FRAME } from './transport.js';
 
 const LABEL_WIDE = 220;
@@ -104,6 +105,8 @@ export function MotionTimeline({ layer, compact = false }) {
   const setZoom = useMotionStudioView((s) => s.setZoom);
   const loop = useMotionStudioView((s) => s.loop);
   const setLoop = useMotionStudioView((s) => s.setLoop);
+  const curves = useMotionStudioView((s) => s.curves);
+  const setCurves = useMotionStudioView((s) => s.setCurves);
   const keyClip = useMotionStudioStore((s) => s.keyClip);
   const playing = useVideoPlaying();
   const [picks, setPicks] = useState([]);
@@ -148,7 +151,7 @@ export function MotionTimeline({ layer, compact = false }) {
     };
     el.addEventListener('wheel', onWheel, { passive: false });
     return () => el.removeEventListener('wheel', onWheel);
-  }, [LABEL_W]);
+  }, [LABEL_W, curves]);
 
   const seekScene = (st) => seekTimeline(layer.start + Math.max(0, Math.min(length, st)));
   const timeAtClientX = (clientX) => {
@@ -309,6 +312,9 @@ export function MotionTimeline({ layer, compact = false }) {
         <button type="button" className={`${TOOL_BTN} ${loop ? 'text-[var(--accent-color)]' : ''}`} id="motion-tl-loop" aria-pressed={loop}
           title={loop ? 'Playing loops the motion. Click to play on through the video' : 'Loop the motion while it plays'}
           onClick={() => setLoop(!loop)}><Icon name="loop" size={15} /><span className="max-sm:hidden">Loop</span></button>
+        <button type="button" className={`${TOOL_BTN} ${curves ? 'text-[var(--accent-color)]' : ''}`} id="motion-tl-curves" aria-pressed={curves}
+          title={curves ? 'Back to the rows of keyframes' : 'See one setting as a curve and shape its speed by hand'}
+          onClick={() => setCurves(!curves)}><Icon name="graph" size={15} /><span>Curves</span></button>
 
         <span className="w-px h-5 bg-[var(--border-color)] mx-1" aria-hidden="true" />
 
@@ -327,20 +333,23 @@ export function MotionTimeline({ layer, compact = false }) {
             <button type="button" className={`${TOOL_BTN} hover:text-[var(--error)]`} id="motion-key-delete" aria-label="Delete keyframes" title="Delete (Delete key)" onClick={removePicked}><Icon name="trash" size={14} /></button>
           </div>
         ) : (
-          !compact && <span className="text-[12px] text-[var(--text-secondary)] px-1 max-md:hidden">Click a diamond to pick it, drag across empty space to pick many.</span>
+          !compact && !curves && <span className="text-[12px] text-[var(--text-secondary)] px-1 max-md:hidden">Click a diamond to pick it, drag across empty space to pick many.</span>
         )}
         <button type="button" className={TOOL_BTN} id="motion-key-paste" disabled={!keyClip} aria-label="Paste keyframes at the playhead" title="Paste at the playhead (Ctrl+V)" onClick={pasteHere}><Icon name="paste-edits" size={14} /></button>
 
         <span className="flex-1" />
+        {!curves && <>
         <button type="button" className={TOOL_BTN} aria-label="Zoom out" title="Zoom out (Ctrl + wheel)" onClick={() => setZoom(zoom / 1.3)}><Icon name="zoom-out" size={15} /></button>
         <input type="range" id="motion-tl-zoom" aria-label="Timeline zoom" min={STUDIO_ZOOM.min} max={STUDIO_ZOOM.max} value={zoom}
           onChange={(e) => setZoom(Number(e.target.value))}
           className="w-24 max-sm:hidden accent-[var(--accent-color)] cursor-pointer" />
         <button type="button" className={TOOL_BTN} aria-label="Zoom in" title="Zoom in (Ctrl + wheel)" onClick={() => setZoom(zoom * 1.3)}><Icon name="zoom-in" size={15} /></button>
         <button type="button" className={TOOL_BTN} id="motion-tl-fit" title="Fit the whole motion" onClick={fit}>Fit</button>
+        </>}
       </div>
 
-      {/* Labels on the left (they stay put as it scrolls across), tracks on the right. */}
+      {curves ? <MotionGraph layer={layer} compact={compact} t={t} length={length} picks={livePicks} setPicks={setPicks} seekScene={seekScene} /> : (
+      /* Labels on the left (they stay put as it scrolls across), tracks on the right. */
       <div
         ref={scrollRef} tabIndex={0} aria-label="Keyframes of every part. Use the arrow keys to move picked keyframes, Delete to remove them."
         className="relative flex-1 min-h-0 overflow-auto outline-none focus-visible:shadow-[inset_0_0_0_2px_var(--accent-color)] select-none"
@@ -432,6 +441,7 @@ export function MotionTimeline({ layer, compact = false }) {
           )}
         </div>
       </div>
+      )}
     </div>
   );
 }

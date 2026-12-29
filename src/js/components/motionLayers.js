@@ -336,8 +336,32 @@ export async function applyMotionPlan(plan, { id = null } = {}) {
 
 /** Picks one part of the selected motion (null lets go). */
 export function selectMotionNode(nodeId) {
-  if (appState.selectedMotionNodeId === nodeId) return;
-  updateState({ selectedMotionNodeId: nodeId || null, motionPathDrawing: null }, { recordHistory: false });
+  if ((appState.selectedMotionNodeId || null) === (nodeId || null) && !appState.motionPickedIds?.length) return;
+  updateState({ selectedMotionNodeId: nodeId || null, motionPickedIds: [], motionPathDrawing: null }, { recordHistory: false });
+}
+
+/**
+ * Every picked part (V2.9.118): the one, or several, the last picked at the end. Read this,
+ * not the state: a list left from another pick, or a part that is gone, never counts.
+ */
+export function pickedMotionNodes(layer = getMotionLayer(appState.selectedMotionLayerId)) {
+  const one = appState.selectedMotionNodeId;
+  if (!one || !findNode(layer?.scene, one)) return [];
+  const many = appState.motionPickedIds || [];
+  return many.length > 1 && many.includes(one) ? many.filter((id) => findNode(layer.scene, id)) : [one];
+}
+
+/** Picks several parts at once. */
+export function selectMotionNodes(ids) {
+  const list = [...new Set(ids)].filter(Boolean);
+  if (list.length < 2) { selectMotionNode(list[0] || null); return; }
+  updateState({ selectedMotionNodeId: list[list.length - 1], motionPickedIds: list, motionPathDrawing: null }, { recordHistory: false });
+}
+
+/** Adds a part to the picked ones, or lets it go. */
+export function toggleMotionNode(id) {
+  const now = pickedMotionNodes();
+  selectMotionNodes(now.includes(id) ? now.filter((x) => x !== id) : [...now, id]);
 }
 
 /** The scene time of the playhead inside a motion (0 at its start). */
