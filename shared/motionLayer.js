@@ -260,7 +260,9 @@ export function motionLayerMotionSpans(layer, { canvasWidth = 1080, canvasHeight
   // Letters not in (should not happen in the export, which loads them first):
   // the whole span, so nothing is ever frozen.
   if (!scene) return [{ start: layer.start, end: layer.end }];
-  return sceneMotionSpans(scene)
+  // A part that only appears or leaves (nothing moving then) changes the picture too (V2.9.112).
+  const edges = scene.nodes.flatMap((n) => [n.in, n.out]).filter((t) => t > 0 && Number.isFinite(t)).map((t) => ({ start: t, end: t + 1 / 30 }));
+  return [...sceneMotionSpans(scene), ...edges]
     .map((s) => ({ start: Math.max(layer.start, layer.start + s.start), end: Math.min(layer.end, layer.start + s.end) }))
     .filter((s) => s.end > s.start);
 }

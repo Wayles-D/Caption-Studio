@@ -128,6 +128,18 @@ async function exportWith(layer, name) {
   ok(b1 != null && b2 != null && Math.abs(b2 - b1) > 20, 'reveal: and it keeps playing inside the scene');
 }
 
+// 3b. Parts that only appear or leave, nothing moving (V2.9.112): each change is in the exported video.
+{
+  const box = (id, x, color, times) => ({ id, name: id, kind: 'shape', shape: { type: 'rect', w: 100, h: 100, r: 0 }, fill: { color }, transform: { x, y: 400 }, ...times });
+  const layer = normalizeMotionLayer({ start: 1, end: 5, scene: { width: W, height: H, duration: 4, nodes: [box('stays', 100, '#00FF00', {}), box('comes', 300, '#FFFF00', { in: 1 }), box('goes', 450, '#FF00FF', { out: 2.5 })] } });
+  const out = await exportWith(layer, 'edges');
+  const count = async (t, rgb) => measure(await frame(out, t), near(rgb, 60)).n;
+  ok(await count(1.8, [255, 255, 0]) < 50, 'a part that appears later is not there yet');
+  ok(await count(2.3, [255, 255, 0]) > 5000, 'and is there from its own moment, with nothing else moving');
+  ok(await count(3.3, [255, 0, 255]) > 5000, 'a part that leaves is there until then');
+  ok(await count(3.8, [255, 0, 255]) < 50, 'and gone after');
+}
+
 // 4. A picture from Media (V2.9.34): in a media part, and as the background — decoded
 // through the export's own picture loader from a stored file.
 {
