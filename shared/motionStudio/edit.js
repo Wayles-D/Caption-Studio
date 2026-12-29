@@ -28,6 +28,8 @@ import { soundKeyframes, voiceCode } from './soundMotion.js';
 import { normalizeMotionBlur, MOTION_BLUR_DEFAULTS } from './motionBlur.js';
 import { LOOKS, LOOK_DEFAULTS } from './looks.js';
 import { SHATTER_DEFAULTS, SHATTER_LOOKS } from './shatter.js';
+import { normalizeWordStyles, MARKER_DEFAULTS, ON_PATH_DEFAULTS } from './typeset.js';
+import { FLOW_DEFAULTS, HUG_DEFAULTS, normalizeFlow, normalizeHug } from './fit.js';
 import { particlesFromLook, normalizeParticles } from './particles.js';
 import { CAMERA_DEFAULTS, planeHomography } from './space3d.js';
 import { projectPoint, perspectiveDistance } from '../transform3d.js';
@@ -42,9 +44,12 @@ const GROUP_DEFAULTS = {
   camera: { perspective: 50 },
   fill: { color: '#FFFFFF' },
   stroke: { color: '#FFFFFF', width: 4, trimStart: 0, trimEnd: 1, trimOffset: 0 },
-  text: { content: '', font: 'Poppins', size: 64, weight: 700, color: '#FFFFFF', align: 'center', tracking: 0, lineHeight: 1.2 },
+  text: { content: '', font: 'Poppins', size: 64, weight: 700, color: '#FFFFFF', align: 'center', tracking: 0, lineHeight: 1.2, bend: 0 },
   media: { source: 'video', fit: 'cover' },
   follow: { progress: 0, orient: false },
+  onPath: ON_PATH_DEFAULTS,
+  hug: HUG_DEFAULTS,
+  flow: FLOW_DEFAULTS,
   effects: EFFECT_DEFAULTS,
   looks: LOOK_DEFAULTS,
   shatter: SHATTER_DEFAULTS
@@ -98,7 +103,7 @@ export function hasKeyAt(node, path, t) {
 export function animatedProps(node) {
   if (!node) return [];
   const out = [];
-  ['transform', 'fill', 'stroke', 'text', 'media', 'follow', 'effects', 'looks', 'shatter'].forEach((group) => {
+  ['transform', 'fill', 'stroke', 'text', 'media', 'follow', 'onPath', 'hug', 'flow', 'effects', 'looks', 'shatter'].forEach((group) => {
     Object.entries(node[group] || {}).forEach(([field, prop]) => {
       if (isKeyframed(prop)) out.push({ root: `${group}.${field}`, keys: prop.k.map((key) => ({ t: key.t, e: key.e || DEFAULT_KEY_EASING })) });
     });
@@ -240,6 +245,99 @@ export function setTextAnim(scene, id, which, patch) {
     if (clean) out.textAnim = clean; else delete out.textAnim;
     return out;
   });
+}
+
+/** A part's own x and y back to 0 (unless they are animated): it sits exactly where its row puts it. */
+function atItsPlace(scene, id) {
+  return updateNode(scene, id, (nd) => ({ ...nd, transform: { ...nd.transform, ...(isAnimated(nd, 'transform.x') ? {} : { x: 0 }), ...(isAnimated(nd, 'transform.y') ? {} : { y: 0 }) } }));
+}
+
+/**
+ * One word style of a text part (V2.9.116, ./typeset.js): `patch` changes style `index` (one past
+ * the last adds one), null takes it away. A field set to undefined goes back to the text's own.
+ * `marker` is changed field by field; null takes the marker off.
+ */
+export function setWordStyle(scene, id, index, patch) {
+  return updateNode(scene, id, (nd) => {
+    if (nd.kind !== 'text') return nd;
+    const list = (nd.wordStyles || []).slice();
+    if (patch === null) list.splice(index, 1);
+    else {
+      const now = list[index] || {};
+      const next = { ...now, ...patch };
+      if (patch.marker) next.marker = { ...MARKER_DEFAULTS, ...now.marker, ...patch.marker };
+      list[index] = next;
+    }
+    const clean = normalizeWordStyles(list);
+    const out = { ...nd };
+    if (clean) out.wordStyles = clean; else delete out.wordStyles;
+    return out;
+  });
+}
+
+/** Writes a text along a shape's outline (its id), or takes it off (null). It goes on the line itself: x and y start at 0. */
+export function setOnPath(scene, id, target) {
+  const node = findNode(scene, id);
+  if (node?.kind !== 'text') return scene;
+  if (!target) return updateNode(scene, id, ({ onPath: _off, ...rest }) => ({ ...rest, transform: { ...rest.transform, ...(node.onPath && !isAnimated(node, 'transform.x') ? { x: scene.width / 2 } : {}), ...(node.onPath && !isAnimated(node, 'transform.y') ? { y: scene.height / 2 } : {}) } }));
+  // A line set from its left starts at the start of the path; a centred one is in the middle of it.
+  const align = valueAt(node, 'text.align', 0);
+  const start = align === 'left' ? 0 : align === 'right' ? 1 : 0.5;
+  return updateNode(node.onPath ? scene : atItsPlace(scene, id), id, (nd) => { const { follow: _f, ...rest } = nd; return { ...rest, onPath: { ...ON_PATH_DEFAULTS, start, ...nd.onPath, target } }; });
+}
+
+/** Makes a shape as big as what is inside it, or as another part (`target`); null gives it its own size back. */
+export function setHug(scene, id, patch) {
+  return updateNode(scene, id, (nd) => {
+    if (nd.kind !== 'shape') return nd;
+    const { hug, ...rest } = nd;
+    if (patch === null) return rest;
+    const clean = normalizeHug({ ...HUG_DEFAULTS, ...hug, ...patch });
+    return { ...rest, hug: clean };
+  });
+}
+
+/**
+ * Lays a group's parts out in a row or a column, or stops (null). Turning it on keeps the parts in
+ * the order they stand in now and the row where they are; turning it off leaves each where it is.
+ */
+export function setFlow(scene, id, patch, t = 0, sources = {}) {
+  const group = findNode(scene, id);
+  if (group?.kind !== 'group') return scene;
+  const kids = scene.nodes.filter((nd) => nd.parent === id && nd.kind !== 'camera');
+  if (patch && group.flow) return updateNode(scene, id, (nd) => ({ ...nd, flow: normalizeFlow({ ...nd.flow, ...patch }) }));
+  const { resolved } = evaluateScene(scene, t, sources);
+  const world = resolved.get(id)?.world;
+  // Where a part's own origin is, in the group's space.
+  const placeOf = (nd) => {
+    const m = resolved.get(nd.id)?.world;
+    return m && world ? apply(invert(world), ...apply(m, Number(valueAt(nd, 'transform.anchorX', t)) || 0, Number(valueAt(nd, 'transform.anchorY', t)) || 0)) : [0, 0];
+  };
+  if (!patch) {
+    let next = updateNode(scene, id, ({ flow: _gone, ...rest }) => rest);
+    kids.forEach((nd) => {
+      const [x, y] = placeOf(nd);
+      if (!isAnimated(nd, 'transform.x')) next = setValue(next, nd.id, 'transform.x', Math.round(x * 10) / 10, t);
+      if (!isAnimated(nd, 'transform.y')) next = setValue(next, nd.id, 'transform.y', Math.round(y * 10) / 10, t);
+    });
+    return next;
+  }
+  const flow = normalizeFlow(patch);
+  const along = flow.dir === 'column' ? 1 : 0;
+  const places = new Map(kids.map((nd) => [nd.id, placeOf(nd)]));
+  const middle = [0, 1].map((i) => { const v = kids.map((nd) => places.get(nd.id)[i]); return v.length ? (Math.min(...v) + Math.max(...v)) / 2 : 0; });
+  const ordered = kids.slice().sort((a, b) => places.get(a.id)[along] - places.get(b.id)[along]);
+  const rank = new Set(kids.map((nd) => nd.id));
+  let at = 0;
+  let next = { ...scene, nodes: scene.nodes.map((nd) => (rank.has(nd.id) ? ordered[at++] : nd)) };
+  next = { ...next, nodes: flatten(next.nodes) };
+  kids.forEach((nd) => { next = atItsPlace(next, nd.id); });
+  if (world && kids.length && !isAnimated(group, 'transform.x') && !isAnimated(group, 'transform.y')) {
+    const out = invert(group.parent ? resolved.get(group.parent)?.world || [1, 0, 0, 1, 0, 0] : [1, 0, 0, 1, 0, 0]);
+    const [x, y] = apply(out, ...apply(world, middle[0], middle[1])); const [ox, oy] = apply(out, ...apply(world, 0, 0));
+    next = updateNode(next, id, (nd) => ({ ...nd, transform: { ...nd.transform, x: Math.round(((nd.transform?.x || 0) + x - ox) * 10) / 10, y: Math.round(((nd.transform?.y || 0) + y - oy) * 10) / 10 } }));
+  }
+  return updateNode(next, id, (nd) => ({ ...nd, flow }));
 }
 
 /**
@@ -548,6 +646,8 @@ export function removeNode(scene, id) {
     let next = nd;
     if (nd.matte && gone.has(nd.matte)) { next = { ...next }; delete next.matte; }
     if (nd.follow?.target && gone.has(nd.follow.target)) { next = { ...next }; delete next.follow; }
+    if (nd.onPath?.target && gone.has(nd.onPath.target)) { next = { ...next }; delete next.onPath; }
+    if (nd.hug?.target && gone.has(nd.hug.target)) { next = { ...next }; delete next.hug; }
     return next;
   });
   return { ...scene, nodes };
@@ -570,6 +670,8 @@ export function duplicateNode(scene, id) {
     if (copy.parent && map.has(copy.parent)) copy.parent = map.get(copy.parent);
     if (copy.matte && map.has(copy.matte)) copy.matte = map.get(copy.matte);
     if (copy.follow?.target && map.has(copy.follow.target)) copy.follow.target = map.get(copy.follow.target);
+    if (copy.onPath?.target && map.has(copy.onPath.target)) copy.onPath.target = map.get(copy.onPath.target);
+    if (copy.hug?.target && map.has(copy.hug.target)) copy.hug.target = map.get(copy.hug.target);
     return copy;
   });
   // Right after the original's block, so it stacks just above it.
@@ -620,6 +722,8 @@ export function setParent(scene, id, parentId, t = 0, sources = {}) {
     next = setValue(next, id, 'transform.x', Math.round(lx * 10) / 10, t);
     next = setValue(next, id, 'transform.y', Math.round(ly * 10) / 10, t);
   }
+  // In a row or column its place comes from the row: it goes to the end of it.
+  if (target && findNode(next, target).flow) next = atItsPlace(next, id);
   // A parent goes before its child: moved to the end of the new parent's children.
   const moved = findNode(next, id);
   const nodes = [...next.nodes.filter((nd) => nd.id !== id), moved];
@@ -653,6 +757,7 @@ export function nodeFrame(scene, id, t, sources = {}) {
   if (!r) return null;
   let box;
   if (r.d) box = boundsOfD(r.d);
+  else if (r.set) box = { ...r.set.box };
   else if (r.node.kind === 'text' && r.text) {
     const size = Number(r.text.size) || 64;
     const { w, h, top } = textBlock(r.text.content, size, r.text.tracking, r.text.lineHeight);

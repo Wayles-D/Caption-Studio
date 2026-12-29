@@ -15,16 +15,17 @@ Runs on every frame. Its last line is the answer that gets drawn.
   width, height   the size of the scene (1080 wide)
   index       this part's place in the list of parts (0, 1, 2 …)
   part        this part's name
-  prop(name, setting, at?)   another part's setting, e.g. prop("Ball", "transform.x"); "at" is a time (default: now)
+  prop(name, setting, at?)   another part's setting, e.g. prop("Ball", "transform.x"), or how big it is now: prop("Title", "size.w"), "size.h"; "at" is a time (default: now)
 
   Settings: transform.x  transform.y  transform.scale  transform.scaleX  transform.scaleY  transform.rotation (degrees)
             transform.rotateX  transform.rotateY (3D tilts, degrees)  transform.z (depth, + away)  camera.perspective (0–100)
             transform.opacity (0–1)  transform.skewX  fill.color  stroke.color  stroke.width
             stroke.trimStart  stroke.trimEnd (0–1)  text.content  text.size  text.color  text.tracking (letter spacing, share of the size: 0.1 = 10%)
             text.lineHeight (times the size, 1.2 default; lines come from a line break in the words)  follow.progress (0–1)  shape
+            text.bend (degrees of curve)  onPath.start (0–1)  onPath.offset  hug.padX  hug.padY  flow.gap
             effects.blur  effects.glow  effects.shadowOpacity (0–1)  effects.shadowBlur  effects.shadowX  effects.shadowY
             effects.shadowColor  effects.glowColor
-            looks.glitch  looks.liquid  looks.ripple  looks.neon  looks.rays  looks.grain  looks.lines  looks.dissolve (0–1)
+            looks.glitch  looks.liquid  looks.ripple  looks.neon  looks.rays  looks.grain  looks.lines  looks.dissolve  looks.white  looks.flutter (0–1)
             looks.split  looks.pixels  looks.dots  looks.outline (pixels)  shatter.amount (0 whole – 1 gone)
   A number setting must get a number; a colour setting a colour like "#FF3366"; text gets text.
 
@@ -42,16 +43,30 @@ SCENE CODE (builds the parts, run once when you press Run)
     stroke: { color, width, trimStart, trimEnd, trimOffset }
     mask: true (its shape cuts out its children)   matte: id (seen only inside that part)
     effects: { blur, glow, glowColor, shadowOpacity, shadowBlur, shadowX, shadowY, shadowColor }   (all can be keys)
-    looks: { glitch, liquid, ripple, neon, rays, grain, lines, dissolve (0 to 1), split, pixels, dots, outline (pixels),
+    looks: { glitch, liquid, ripple, neon, rays, grain, lines, dissolve, white, flutter (0 to 1), split, pixels, dots, outline (pixels),
              neonColor, outlineColor, dissolveColor, rippleSize }   special effects, any together, strengths can be keys
     shatter: { amount: keys([[2, 0], [3.2, 1, "cubic-in"]]), style: "shards" | "squares" | "dust", pieces, power, gravity, spin }
              amount 0 is whole, 1 is flown apart and gone; run it 1 to 0 and the pieces come together. Works on groups too.
     blend: "multiply" | "screen" | "overlay" | "soft-light" | "difference" | … (how it mixes with what is under it)
     textAnim: { in: { style: "rise", by: "letter" | "word", order: "start" | "middle" | "random", start, each, gap }, out: { … } }
              text only, letters or words one after another; styles: fade rise drop slide pop spin blur type
+             in also takes color (what each piece arrives in, before its own colour) and grow: true (the line is only as long
+             as what has arrived, so it stays centred while words come)
+    styles: [{ words: "free", color: "#FF3366" }]   text only, words that look different. Each can have color or gradient,
+             font, weight, italic, size (times the text's), nth (only the 2nd "free"), marker: { color, kind: "highlight" | "underline",
+             start, each } (a marker pen; with start it is drawn then, without it comes with its words)
+    bend: 90   text only, bends the line into an arc, in degrees (minus hangs down; can be keys)
+    gradient: { type: "linear", angle: 0, colors: [ … ] }   text only, across all its words
+    onPath: { target: id, start: 0.5, offset: -20 }   text only, written along a shape's outline: start is where its middle
+             (align: "center") or its left end (align: "left") sits, 0 to 1, keys make it travel; offset + lifts it above the line; give it x: 0, y: 0
+    hug: { padX: 40, padY: 24, minW, minH }   a rect or ellipse as big as the parts inside it (or hug: { target: id } as another part)
     repeat: { count, layout: "line" | "circle" | "grid", x, y, radius, rotate, scale, fade, delay }   copies   motionBlur: true
     follow: { target: id, progress, orient: true }   roll: true
     code: { "transform.y": "value + sin(time * 4) * 40" }   property code, as above
+  row({ x, y, gap: 24, align: "center", cross: "middle" })   column({ … })   a group that places its parts by their real size;
+             align "start" | "center" | "end" is the end that stays put, cross how they line up the other way ("start" "middle" "end").
+             A part's x, y move it from its place (leave them 0). A part with in: 2 makes room for itself when it comes.
+             Use these for anything beside text: never guess how wide words are.
   Shapes:  circle(size)  ellipse(w, h)  rect(w, h, corner)  star(points, size, inner)
            polygon(sides, size)  line(x1, y1, x2, y2)  path("M0,0 L100,0 …")  letter("A", size, font)
            icon("Heart", size)  an icon from the library (Lucide names: "Rocket", "MousePointer2", "Clock" …), drawn as an
@@ -87,6 +102,8 @@ HELPERS (both kinds of code)
   random(lo, hi)          a random number that stays the same every frame (random() is 0–1; add a third value to get a different one)
   Math.random()           changes every frame, but the same frame always gets the same number
   seed(n)                 a different set of random numbers
+  loud()                  how loud the voice is now, 0 (silent) to 1 (its loudest); loud(time - 0.2) a moment ago.
+                          Without a voice: the music, else the video's own sound
   loop(period)            time going 0 → period, over and over;  pingpong(period) goes there and back
   hsl(hue, sat, light)  rgb(r, g, b)  mix(colourA, colourB, p)   colours
 ```
@@ -98,6 +115,7 @@ HELPERS (both kinds of code)
 | Wander about | `wiggle(2, 30)` | number |
 | Bob up and down | `value + sin(time * 4) * 40` | number |
 | Keep turning | `value + time * 90` | number |
+| Move with the voice | `value * (1 + loud() * 0.5)` | number |
 | Pulse | `value * (1 + sin(time * 6) * 0.08)` | number |
 | Blink | `floor(time * 2) % 2 ? 0 : value` | number |
 | Follow another part, late | `prop("Circle", "transform.x", time - 0.2)` | number |
@@ -167,4 +185,40 @@ const hole = shape({
   scale: keys([[0, 0], [0.7, 1, 'back-out'], [2.2, 1], [3, 5, 'cubic-in-out']])
 });
 video({ name: 'Video', matte: hole, x: width / 2, y: height / 2, w: width, h: height });
+```
+
+### Chat that fits its words
+
+```js
+// Each bubble is as big as its message, and pushes the others along as it comes.
+const chat = column({ name: 'Chat', x: width / 2, y: height / 2, gap: 26 });
+const lines = ['Can you make this?', 'Yes', 'When do you need it by?'];
+
+lines.forEach((line, i) => {
+  const start = 0.2 + i * 0.7;
+  const mine = i % 2 === 1;
+  const bubble = shape({ parent: chat, name: 'Bubble ' + (i + 1), shape: rect(10, 10, 40), color: mine ? '#0F172A' : '#FFFFFF',
+    hug: { padX: 44, padY: 26 }, in: start,
+    scale: keys([[start, 0.6], [start + 0.4, 1, 'back-out']]), opacity: keys([[start, 0], [start + 0.2, 1]]) });
+  text({ parent: bubble, text: line, size: 60, weight: 500, color: mine ? '#FFFFFF' : '#0F172A' });
+});
+```
+
+### Words with a marker
+
+```js
+// One line that grows from the middle, with words that look different.
+text({
+  name: 'Line', x: width / 2, y: height / 2 - 160, size: 92,
+  text: 'Made by hand,\nin one evening',
+  styles: [
+    { words: 'by hand', marker: { color: '#FF5A36' } },
+    { words: 'one evening', gradient: { type: 'linear', angle: 0, colors: ['#22D3EE', '#A3E635'] } }
+  ],
+  textAnim: { in: { by: 'word', style: 'blur', start: 0.2, gap: 0.2, each: 0.4, grow: true } }
+});
+const road = shape({ name: 'Road', x: width / 2, y: height / 2 + 260, stroke: { color: '#111827', width: 110 },
+  shape: path('M-620,60 C-300,-260 -160,-200 0,0 C160,200 340,260 620,-60') });
+text({ name: 'On the road', x: 0, y: 0, size: 54, align: 'left', text: 'words can take the long way round',
+  onPath: { target: road, start: keys([[0.6, -0.8], [3, 0.12, 'cubic-out']]), offset: -18 } });
 ```

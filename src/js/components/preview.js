@@ -50,6 +50,7 @@ import { focusFlashSpans, focusFlashAt, focusFlashCss } from '../../../shared/mo
 import { isListActive, drawListLayer } from '../../../shared/listCards.js';
 import { isMotionLayerActive, drawMotionLayer, prepareMotionLayer, recipeFonts, MOTION_RECIPES, motionLayerUsesCode, motionPictureId } from '../../../shared/motionLayer.js';
 import { motionTextFont } from '../../../shared/motionStudio/textFont.js';
+import { styledFaces } from '../../../shared/motionStudio/typeset.js';
 import { motionCodeReady, loadMotionCode } from '../../../shared/motionStudio/code.js';
 import { motionGlyphs } from './motionLayers.js';
 import { syncMotionOverlay } from './motionOverlay.js';
@@ -448,15 +449,18 @@ const motionFontsAsked = new Set();
 function loadMotionTextFonts(scene) {
   (scene?.nodes || []).forEach((nd) => {
     if (nd.kind !== 'text' || !nd.text) return;
-    const f = motionTextFont(nd.text);
-    const key = `${f.family}::${f.italic}::${f.displayName}::${f.face}`;
-    if (!f.displayName || motionFontsAsked.has(key)) return;
-    motionFontsAsked.add(key);
-    loadLocalFontFace(f.displayName, f.face);
-    document.fonts?.load(`${f.italic ? 'italic ' : ''}${nd.text.weight || 700} 64px "${f.family}"`)
-      .then((faces) => { if (faces?.length) syncVideoSubtitles(); })
-      .catch(() => {});
+    [nd.text, ...styledFaces(nd)].forEach(loadMotionTextFont);
   });
+}
+function loadMotionTextFont(text) {
+  const f = motionTextFont(text);
+  const key = `${f.family}::${f.italic}::${f.displayName}::${f.face}`;
+  if (!f.displayName || motionFontsAsked.has(key)) return;
+  motionFontsAsked.add(key);
+  loadLocalFontFace(f.displayName, f.face);
+  document.fonts?.load(`${f.italic ? 'italic ' : ''}${text.weight || 700} 64px "${f.family}"`)
+    .then((faces) => { if (faces?.length) syncVideoSubtitles(); })
+    .catch(() => {});
 }
 
 function paintMotionLayer(ctx, layer, currentTime, prepped) {

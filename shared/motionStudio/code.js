@@ -189,7 +189,7 @@ function __setScene(w, h, d) { width = w; height = h; duration = d; }
 const SCRIPT_RUNTIME = String.raw`
 var __nodes = [], __used = {};
 var TRANSFORM_KEYS = ['x', 'y', 'scale', 'scaleX', 'scaleY', 'rotation', 'skewX', 'opacity', 'anchorX', 'anchorY', 'rotateX', 'rotateY', 'z'];
-var TEXT_KEYS = ['content', 'font', 'size', 'weight', 'align'];
+var TEXT_KEYS = ['content', 'font', 'size', 'weight', 'align', 'italic', 'tracking', 'lineHeight', 'bend', 'gradient'];
 function keys(list) {
   if (!Array.isArray(list)) throw new Error('keys() takes a list, like keys([[0, 100], [1, 300, "spring(0.4)"]]).');
   return { k: list.map(function (key) {
@@ -212,12 +212,17 @@ function __add(kind, spec) {
   var transform = Object.assign({}, spec.transform || {});
   TRANSFORM_KEYS.forEach(function (k) { if (spec[k] !== undefined) transform[k] = spec[k]; });
   node.transform = transform;
-  ['in', 'out', 'visible', 'shape', 'fill', 'stroke', 'mask', 'matte', 'media', 'follow', 'roll', 'code', 'effects', 'blend', 'looks', 'shatter', 'repeat', 'textAnim', 'motionBlur'].forEach(function (k) { if (spec[k] !== undefined) node[k] = spec[k]; });
+  ['in', 'out', 'visible', 'shape', 'fill', 'stroke', 'mask', 'matte', 'media', 'follow', 'roll', 'code', 'effects', 'blend', 'looks', 'shatter', 'repeat', 'textAnim', 'motionBlur', 'hug', 'flow', 'onPath'].forEach(function (k) { if (spec[k] !== undefined) node[k] = spec[k]; });
   if (kind === 'text') {
     var t = Object.assign({}, typeof spec.text === 'object' ? spec.text : {});
     if (typeof spec.text === 'string') t.content = spec.text;
     TEXT_KEYS.forEach(function (k) { if (spec[k] !== undefined) t[k] = spec[k]; });
     if (spec.color !== undefined) t.color = spec.color;
+    if (spec.styles !== undefined) {
+      if (!Array.isArray(spec.styles)) throw new Error('styles takes a list, like styles: [{ words: "free", color: "#FF3366" }].');
+      node.wordStyles = spec.styles;
+    }
+    if (typeof node.onPath === 'string') node.onPath = { target: node.onPath };
     node.text = t;
   } else if (spec.color !== undefined) {
     node.fill = Object.assign({}, node.fill || {}, { color: spec.color });
@@ -238,6 +243,13 @@ function __add(kind, spec) {
 function shape(spec) { return __add('shape', spec); }
 function text(spec) { return __add('text', spec); }
 function group(spec) { return __add('group', spec); }
+function __flow(dir, spec) {
+  spec = Object.assign({}, spec || {});
+  spec.flow = { dir: dir, gap: spec.gap, align: spec.align, cross: spec.cross };
+  return __add('group', spec);
+}
+function row(spec) { return __flow('row', spec); }
+function column(spec) { return __flow('column', spec); }
 function video(spec) { return __add('video', spec); }
 function particles(spec) { return __add('particles', Object.assign({ x: width / 2, y: height / 2 }, spec || {})); }
 function camera(spec) {

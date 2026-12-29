@@ -28,8 +28,10 @@ import {
   findNode, valueAt, fillKind, setFillKind, isAnimated, hasKeyAt, toggleKey, setValue, animatedProps, neighbourKey,
   addNode, removeNode, duplicateNode, moveNodeOrder, setParent, setNodeFields, subtreeIds, defaultSpec, stopFollowing,
   ANIMATION_PRESETS, PRESET_GROUPS, CAMERA_PRESET_GROUP, applyAnimationPreset, TURN_INTO_OPTIONS, turnNodeInto, morphNodeInto, setShapeType, setTextAnim, textAnimLength, setRepeat, removeSoundMotion, setVoiceMotion, setCode, codeOf, setMotionBlur,
+  setWordStyle, setOnPath, setHug, setFlow,
   setLook, looksOn, setShatter, setParticles, setParticleLook
 } from '../../shared/motionStudio/edit.js';
+import { WordStylesCard, HugRows, FlowCard, GrowRows } from './motionStudio/MotionTextStyles.jsx';
 import { REPEAT_DEFAULTS } from '../../shared/motionStudio/repeat.js';
 import { BLUR_AMOUNTS, BLUR_QUALITIES, MOTION_BLUR_DEFAULTS } from '../../shared/motionStudio/motionBlur.js';
 import { LOOKS } from '../../shared/motionStudio/looks.js';
@@ -65,7 +67,8 @@ const PROP_LABELS = {
   'transform.rotateX': 'Tilt', 'transform.rotateY': 'Turn sideways', 'transform.z': 'Depth', 'camera.perspective': 'Lens',
   shape: 'Shape', 'fill.color': 'Fill colour', 'fill.gradient': 'Gradient', 'stroke.color': 'Outline colour', 'stroke.width': 'Outline width',
   'stroke.trimStart': 'Drawn from', 'stroke.trimEnd': 'Drawn to', 'stroke.trimOffset': 'Drawn offset',
-  'text.content': 'Words', 'text.size': 'Text size', 'text.tracking': 'Letter spacing', 'text.lineHeight': 'Line height', 'text.color': 'Text colour',
+  'text.content': 'Words', 'text.size': 'Text size', 'text.tracking': 'Letter spacing', 'text.lineHeight': 'Line height', 'text.color': 'Text colour', 'text.bend': 'Curve', 'text.gradient': 'Text gradient',
+  'onPath.start': 'Along the line', 'onPath.offset': 'Off the line', 'hug.padX': 'Space at the sides', 'hug.padY': 'Space above and below', 'flow.gap': 'Space between',
   'media.w': 'Video width', 'media.h': 'Video height', 'follow.progress': 'Along the path',
   'effects.blur': 'Blur', 'effects.shadowOpacity': 'Shadow strength', 'effects.shadowBlur': 'Shadow softness', 'effects.shadowX': 'Shadow across',
   'effects.shadowY': 'Shadow down', 'effects.shadowColor': 'Shadow colour', 'effects.glow': 'Glow', 'effects.glowColor': 'Glow colour',
@@ -155,7 +158,7 @@ function CodeMark({ node, path }) {
 }
 
 /** A number typed in: written on Enter or when the field is left; friendly errors inline. */
-function NumberField({ id, label, value, unit = '', min = -Infinity, max = Infinity, digits = 1, onCommit, keyButton }) {
+export function NumberField({ id, label, value, unit = '', min = -Infinity, max = Infinity, digits = 1, onCommit, keyButton }) {
   const [draft, setDraft] = useState(null);
   const shown = draft ?? (Number.isFinite(value) ? String(Math.round(value * 10 ** digits) / 10 ** digits) : '');
   const parsed = draft == null ? null : Number(String(draft).replace(',', '.'));
@@ -189,7 +192,7 @@ function NumberField({ id, label, value, unit = '', min = -Infinity, max = Infin
 }
 
 /** Words typed in, written on Enter or leaving the field; never empty when `required`. */
-function TextRow({ id, label, value, required = false, max = 200, multiline = false, onCommit, keyButton }) {
+export function TextRow({ id, label, value, required = false, max = 200, multiline = false, onCommit, keyButton }) {
   const [draft, setDraft] = useState(null);
   const error = draft == null ? null
     : required && !draft.trim() ? `Type ${label.toLowerCase() === 'name' ? 'a name' : 'at least one letter'}.`
@@ -227,7 +230,7 @@ function TextRow({ id, label, value, required = false, max = 200, multiline = fa
   );
 }
 
-function SelectRow({ id, label, value, options, onChange }) {
+export function SelectRow({ id, label, value, options, onChange }) {
   return (
     <div className="flex items-center gap-2">
       <label htmlFor={id} className={`${GROUP_LABEL} w-[96px] shrink-0`}>{label}</label>
@@ -550,6 +553,9 @@ export function PartCard({ layer, playhead }) {
               {num('shape.size', 'Letter size', { unit: 'px', min: 4, noKey: true })}
             </>
           )}
+          {(shapeType === 'rect' || shapeType === 'ellipse') && (
+            <HugRows node={node} num={num} others={others.filter((nd) => nd.kind !== 'camera' && nd.kind !== 'particles' && !inside.has(nd.id))} change={(patch) => edit((s) => setHug(s, id, patch))} />
+          )}
           {(!spec || isClosedSpec(spec)) && node.visible !== false && (
             <ShapeFill key={`fill-${id}`} node={node} t={t} edit={edit} set={set} colour={colour} openField={openField} setOpenField={setOpenField} keyButton={key('fill.gradient')} />
           )}
@@ -616,9 +622,33 @@ export function PartCard({ layer, playhead }) {
           {num('text.size', 'Size', { unit: 'px', min: 4 })}
           {num('text.tracking', 'Letter spacing', { unit: '%', scale: 100, min: -50, max: 200, digits: 0 })}
           {String(valueAt(node, 'text.content', t) ?? '').includes('\n') && num('text.lineHeight', 'Line height', { unit: '%', scale: 100, min: 50, max: 400, digits: 0, fallback: 1.2 })}
-          {colour('text.color', 'Colour')}
+          <Toggle id="motion-part-text-gradient" label="Fill with a gradient" on={!!valueAt(node, 'text.gradient', t)}
+            onChange={(on) => edit((s) => { const { gradient: _g, ...text } = findNode(s, id).text; return setNodeFields(s, id, { text: on ? { ...text, gradient: { type: 'linear', colors: GRADIENT_LOOKS[0].colors.slice(), angle: 90 } } : text }); })} />
+          {valueAt(node, 'text.gradient', t)
+            ? <GradientFill idBase="motion-text-gradient" value={valueAt(node, 'text.gradient', t)} write={(g, o) => set('text.gradient', g, o)} openField={openField} setOpenField={setOpenField} keyButton={key('text.gradient')} />
+            : colour('text.color', 'Colour')}
+          <span className={`${GROUP_LABEL} mt-1`}>The line it sits on</span>
+          {!node.onPath && (
+            <div className="flex items-center gap-2">
+              <div className="flex-1">
+                <GestureSlider id="motion-part-text-bend" label="Curve" value={Math.round(Number(valueAt(node, 'text.bend', t)) || 0)} min={-360} max={360} step={1}
+                  format={(v) => `${Math.round(v)}°`} write={(v, o) => set('text.bend', v, o)} />
+              </div>
+              {key('text.bend')}
+            </div>
+          )}
+          <SelectRow id="motion-part-text-on-path" label="Write along" value={node.onPath?.target || ''}
+            options={[{ value: '', label: 'Nothing (its own line)' }, ...others.filter((nd) => nd.kind === 'shape' && !inside.has(nd.id)).map((nd) => ({ value: nd.id, label: nd.name || nd.id }))]}
+            onChange={(v) => edit((s) => setOnPath(s, id, v || null))} />
+          {node.onPath && num('onPath.start', 'Along the line', { unit: '%', scale: 100, min: -100, max: 200, digits: 0 })}
+          {node.onPath && num('onPath.offset', 'Above the line (minus: below)', { unit: 'px', min: -5000, max: 5000, digits: 0 })}
+          <p className={HINT}>{node.onPath ? 'Animate Along the line and the words travel along the shape. Hide the shape to keep only the words.' : 'Curve bends the words into an arc. To follow any line, add one with Draw, then pick it here.'}</p>
         </div>
       )}
+
+      {node.kind === 'text' && <WordStylesCard key={`words-${id}`} node={node} content={String(valueAt(node, 'text.content', t) ?? '')} t={t} change={(i, patch, o) => edit((s) => setWordStyle(s, id, i, patch), o)} />}
+
+      {node.kind === 'group' && <FlowCard node={node} num={num} change={(patch) => edit((s) => setFlow(s, id, patch, t, { glyph: motionLayers.motionGlyphs.glyph }))} />}
 
       {node.kind === 'text' && <TextAnimCard node={node} t={t} length={layer.end - layer.start} edit={edit} />}
 
@@ -696,7 +726,7 @@ export function PartCard({ layer, playhead }) {
 // --- Particles, special effects and breaking apart (V2.9.85) -----------------------------------
 
 /** A button that is one of several to pick, or to switch on and off. */
-function PickButton({ on, className = '', children, ...rest }) {
+export function PickButton({ on, className = '', children, ...rest }) {
   return (
     <button type="button" aria-pressed={!!on}
       className={`min-h-9 pointer-coarse:min-h-11 px-2 py-1 inline-flex items-center justify-center gap-1.5 rounded-[var(--radius-sm)] border bg-transparent text-[12px] font-medium leading-tight cursor-pointer
@@ -1022,7 +1052,7 @@ function TextAnimCard({ node, t, length, edit }) {
   const anim = node.textAnim || {};
   const by = anim.in?.by || anim.out?.by || 'letter';
   const content = String(valueAt(node, 'text.content', t) ?? '');
-  const change = (which, patch) => edit((s) => setTextAnim(s, node.id, which, patch));
+  const change = (which, patch, o) => edit((s) => setTextAnim(s, node.id, which, patch), o);
   const turnOn = (which) => {
     if (which === 'in') return change('in', { start: Math.round(t * 100) / 100 });
     // Going out ends with the motion, after coming in when there is one.
@@ -1059,6 +1089,7 @@ function TextAnimCard({ node, t, length, edit }) {
               <NumberField id={`${p}-each`} label="Each piece takes" unit="s" min={0.02} max={10} digits={2} value={entry.each} onCommit={(v) => change(which, { each: v })} />
             )}
             <NumberField id={`${p}-gap`} label="Next one starts after" unit="s" min={0} max={5} digits={2} value={entry.gap} onCommit={(v) => change(which, { gap: v })} />
+            {which === 'in' && <GrowRows entry={entry} change={(patch, o) => change('in', patch, o)} />}
             <p className={HINT} id={`${p}-summary`}>{summaryOf(entry, textAnimLength(node, which, content))}</p>
           </>
         )}
@@ -1183,13 +1214,13 @@ const swatch = (colors) => ({ backgroundImage: `linear-gradient(90deg, ${colors.
  * straight or round, its 2 to 6 colours, which way it goes and whether it
  * melts away at the edge. Its diamond keyframes all of it at once.
  */
-function GradientFill({ value: g, write, openField, setOpenField, keyButton }) {
+export function GradientFill({ value: g, idBase = 'motion-gradient', write, openField, setOpenField, keyButton }) {
   const patch = (p, o) => write({ ...g, ...p }, o);
   const radial = g.type === 'radial';
   const share = (v, fallback) => Math.round((Number.isFinite(v) ? v : fallback) * 100);
   const hex = (c) => (/^#[0-9a-f]{6}/i.test(c) ? c.slice(0, 7).toUpperCase() : '#FFFFFF');
   return (
-    <div className="flex flex-col gap-2.5" id="motion-gradient">
+    <div className="flex flex-col gap-2.5" id={`${idBase}`}>
       <div className="flex items-center gap-2">
         <span aria-hidden="true" className="flex-1 h-6 rounded-[6px] border border-[var(--border-color)]" style={swatch(g.colors.map(hex))} />
         {keyButton}
@@ -1202,18 +1233,18 @@ function GradientFill({ value: g, write, openField, setOpenField, keyButton }) {
             style={swatch(look.colors)} onClick={() => patch({ colors: look.colors.slice() })} />
         ))}
       </div>
-      <Choice idPrefix="motion-gradient-type" label="Gradient shape" columns={2} value={g.type === 'radial' ? 'radial' : 'linear'}
+      <Choice idPrefix={`${idBase}-type`} label="Gradient shape" columns={2} value={g.type === 'radial' ? 'radial' : 'linear'}
         options={[{ value: 'linear', label: 'Straight' }, { value: 'radial', label: 'Round' }]}
         onChoose={(v) => write(gradientOfType(g, v))} />
       {g.colors.map((c, i) => (
         // The list is only ever changed at a known place, so its position is its identity.
         <div className="flex items-center gap-2" key={i}>
           <div className="flex-1">
-            <ColorRow id={`motion-gradient-colour-${i + 1}`} label={`Colour ${i + 1}`} value={hex(c)} openField={openField} setOpenField={setOpenField}
+            <ColorRow id={`${idBase}-colour-${i + 1}`} label={`Colour ${i + 1}`} value={hex(c)} openField={openField} setOpenField={setOpenField}
               apply={(v, o) => patch({ colors: g.colors.map((x, n) => (n === i ? v : x)) }, o)} />
           </div>
           {g.colors.length > MIN_GRADIENT_COLOURS && (
-            <button type="button" id={`motion-gradient-remove-${i + 1}`} aria-label={`Remove colour ${i + 1}`} title="Remove this colour"
+            <button type="button" id={`${idBase}-remove-${i + 1}`} aria-label={`Remove colour ${i + 1}`} title="Remove this colour"
               className={`${SMALL_BTN} w-ctl px-0 inline-flex items-center justify-center`} onClick={() => write(removeGradientColour(g, i))}>
               <Icon name="close" size={14} />
             </button>
@@ -1222,27 +1253,27 @@ function GradientFill({ value: g, write, openField, setOpenField, keyButton }) {
       ))}
       <div className="flex flex-wrap gap-2">
         {g.colors.length < MAX_GRADIENT_COLOURS && (
-          <button type="button" id="motion-gradient-add" className={`${SMALL_BTN} px-3 inline-flex items-center gap-1.5`} onClick={() => write(addGradientColour(g))}>
+          <button type="button" id={`${idBase}-add`} className={`${SMALL_BTN} px-3 inline-flex items-center gap-1.5`} onClick={() => write(addGradientColour(g))}>
             <Icon name="plus" size={14} /> Add a colour
           </button>
         )}
-        <button type="button" id="motion-gradient-flip" className={`${SMALL_BTN} px-3`} onClick={() => patch({ colors: g.colors.slice().reverse() })}>Flip</button>
+        <button type="button" id={`${idBase}-flip`} className={`${SMALL_BTN} px-3`} onClick={() => patch({ colors: g.colors.slice().reverse() })}>Flip</button>
       </div>
       {!radial && (
-        <GestureSlider id="motion-gradient-angle" label="Direction" value={Number.isFinite(g.angle) ? g.angle : 90} min={0} max={360} step={1}
+        <GestureSlider id={`${idBase}-angle`} label="Direction" value={Number.isFinite(g.angle) ? g.angle : 90} min={0} max={360} step={1}
           format={(v) => `${Math.round(v)}°`} write={(v, o) => patch({ angle: v }, o)} />
       )}
       {radial && (
         <>
-          <GestureSlider id="motion-gradient-radius" label="Reach" value={share(g.radius, 0.6)} min={5} max={150} step={1}
+          <GestureSlider id={`${idBase}-radius`} label="Reach" value={share(g.radius, 0.6)} min={5} max={150} step={1}
             format={(v) => `${v}%`} write={(v, o) => patch({ radius: v / 100 }, o)} />
-          <GestureSlider id="motion-gradient-cx" label="Middle, across" value={share(g.cx, 0.5)} min={0} max={100} step={1}
+          <GestureSlider id={`${idBase}-cx`} label="Middle, across" value={share(g.cx, 0.5)} min={0} max={100} step={1}
             format={(v) => `${v}%`} write={(v, o) => patch({ cx: v / 100 }, o)} />
-          <GestureSlider id="motion-gradient-cy" label="Middle, down" value={share(g.cy, 0.5)} min={0} max={100} step={1}
+          <GestureSlider id={`${idBase}-cy`} label="Middle, down" value={share(g.cy, 0.5)} min={0} max={100} step={1}
             format={(v) => `${v}%`} write={(v, o) => patch({ cy: v / 100 }, o)} />
         </>
       )}
-      <Toggle id="motion-gradient-fade" label="Fade away at the end" on={!!g.fade} onChange={(on) => { const { fade, ...rest } = g; write(on ? { ...rest, fade: true } : rest); }} />
+      <Toggle id={`${idBase}-fade`} label="Fade away at the end" on={!!g.fade} onChange={(on) => { const { fade, ...rest } = g; write(on ? { ...rest, fade: true } : rest); }} />
       <p className={HINT}>{g.fade ? 'A round gradient that fades on a big circle looks like soft light.' : 'Its diamond animates the whole gradient: change the colours further along and they blend.'}</p>
     </div>
   );

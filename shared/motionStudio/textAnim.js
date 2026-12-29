@@ -16,6 +16,8 @@
  *   each   seconds one piece takes
  *   gap    seconds between one piece starting and the next
  *   seed   which random order (order 'random' only)
+ *   color  the colour a piece arrives in, before it settles to its own (`in` only, ./typeset.js)
+ *   grow   the line is only as long as what has arrived, so it stays centred (`in` only)
  *   at     [seconds] when each piece starts, one per piece, in place of start + gap:
  *          the words of a voice (./voice.js, V2.9.91)
  *
@@ -48,6 +50,8 @@ function cleanEntry(raw) {
     each: num(raw.each, TEXT_ANIM_DEFAULTS.each, 0.02, 10),
     gap: num(raw.gap, TEXT_ANIM_GAPS[by], 0, 5),
     seed: Math.round(num(raw.seed, 1, 0, 1e6)),
+    ...(typeof raw.color === 'string' && /^#[0-9a-f]{6}$/i.test(raw.color) ? { color: raw.color } : {}),
+    ...(raw.grow === true ? { grow: true } : {}),
     ...(Array.isArray(raw.at) && raw.at.length && raw.at.length <= 200 && raw.at.every((t) => Number.isFinite(t) && t >= 0) ? { at: raw.at } : {})
   };
 }
@@ -169,9 +173,9 @@ export function unitStates(anim, n, t) {
     let s = null;
     if (mixed && outNow && t < beginOf(anim.out, delaysOut[i], i)) s = { alpha: 1, dx: 0, dy: 0, rotation: 0, scale: 1, blur: 0 };
     else if (anim.out && t >= beginOf(anim.out, delaysOut[i], i)) s = look(anim.out.style, settled(anim.out, delaysOut[i], t, false, i), -1);
-    else if (anim.in) s = look(anim.in.style, settled(anim.in, delaysIn[i], t, true, i), 1);
+    else if (anim.in) { const q = settled(anim.in, delaysIn[i], t, true, i); s = { ...look(anim.in.style, q, 1), q }; }
     if (!s) return { alpha: 1, dx: 0, dy: 0, rotation: 0, scale: 1, blur: 0 };
-    if (s.alpha !== 1 || s.dx || s.dy || s.rotation || s.scale !== 1 || s.blur) moving = true;
+    if (s.alpha !== 1 || (s.q !== undefined && s.q !== 1) || s.dx || s.dy || s.rotation || s.scale !== 1 || s.blur) moving = true;
     return s;
   });
   return moving ? states : null;

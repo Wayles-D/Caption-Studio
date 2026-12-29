@@ -115,9 +115,9 @@ export function syncMotionOverlay(time = lastTime) {
 
   const node = findNode(scene, p.nodeId);
   // Its path, while it follows one (the path's own world matrix applied to its outline).
-  if (node.follow?.target) {
+  if (node.follow?.target || node.onPath?.target) {
     const { resolved } = evaluateScene(scene, t, sources);
-    const target = resolved.get(node.follow.target);
+    const target = resolved.get(node.follow?.target || node.onPath.target);
     if (target?.d) {
       const [a, b, c, d, e, f] = target.world;
       el('path', { d: target.d, class: 'cs-motion-path', transform: `translate(${map.ox} ${map.oy}) scale(${map.s}) matrix(${a} ${b} ${c} ${d} ${e} ${f})`, 'vector-effect': 'non-scaling-stroke' });

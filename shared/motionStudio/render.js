@@ -26,6 +26,8 @@ import { evaluateProp } from './props.js';
 import { boundsOfD, outlinesOf } from './paths.js';
 import { textUnits, unitStates } from './textAnim.js';
 import { motionCanvasFont } from './textFont.js';
+import { measureWith } from './typeset.js';
+import { mixColours } from '../keyframes.js';
 import { drawParticles } from './particles.js';
 import { looksAt, looksReach, raysReach, applyLooks } from './looks.js';
 import { shatterAt, drawPieces as drawShattered } from './shatter.js';
@@ -44,6 +46,8 @@ export function drawMotionScene(ctx, scene, { width, height, time, sources = {} 
     drawBackground(ctx, scene.background, gx, gy, width - gx * 2, height - gy * 2, time, sources);
   }
   if (!scene.nodes.length) { ctx.restore(); return; }
+  // Words are measured with the canvas they are drawn on, so nothing else can disagree about their size.
+  if (!sources.measure) sources = { ...sources, measure: measureWith(ctx) };
   const { resolved, roots } = evaluateScene(scene, time, sources);
   // Copies that wait behind a part (./repeat.js) see the scene at an earlier moment.
   const moments = new Map([[time, resolved]]);
@@ -183,6 +187,7 @@ function drawSoft(ctx, resolved, id, base, time, sources, env) {
 function paintPart(ctx, r, styled, time, sources, env = null) {
   const paint = (to = ctx) => {
     if (r.node.kind === 'shape' && r.d) drawShape(to, r, time, sources);
+    else if (r.set) drawSet(to, r.set, r.text);
     else if (r.node.kind === 'text' && r.text) drawText(to, r.text, r.textAnim, time);
     else if (r.node.kind === 'media' && r.media) drawMedia(to, r.media, time, sources);
     else if (r.node.kind === 'particles') drawParticles(to, r.node.particles, time, r.node.particles.leave && env && !r.world3 ? leftBehind(r, env) : null);
@@ -287,6 +292,7 @@ function localBounds(ctx, r) {
     const w = Number(r.media.w); const h = Number(r.media.h);
     return w > 0 && h > 0 ? { b: [-w / 2, -h / 2, w / 2, h / 2], pad: 0 } : null;
   }
+  if (r.set) { const b = r.set.bounds; return { b: [b.x, b.y, b.x + b.w, b.y + b.h], pad: Number(r.text.strokeWidth) || 0 }; }
   if (r.node.kind === 'text' && r.text?.content) {
     // Measured; its width either side covers any alignment. Pieces of an
     // animated line can rise, drop or slide up to about twice the size.
@@ -836,6 +842,92 @@ export function layoutText(ctx, content, size, text = {}) {
     return out;
   });
   return { lines, track, lineHeight, simple: lines.length === 1 && !track };
+}
+
+/** The marker pens under the words: a strip along the line, or along the curve they sit on. */
+function drawMarks(ctx, set) {
+  const alpha = ctx.globalAlpha;
+  set.marks.forEach(({ x0, x1, y, marker, size, share, alpha: a }) => {
+    const under = marker.kind === 'underline';
+    const pad = under ? 0 : size * 0.14;
+    const from = x0 - pad; const to = from + (x1 - x0 + pad * 2) * share;
+    const thick = size * (under ? 0.09 : 1.16); const middle = y + size * (under ? 0.17 : -0.3);
+    ctx.globalAlpha = alpha * a;
+    if (set.curve) {
+      const steps = Math.max(2, Math.ceil((to - from) / (size * 0.12)));
+      const pts = Array.from({ length: steps + 1 }, (_, i) => set.curve(from + ((to - from) * i) / steps, middle)).filter(Boolean);
+      if (pts.length < 2) return;
+      ctx.beginPath();
+      pts.forEach((p, i) => (i ? ctx.lineTo(p.x, p.y) : ctx.moveTo(p.x, p.y)));
+      ctx.lineWidth = thick; ctx.strokeStyle = marker.color; ctx.lineCap = under ? 'round' : 'butt'; ctx.lineJoin = 'round';
+      ctx.stroke();
+    } else {
+      const w = to - from; const round = Math.min(under ? thick / 2 : size * 0.16, w / 2);
+      ctx.fillStyle = marker.color;
+      ctx.beginPath();
+      ctx.moveTo(from + round, middle - thick / 2);
+      [[to, -1, to, 1], [to, 1, from, 1], [from, 1, from, -1], [from, -1, to, -1]].forEach(([ax, ay, bx, by]) => ctx.arcTo(ax, middle + (ay * thick) / 2, bx, middle + (by * thick) / 2, round));
+      ctx.closePath();
+      ctx.fill();
+    }
+  });
+  ctx.globalAlpha = alpha;
+}
+
+/**
+ * A text laid out letter by letter (./typeset.js): word styles, gradients,
+ * markers, curves and lines that grow. Letters side by side that look and
+ * move alike are drawn as one run, so the font's own spacing is kept.
+ */
+function drawSet(ctx, set, text) {
+  drawMarks(ctx, set);
+  const outline = text.stroke && text.strokeWidth > 0;
+  const alpha = ctx.globalAlpha;
+  const filter = ctx.filter && ctx.filter !== 'none' ? ctx.filter : '';
+  const m = ctx.getTransform ? ctx.getTransform() : null;
+  const onScreen = m ? Math.hypot(m.a, m.b) : 1;
+  ctx.textAlign = 'left';
+  ctx.textBaseline = 'alphabetic';
+  const alone = !!set.curve || !!set.track;
+  const runs = [];
+  set.letters.forEach((l) => {
+    if (l.hidden) return;
+    const blank = !l.ch.trim();
+    const last = runs[runs.length - 1];
+    // A growing line's letters stand where the line puts them, piece by piece.
+    if (!alone && last && last.line === l.line && last.style === l.style && last.box === l.gradientBox && last.unit === l.unit && last.next === l.index) { last.str += l.ch; last.next += l.ch.length; last.w = l.x + l.w - last.x; return; }
+    if (blank) return;
+    runs.push({ str: l.ch, x: l.x, y: l.y, w: l.w, style: l.style, line: l.line, unit: l.unit, next: l.index + l.ch.length, box: l.gradientBox, letter: l });
+  });
+  // The pieces the entry moves turn and grow about the middle of the whole piece, not of each run in it.
+  const pieces = new Map();
+  if (set.states && !set.curve) set.letters.forEach((l) => { if (l.unit < 0) return; const p = pieces.get(l.unit); if (p) p.to = l.x + l.w; else pieces.set(l.unit, { from: l.x, to: l.x + l.w }); });
+  runs.forEach((run) => {
+    const st = set.states && run.unit >= 0 ? set.states[run.unit] : null;
+    if (st && (!(st.alpha > 0.001) || !(st.scale > 0.001))) return;
+    const { size, font } = run.style;
+    const l = run.letter;
+    const piece = pieces.get(run.unit);
+    const cx = set.curve ? 0 : piece ? (piece.from + piece.to) / 2 : run.x + run.w / 2;
+    const middleY = -set.size * 0.35;
+    ctx.save();
+    ctx.font = font;
+    ctx.globalAlpha = alpha * (st ? Math.min(1, st.alpha) : 1);
+    if (st && st.blur > 0.001) ctx.filter = `${filter} blur(${(st.blur * set.size * onScreen).toFixed(2)}px)`.trim();
+    if (set.curve) { ctx.translate(l.rx, l.ry); ctx.rotate(l.turn); } else ctx.translate(cx, run.y);
+    ctx.translate((st?.dx || 0) * set.size, middleY + (st?.dy || 0) * set.size);
+    if (st?.rotation) ctx.rotate((st.rotation * Math.PI) / 180);
+    if (st && st.scale !== 1) ctx.scale(st.scale, st.scale);
+    const x = set.curve ? -run.w / 2 : run.x - cx; const y = -middleY;
+    const tint = set.tint && st ? 1 - Math.max(0, Math.min(1, st.q ?? 1)) : 0;
+    const paint = (c) => (tint > 0 && /^#[0-9a-f]{6}$/i.test(c) ? mixColours(c, set.tint, tint) : c);
+    const g = run.style.gradient;
+    if (g) { const b = run.box; ctx.fillStyle = gradientFor(ctx, { ...g, colors: g.colors.map(paint) }, { x: b.x - run.x + x, y: b.y - run.y + y, w: b.w, h: b.h }); }
+    else ctx.fillStyle = paint(run.style.color);
+    if (outline) { ctx.lineWidth = text.strokeWidth; ctx.strokeStyle = text.stroke; ctx.lineJoin = 'round'; ctx.strokeText(run.str, x, y); }
+    ctx.fillText(run.str, x, y);
+    ctx.restore();
+  });
 }
 
 /** Where the character at `index` of the content starts: { x, y, line }. */

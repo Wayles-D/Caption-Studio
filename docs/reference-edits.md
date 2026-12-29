@@ -117,3 +117,13 @@ the person's own ElevenLabs account ("Make it with ElevenLabs" in the Audio pane
 one" in the sound library). Requests go from the browser straight to ElevenLabs, so a key
 never reaches BHYND's server; it is kept for the visit, or on the device if asked. Rules:
 `shared/elevenLabs.js`. Proof: `backend/test_elevenlabs.js`, `tests/e2e/elevenlabs.spec.js`.
+
+**Text that knows its size (V2.9.116).** In Motion Studio a text part can now have words that
+look different (tap a word: colour, gradient, font, size, marker pen), a gradient across all
+of it, a curve, or run along any shape's outline. Coming in can keep the line centred as it
+grows and bring words in another colour. A square or circle can fit round its words or another
+part, and a group can lay its parts out in a row or a column by their real size, so a chat
+bubble, a button or a typed box never needs its width guessed. The same settings work in code:
+`styles`, `gradient`, `bend`, `onPath`, `hug`, `row()`, `column()`. Rules:
+`shared/motionStudio/typeset.js`, `shared/motionStudio/fit.js`. Proof:
+`backend/test_motion_typeset.js`, `tests/e2e/motion-text-styles.spec.js`.

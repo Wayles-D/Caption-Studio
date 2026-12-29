@@ -26,6 +26,7 @@ const fmt = (n) => (Math.round(n * 100) / 100).toString();
 
 const SCENE_RULES = `HOW THE SCENE WORKS (exact rules)
 - Coordinates are pixels of the scene. x grows to the right, y grows DOWN. (0, 0) is the top-left corner; the centre is (width / 2, height / 2).
+- Never guess how wide words are. Things beside each other go in row({ … }) or column({ … }); a box, button or bubble round words is a shape with hug and the text inside it (parent). One word that looks different is styles: [{ words, color }] on one text, not several texts.
 - Every part is centred on its x, y: a circle(200) at (540, 960) covers 440..640 across. Text is centred on x, y too (align: "center").
 - rotation is in degrees, clockwise. scale 1 is natural size; scaleX / scaleY stretch one way (squash and stretch). opacity is 0..1.
 - 3D: rotateX tips a part (+ top away), rotateY turns it sideways (+ right side away; 180 shows its back, a card flip), z pushes it away (+ smaller) or closer (-). Parts inside a group turn with it in 3D. Nearer parts are drawn over farther ones. camera({ ... }) adds the one camera (never drawn): keys on its z push in, on its x / y glide, on its rotateY orbit round the point it looks at.
