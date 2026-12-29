@@ -29,6 +29,7 @@
 import * as ort from 'onnxruntime-web/webgpu';
 import wasmUrl from 'onnxruntime-web/ort-wasm-simd-threaded.asyncify.wasm?url';
 import mjsUrl from 'onnxruntime-web/ort-wasm-simd-threaded.asyncify.mjs?url';
+import { hollowPoints } from '../../../shared/objects/hollow.js';
 
 ort.env.wasm.wasmPaths = { wasm: wasmUrl, mjs: mjsUrl };
 ort.env.wasm.numThreads = 1;
@@ -234,7 +235,7 @@ async function condition(s, feats) {
 }
 
 self.onmessage = async (e) => {
-  const { id, op, models, pixels, box, point = null, margin = 0.2, gridWidth = 256, gridHeight = 144 } = e.data || {};
+  const { id, op, models, pixels, box, point = null, person = false, margin = 0.2, gridWidth = 256, gridHeight = 144 } = e.data || {};
   if (e.data?.noGpu) forceCpu = true;
   try {
     if (op === 'reset') {
@@ -256,14 +257,25 @@ self.onmessage = async (e) => {
       // The click itself, when there is one, goes in too (label 1, "this
       // object"): the box says how big, the click says WHICH — the way
       // Resolve's Magic Mask and Premiere's object mask read a click.
-      const pts = [x0, y0, x1, y1];
-      const labels = [2, 3];
-      if (point) { pts.push(point.x * INPUT, point.y * INPUT); labels.push(1); }
-      out = await s.decoder.run({
-        feats0: feats.feats0, feats1: feats.feats1, feats2: feats.feats2,
-        input_points: T(Float32Array.from(pts), [1, 1, labels.length, 2]),
-        input_labels: T(Int32Array.from(labels), [1, 1, labels.length], 'int32')
-      });
+      const decode = (points) => {
+        const pts = [x0, y0, x1, y1];
+        const labels = [2, 3];
+        for (const p of points) { pts.push(p.x * INPUT, p.y * INPUT); labels.push(1); }
+        return s.decoder.run({
+          feats0: feats.feats0, feats1: feats.feats1, feats2: feats.feats2,
+          input_points: T(Float32Array.from(pts), [1, 1, labels.length, 2]),
+          input_labels: T(Int32Array.from(labels), [1, 1, labels.length], 'int32')
+        });
+      };
+      out = await decode(point ? [point] : []);
+      // A person with a hole in the middle (hollow.js) is asked for once more,
+      // with the hole pointed at; the answer is used only if it filled it.
+      const missing = person ? hollowPoints(out.high_res_masks.data, INPUT) : null;
+      if (missing) {
+        const again = await decode([...(point ? [point] : []), ...missing]);
+        const seen = again.object_score_logits.data[0] > 0;
+        if (seen && !hollowPoints(again.high_res_masks.data, INPUT)) out = again;
+      }
     } else {
       const conditioned = await condition(s, feats);
       out = await s.decoder.run({

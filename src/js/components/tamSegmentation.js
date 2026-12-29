@@ -283,7 +283,7 @@ function exclusive(job) {
  * The model's memory has no sense of direction, so a reversed feed propagates
  * just as well — the box can be drawn at any moment, not only the first.
  */
-async function runSpan(video, { box, point = null, ranges, boxTime, fps, grid, margin, matteGrid = null, onFrame }) {
+async function runSpan(video, { box, point = null, person = false, ranges, boxTime, fps, grid, margin, matteGrid = null, onFrame }) {
   const scratch = document.createElement('canvas');
   const matteCanvas = matteGrid ? document.createElement('canvas') : null;
   scratch.width = INPUT;
@@ -322,7 +322,7 @@ async function runSpan(video, { box, point = null, ranges, boxTime, fps, grid, m
       at = lap('pixels', at);
       const reply = await ask(
         i === 0
-          ? { op: 'prompt', models: modelUrls(), pixels, box, point, margin, gridWidth: grid.width, gridHeight: grid.height }
+          ? { op: 'prompt', models: modelUrls(), pixels, box, point, person, margin, gridWidth: grid.width, gridHeight: grid.height }
           : { op: 'track', pixels, margin, gridWidth: grid.width, gridHeight: grid.height },
         [pixels.buffer]
       );
@@ -509,7 +509,7 @@ export function tamSegmentSpan({ box, point = null, alternatives = [], start, en
     const chosen = point ? await pickUnderPoint(video, { box, label }, alternatives, point, at, segConfig.margin) : { box, label };
     const grid = gridFor(chosen.box, source.width, source.height, segConfig.gridLongSide);
     const matteGrid = matteGridFor(grid, chosen.box, segConfig.margin, video);
-    const rows = await runSpan(video, { box: chosen.box, point, ranges: within, boxTime: at, fps, grid, margin: segConfig.margin, matteGrid, onFrame: onProgress });
+    const rows = await runSpan(video, { box: chosen.box, point, person: /^person$/i.test(chosen.label || ''), ranges: within, boxTime: at, fps, grid, margin: segConfig.margin, matteGrid, onFrame: onProgress });
     if (!rows) return null;
     const detection = { id: `tam_${Date.now().toString(36)}`, class: MANUAL_CLASS, label: chosen.label, time: at };
     return storeRows(rows, { detection, cacheKey, grid: matteGrid, segConfig, fps, t0, matte: { model: 'edge-finder', tamGrid: grid } });
@@ -597,6 +597,7 @@ export function extendFollow(trackKey, start, end, { onProgress = null } = {}) {
       const rows = await runSpan(video, {
         box: from.sample.box,
         boxTime: from.keyframe.time,
+        person: /^person$/i.test(track.label || ''),
         ranges: [range],
         fps,
         // A matted follow (V2.9.3) grows matted: EdgeTAM on its own grid, the
