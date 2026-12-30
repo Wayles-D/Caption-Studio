@@ -208,10 +208,10 @@ Each was brought into BHYND, captioned there, and measured from its words and it
 | A picture turned into a blueprint | "Line drawing" on any part (V2.9.133) |
 | Pen marks that never sit still; paper and red tape | Yes, Explainer |
 | A card over a blurred copy of the same video | Yes, Layouts |
-| Small pictures or pills inside a line of words | Not yet |
-| A logo drawn as an outline, then filled | Not yet for a picture; yes for a shape |
+| Small pictures or pills inside a line of words | "Words and pictures" (V2.9.134) |
+| A logo drawn as an outline, then filled | "Logo draws itself", and "Draw its edge" on any part (V2.9.134) |
 | A funnel, dominoes, a magnet, a ring that closes: 3D objects standing for an idea | Not yet |
-| Round spots that melt into each other | Not yet |
+| Round spots that melt into each other | "Melt into one", and "Melt together" on any group (V2.9.134) |
 
 ### How the nine hold people
 

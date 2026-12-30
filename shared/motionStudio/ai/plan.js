@@ -60,7 +60,7 @@ const settingsOf = (id) => MOTION_RECIPES[id].fields.filter((f) => !['picture', 
 const needsPictures = (id) => (MOTION_RECIPES[id].space || MOTION_RECIPES[id].collage) && MOTION_RECIPES[id].fields.some((f) => ['picture', 'pictures'].includes(f.type)) && !['screenShow', 'quietEnd', 'fullStop'].includes(id);
 
 /** Scenes made by hand from the gallery, never offered here: they need the voice, your own logo and screenshots, or stops placed by eye, and the brief must stay short. */
-export const SET_BY_HAND = ['smallCaptions', 'cuedTitle', 'scrollPast', 'bothScreens', 'followUs', 'voiceWave', 'title3d', 'logo3d', 'phone3d', 'laptop3d', 'shapes3d', 'heart3d', 'paperCollage', 'piecesLand', 'pinBoard', 'insidePhoto', 'paperPerson', 'paperPhoto', 'emptyFrame', 'paperMap', 'paperBars', 'stackUp', 'ideaWeb', 'spinRing', 'echoShape', 'numberedPages', 'photoGrows'];
+export const SET_BY_HAND = ['smallCaptions', 'cuedTitle', 'scrollPast', 'bothScreens', 'followUs', 'voiceWave', 'title3d', 'logo3d', 'phone3d', 'laptop3d', 'shapes3d', 'heart3d', 'paperCollage', 'piecesLand', 'pinBoard', 'insidePhoto', 'paperPerson', 'paperPhoto', 'emptyFrame', 'paperMap', 'paperBars', 'stackUp', 'ideaWeb', 'spinRing', 'echoShape', 'numberedPages', 'photoGrows', 'wordsAndPictures', 'logoDraws', 'meltIntoOne'];
 
 export function planSystemPrompt({ pictures = true } = {}) {
   const ready = MOTION_RECIPE_IDS.filter((id) => !SET_BY_HAND.includes(id) && (pictures || !needsPictures(id))).map((id) => `${id}(${settingsOf(id).join(', ')}) ${MOTION_RECIPES[id].description}`).join('\n');
@@ -87,7 +87,7 @@ Every item except particles:
 - "loop": ${LOOPS.join('|')} while it is on screen.
 - "path": ["left", "center", ...] places it travels through, first to last; "off-left", "off-right", "off-top", "off-bottom" are just out of sight.
 - "grow": 0.3 to 3, the size it slowly changes to. "copies": 2 to 20 with "spread" ${SPREADS.join('|')}.
-- "effects": up to ${PLAN_LIMITS.looks} of ${LOOKS.map((l) => l.id).join('|')}; "effectColor": "#hex" for outline or neon.
+- "effects": up to ${PLAN_LIMITS.looks} of ${LOOKS.filter((l) => !['trace', 'melt'].includes(l.id)).map((l) => l.id).join('|')}; "effectColor": "#hex" for outline or neon.
 All items: "start" and "end" in seconds.
 
 READY-MADE SCENES (id(settings) what happens). The big ones cover the whole screen:

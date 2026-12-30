@@ -15,7 +15,7 @@ test('blocks: from the gallery, their words changed, then opened as parts', asyn
   const errors = []; page.on('pageerror', (e) => errors.push(e.message));
   await demo(page, { width: 1440, height: 1000 });
   await page.locator('#timeline-add-motion-btn').click();
-  await expect(page.locator('#motion-idea-scenes [data-motion-recipe]')).toHaveCount(6);
+  await expect(page.locator('#motion-idea-scenes [data-motion-recipe]')).toHaveCount(9);
   await page.locator('[data-motion-recipe="stackUp"]').click();
   await page.locator('#motion-items').fill('Hook; Story; Proof'); await page.locator('#motion-items').press('Enter');
   await expect.poll(async () => (await layer(page)).params.items).toBe('Hook; Story; Proof');
@@ -23,6 +23,18 @@ test('blocks: from the gallery, their words changed, then opened as parts', asyn
   await expect.poll(async () => (await layer(page)).params.top).toBe('none');
   await page.locator('#motion-edit-parts').click();
   await expect.poll(async () => (await layer(page)).scene?.nodes.filter((n) => /^block-\d+$/.test(n.id)).length).toBe(3);
+  expect(errors).toEqual([]);
+});
+
+test('a line with a pill in it, and drops that melt together', async ({ page }) => {
+  test.setTimeout(120000);
+  const errors = []; page.on('pageerror', (e) => errors.push(e.message));
+  await demo(page, { width: 1440, height: 1000 });
+  await page.locator('#timeline-add-motion-btn').click(); await page.locator('[data-motion-recipe="wordsAndPictures"]').click();
+  await page.locator('#motion-pills').fill('people finish'); await page.locator('#motion-pills').press('Enter');
+  await expect.poll(async () => (await layer(page)).params.pills).toBe('people finish');
+  await page.locator('#motion-edit-parts').click();
+  await expect.poll(async () => (await layer(page)).scene?.nodes.filter((n) => /-pill$/.test(n.id)).length).toBe(1);
   expect(errors).toEqual([]);
 });
 

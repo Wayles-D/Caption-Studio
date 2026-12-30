@@ -27,6 +27,8 @@ export const LOOKS = [
   { id: 'dots', label: 'Print dots', unit: 'px', max: 200, start: 16, hint: 'Made of dots, like a comic.' },
   { id: 'outline', label: 'Sticker edge', unit: 'px', max: 120, start: 14, hint: 'A solid edge all the way round.', more: [{ key: 'outlineColor', label: 'Edge colour', colour: true }] },
   { id: 'echo', label: 'Echo rings', unit: 'px', max: 4000, start: 400, live: true, hint: 'Bands in its own shape travel outwards from it.', more: [{ key: 'echoGap', label: 'Band width', unit: 'px', min: 4, max: 600 }, { key: 'echoFlow', label: 'Bands a second', min: 0, max: 6, digits: 1 }, { key: 'echoColor', label: 'First band', colour: true }, { key: 'echoColor2', label: 'Second band', colour: true }] },
+  { id: 'trace', label: 'Draw its edge', unit: '%', start: 1, hint: 'A line runs round its shape. Bring it from 0 to 100% and it draws itself.', more: [{ key: 'traceWidth', label: 'Line width', unit: 'px', min: 1, max: 60 }, { key: 'traceColor', label: 'Line colour', colour: true }] },
+  { id: 'melt', label: 'Melt together', unit: 'px', max: 120, start: 24, hint: 'On a group: things inside it that come close run into each other like drops.' },
   { id: 'neon', label: 'Neon', unit: '%', start: 1, hint: 'It turns into a glowing tube.', more: [{ key: 'neonColor', label: 'Neon colour', colour: true }] },
   { id: 'rays', label: 'Light rays', unit: '%', start: 0.6, hint: 'Light streams out from it.' },
   { id: 'grain', label: 'Film grain', unit: '%', start: 0.4, live: true, hint: 'The fine noise of old film.' },
@@ -36,7 +38,7 @@ export const LOOKS = [
 export const LOOK_DEFAULTS = {
   ...Object.fromEntries(LOOKS.map((l) => [l.id, 0])),
   rippleSize: 160, outlineColor: '#FFFFFF', neonColor: '#FF2FD0', dissolveColor: '#FF8A1E', duoDark: '#1B0B5E', duoLight: '#FF7A59',
-  echoGap: 60, echoFlow: 0.6, echoColor: '#2457F5', echoColor2: '#BFD0FF', sketchLine: '#EAF1FF', sketchPaper: '#1B45A8'
+  echoGap: 60, echoFlow: 0.6, echoColor: '#2457F5', echoColor2: '#BFD0FF', sketchLine: '#EAF1FF', sketchPaper: '#1B45A8', traceWidth: 6, traceColor: '#FFFFFF'
 };
 const LOOK_COLOURS = Object.keys(LOOK_DEFAULTS).filter((key) => typeof LOOK_DEFAULTS[key] === 'string');
 
@@ -52,6 +54,7 @@ export function looksAt(raw) {
   if (!on) return null;
   out.rippleSize = clamp(Number(raw.rippleSize) || LOOK_DEFAULTS.rippleSize, 10, 2000);
   out.echoGap = clamp(Number(raw.echoGap) || LOOK_DEFAULTS.echoGap, 4, 600); out.echoFlow = clamp(Number(raw.echoFlow ?? LOOK_DEFAULTS.echoFlow) || 0, 0, 6);
+  out.traceWidth = clamp(Number(raw.traceWidth) || LOOK_DEFAULTS.traceWidth, 1, 60);
   LOOK_COLOURS.forEach((key) => { out[key] = HEX.test(raw[key]) ? raw[key] : LOOK_DEFAULTS[key]; });
   return out;
 }
@@ -60,11 +63,11 @@ export const looksMove = (raw) => !!raw && LOOKS.some((l) => l.live && raw[l.id]
 
 /** How far outside the part its looks can paint, in scene pixels (rays: a share of its size instead). */
 export function looksReach(l) {
-  return l.glitch * 150 + l.split * 1.1 + l.liquid * 60 + l.ripple * 50 + l.flutter * 150 + l.pixels + l.dots + l.outline + l.echo + (l.neon > 0 ? 110 : 0) + 2;
+  return l.glitch * 150 + l.split * 1.1 + l.liquid * 60 + l.ripple * 50 + l.flutter * 150 + l.pixels + l.dots + l.outline + l.echo + (l.trace > 0 ? l.traceWidth : 0) + l.melt + (l.neon > 0 ? 110 : 0) + 2;
 }
 export const raysReach = (l) => l.rays * 0.8;
 
-const usesPixels = (l) => l.duotone > 0 || l.sketch > 0 || l.glitch > 0 || l.split > 0 || l.liquid > 0 || l.ripple > 0 || l.pixels > 0 || l.dots > 0 || l.grain > 0 || l.lines > 0 || l.dissolve > 0;
+const usesPixels = (l) => l.melt > 0 || l.duotone > 0 || l.sketch > 0 || l.glitch > 0 || l.split > 0 || l.liquid > 0 || l.ripple > 0 || l.pixels > 0 || l.dots > 0 || l.grain > 0 || l.lines > 0 || l.dissolve > 0;
 
 /**
  * Works the looks into `canvas` (its top-left w × h px). `k`: its pixels per
@@ -80,6 +83,7 @@ export function applyLooks(canvas, w, h, l, { k, t, middle, span = w, scratch })
   if (usesPixels(l)) {
     const img = ctx.getImageData(0, 0, w, h);
     let px = img.data;
+    if (l.melt > 0) melt(px, w, h, l.melt * k);
     if (l.liquid > 0 || l.ripple > 0) px = bend(px, w, h, l, k, t);
     if (l.duotone > 0) duotone(px, l.duotone, rgb(l.duoDark), rgb(l.duoLight));
     if (l.sketch > 0) sketch(px, w, h, l.sketch, k, rgb(l.sketchLine), rgb(l.sketchPaper));
@@ -123,6 +127,14 @@ export function applyLooks(canvas, w, h, l, { k, t, middle, span = w, scratch })
       const edge = tinted('a', l.outlineColor, (d) => clamp(l.outline * k - d + 0.5, 0, 1));
       ctx.globalCompositeOperation = 'destination-over'; ctx.drawImage(edge, 0, 0, w, h, 0, 0, w, h); plain(ctx);
     }
+  }
+
+  // A line just outside its shape, as far round as it has got, from the top.
+  if (l.trace > 0) {
+    const [cv, c] = empty('a'); const out = c.createImageData(w, h); const o = out.data; const { far, most } = distances(ctx.getImageData(0, 0, w, h).data, w, h); const [r, g, b] = rgb(l.traceColor); const width = l.traceWidth * k; const reach = l.trace * Math.PI * 2;
+    for (let i = 0, j = 0; i < far.length; i++, j += 4) { const d = far[i]; if (d <= 0 || d > width + 0.5) continue; const x = (i % w) - middle[0]; const y = Math.floor(i / w) - middle[1]; let a = Math.atan2(x, -y); if (a < 0) a += Math.PI * 2;
+      const m = clamp(width - d + 0.5, 0, 1) * (l.trace >= 1 ? 1 : clamp((reach - a) * Math.hypot(x, y) + 0.5, 0, 1)); if (m > 0) { o[j] = r; o[j + 1] = g; o[j + 2] = b; o[j + 3] = m * most; } }
+    c.putImageData(out, 0, 0); ctx.globalCompositeOperation = 'destination-over'; ctx.drawImage(cv, 0, 0, w, h, 0, 0, w, h); plain(ctx);
   }
 
   // Bands in its own shape, all round what it is wearing by now, on their way outwards.
@@ -185,6 +197,17 @@ function softly(ctx, img, w, h, blur, times, empty) {
   const [soft, sc] = empty('d');
   sc.filter = `blur(${(blur / small).toFixed(2)}px)`; sc.drawImage(half, 0, 0, sw, sh, 0, 0, sw, sh); sc.filter = 'none';
   for (let i = 0; i < times; i++) ctx.drawImage(soft, 0, 0, sw, sh, 0, 0, sw * small, sh * small);
+}
+
+/** Softened, then made solid again where enough of it is left: gaps between near things fill in. */
+function melt(px, w, h, by) {
+  const r = Math.max(1, Math.round(by / 1.7)); const n = w * h; const side = 1 / (2 * r + 1); const planes = [0, 1, 2, 3].map(() => new Float32Array(n)); let spare = new Float32Array(n);
+  for (let i = 0, j = 0; i < n; i++, j += 4) { const a = px[j + 3] / 255; planes[0][i] = px[j] * a; planes[1][i] = px[j + 1] * a; planes[2][i] = px[j + 2] * a; planes[3][i] = px[j + 3]; }
+  // Nothing is beyond the edge of the canvas.
+  const run = (from, to, count, rows, step, next) => { for (let y = 0; y < rows; y++) { const at = y * next; let sum = 0; for (let q = 0; q <= Math.min(r, count - 1); q++) sum += from[at + q * step]; for (let x = 0; x < count; x++) { to[at + x * step] = sum * side; if (x + r + 1 < count) sum += from[at + (x + r + 1) * step]; if (x - r >= 0) sum -= from[at + (x - r) * step]; } } };
+  for (let c = 0; c < 4; c++) for (let pass = 0; pass < 2; pass++) { run(planes[c], spare, w, h, 1, w); [planes[c], spare] = [spare, planes[c]]; run(planes[c], spare, h, w, w, 1); [planes[c], spare] = [spare, planes[c]]; }
+  // The step from nothing to solid is kept about a pixel wide, whatever the softness was.
+  for (let i = 0, j = 0; i < n; i++, j += 4) { const a = planes[3][i]; if (!(a > 0.5)) { px[j + 3] = 0; continue; } for (let c = 0; c < 3; c++) px[j + c] = (planes[c][i] * 255) / a; px[j + 3] = clamp((a / 255 - 0.5) * r * 1.6 + 0.5, 0, 1) * 255; }
 }
 
 /** Bands of two colours at even distances from its edge, drawn into `o`. */

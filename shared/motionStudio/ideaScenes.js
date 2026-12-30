@@ -10,7 +10,7 @@
  */
 import { keys } from './props.js';
 import { mixColours } from '../keyframes.js';
-import { cue } from './voice.js';
+import { cue, timesFor, filledTimes, plainWord } from './voice.js';
 import { torn } from './storyScenes.js';
 import { cutRound } from './explainerScenes.js';
 import { fit, widthOf, shape, rect, circle, cover, light, frame, inkOn, say_, col, OUT } from './fullScenes.js';
@@ -223,6 +223,62 @@ export function photoGrows({ width, height, glyphs, seconds = 5, heard, line, wh
   return { width, height, background: { color: '#14110C', opacity: 1 }, handmade: { fps: 12, wobble: 1 }, nodes };
 }
 
+// --- Words with pills and pictures among them -----------------------------------------------------------
+
+export function wordsAndPictures({ width, height, glyphs, seconds = 4, heard, line, pills, before, pictures, back, ink, pop }) {
+  const { u, tall, cx, cy } = frame(width, height); const said = (line.trim() || ' ').split(/\s+/).slice(0, 24); const list = pictures || []; const places = listOf(before, 6).map(plainWord);
+  // Several words can share a pill: each run of them is found once.
+  const plain = said.map(plainWord); const pillOf = plain.map(() => -1); listOf(pills, 6).forEach((p, k) => { const want = p.split(/\s+/).map(plainWord).filter(Boolean); const at = want.length ? plain.findIndex((_, i) => want.every((w, j) => plain[i + j] === w && pillOf[i + j] < 0)) : -1; if (at >= 0) want.forEach((_, j) => { pillOf[at + j] = k; }); });
+  const found = heard?.length ? timesFor(said.join(' '), heard) : null; const each = Math.min(0.22, (seconds * 0.5) / said.length); const times = found ? filledTimes(found).map((t) => Math.max(0, Math.min(seconds - 0.4, t - 0.1))) : said.map((_, i) => 0.1 + i * each);
+  const tokens = []; const taken = new Set();
+  said.forEach((w, i) => {
+    const pic = places.findIndex((p, k) => !taken.has(k) && p === plain[i]); if (pic >= 0) { taken.add(pic); tokens.push({ kind: 'picture', src: list[pic], n: pic + 1, t: times[i], w: () => 1.3 }); }
+    const last = tokens.at(-1); if (pillOf[i] >= 0 && last?.pill === pillOf[i]) last.content += ` ${w}`; else tokens.push({ kind: 'word', content: w, pill: pillOf[i], t: times[i], w() { return wide(glyphs, this.content, HEAD) + (this.pill >= 0 ? 0.7 : 0); } });
+  });
+  const space = 0.26; const row = 1.24; const maxW = width * 0.86; const maxH = height * (tall ? 0.6 : 0.7);
+  const setAt = (size) => { const rows = [[]]; let x = 0; tokens.forEach((k) => { const w = k.w() * size; if (x && x + w > maxW) { rows.push([]); x = 0; } rows.at(-1).push([k, w]); x += w + space * size; }); return rows; };
+  let size = u * 0.17; while (size > 12 && (setAt(size).length * row * size > maxH || tokens.some((k) => k.w() * size > maxW))) size *= 0.95;
+  size = Math.round(size); const rows = setAt(size); const nodes = [];
+  rows.forEach((r, q) => { let x = cx - (r.reduce((a, [, w]) => a + w, 0) + (r.length - 1) * space * size) / 2; const y = cy + (q - (rows.length - 1) / 2) * row * size;
+    r.forEach(([k, w]) => { const id = `part-${nodes.length + 1}`; const t = r3(k.t); const mid = x + w / 2; x += w + space * size; const box = k.kind === 'picture' || k.pill >= 0;
+      nodes.push({ id, name: k.kind === 'picture' ? `Picture ${k.n}` : k.content, kind: 'group', in: t, transform: { x: r1(mid), y: keys([[t, r1(y + size * (box ? 0 : 0.35))], [r3(t + 0.4), r1(y), OUT]]), ...(box ? { scale: keys([[t, 0.3], [r3(t + 0.4), 1, SETTLE]]) } : {}), opacity: keys([[t, 0], [r3(t + 0.18), 1, 'linear']]) } });
+      if (k.kind === 'picture') nodes.push(shape(`${id}-picture`, 'Its picture', rect(w, size * 0.94, size * 0.24), 0, 0, k.src ? { media: k.src, fit: 'cover' } : mixColours(back, pop, 0.4), { parent: id }));
+      else { if (k.pill >= 0) nodes.push(shape(`${id}-pill`, 'Its pill', rect(w, size * 1.08, size * 0.54), 0, 0, pop, { parent: id })); nodes.push(words(`${id}-words`, 'Its words', HEAD, { content: k.content, size }, 0, 0, k.pill >= 0 ? inkOn(pop) : ink, { parent: id })); }
+    }); });
+  return { width, height, background: { color: back, opacity: 1 }, nodes };
+}
+
+// --- A logo that draws itself ------------------------------------------------------------------------------
+
+export function logoDraws({ width, height, glyphs, seconds = 4, heard, picture: src, pictureRatio, word, back, line, ink }) {
+  const { u, cx, tall } = frame(width, height); const said = word.trim(); const R = pictureRatio > 0 ? pictureRatio : 1; const h = Math.min(u * 0.46, (width * 0.7) / R); const w = h * R; const cy = height * (said ? (tall ? 0.45 : 0.42) : 0.5);
+  const drawn = Math.min(1.3, seconds * 0.4); const filled = drawn + Math.min(0.7, seconds * 0.2); const T = { x: cx, y: r1(cy) }; const nodes = [];
+  const it = (id, name, more) => (src ? media(id, name, src, w, h, more, 'contain') : shape(id, name, { type: 'star', points: 5, w: Math.round(h * 0.9), h: Math.round(h * 0.9), inner: 0.55 }, cx, cy, line, more));
+  // First only its edge (the logo itself hidden in the colour of the ground), then the real one comes up from its foot.
+  nodes.push(it('edge', 'Its edge', { transform: T, out: r3(filled + 0.35), looks: { duotone: 1, duoDark: back, duoLight: back, trace: keys([[0, 0], [drawn, 1, 'sine-in-out']]), traceWidth: Math.max(2, r1(u * 0.005)), traceColor: line } }));
+  nodes.push({ ...it('logo', 'Logo', { in: r3(drawn), matte: 'rising', transform: { ...T, scale: keys([[drawn, 1], [filled, 1.04, 'sine-out'], [r3(filled + 0.3), 1, 'sine-in-out']]) } }) }, { ...shape('rising', 'Fills it up', rect(w * 1.3, h * 1.3), cx, cy, '#FFFFFF', { transform: { x: cx, y: keys([[drawn, r1(cy + h * 1.3)], [filled, r1(cy), 'sine-in-out']]) } }), visible: false });
+  if (said) { const s = fit(glyphs, said, width * 0.8, u * 0.13, { ...BIG, lines: 2 }); const at = Math.min(seconds - 0.4, cue(said, heard, filled)); nodes.push(words('name', 'Name', BIG, s, cx, cy + h / 2 + s.size * (s.lines > 1 ? 1.6 : 1.1), ink, { anim: rise(Math.max(0, at), 'letter') })); }
+  return { width, height, background: { color: back, opacity: 1 }, nodes };
+}
+
+// --- Things that melt into one ------------------------------------------------------------------------------
+
+export function meltIntoOne({ width, height, glyphs, seconds = 5, heard, items, one, back, color }) {
+  const { u, cx, cy, tall } = frame(width, height); const list = listOf(items, 8); const all = list.length ? list : ['One']; const n = all.length; const times = arrivals(all, heard, seconds, { from: 0.1, share: 0.4, rest: 2 }); const said = one.trim(); const nodes = [];
+  const last = times.at(-1) + 0.45; const go = Math.min(seconds - 0.9, Math.max(last, said ? cue(said, heard, seconds * 0.6) - 0.5 : seconds * 0.55)); const met = Math.min(seconds - 0.3, go + 0.75); const d = u * (n > 6 ? 0.25 : n > 4 ? 0.28 : 0.31); const ink = inkOn(color); const size = Math.min(d * 0.24, ...all.map((q) => fit(glyphs, q, d * 0.78, d * 0.24, { ...HEAD, lines: 2 }).size));
+  const [rx, ry] = tall ? [width * 0.33, height * 0.25] : [width * 0.3, height * 0.34]; const big = u * 0.62;
+  nodes.push({ id: 'drops', name: 'Drops', kind: 'group', transform: {}, looks: { melt: Math.max(4, Math.min(120, Math.round(u * 0.035))) } });
+  nodes.push(shape('one', 'All of them', circle(big), cx, cy, color, { parent: 'drops', in: r3(go), transform: { scale: keys([[go, 0.05], [met, 0.94, 'sine-in-out'], [r3(met + 0.25), 1.05, 'sine-out'], [r3(met + 0.55), 1, 'sine-in-out']]) } }));
+  const labels = [];
+  all.forEach((label, i) => { const a = -Math.PI / 2 + (i / n) * Math.PI * 2; const [x, y] = n === 1 ? [cx, cy] : [cx + Math.cos(a) * rx, cy + Math.sin(a) * ry]; const t = times[i]; const id = `drop-${i + 1}`; const start = Math.max(r3(t + 0.45), go);
+    // Each is drawn in, the ones drawn in last setting out a little later.
+    const from = r3(start + (i % 3) * 0.05); const way = (p, c) => keys([[from, r1(p)], [Math.max(from + 0.1, met), r1(c), 'cubic-in']]);
+    nodes.push(shape(id, `Drop ${i + 1}`, circle(d), x, y, color, { parent: 'drops', in: t, transform: { x: way(x, cx), y: way(y, cy), scale: keys([[t, 0.05], [r3(t + 0.4), 1, SETTLE]]) } }));
+    labels.push(words(`${id}-words`, 'Its words', HEAD, fit(glyphs, label, d * 0.78, size, { ...HEAD, lines: 2 }), 0, 0, ink, { in: r3(t + 0.1), out: r3(from + 0.35), transform: { x: way(x, cx), y: keys([[from, r1(y + size * 0.34)], [Math.max(from + 0.1, met), r1(cy + size * 0.34), 'cubic-in']]), opacity: keys([[r3(t + 0.1), 0], [r3(t + 0.3), 1, 'linear'], [from, 1, 'linear'], [r3(from + 0.3), 0, 'linear']]) } })); });
+  nodes.push(...labels); if (said) nodes.push(words('one-words', 'What they make', BIG, fit(glyphs, said, big * 0.78, u * 0.14, { ...BIG, lines: 3, maxH: big * 0.6 }), cx, cy, ink, { in: r3(met - 0.15), anim: rise(met - 0.1) }));
+  return { width, height, background: { color: back, opacity: 1 }, nodes };
+}
+
 const text = (key, label, value, hint, more = {}) => ({ key, label, type: 'text', value, hint, max: 260, ...more });
 const pic = (key, label, hint, more = {}) => ({ key, label, type: 'picture', value: '', hint, ...more });
 const some = (label, max, hint) => ({ key: 'pictures', label, type: 'pictures', value: [], max, hint });
@@ -239,6 +295,12 @@ export const IDEA_SCENES = {
     fields: [pic('picture', 'Picture', 'A picture that is cut out: the bands follow its edge.'), maybe('line', 'Words', ''), col('c1', 'First band', '#2457F5'), col('c2', 'Second band', '#BFD0FF'), col('back', 'Behind it', '#F7F6F3')] },
   numberedPages: { label: 'Points in a window', description: 'An old computer window that dives from one numbered point into the next.', duration: 8, build: numberedPages,
     fields: [text('items', 'The points', 'Contrast; Balance; Rhythm; Space', 'Up to twelve, a semicolon between them.'), maybe('title', 'Name of the window', 'What good design does'), some('A picture for each point', 12, 'In the same order. Leave it empty for words only.'), col('back', 'Sky', '#4E8FD0'), col('bar', 'Title bar', '#1B2A8C'), col('page', 'Page', '#FFFFFF')] },
+  wordsAndPictures: { label: 'Words and pictures', description: 'A line of words where some sit in a pill and small pictures stand between them.', duration: 4, build: wordsAndPictures,
+    fields: [text('line', 'The line', 'Turn one idea into a video people finish'), { ...maybe('pills', 'In a pill', 'one idea; finish'), hint: 'Words from the line, a semicolon between them.' }, { ...maybe('before', 'A picture before', 'video'), hint: 'A word from the line for each picture.' }, some('The pictures', 6, 'In the same order.'), col('back', 'Behind it', '#F4F5F7'), col('ink', 'Words', '#101318'), col('pop', 'Pills', '#2457F5')] },
+  logoDraws: { label: 'Logo draws itself', description: 'A line runs round your logo, then it fills with its own colours.', duration: 4, build: logoDraws,
+    fields: [pic('picture', 'Your logo', 'One with a see-through background: the line follows its edge.'), maybe('word', 'Name', ''), col('back', 'Behind it', '#101318'), col('line', 'Line', '#8FB2FF'), col('ink', 'Name colour', '#FFFFFF')] },
+  meltIntoOne: { label: 'Melt into one', description: 'Drops with a word on each run together and become one thing.', duration: 5, build: meltIntoOne,
+    fields: [text('items', 'On the drops', 'Captions; Cuts; Sound; Motion; Voice', 'Up to eight, a semicolon between them.'), maybe('one', 'What they become', 'One video'), col('back', 'Behind it', '#F2EFE8'), col('color', 'Drops', '#14342B')] },
   photoGrows: { label: 'Photo grows', description: 'A photo gets a drawn edge round the person in it, a round of colour behind, then pieces arrive about them.', duration: 5, build: photoGrows,
     fields: [pic('picture', 'Photo', 'It fills the frame.'), pic('cut', 'The same photo, cut out', 'Pick the photo here, then press "Cut out its background": it stays exactly in place.', { whole: true }), some('Pieces that arrive', 6, 'Things that belong to the story. Cut out looks best.'), { ...maybe('when', 'When each piece arrives', ''), hint: 'A word from the voice for each, a semicolon between them.', max: 200 }, maybe('line', 'Words', ''), { key: 'colours', label: 'Pictures', type: 'choice', value: 'full', columns: 2, options: [['full', 'Full colour'], ['print', 'Black and white']] }, col('pop', 'Colour', '#F2B705'), col('paper', 'Paper', '#FBF7EE')] }
 };

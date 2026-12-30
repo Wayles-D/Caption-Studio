@@ -59,6 +59,25 @@ const heardScene = (recipe, params, duration, heard) => motionLayerScene(normali
   const over = sceneFor('photoGrows', { picture: 'image:a', pictureRatio: 0.7, cut: 'image:b', cutRatio: 0.7 }); same([node(over, 'person').media.w, node(over, 'person').media.h, node(over, 'person').transform.y], [node(over, 'photo').media.w, node(over, 'photo').media.h, node(over, 'photo').transform.y], 'exactly over it');
   ok(IDEA_SCENES.photoGrows.fields.find((f) => f.key === 'cut').whole === true, 'and it is cut out at the photo\'s own size');
 }
+{ // Words and pictures: a pill holds a run of words, a picture stands before its word, everything lands as said and stays in the frame.
+  const base = { line: 'Turn one idea into a video', pills: 'one idea', before: 'video', pictures: ['image:a'] };
+  const s = heardScene('wordsAndPictures', base, 5, said([['Turn', 0.2], ['one', 0.6], ['idea', 0.9], ['into', 1.4], ['a', 1.6], ['video', 2.4]])); const by = (name) => s.nodes.find((q) => q.kind === 'group' && q.name === name);
+  ok(node(s, `${by('one idea').id}-pill`) && !node(s, `${by('into').id}-pill`), 'one pill for two words'); same([by('one idea').in, by('Picture 1').in, by('video').in].map((t) => Math.round(t * 10) / 10), [0.5, 2.3, 2.3], 'on their words');
+  ok(!sceneFor('wordsAndPictures', { ...base, before: '', pills: 'nothing here' }).nodes.some((q) => /-(pill|picture)$/.test(q.id)), 'words that are not there change nothing');
+  for (const [canvasWidth, canvasHeight] of frames) for (const line of ['Go', base.line, 'A much longer line that goes on for a good while and still has to fit inside of the frame with one idea and a video']) { const q = sceneFor('wordsAndPictures', { ...base, line }, 5, { ...tall, canvasWidth, canvasHeight }); const r = evaluateScene(q, 4.9, {}).resolved; q.nodes.filter((e) => /-(pill|picture)$/.test(e.id)).forEach((e) => { const [, , , , x, y] = r.get(e.id).world; assert.ok(x - e.shape.w / 2 > 0 && x + e.shape.w / 2 < canvasWidth && y - e.shape.h / 2 > 0 && y + e.shape.h / 2 < canvasHeight, 'cut off'); }); ok(true, 'fits'); }
+}
+{ // Melt into one: the drops are one group that melts, and end where the one is; the logo's edge is there before the logo.
+  const s = sceneFor('meltIntoOne'); const r = evaluateScene(s, 4.8, {}).resolved; const at = (id) => r.get(id).world.slice(4, 6).map(Math.round); ok(node(s, 'drops').looks.melt > 0, 'they melt'); same(at('drop-3'), at('one'), 'all in the middle');
+  const late = heardScene('meltIntoOne', { items: 'Cuts; Sound', one: 'One video' }, 6, said([['cuts', 0.3], ['sound', 1], ['one', 4], ['video', 4.3]])); ok(node(late, 'one').in > 3 && node(late, 'one').in < 4, 'they wait for it to be said');
+  const logo = sceneFor('logoDraws', { picture: 'image:a', pictureRatio: 2 }); ok(!(node(logo, 'edge').in > 0) && node(logo, 'logo').in > 0.5 && node(logo, 'edge').out > node(logo, 'logo').in, 'its line first');
+}
+{ // The two looks behind them.
+  const paint = (nodes) => { const c = createCanvas(400, 400); drawMotionScene(c.getContext('2d'), normalizeScene({ width: 400, height: 400, nodes }), { width: 400, height: 400, time: 0, sources: { canvas: createCanvas } }); return (x, y) => [...c.getContext('2d').getImageData(x, y, 1, 1).data]; };
+  const box = (trace) => paint([{ id: 'b', kind: 'shape', shape: { type: 'rect', w: 100, h: 100 }, fill: { color: '#336600' }, transform: { x: 200, y: 200 }, looks: { trace, traceWidth: 6, traceColor: '#FF0000' } }]);
+  same([box(0.5)(253, 200), box(0.5)(147, 200)[3], box(1)(147, 200), box(1)(200, 200)], [[255, 0, 0, 255], 0, [255, 0, 0, 255], [51, 102, 0, 255]], 'halfway round it is on the right only; all the way, on both; its inside untouched');
+  const two = (melt, gap) => paint([{ id: 'g', kind: 'group', transform: {}, looks: { melt } }, ...[-1, 1].map((q) => ({ id: `d${q + 1}`, kind: 'shape', parent: 'g', shape: { type: 'ellipse', w: 100, h: 100 }, fill: { color: '#336600' }, transform: { x: 200 + q * (50 + gap / 2), y: 200 } }))]);
+  same([two(0, 8)(200, 200)[3], two(30, 8)(200, 200)[3], two(30, 90)(200, 200)[3]], [0, 255, 0], 'near drops join, far ones do not'); const [r, g, b] = two(30, 8)(200, 200); ok(Math.abs(r - 51) < 4 && Math.abs(g - 102) < 4 && b < 4, 'in their own colour');
+}
 { // Echo rings: two colours in turn, a band wide each, as far as they are let; a line drawing: flat where there is nothing, a line at an edge.
   const box = (looks) => normalizeScene({ width: 400, height: 400, nodes: [{ id: 'b', kind: 'shape', shape: { type: 'rect', w: 100, h: 100 }, fill: { color: '#336600' }, transform: { x: 200, y: 200 }, looks }] });
   const draw = (scene, time = 0) => { const c = createCanvas(400, 400); drawMotionScene(c.getContext('2d'), scene, { width: 400, height: 400, time, sources: { canvas: createCanvas } }); return (x, y) => [...c.getContext('2d').getImageData(x, y, 1, 1).data]; };
