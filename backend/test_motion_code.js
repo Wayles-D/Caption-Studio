@@ -276,5 +276,15 @@ const run = (code, extra = {}) => runExpression(code, { value: 100, time: 1, nod
   await prepareMotionLayer(wave, exportGlyphs);
   const loudWave = norm({ ...wave, sound }); const at = [await tall(loudWave, 0.8), await tall(loudWave, 1.6), await tall(loudWave, 3.6)];
   ok(at[1] > at[0] * 3 && at[1] > at[2] * 3, `the voice wave swells with the voice and lies still without it (${at})`);
+  // Every style of it (V2.9.132): drawn, bigger or brighter with the voice, still without it, and moved as one.
+  const { WAVE_STYLES } = await import('../shared/motionStudio/voiceWaves.js');
+  const ink = (l, t) => { const c = createCanvas(180, 320); const x = c.getContext('2d'); drawMotionLayer(x, l, { canvasWidth: 180, canvasHeight: 320, time: t, glyphs: exportGlyphs, createCanvas: (w, h) => createCanvas(w, h) }); const d = x.getImageData(0, 0, 180, 320).data; let sum = 0; let sx = 0; let sy = 0; for (let i = 3; i < d.length; i += 4) { const n = (i - 3) / 4; sum += d[i]; sx += d[i] * (n % 180); sy += d[i] * Math.floor(n / 180); } return { sum, x: sx / sum, y: sy / sum }; };
+  for (const [style] of WAVE_STYLES) {
+    const l = norm({ ...wave, params: { ...wave.params, style }, sound });
+    const quiet = ink(l, 0.8); const loud = ink(l, 1.6);
+    ok(quiet.sum > 0 && loud.sum > quiet.sum * 1.03, `${style}: more of it with the voice (${quiet.sum} → ${loud.sum})`);
+    const moved = ink(norm({ ...l, place: { x: 0, y: -0.2, scale: 0.6, rotation: 0 } }), 1.6);
+    ok(Math.abs(loud.y - moved.y - 64) < 12 && moved.sum < loud.sum, `${style}: dragged up and made smaller (${loud.y} → ${moved.y})`);
+  }
 }
 console.log(`\n✓ Motion code: ${checks} checks passed`);

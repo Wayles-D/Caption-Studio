@@ -20,6 +20,9 @@ const COMMON = {
   enableKeywordHighlighting: true,
   textCase: 'normal',
   keywordCase: 'match',
+  // One colour, unless a template says otherwise.
+  keywordColor2: null,
+  stackAlign: 'stagger',
   emphasisGrow: true,
   // The staggered hierarchy: lead-in at the keyword's left, the rest at its right.
   hierarchyLeadAlign: 'left',
@@ -40,6 +43,12 @@ const COMMON = {
 };
 
 export const CAPTION_TEMPLATES = [
+  {
+    id: 'stacked', label: 'Stacked Words',
+    description: 'Words shoot up as you say them and pile up tight, the ones that matter huge in two colours. Blinks out.',
+    settings: { ...COMMON, currentPreset: 'wayles-poppins', fontFamily: 'Poppins', keywordFont: 'Poppins', keywordColor: '#3FD9C4', keywordColor2: '#A8FFE9', animationMode: 'typewriter', captionLayout: 'stacked', emphasisSize: 'medium', textMotion: 'shoot', textMotionExit: 'blink-out' },
+    sounds: { soundsWithMotion: true, gentleSounds: ['micro-tick-soft'], motionWhoosh: true }
+  },
   {
     id: 'spotlight', label: 'Spotlight',
     description: 'Small words, one huge lime keyword, staggered. Pops in with a tick and a whoosh.',

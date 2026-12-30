@@ -1358,6 +1358,8 @@ export function getCSSPreviewFromConfig(params = {}) {
     enableKeywordHighlighting,
     keywordColor,
     keywordDriven: !!profile.keywordDriven,
+    // What a keyword look sets its other words in: the font chosen, else the look's own (V2.9.132: choosing one had no effect there).
+    baseFontFamily: params.fontFamily ? fontName : profile.fontFamily,
     keywordStyleConfig,
     keywordTextCase: resolveKeywordCase(params, profile),
     activeHighlightEnabled,

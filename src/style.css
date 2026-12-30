@@ -590,6 +590,8 @@ body.light-theme .phone-frame.is-playing {
   cursor: nwse-resize;
 }
 .cs-motion-handle.is-rotate { cursor: grab; }
+.cs-motion-grab { fill: transparent; pointer-events: all; cursor: nwse-resize; touch-action: none; }
+.cs-motion-grab.is-rotate { cursor: grab; }
 .cs-motion-stem { stroke: var(--accent-color); stroke-width: 1.5; }
 .cs-motion-origin { fill: var(--accent-color); stroke: #FFFFFF; stroke-width: 1.5; }
 .cs-motion-path {

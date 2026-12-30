@@ -115,6 +115,11 @@ const STYLES = [
     stagger: { each: 0.05, from: 'start' }
   },
   {
+    id: 'shoot', label: 'Shoot Up',
+    description: 'Words are shot up from below as they are said, fast, then settle softly.',
+    word: { preset: 'shoot-up', duration: 0.55, easing: 'expo-out' }
+  },
+  {
     id: 'jelly', label: 'Jelly',
     description: 'Words land with a squash and a wobble as they are said.',
     word: { preset: 'squash-in', duration: 0.55, easing: 'linear', intensity: 0.7 }
@@ -325,6 +330,7 @@ const EXITS = [
   { id: 'blur-out', label: 'Blur Out', description: 'Words go soft and dissolve.', motion: { preset: 'blur-out', duration: 0.3, easing: 'ease-in' } },
   { id: 'zoom-out', label: 'Zoom Out', description: 'The caption shrinks away into the distance.', motion: { preset: 'zoom-out', duration: 0.3, easing: 'expo-in' } },
   { id: 'drop-away', label: 'Drop Away', description: 'Words fall away one after another.', motion: { preset: 'slide-out-down', duration: 0.35, easing: 'back-in', intensity: 0.8 }, stagger: 0.04 },
+  { id: 'blink-out', label: 'Blink Out', description: 'The caption blinks twice and is gone.', motion: { preset: 'blink-out', duration: 0.16, easing: 'linear' } },
   { id: 'whip-out', label: 'Whip Out', description: 'Words whip away to the side.', motion: { preset: 'whip-out', duration: 0.3, easing: 'expo-in' }, stagger: 0.03 }
 ];
 

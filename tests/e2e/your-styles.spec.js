@@ -160,7 +160,7 @@ test('rename, delete (asked first) and favourites; the half-filled form survives
   await page.locator('#my-style-delete-dialog-confirm').click();
   await expect(card(page, 'Quiet')).toHaveCount(0);
   await expect(favs).toHaveCount(2);
-  expect(await page.evaluate(() => JSON.parse(localStorage.getItem('bhynd-favourites')).state.keys.some((k) => k.startsWith('my-style:')))).toBe(false);
+  await expect.poll(() => page.evaluate(() => JSON.parse(localStorage.getItem('bhynd-favourites')).state.keys.some((k) => k.startsWith('my-style:')))).toBe(false);
 
   // The save form, half filled, comes back after a reload; Cancel empties it.
   await page.locator('#my-style-save-open').click();

@@ -53,6 +53,8 @@
 export const OCCLUSION_MODES = ['behind', 'front'];
 export const OCCLUSION_MODE_LABELS = { behind: 'Behind the subject', front: 'In front of the subject' };
 export const MIN_OCCLUSION_DURATION = 0.1;
+/** Which captions go behind: every one, every other one, or picked ones. */
+export const CAPTIONS_BEHIND = ['all', 'alternate', 'picked'];
 /** The synthetic stack entry's type, and the id it carries per subject. */
 export const SUBJECT_ENTRY_TYPE = 'subject';
 export const subjectEntryId = (relationId) => `subject:${relationId}`;
@@ -98,6 +100,14 @@ export function normalizeOcclusion(raw) {
     start,
     end,
     enabled: raw.enabled !== false,
+    // WHICH CAPTIONS (V2.9.132), for one that holds the captions: all of them,
+    // every other one, or the ones picked; `spans` is when those are on screen
+    // (withCaptionSpans, worked out afresh whenever it is drawn or exported).
+    ...(layerIds.includes('captions') ? {
+      which: CAPTIONS_BEHIND.includes(raw.which) ? raw.which : 'all',
+      captionIds: Array.isArray(raw.captionIds) ? [...new Set(raw.captionIds.filter((id) => typeof id === 'string' && id))] : [],
+      ...(Array.isArray(raw.spans) ? { spans: raw.spans.filter((s) => Array.isArray(s) && s.length === 2 && s.every(Number.isFinite) && s[1] > s[0]) } : {})
+    } : {}),
     // The effect lives exactly as long as its layer(s) — moved and trimmed
     // with them — unless the creator set its own start/end (then false).
     followsLayer: raw.followsLayer !== false,
@@ -142,7 +152,17 @@ export function createOcclusion({ trackKey, layerIds, mode = 'behind', label = '
 
 /** Half-open, like every other timed thing: [start, end). */
 export function isOcclusionActive(relation, time) {
-  return !!relation && relation.enabled !== false && time >= relation.start && time < relation.end;
+  return !!relation && relation.enabled !== false && time >= relation.start && time < relation.end
+    && (!relation.spans || relation.spans.some(([start, end]) => time >= start && time < end));
+}
+
+/** The relationships with the times of the captions they hold, from the captions as they are now. */
+export function withCaptionSpans(relations, phrases) {
+  return (relations || []).map((r) => {
+    if (!r.layerIds.includes('captions') || r.which === 'all') { const { spans, ...rest } = r; return rest; }
+    const list = (phrases || []).filter((p, i) => (r.which === 'alternate' ? i % 2 === 0 : r.captionIds.includes(p.captionEventId)));
+    return { ...r, spans: list.map((p) => [p.start, p.end]) };
+  });
 }
 
 /**
@@ -224,7 +244,7 @@ export function stackWithSubjects(stack, behind) {
 /** Every instant a relationship switches on or off — the renderers' cut points. */
 export function occlusionBoundaryTimes(relations) {
   const times = new Set();
-  (relations || []).forEach((r) => { times.add(r.start); times.add(r.end); });
+  (relations || []).forEach((r) => { times.add(r.start); times.add(r.end); (r.spans || []).forEach((s) => s.forEach((t) => times.add(t))); });
   return [...times].sort((a, b) => a - b);
 }
 

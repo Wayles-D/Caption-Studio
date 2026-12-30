@@ -24,6 +24,7 @@ import { hasSpokenWords } from '../js/components/voiceFollow.js';
 import { openStory, changeSceneKind, lookEverywhere } from '../js/components/story.js';
 import { getMediaItems } from '../js/components/mediaLibrary.js';
 import { DescribeBox } from './MotionDescribe.jsx';
+import { WAVE_STYLES } from '../../shared/motionStudio/voiceWaves.js';
 import { BetaBadge } from './ui/BetaBadge.jsx';
 import { CARD, SECTION_TITLE, HINT, SECONDARY_BTN, PRIMARY_BTN, GROUP_LABEL, INPUT, SELECT, SMALL_BTN, ColorRow, TimeField, Choice } from './LayerInspectorControls.jsx';
 
@@ -53,7 +54,7 @@ function standInVideo() {
 const createCanvas = (w, h) => Object.assign(document.createElement('canvas'), { width: w, height: h });
 
 /** A gallery card playing its recipe. */
-function MotionThumb({ recipe }) {
+function MotionThumb({ recipe, params }) {
   const ref = useRef(null);
   // A frame loop on a real canvas: a genuine mounting side effect.
   useEffect(() => {
@@ -62,7 +63,7 @@ function MotionThumb({ recipe }) {
     const def = MOTION_RECIPES[recipe];
     recipeFonts(def).forEach((f) => loadLocalFontFace(f.font, f.face));
     const cycle = def.duration + 0.8;
-    const sample = createMotionLayer({ recipe, start: 0, duration: def.duration });
+    const sample = createMotionLayer({ recipe, params, start: 0, duration: def.duration });
     // One that moves with the voice is shown with a made-up sentence.
     if (def.listens) sample.sound = heardLevels((t) => (Math.sin(t * 1.9) > -0.5 ? 0.45 + 0.55 * Math.abs(Math.sin(t * 6.3) * Math.sin(t * 2.7)) : 0), def.duration);
     if (def.usesCode) loadMotionCode();
@@ -86,7 +87,8 @@ function MotionThumb({ recipe }) {
       });
     });
     return () => { stop(); watcher?.disconnect(); };
-  }, [recipe]);
+    // `params` is one of the constant lists below, never made afresh.
+  }, [recipe, params]);
   return (
     // A neutral dark stage in every colour mode, like the video behind a motion.
     <canvas ref={ref} aria-hidden="true" data-motion-thumb={recipe} className="block w-full h-[84px] rounded-[6px] bg-[linear-gradient(135deg,#1b1d24,#3a3f4b)]" />
@@ -94,23 +96,26 @@ function MotionThumb({ recipe }) {
 }
 
 /** A ready-made motion in the gallery: it plays, and a click adds it. */
-function RecipeCard({ recipe }) {
+function RecipeCard({ recipe, params, name, label, title }) {
   return (
     <button
-      type="button" data-motion-recipe={recipe}
-      title={MOTION_RECIPES[recipe].description}
+      type="button" data-motion-recipe={name || recipe}
+      title={title || MOTION_RECIPES[recipe].description}
       className="flex flex-col gap-1.5 p-1.5 rounded-[var(--radius-sm)] border border-[var(--border-color)] bg-transparent text-left cursor-pointer hover:border-[var(--accent-color)]"
       onClick={() => {
-        if (!motionLayers.addMotionLayer(recipe)) return;
+        if (!motionLayers.addMotionLayer(recipe, { params })) return;
         // Its settings open above the gallery: from a card further down they would be out of sight.
         requestAnimationFrame(() => requestAnimationFrame(() => document.getElementById('motion-editor')?.scrollIntoView({ block: 'start' })));
       }}
     >
-      <MotionThumb recipe={recipe} />
-      <span className="text-[12px] font-semibold text-[var(--text-primary)] px-0.5">{MOTION_RECIPES[recipe].label}</span>
+      <MotionThumb recipe={recipe} params={params} />
+      <span className="text-[12px] font-semibold text-[var(--text-primary)] px-0.5">{label || MOTION_RECIPES[recipe].label}</span>
     </button>
   );
 }
+
+/** The voice wave in each of its styles (V2.9.132), a card each. */
+const WAVES = WAVE_STYLES.map(([style, label, title]) => ({ style, label, title, params: { style } }));
 
 /** A new motion that is built rather than picked opens straight on its page. */
 function openStudioOn(id, tab) {
@@ -199,10 +204,15 @@ function Gallery() {
       <div className="grid grid-cols-2 gap-2" id="motion-story-scenes">
         {MOTION_RECIPE_IDS.filter((id) => MOTION_RECIPES[id].story).map((recipe) => <RecipeCard key={recipe} recipe={recipe} />)}
       </div>
+      <span className={`${GROUP_LABEL} mt-1`}>Moves with your voice</span>
+      <p className={`${HINT} -mt-1`}>Each one listens to the sound on your timeline. Drag it on the video to put it where you like.</p>
+      <div className="grid grid-cols-2 gap-2" id="motion-voice-waves">
+        {WAVES.map((w) => <RecipeCard key={w.style} recipe="voiceWave" params={w.params} name={w.style === 'threads' ? 'voiceWave' : `voiceWave-${w.style}`} label={w.label} title={w.title} />)}
+      </div>
       <span className={`${GROUP_LABEL} mt-1`}>Particles and effects</span>
       <p className={`${HINT} -mt-1`}>These go over your video: confetti, snow, words that burst apart, neon and more.</p>
       <div className="grid grid-cols-2 gap-2" id="motion-effect-scenes">
-        {MOTION_RECIPE_IDS.filter((id) => MOTION_RECIPES[id].effect).map((recipe) => <RecipeCard key={recipe} recipe={recipe} />)}
+        {MOTION_RECIPE_IDS.filter((id) => MOTION_RECIPES[id].effect && !MOTION_RECIPES[id].listens).map((recipe) => <RecipeCard key={recipe} recipe={recipe} />)}
       </div>
       <span className={`${GROUP_LABEL} mt-1`}>Full scenes</span>
       <p className={`${HINT} -mt-1`}>These cover the whole screen. Add one, then change its words, colours and pictures.</p>
@@ -306,7 +316,10 @@ export function RecipeSettingsCard({ layer }) {
               <span className={GROUP_LABEL}>{field.label}</span>
               <Choice idPrefix={fieldId} label={field.label} columns={field.columns || 2} value={layer.params[field.key]}
                 options={field.options.map(([value, label]) => ({ value, label }))}
-                onChoose={(v) => setParams({ [field.key]: v })} />
+                onChoose={(v) => (field.key === 'place' && layer.place
+                  // "Top" means the top, wherever it had been dragged to.
+                  ? motionLayers.updateMotionLayer(id, { params: { ...layer.params, place: v }, place: { ...layer.place, x: 0, y: 0 } })
+                  : setParams({ [field.key]: v }))} />
             </div>
           );
         }
@@ -342,6 +355,12 @@ export function RecipeSettingsCard({ layer }) {
             apply={(hex, o) => setParams({ [field.key]: hex }, o)} />
         );
       })}
+      {def.moves && (
+        <div className="flex flex-col gap-1.5" id="motion-place">
+          <p className={HINT}>Drag it on the video to move it. Pull a corner to size it, the round handle to turn it.</p>
+          {layer.place && <button type="button" id="motion-place-back" className={`${SMALL_BTN} px-3 self-start`} onClick={() => motionLayers.updateMotionLayer(id, { place: null })}>Put it back where it was</button>}
+        </div>
+      )}
       {def.space && !def.table && <button type="button" id="motion-look-all" className={`${SECONDARY_BTN} px-3`} onClick={() => lookEverywhere(layer.params.look)}>Use this room on every 3D scene</button>}
       <button type="button" id="motion-edit-parts" className={`${SECONDARY_BTN} inline-flex items-center justify-center gap-1.5`}
         onClick={() => motionLayers.convertMotionToParts(id)}>

@@ -50,7 +50,7 @@ export function getMotionLayer(id) {
 }
 
 /** A new motion from a recipe at the playhead, on top of the stack, selected. */
-export function addMotionLayer(recipe = 'ball', { start = getPlayheadTime() } = {}) {
+export function addMotionLayer(recipe = 'ball', { start = getPlayheadTime(), params } = {}) {
   const def = MOTION_RECIPES[recipe];
   if (!def) return null;
   const at = clampToTimeline(start);
@@ -58,7 +58,7 @@ export function addMotionLayer(recipe = 'ball', { start = getPlayheadTime() } = 
   const room = d > 0 ? d - at : def.duration;
   // Too close to the end for the whole motion: it starts earlier rather than being cut short.
   const from = d > 0 && room < def.duration ? Math.max(0, d - def.duration) : at;
-  const layer = createMotionLayer({ recipe, start: from, duration: d > 0 ? Math.min(def.duration, d - from) : def.duration });
+  const layer = createMotionLayer({ recipe, params, start: from, duration: d > 0 ? Math.min(def.duration, d - from) : def.duration });
   updateState({ motionLayers: [...getMotionLayers(), layer] }, { recordHistory: true });
   selectMotionLayer(layer.id);
   prepareMotionLayer(layer, motionGlyphs);

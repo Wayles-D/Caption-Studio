@@ -29,7 +29,7 @@ import ffmpegPath from 'ffmpeg-static';
 import { createCanvas } from '@napi-rs/canvas';
 import {
   createOcclusion, normalizeOcclusion, normalizeOcclusionList, occludedLayersAt, stackWithSubjects,
-  isOcclusionActive, occlusionTrackKeys, occlusionBoundaryTimes, subjectEntryId, OCCLUSION_MODES
+  isOcclusionActive, occlusionTrackKeys, occlusionBoundaryTimes, subjectEntryId, OCCLUSION_MODES, withCaptionSpans
 } from '../shared/objects/occlusion.js';
 import { buildTrack, normalizeTrack } from '../shared/objects/tracking.js';
 import { buildSegmentation, encodeRLE, maskFrame, DEFAULT_SEGMENTATION_CONFIG } from '../shared/objects/segmentation.js';
@@ -70,6 +70,16 @@ console.log('\n[Test 1] The model: relationships, refusals, timing, front over b
   assert.ok(!isOcclusionActive(r, 0.9) && isOcclusionActive(r, 1) && isOcclusionActive(r, 3.9) && !isOcclusionActive(r, 4));
   assert.ok(!isOcclusionActive({ ...r, enabled: false }, 2), 'switched off is never active');
   assert.deepStrictEqual(occlusionBoundaryTimes([r]), [1, 4]);
+  // Only some of the captions behind (V2.9.132): active while those are up, through the export's transport.
+  const said = ['a', 'b', 'c'].map((id, i) => ({ captionEventId: id, start: i * 2, end: i * 2 + 1.5 }));
+  const caps = createOcclusion({ trackKey: 't1', layerIds: ['captions'], start: 0, end: 6 });
+  assert.strictEqual(caps.which, 'all');
+  const when = (fields) => { const [o] = normalizeOcclusionList(JSON.stringify(withCaptionSpans([normalizeOcclusion({ ...caps, ...fields })], said))); return [0.5, 1.7, 2.5, 4.5].map((t) => isOcclusionActive(o, t)); };
+  assert.deepStrictEqual(when({}), [true, true, true, true], 'all: the whole time');
+  assert.deepStrictEqual(when({ which: 'alternate' }), [true, false, false, true], 'every other caption');
+  assert.deepStrictEqual(when({ which: 'picked', captionIds: ['b'] }), [false, false, true, false], 'the picked one');
+  assert.deepStrictEqual(when({ which: 'picked', captionIds: [] }), [false, false, false, false], 'none picked: none behind');
+  assert.ok(!('which' in r), 'other layers have no such choice');
   // 'front' wins, and needs no mask of its own.
   const front = createOcclusion({ trackKey: 't1', layerIds: ['lay1'], mode: 'front', start: 1, end: 4 });
   assert.strictEqual(occludedLayersAt([r, front], 2).length, 0, 'in front beats behind');

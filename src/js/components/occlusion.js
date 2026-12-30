@@ -18,7 +18,7 @@ import { getLayerStack } from './layerStack.js';
 import { orderBeneathCaptions } from '../../../shared/visualLayers.js';
 import { appState, updateState, registerStyleParamsExtra } from '../state.js';
 import {
-  createOcclusion, normalizeOcclusion, normalizeOcclusionList, occlusionTrackKeys,
+  createOcclusion, normalizeOcclusion, normalizeOcclusionList, withCaptionSpans, isOcclusionActive, occlusionTrackKeys,
   MIN_OCCLUSION_DURATION, OCCLUSION_MODES
 } from '../../../shared/objects/occlusion.js';
 import { isTrackValidFor } from '../../../shared/objects/tracking.js';
@@ -42,6 +42,29 @@ function videoDuration() {
 
 export function getOcclusions() {
   return normalizeOcclusionList(appState.occlusions);
+}
+
+/** The relationships as they stand now, each knowing when its captions are on screen — what is drawn and exported. */
+export function occlusionsNow() {
+  return withCaptionSpans(getOcclusions(), appState.phrases);
+}
+
+/** Puts one caption behind the person or takes it back out, whatever the rest do (V2.9.132). */
+export function setCaptionBehind(captionId, behind) {
+  const relation = occlusionForLayer('captions');
+  if (!relation || !captionId) return null;
+  const now = new Set(relation.which === 'picked' ? relation.captionIds
+    : (appState.phrases || []).filter((p, i) => relation.which === 'all' || i % 2 === 0).map((p) => p.captionEventId));
+  if (behind) now.add(captionId); else now.delete(captionId);
+  return updateOcclusion(relation.id, { which: 'picked', captionIds: [...now].filter(Boolean) });
+}
+
+/** Whether this caption is one of those behind the person. */
+export function isCaptionBehind(captionId) {
+  const relation = occlusionForLayer('captions');
+  if (!relation || relation.mode !== 'behind') return false;
+  if (relation.which === 'picked') return relation.captionIds.includes(captionId);
+  return relation.which === 'all' || (appState.phrases || []).findIndex((p) => p.captionEventId === captionId) % 2 === 0;
 }
 
 /** The track a relationship points at — or null when it is gone or no longer applies to this video. */
@@ -221,7 +244,7 @@ export function paintSubjectRun(canvas, entry, time) {
  * for a project without occlusion, so its payload is what it was.
  */
 export function occlusionsPayload() {
-  const relations = getOcclusions().filter((r) => r.enabled !== false && isOcclusionLinked(r));
+  const relations = occlusionsNow().filter((r) => r.enabled !== false && isOcclusionLinked(r));
   if (!relations.length) return {};
   const keys = occlusionTrackKeys(relations);
   const occlusionTracks = {};
@@ -238,8 +261,8 @@ export function prepareOcclusionsForExport() {
 
 /** Debug/test aid: which layers are behind which subject at `time`, as the preview sees it. */
 export function debugOcclusionAt(time) {
-  return getOcclusions()
-    .filter((r) => r.enabled !== false && time >= r.start && time < r.end && canOcclude(r.trackKey))
+  return occlusionsNow()
+    .filter((r) => isOcclusionActive(r, time) && canOcclude(r.trackKey))
     .map((r) => ({ id: r.id, trackKey: r.trackKey, mode: r.mode, layerIds: r.layerIds, hasMask: !!getMaskAt(r.trackKey, getOcclusionTrack(r), pictureSourceAt(time)) }));
 }
 

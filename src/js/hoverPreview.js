@@ -172,6 +172,7 @@ const RADIO_KEYS = {
   'caption-layout': { key: 'captionLayout' },
   'emphasis-size': { key: 'emphasisSize' },
   'hierarchy-lead-align': { key: 'hierarchyLeadAlign' },
+  'stack-align': { key: 'stackAlign' },
   'focus-flash': { key: 'focusFlash' },
   'keyword-icons': { key: 'keywordIcons' },
   'keyword-icon-place': { key: 'keywordIconPlace' },

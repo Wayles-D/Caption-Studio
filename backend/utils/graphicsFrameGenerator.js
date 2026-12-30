@@ -645,6 +645,8 @@ async function buildSubjectMatteSegments(entry, params, readers, tracks, canvasW
   const cuts = new Set([0, videoDuration, from, to]);
   animationSampleTimes(from, to).forEach((t) => { if (t > 0 && t < videoDuration) cuts.add(t); });
   editCuts.forEach((t) => { if (t > from && t < to) cuts.add(t); });
+  // Only some of the captions behind (V2.9.132): on and off exactly with them.
+  (relation.spans || []).flat().forEach((t) => { if (t > from && t < to) cuts.add(t); });
   const boundaries = Array.from(cuts).filter((t) => t >= 0 && t <= videoDuration).sort((a, b) => a - b);
   const offscreen = (w, h) => createCanvas(w, h);
   const unit = effectUnit(canvasWidth, canvasHeight);

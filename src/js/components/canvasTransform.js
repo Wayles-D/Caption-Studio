@@ -60,6 +60,7 @@ import { getTextElement, updateTextElement, updateTextElementStyle, setTextEleme
 import { textElementToPhrase } from '../../../shared/textElement.js';
 import { getImageLayer, updateImageLayer, patchImageLayer, selectImageLayer } from './imageLayers.js';
 import { getShapeLayer, updateShapeLayer, patchShapeLayer, selectShapeLayer } from './shapeLayers.js';
+import { selectMotionLayer } from './motionLayers.js';
 import { getGraphicLayer, updateGraphicLayer, patchGraphicLayer, selectGraphicLayer } from './graphicLayers.js';
 import { resolveLayerStack } from '../../../shared/visualLayers.js';
 import { getCanvasContentRect } from '../utils/canvasGeometry.js';
@@ -98,6 +99,7 @@ import { getSourceTime, getTimelineTime } from '../timelineClock.js';
 import { layerAtTime } from '../../../shared/layerKeyframes.js';
 import { useListSelectionStore } from '../../store/listSelectionStore.js';
 import { getList, listsSnapshot, updateListItemsEach, keyframeCardsAtPlayhead } from './listCards.js';
+import { hasPlaceableMotion, motionHitAt, pressMotion } from './motionOverlay.js';
 import { useMultiSelectStore, multiRefs } from '../../store/multiSelectStore.js';
 import { makeRef, parseRef, withGroups, isLocked, groupOf, groupRefs, ungroupRefs, toggleLock, deleteRefs } from './objectGroups.js';
 import { keyframeLayerAtPlayhead } from './layerKeyframeTarget.js';
@@ -1876,7 +1878,7 @@ export function hideCanvasTransformOverlay() {
   // Reads last frame's box list, since this runs at the top of the tick
   // before syncTextElementsCanvas republishes; one frame of lag at the
   // moment the last element scrolls off is harmless.
-  const keepForText = textElementBoxes.length > 0 || graphicBoxes.length > 0;
+  const keepForText = textElementBoxes.length > 0 || graphicBoxes.length > 0 || hasPlaceableMotion();
   if (overlayEl && !keepForText) overlayEl.classList.remove('active');
   if (boxEl && !selectedTextElementId && !selectedGraphicId && !multiRefs().length) boxEl.hidden = true;
 }
@@ -1914,7 +1916,7 @@ export function setGraphicBoxes(boxes) {
     else clearGraphicSelection({ fromState: true });
   }
   if (!overlayEl || !boxEl) return;
-  if (graphicBoxes.length) {
+  if (graphicBoxes.length || hasPlaceableMotion()) {
     overlayEl.classList.add('active');
     syncOverlayToContentRect(overlayEl);
   }
@@ -2778,6 +2780,11 @@ function topmostHitAt(clientX, clientY) {
       // `word` is set when the press landed on a word that has been moved off
       // its place — the caller selects that word directly (see the press handler).
       if (textHit) return { type: 'text', hit: b, word: textHit.word };
+      continue;
+    }
+    // A ready-made motion (V2.9.132), held as one.
+    if (entry.type === 'motion') {
+      if (motionHitAt(entry.id, clientX, clientY)) return { type: 'motion', id: entry.id };
       continue;
     }
     const g = graphicBoxes.find((gb) => gb.id === entry.id);
@@ -3986,6 +3993,16 @@ export function initCanvasTransform() {
     // Several at once, groups, the drag box (V2.9.8).
     if (handleMultiPress(e, top)) return;
     if (top && (top.type === 'image' || top.type === 'shape' || top.type === 'graphic')) { pressGraphic(e, top.type, top.hit); return; }
+    if (top && top.type === 'motion') {
+      clearTextElementSelection(); clearGraphicSelection(); deselectVideoTarget();
+      selected = false; selectedWordIndex = null; selectedGroupId = null; explicitCaptionSelectionKey = null;
+      resetKeywordScopeState();
+      boxEl.hidden = true;
+      pressMotion(e, top.id);
+      return;
+    }
+    // Pressed anywhere else, a motion held on the video is let go.
+    if (appState.selectedMotionLayerId && hasPlaceableMotion()) selectMotionLayer(null);
     // A list's card tapped on the video (V2.9.5): that card selected — its
     // look opens in the List panel; everything else let go.
     // Pressed and dragged, it moves — with every other ticked card (V2.9.6).

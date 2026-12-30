@@ -386,6 +386,15 @@ registerMotionPreset({
 });
 
 registerMotionPreset({
+  id: 'shoot-up', kind: 'entrance', label: 'Shoot Up',
+  // Shot up from well below, long and soft while it is fast (V2.9.132).
+  evaluate: (p, intensity) => {
+    const k = 1 - p;
+    return delta({ opacity: clamp01(p / 0.15), offsetY: 3.4 * intensity * k, scaleY: 1 + 0.6 * intensity * k, blur: 0.22 * intensity * k });
+  }
+});
+
+registerMotionPreset({
   id: 'squash-in', kind: 'entrance', label: 'Squash In',
   // Drops in, squashes on landing and springs back up (cartoon physics).
   evaluate: (p, intensity) => {
@@ -442,6 +451,12 @@ SLIDE_OUTS.forEach(([id, label, dirX, dirY]) => registerMotionPreset({
     return delta({ opacity: clamp01((1 - p) / 0.4), offsetX: dirX ? dirX * gone : 0, offsetY: dirY ? dirY * gone : 0 });
   }
 }));
+
+registerMotionPreset({
+  id: 'blink-out', kind: 'exit', label: 'Blink Out',
+  // Gone, back, gone: a light being switched off (V2.9.132).
+  evaluate: (p) => delta({ opacity: p < 0.12 || (p >= 0.42 && p < 0.75) ? 1 : 0 })
+});
 
 registerMotionPreset({
   id: 'whip-out', kind: 'exit', label: 'Whip Out',

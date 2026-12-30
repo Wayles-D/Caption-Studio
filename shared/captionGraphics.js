@@ -69,7 +69,7 @@ import { resolveKeywordIcon, keywordIconProgress, drawKeywordIcon } from './moti
 // Path2D from an SVG path string: the browser's own, or the one the export
 // installs (backend/utils/frameCanvas.js). Without one, icons are skipped.
 const makeIconPath = (d) => (typeof globalThis.Path2D === 'function' ? new globalThis.Path2D(d) : null);
-import { isEmphasisLayout, emphasisScale, emphasisState, scaleFontString, isHierarchyLayout, hierarchyHeroScale, hierarchyHero, hierarchyProgress, hierarchyAlign, HIERARCHY_SMALL } from './emphasisLayout.js';
+import { isEmphasisLayout, emphasisScale, emphasisState, scaleFontString, isHierarchyLayout, hierarchyHeroScale, hierarchyHero, hierarchyProgress, hierarchyAlign, HIERARCHY_SMALL, isStackedLayout, stackBig, stackRows, stackStep, STACK_SMALL, STACK_MIDDLE, STACK_BIG } from './emphasisLayout.js';
 
 /**
  * Applies a motion delta (shared/motion) to `ctx`, around the object's own
@@ -736,6 +736,9 @@ function computeSentenceLines(ctx, { activePhrase, currentTime, cssConfig, param
   const wrapWidthPx = maxWidthPx / phraseScale;
 
   const resolvedFontFamily = cssConfig.text.fontFamily.replace(/'/g, '');
+  // STACKED WORDS (V2.9.132): the caption's big words, and with none marked the one it picks looks like a keyword.
+  const stacked = isStackedLayout(params) ? stackBig(activePhrase, keywordsEnabled) : null;
+  if (stacked && keywordsEnabled) activePhrase = { ...activePhrase, words: activePhrase.words.map((w, i) => (stacked.has(i) && !w.isKeyword ? { ...w, isKeyword: true } : w)) };
   const wordUnits = activePhrase.words.map((w, idx) => {
     // A word's OWN case (its style override's textCase) wins over the
     // caption's and the keyword tier's — "OFFICE" can be lowercase in an
@@ -769,7 +772,7 @@ function computeSentenceLines(ctx, { activePhrase, currentTime, cssConfig, param
         mode,
         activeHighlightColorHex: activeHighlight,
         inactiveColorHex: inactiveColor,
-        baseFontFamily: profile.fontFamily,
+        baseFontFamily: cssConfig.baseFontFamily ?? profile.fontFamily,
         baseFontWeight: blockFontWeight
       });
       // Matches preview.js's own opacity composition exactly: global Text
@@ -834,6 +837,17 @@ function computeSentenceLines(ctx, { activePhrase, currentTime, cssConfig, param
       underline: blockUnderline
     }, styleOverride, geometry, fontSizePx);
   });
+
+  // TWO-COLOUR KEYWORDS (V2.9.132): from the keyword colour across to a second one. A word given a colour of its own keeps that.
+  if (keywordsEnabled && params.keywordColor2) {
+    wordUnits.forEach((unit, idx) => {
+      const source = activePhrase.words[idx];
+      const own = resolveWordStyleOverride(params, source?.wordIndex);
+      if (!source?.isKeyword || own?.color || own?.sayingColor) return;
+      const opacity = (params.textOpacity ?? 100) * (cssConfig.keywordStyleConfig?.opacity ?? 100) / 100;
+      unit.gradient = [params.keywordColor || '#EF4444', params.keywordColor2].map((c) => applyOpacityToColor(c, opacity));
+    });
+  }
 
   // A keyword's own scale, resolved at THIS moment (so a keyframed scale
   // re-flows as it animates, exactly as it is drawn). Keywords only: scaling
@@ -905,6 +919,67 @@ function computeSentenceLines(ctx, { activePhrase, currentTime, cssConfig, param
 
     return { lines, lineHeightPx, totalHeight, blockTop, blockWidth, centerX: anchorX, centerY: blockTop + totalHeight / 2 };
   };
+
+  // STACKED WORDS (V2.9.132, shared/emphasisLayout.js): tight rows, the big
+  // words as wide as they may go, each row stepped along the widest.
+  if (stacked) {
+    const most = STACK_BIG[params.emphasisSize] || STACK_BIG.medium;
+    const measure = (unit, k) => {
+      const font = scaleFontString(unit.font, k);
+      const size = (unit.ownFontSizePx ?? fontSizePx) * k;
+      // Set tight, as big type is; letter spacing chosen by hand is added to it.
+      const spacing = unit.letterSpacingPx != null ? unit.letterSpacingPx * k : letterSpacingPx * k - size * 0.035;
+      setCanvasFont(ctx, font);
+      applyLetterSpacing(ctx, spacing);
+      const width = (ctx.measureText(unit.text).width - spacing) * (unit.layoutScale || 1) * (unit.stretchX || 1);
+      return { ...unit, font, ownFontSizePx: size, letterSpacingPx: spacing, width, emphasisScale: k };
+    };
+    // A word given its own size keeps exactly that size.
+    const sizedByHand = (i) => Number(resolveWordStyleOverride(params, activePhrase.words[i]?.wordIndex)?.fontSize) > 0;
+    const layRows = (shrink) => stackRows(activePhrase, stacked).map((row) => {
+      const at = (k, i) => measure(wordUnits[i], sizedByHand(i) ? 1 : k * shrink);
+      const width = (ws) => ws.reduce((n, w, j) => n + w.width + (j ? ws[j - 1].ownFontSizePx * 0.24 : 0), 0);
+      const kOf = (i) => (row.big && stacked.has(i) ? most : row.big ? STACK_MIDDLE : row.items.length === 1 && wordUnits[i].text.length > 5 ? STACK_MIDDLE : STACK_SMALL);
+      let words = row.items.map((i) => at(kOf(i), i));
+      // As wide as the frame allows, never wider.
+      const over = width(words) / (wrapWidthPx * 0.96);
+      if (over > 1) words = row.items.map((i) => at(kOf(i) / over, i));
+      const size = Math.max(...words.map((w) => w.ownFontSizePx));
+      // Tall narrow letters stand higher than others: a row is never lower than its tallest.
+      const ascent = Math.max(...words.map((w) => { setCanvasFont(ctx, w.font); return ctx.measureText(w.text).actualBoundingBoxAscent || 0; }));
+      return { words, width: width(words), size, base: Math.max(size * 0.82, ascent + size * 0.05) };
+    });
+    const rowHeight = (r, last) => r.base + r.size * (last ? 0.28 : 0.12);
+    const tall = (rows) => rows.reduce((n, r, i) => n + rowHeight(r, i === rows.length - 1), 0);
+    let rows = layRows(1);
+    // A long caption is made smaller rather than filling the frame from top to bottom.
+    const tooTall = tall(rows) / (wrapWidthPx * 1.15);
+    if (tooTall > 1) rows = layRows(1 / tooTall);
+    applyLetterSpacing(ctx, letterSpacingPx);
+    const totalHeight = tall(rows);
+    const blockWidth = Math.max(...rows.map((r) => r.width));
+    const blockTop = yEdge === 'top' ? anchorY : yEdge === 'center' ? anchorY - totalHeight / 2 : anchorY - totalHeight;
+    const seed = activePhrase.words[0]?.wordIndex || 0;
+    let top = blockTop;
+    rows.forEach((row, r) => {
+      const height = rowHeight(row, r === rows.length - 1);
+      let cursorX = anchorX - blockWidth / 2 + (blockWidth - row.width) * stackStep(params, r, seed);
+      row.words.forEach((word) => {
+        word.lineIndex = r;
+        word.lineCenterX = cursorX + row.width / 2;
+        word.x = cursorX;
+        word.baselineY = top + row.base;
+        // Its box is its own size, not its row's: what is clicked is what is seen.
+        word.height = word.ownFontSizePx;
+        word.y = word.baselineY - word.ownFontSizePx * 0.82;
+        word.centerX = cursorX + word.width / 2;
+        word.centerY = word.y + word.height / 2;
+        cursorX += word.width + word.ownFontSizePx * 0.24;
+      });
+      top += height;
+    });
+    return { lines: rows.map((r) => ({ words: r.words, width: r.width })), lineHeightPx, totalHeight, blockTop, blockWidth, centerX: anchorX, centerY: blockTop + totalHeight / 2 };
+  }
 
   // HIERARCHY LAYOUT (V2.7.1, shared/emphasisLayout.js): the caption's first
   // keyword (the hero) huge in the middle; the words before it small on lines
@@ -1197,6 +1272,7 @@ function paintSentenceComposite(targetCtx, { lines, centerX, centerY, computed, 
       const textStyle = {
         font: word.font,
         color: word.color,
+        gradient: word.gradient ? { colors: word.gradient, x0: glyphWord.x, x1: glyphWord.x + glyphWord.width } : null,
         scale: word.scale,
         syntheticBold: word.syntheticBold,
         // Either the BLOCK-level value (params.italic/params.underline, used
@@ -1590,10 +1666,17 @@ const UNDERLINE_GAP_RATIO = 0.14;
 
 function paintText(ctx, text, x, y, style) {
   const {
-    font, color, scale = 1, syntheticBold, syntheticItalic, underline, fontSizePx,
+    font, gradient, scale = 1, syntheticBold, syntheticItalic, underline, fontSizePx,
     outlineWidthPx = 0, outlineColor, hasShadow, shadowBlurPx, shadowOffsetXPx, shadowOffsetYPx, shadowColor,
     textAlign = 'center'
   } = style;
+  // Two colours run across the whole word, whichever letter of it this is.
+  let { color } = style;
+  if (gradient) {
+    color = ctx.createLinearGradient(gradient.x0, 0, gradient.x1, 0);
+    color.addColorStop(0, gradient.colors[0]);
+    color.addColorStop(1, gradient.colors[1]);
+  }
 
   ctx.save();
   setCanvasFont(ctx, font);
@@ -1850,7 +1933,7 @@ function resolveRollingStackChunkSpec(chunk, isCurrent, cssConfig, params, geome
       mode: 'karaoke', // never 'pop' — see this section's "No animation" note; metadata.animation is never read below regardless
       activeHighlightColorHex: activeHighlight,
       inactiveColorHex: inactiveColor,
-      baseFontFamily: profile.fontFamily,
+      baseFontFamily: cssConfig.baseFontFamily ?? profile.fontFamily,
       baseFontWeight: blockFontWeight
     }
   );

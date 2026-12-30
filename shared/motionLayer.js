@@ -37,7 +37,7 @@ const text = (v, fallback, max = 120) => (typeof v === 'string' && v.trim() ? v.
  * `full`: it covers the whole screen; `story`: so do these, the moments a
  * story is told with; `space`: 3D scenes, `fills`: it fits itself to its
  * clip's length instead of being cut off; `effect`: particles and special effects (the gallery
- * lists each of those on their own). `maxText`: the longest line. `fonts`:
+ * lists each of those on their own); `moves`: it can be dragged about on the video as one. `maxText`: the longest line. `fonts`:
  * every face it is set in, when that is more than `font`.
  */
 export const MOTION_RECIPES = {
@@ -143,6 +143,34 @@ const listens = (def, scene) => (def ? !!def.listens : !!scene?.nodes?.some((n) 
 /** Whether anything in it moves with how loud the sound is: its code asks loud(). */
 export const motionLayerListens = (layer) => !!layer && listens(layer.recipe ? MOTION_RECIPES[layer.recipe] : null, layer.scene);
 
+/**
+ * WHERE A READY-MADE MOTION SITS (V2.9.132): moved, sized and turned as one, by
+ * hand on the video. x and y in shares of the frame's width and height from
+ * where it was made; kept only once it differs. For the ones that say so
+ * (`moves`): a scene that covers the frame has nowhere to go.
+ */
+export const PLACED_ID = 'placed';
+const HOME = Object.freeze({ x: 0, y: 0, scale: 1, rotation: 0 });
+export function normalizePlace(raw) {
+  if (!raw || typeof raw !== 'object') return null;
+  const within = (v, lo, hi, d) => Math.max(lo, Math.min(hi, Math.round(finite(v, d) * 10000) / 10000));
+  const place = { x: within(raw.x, -1.5, 1.5, 0), y: within(raw.y, -1.5, 1.5, 0), scale: within(raw.scale, 0.05, 8, 1), rotation: within(raw.rotation, -3600, 3600, 0) };
+  return Object.keys(HOME).some((k) => place[k] !== HOME[k]) ? place : null;
+}
+export const placeOf = (layer) => layer?.place || HOME;
+export const canPlaceMotion = (layer) => !!MOTION_RECIPES[layer?.recipe]?.moves;
+/** The still box it is held by, where it was made: { x, y, w, h } in scene pixels, or null (its parts are measured instead). */
+export const placeBox = (layer, scene) => MOTION_RECIPES[layer?.recipe]?.box?.({ ...layer.params, width: scene.width, height: scene.height }) || null;
+/** The point it is sized and turned about. */
+export const placePivot = (layer, scene) => { const b = placeBox(layer, scene); return b ? [b.x + b.w / 2, b.y + b.h / 2] : [scene.width / 2, scene.height / 2]; };
+/** The scene inside one group that carries its place. */
+function placed(scene, layer) {
+  const p = placeOf(layer);
+  const [px, py] = placePivot(layer, scene);
+  const group = { id: PLACED_ID, name: 'Where it sits', kind: 'group', transform: { x: px + p.x * scene.width, y: py + p.y * scene.height, anchorX: px, anchorY: py, scale: p.scale, rotation: p.rotation } };
+  return { ...scene, nodes: [group, ...scene.nodes.map((n) => (n.parent ? n : { ...n, parent: PLACED_ID }))] };
+}
+
 export function normalizeMotionLayer(raw) {
   if (!raw || typeof raw !== 'object') return null;
   const scene = raw.scene && typeof raw.scene === 'object' ? normalizeScene(raw.scene) : null;
@@ -151,6 +179,7 @@ export function normalizeMotionLayer(raw) {
   const fallbackDuration = recipe ? MOTION_RECIPES[recipe].duration : DEFAULT_MOTION_DURATION;
   const end = Math.max(start + MIN_DURATION, finite(raw.end, start + fallbackDuration));
   const def = recipe ? MOTION_RECIPES[recipe] : null;
+  const place = canPlaceMotion({ recipe }) ? normalizePlace(raw.place) : null;
   return {
     id: typeof raw.id === 'string' && raw.id ? raw.id : `motion-${Math.random().toString(36).slice(2, 10)}`,
     kind: 'motion',
@@ -161,6 +190,7 @@ export function normalizeMotionLayer(raw) {
     recipe,
     params: def ? def.normalize(raw.params && typeof raw.params === 'object' ? raw.params : {}, def.defaults) : {},
     scene: recipe ? null : scene,
+    ...(place ? { place } : {}),
     // It follows the voice (V2.9.91): what is said while it is on, in its own seconds (./motionStudio/voice.js).
     ...(raw.follow === true ? { follow: true, heard: cleanHeard(raw.heard) } : {}),
     // How loud it is while it is on, for code that asks loud() (V2.9.114, ./motionStudio/soundMotion.js).
@@ -228,9 +258,10 @@ const scenes = new WeakMap();
 
 /**
  * The layer's scene at a canvas of this shape (built from its recipe, cached),
- * or null while the letters it needs are still loading.
+ * or null while the letters it needs are still loading. `asOne`: in the group
+ * it is moved by even while it has not been moved (the editor's handles).
  */
-export function motionLayerScene(layer, { canvasWidth, canvasHeight, glyphs } = {}) {
+export function motionLayerScene(layer, { canvasWidth, canvasHeight, glyphs, asOne = false } = {}) {
   if (!layer) return null;
   if (layer.scene) {
     if (!layer.follow || !layer.heard?.length) return layer.scene;
@@ -240,10 +271,15 @@ export function motionLayerScene(layer, { canvasWidth, canvasHeight, glyphs } = 
   const def = MOTION_RECIPES[layer.recipe];
   if (!def || !motionLayerGlyphsReady(layer, glyphs)) return null;
   const size = motionSceneSize(canvasWidth, canvasHeight);
-  const key = `${size.width}x${size.height}`;
+  const grouped = canPlaceMotion(layer) && (asOne || !!layer.place);
+  const key = `${size.width}x${size.height}${grouped ? ' placed' : ''}`;
   let byKey = scenes.get(layer);
   if (!byKey) { byKey = new Map(); scenes.set(layer, byKey); }
-  if (!byKey.has(key)) byKey.set(key, normalizeScene(followVoice(def.build(layer.params, { ...size, glyphs, seconds: layer.end - layer.start, heard: layer.follow ? layer.heard : null }), layer.follow ? layer.heard : null)));
+  if (!byKey.has(key)) {
+    const heard = layer.follow ? layer.heard : null;
+    const built = followVoice(def.build(layer.params, { ...size, glyphs, seconds: layer.end - layer.start, heard }), heard);
+    byKey.set(key, normalizeScene(grouped ? placed(built, layer) : built));
+  }
   return byKey.get(key);
 }
 

@@ -21,7 +21,7 @@ import { getCSSPreviewFromConfig } from '../shared/captionConfig.js';
 import { measureSentenceFrameForExport } from '../shared/captionGraphics.js';
 import { registerBackendCanvasFonts } from './utils/graphicsFontLoader.js';
 import { buildFullTimelineSegments } from './utils/graphicsFrameGenerator.js';
-import { emphasisSpans, EMPHASIS_GROW_SECONDS } from '../shared/emphasisLayout.js';
+import { emphasisSpans, EMPHASIS_GROW_SECONDS, stackBig, stackRows } from '../shared/emphasisLayout.js';
 
 registerBackendCanvasFonts();
 const W = 1080, H = 1920;
@@ -123,6 +123,47 @@ console.log('✓ Grow off, Large, long keywords kept in frame, keywords off = fl
     }
   }
   console.log('✓ Hierarchy: hero huge in the middle, lead-in small at its left edge above, trailing small at its right edge below; forms as said; every alignment');
+}
+
+// 6. Stacked words (V2.9.132): rows, sizes, steps, the frame, one caption's own layout, a word's own size.
+{
+  const S = { captionLayout: 'stacked', fontSize: 14, preset: 'wayles-poppins', animationMode: 'karaoke' };
+  const say = (text, ...keys) => { const p = make(text); p.words.forEach((w) => { w.isKeyword = keys.includes(w.word); }); return p; };
+  const p = say('I am constantly aware of my habits today', 'aware', 'habits');
+  assert.deepStrictEqual(stackRows(p, stackBig(p)).map((r) => r.items), [[0, 1], [2], [3], [4, 5], [6], [7]]);
+  assert.deepStrictEqual(stackRows(say('my habits', 'habits'), new Set([1])).map((r) => r.items), [[0, 1]], 'one short word shares the big word\'s row');
+  assert.deepStrictEqual([...stackBig(say('just remember it'))], [1], 'no keyword: the longest real word');
+  assert.deepStrictEqual([...stackBig(say('it is what it is'))], [], 'only little words: none is big');
+  const r = rects(S, 3.4, p);
+  // Set tight, as big type is: only the last tenth of a box, under the letters, may reach the next row.
+  const trim = (b) => ({ ...b, height: b.height * 0.9 });
+  const none = r.every((a, i) => r.every((b, j) => i === j || !overlap(trim(a), trim(b))));
+  assert.ok(none, 'no word covers another');
+  assert.ok(r[3].height > r[2].height * 1.5 && r[6].height > r[4].height * 2, 'keywords far bigger');
+  assert.ok(rects({ ...S, emphasisSize: 'large' }, 3.4, say('so aware now', 'aware'))[1].height > rects(S, 3.4, say('so aware now', 'aware'))[1].height, 'large is larger');
+  for (const text of ['Responsibility', 'I am extraordinarily uncharacteristically loud']) rects({ ...S, fontSize: 30 }, 3, say(text)).forEach((w) => assert.ok(w.x >= 0 && w.x + w.width <= W, `${text}: in frame`));
+  const lefts = (align) => { const q = rects({ ...S, stackAlign: align }, 3.4, p); return [q[0].x, q[2].x, q[4].x, q[7].x]; };
+  assert.ok(Math.max(...lefts('left')) - Math.min(...lefts('left')) < 1, 'left: one edge');
+  assert.ok(Math.max(...lefts('stagger')) - Math.min(...lefts('stagger')) > 20, 'stepped: not one edge');
+  assert.ok(rects({ ...S, enableKeywordHighlighting: false }, 3.4, p).some((w) => w.height > r[0].height * 2), 'stacked with keywords off too');
+  const { resolvePhraseParams } = await import('../shared/captionTransform.js');
+  const one = { ...p, captionEventId: 'c1' };
+  const own = { captionLayout: 'flow', captionTransforms: { 'event:c1': { captionLayout: 'stacked', stackAlign: 'right' } } };
+  assert.strictEqual(resolvePhraseParams(own, one).captionLayout, 'stacked', 'one caption\'s own layout');
+  assert.strictEqual(resolvePhraseParams(own, { ...p, captionEventId: 'c2' }).captionLayout, 'flow', 'the others keep theirs');
+  // Two-colour keywords, drawn: its first letters one colour, its last the other.
+  const { drawCaptionFrameForExport } = await import('../shared/captionGraphics.js');
+  const canvas = createCanvas(W, H); const ctx = canvas.getContext('2d');
+  const params = { ...S, keywordColor: '#FF0000', keywordColor2: '#0000FF', enableKeywordHighlighting: true, position: 'center' };
+  const word = say('Responsibility', 'Responsibility');
+  drawCaptionFrameForExport(ctx, { canvasWidth: W, canvasHeight: H, activePhrase: word, currentTime: 1.2, cssConfig: getCSSPreviewFromConfig(params), params, createOffscreenCanvas: (a, b) => createCanvas(a, b), clearCanvas: false });
+  const d = ctx.getImageData(0, 0, W, H).data;
+  const mean = (x0, x1) => { let red = 0; let blue = 0; for (let y = 0; y < H; y += 2) for (let x = x0; x < x1; x += 2) { const i = (y * W + x) * 4; if (d[i + 3] > 250) { red += d[i]; blue += d[i + 2]; } } return red - blue; };
+  assert.ok(mean(0, W / 3) > 0 && mean((W * 2) / 3, W) < 0, 'red to blue across the word');
+  // The font chosen is the font drawn, in a keyword look as in the others.
+  const wide = (fontFamily) => rects({ ...S, captionLayout: 'flow', fontFamily }, 3, say('constantly here'))[0].width;
+  assert.ok(Math.abs(wide('Anton') - wide('Poppins')) > 5, 'choosing a font changes a keyword look\'s words');
+  console.log('✓ Stacked: rows, sizes, steps, inside the frame, per caption, two colours, the chosen font');
 }
 
 // 5. Export sampling.

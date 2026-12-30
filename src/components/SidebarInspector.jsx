@@ -56,6 +56,8 @@ import { HoverSelect } from './HoverSelect.jsx';
 import { EASING_GROUPS, easingLabel } from '../../shared/motion/easing.js';
 import { CaptionProfiles } from './CaptionProfiles.jsx';
 import { Caption3DCard } from './Caption3DCard.jsx';
+import { CaptionBehindCard } from './CaptionBehindCard.jsx';
+import { CaptionLayoutCard } from './CaptionLayoutCard.jsx';
 import { CaptionBasicCard } from './CaptionBasicCard.jsx';
 import { CaptionCurveCard } from './CaptionCurveCard.jsx';
 import { previewState, committedValue } from '../js/hoverPreview.js';
@@ -312,6 +314,8 @@ export function SidebarInspector({ sectionFilter } = {}) {
   const scaleOverflow = useEditorStore((s) => s.scaleOverflow);
   const keywordCase = useEditorStore((s) => s.keywordCase) || 'auto';
   const textAlign = useEditorStore((s) => s.textAlign) || 'center';
+  const keywordColor2 = useEditorStore((s) => s.keywordColor2);
+  const stackAlign = useEditorStore((s) => s.stackAlign);
   const captionLayout = committedValue('captionLayout', useEditorStore((s) => s.captionLayout)) || 'flow';
   const emphasisSize = useEditorStore((s) => s.emphasisSize) || 'medium';
   const emphasisGrow = useEditorStore((s) => s.emphasisGrow) !== false;
@@ -821,16 +825,16 @@ export function SidebarInspector({ sectionFilter } = {}) {
           <div className={SETTINGS_GROUP} id="caption-layout">
             <label className={GROUP_LABEL}>Layout</label>
             <div className={RADIO_GRID}>
-              {[['flow', 'Flow'], ['emphasis', 'Emphasis'], ['hierarchy', 'Hierarchy']].map(([value, label]) => (
+              {[['flow', 'Flow'], ['emphasis', 'Emphasis'], ['hierarchy', 'Hierarchy'], ['stacked', 'Stacked']].map(([value, label]) => (
                 <label key={value} className={RADIO_TAB}>
                   <input type="radio" name="caption-layout" value={value} className={RADIO_TAB_INPUT} checked={captionLayout === value} onChange={() => updateState({ captionLayout: value })} />
                   <span className={RADIO_TAB_SPAN}>{label}</span>
                 </label>
               ))}
             </div>
-            <p className={FIELD_HINT}>Emphasis puts each keyword on a line of its own, bigger, with the other words stacked neatly around it. Hierarchy makes a caption's keyword huge, with the words before it small above and the words after it small below — choose where they sit under Words above and Words below.</p>
+            <p className={FIELD_HINT}>Emphasis puts each keyword on a line of its own, bigger, with the other words stacked neatly around it. Hierarchy makes a caption's keyword huge, with the words before it small above and the words after it small below — choose where they sit under Words above and Words below. Stacked piles the words up tight, the ones that matter huge.</p>
           </div>
-          {(captionLayout === 'emphasis' || captionLayout === 'hierarchy') && (
+          {['emphasis', 'hierarchy', 'stacked'].includes(captionLayout) && (
             <div className={SETTINGS_GROUP} id="emphasis-options">
               <label className={GROUP_LABEL}>Keyword size</label>
               <div className={RADIO_GRID}>
@@ -841,11 +845,27 @@ export function SidebarInspector({ sectionFilter } = {}) {
                   </label>
                 ))}
               </div>
+              {captionLayout !== 'stacked' && (<>
               <div className={LABEL_JUSTIFY}>
                 <span className={GROUP_LABEL}>Grow when said</span>
                 <ToggleSwitch id="toggle-emphasis-grow" checked={emphasisGrow} onChange={(e) => updateState({ emphasisGrow: e.target.checked })} title="Keywords grow onto their own line as they are said" />
               </div>
               <p className={FIELD_HINT}>On: each keyword starts in line and grows onto its own line as it is said, the other words making room. Off: keywords are on their own line from the start.</p>
+              </>)}
+            </div>
+          )}
+          {captionLayout === 'stacked' && (
+            <div className={SETTINGS_GROUP} id="stack-align">
+              <label className={GROUP_LABEL}>Rows</label>
+              <div className={RADIO_GRID}>
+                {[['stagger', 'Stepped'], ['left', 'Left'], ['center', 'Center'], ['right', 'Right']].map(([v, l]) => (
+                  <label key={v} className={RADIO_TAB}>
+                    <input type="radio" name="stack-align" value={v} className={RADIO_TAB_INPUT} checked={(stackAlign || 'stagger') === v} onChange={() => updateState({ stackAlign: v })} />
+                    <span className={RADIO_TAB_SPAN}>{l}</span>
+                  </label>
+                ))}
+              </div>
+              <p className={FIELD_HINT}>Your keywords are the big words. A caption without one makes its longest word big. Turn on Build up under Animate and the words arrive as they are said.</p>
             </div>
           )}
           {/* V2.7.2: where the hierarchy's small words sit against the big keyword. */}
@@ -908,6 +928,8 @@ export function SidebarInspector({ sectionFilter } = {}) {
 
         {/* 3D for captions (V2.9.18): every caption, or the selected one. */}
         {show('position-spacing') && <CaptionBasicCard />}
+        {show('position-spacing') && <CaptionLayoutCard />}
+        {show('position-spacing') && <CaptionBehindCard />}
         {show('position-spacing') && <Caption3DCard />}
         {/* Curved captions (V2.9.19): an arc, a circle or a wave — moving along it if chosen. */}
         {show('position-spacing') && <CaptionCurveCard />}
@@ -932,6 +954,16 @@ export function SidebarInspector({ sectionFilter } = {}) {
                 <label className={COLOR_PICKER_ITEM_LABEL}>Color</label>
                 <SidebarColorField fieldKey="keywordColor" label="Keyword Color" openField={openColorField} setOpenField={setOpenColorField} />
               </div>
+              {keywordColor2 && (
+                <div className={COLOR_PICKER_ITEM}>
+                  <label className={COLOR_PICKER_ITEM_LABEL}>To</label>
+                  <SidebarColorField fieldKey="keywordColor2" label="Second Keyword Color" openField={openColorField} setOpenField={setOpenColorField} />
+                </div>
+              )}
+            </div>
+            <div className={LABEL_JUSTIFY}>
+              <span className={GROUP_LABEL}>Two colours</span>
+              <ToggleSwitch id="toggle-keyword-gradient" checked={!!keywordColor2} onChange={(e) => updateState({ keywordColor2: e.target.checked ? '#FFFFFF' : null })} title="Keywords run from one colour into a second" />
             </div>
           </div>
 

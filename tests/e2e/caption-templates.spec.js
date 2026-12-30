@@ -37,7 +37,7 @@ test('Spotlight: one click styles every caption, with ticks and a whoosh into ea
   await page.evaluate(() => { const id = window.__appState.phrases[0].captionEventId; window.__updateState({ captionTransforms: { [`event:${id}`]: { textMotion: 'drop', autoMotion: 'balanced' } } }, { recordHistory: false }); });
   const before = await settings(page);
   await showTool(page, 'Templates');
-  await expect(page.locator('[data-template]')).toHaveCount(6);
+  await expect(page.locator('[data-template]')).toHaveCount(7);
 
   // Every card is playing its template.
   const frames = [];

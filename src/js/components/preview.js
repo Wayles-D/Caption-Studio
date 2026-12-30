@@ -43,8 +43,8 @@ import { initPictureLayer } from '../pictureLayer.js';
 import { initVideoSound } from './videoSound.js';
 import { initKeyboardShortcuts } from './keyboardShortcuts.js';
 import { getCanvasContentRect } from '../utils/canvasGeometry.js';
-import { normalizeOcclusionList, occludedLayersAt, stackWithSubjects } from '../../../shared/objects/occlusion.js';
-import { paintSubjectRun, canOcclude } from './occlusion.js';
+import { occludedLayersAt, stackWithSubjects } from '../../../shared/objects/occlusion.js';
+import { paintSubjectRun, canOcclude, occlusionsNow } from './occlusion.js';
 import { getTimelineTime, getTimelineDuration, seekTimeline, sourceTimeAt, isBlankAt } from '../timelineClock.js';
 import { focusFlashSpans, focusFlashAt, focusFlashCss } from '../../../shared/motion/focusFlash.js';
 import { isListActive, drawListLayer } from '../../../shared/listCards.js';
@@ -587,7 +587,7 @@ function syncTextElementsCanvas(currentTime, baseStyleParams) {
   // everything beneath one is behind it. Nothing is inserted when no
   // relationship is on, so every other project's stack is what it was.
   const withSubjects = stackWithSubjects(stack, occludedLayersAt(
-    normalizeOcclusionList(appState.occlusions), currentTime, canOcclude
+    occlusionsNow(), currentTime, canOcclude
   ));
   const captionBlend = getCSSPreviewFromConfig(baseStyleParams).textBlendMode;
   const runs = previewRuns(withSubjects, captionBlend);
@@ -1260,7 +1260,7 @@ export function syncVideoSubtitles() {
         mode,
         activeHighlightColorHex: activeHighlight,
         inactiveColorHex: inactiveColor,
-        baseFontFamily: cssConfig.profile?.fontFamily,
+        baseFontFamily: cssConfig.baseFontFamily ?? cssConfig.profile?.fontFamily,
         baseFontWeight: cssConfig.profile?.fontWeight
       });
 
@@ -1394,7 +1394,7 @@ function renderWordModeCaption(activePhrase, currentTime, cssConfig, captionsTex
       mode: appState.animationMode,
       activeHighlightColorHex: activeHighlight,
       inactiveColorHex: activeHighlight,
-      baseFontFamily: cssConfig.profile?.fontFamily,
+      baseFontFamily: cssConfig.baseFontFamily ?? cssConfig.profile?.fontFamily,
       baseFontWeight: cssConfig.profile?.fontWeight
     });
 
@@ -1447,7 +1447,7 @@ function buildRollingStackLineElement(chunk, cssConfig, isActive) {
     mode: appState.animationMode,
     activeHighlightColorHex: activeHighlight,
     inactiveColorHex: inactiveColor,
-    baseFontFamily: cssConfig.profile?.fontFamily,
+    baseFontFamily: cssConfig.baseFontFamily ?? cssConfig.profile?.fontFamily,
     baseFontWeight: cssConfig.profile?.fontWeight
   });
 

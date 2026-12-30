@@ -637,6 +637,11 @@ export function followableSelection() {
 
 /** A layer's time on screen, or null. A list of cards (V2.9.4) is on screen from its announcement to its end. */
 function layerSpan(layerId) {
+  // The captions are one layer: from the first to the last of them.
+  if (layerId === 'captions') {
+    const list = appState.phrases || [];
+    return list.length ? { start: Math.min(...list.map((p) => p.start)), end: Math.max(...list.map((p) => p.end)) } : null;
+  }
   const item = getLayerStack().find((e) => e.id === layerId)?.item;
   const start = item?.t ? item.t.announce : item?.start;
   const end = item?.t ? item.t.end : item?.end;
@@ -957,5 +962,5 @@ export function initFollowAlongLayers() {
   if (following) return;
   following = true;
   // An edit to the video changes which footage a layer is over, as moving the layer does.
-  ['textElements', 'imageLayers', 'shapeLayers', 'lists', 'occlusions', 'videoEdits', 'pictureEdits'].forEach((key) => subscribe(key, scheduleReconcile));
+  ['textElements', 'imageLayers', 'shapeLayers', 'lists', 'phrases', 'occlusions', 'videoEdits', 'pictureEdits'].forEach((key) => subscribe(key, scheduleReconcile));
 }

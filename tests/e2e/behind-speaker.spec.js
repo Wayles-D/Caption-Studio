@@ -14,6 +14,7 @@ import { createRequire } from 'module';
 import { fileURLToPath } from 'url';
 import { spawnSync } from 'child_process';
 import { serveVideo } from './serveVideo.js';
+import { showTool } from './helpers/dock.js';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const ffmpeg = createRequire(path.join(here, '..', '..', 'backend', 'package.json'))('ffmpeg-static');
@@ -155,4 +156,36 @@ test('from the word’s own panel on a phone: it stays with the word, and asks t
     window.__objects.selectObject(d);
   });
   await expect(page.locator('#word-lifted-behind-note:visible')).toContainText('Behind', { timeout: 60000 });
+});
+
+test('captions behind the person: all, every other one, the ones picked; still captions; Undo', async ({ page }) => {
+  test.setTimeout(120000);
+  const errors = [];
+  page.on('pageerror', (e) => errors.push(e.message));
+  await open(page, talk, { words: [['this', 3.6, 3.9], ['goes', 3.9, 4.4], ['behind', 5, 5.4], ['them', 5.4, 5.8]] });
+  await page.evaluate(() => {
+    const w = window.__appState.words;
+    const phrases = [w.slice(0, 2), w.slice(2)].map((words) => ({ start: words[0].start, end: words.at(-1).end, words, breakAfterIndices: [] }));
+    window.__updateState({ phrases }, { recordHistory: false });
+    window.__captionEvents.captureCaptionEventsFromPhrases(phrases, { force: true });
+  });
+  await showTool(page, 'Position');
+  await expect(page.locator('#caption-behind-card')).toBeVisible();
+  await expect(page.locator('#caption-behind-which')).toHaveCount(0);
+  const shown = (t) => page.evaluate((x) => window.__occlusion.debugOcclusionAt(x).length, t);
+  await page.evaluate(() => window.__tamSegmentation.putBehindSpeaker('captions'));
+  const relation = await relationOf(page, 'captions');
+  expect(relation).toMatchObject({ mode: 'behind', which: 'all' });
+  expect([relation.start, relation.end]).toEqual([3.6, 5.8]);
+  expect([await shown(4), await shown(5.2)]).toEqual([1, 1]);
+  await page.locator('#caption-behind-alternate').click();
+  expect([await shown(4), await shown(5.2)], 'the first, not the second').toEqual([1, 0]);
+  await page.locator('#caption-behind-picked').click();
+  expect([await shown(4), await shown(5.2)], 'none picked yet').toEqual([0, 0]);
+  const second = await page.evaluate(() => window.__appState.phrases[1].captionEventId);
+  await page.evaluate((id) => window.__occlusion.setCaptionBehind(id, true), second);
+  expect([await shown(4), await shown(5.2)]).toEqual([0, 1]);
+  await page.keyboard.press('Control+z');
+  expect(await shown(5.2)).toBe(0);
+  expect(errors).toEqual([]);
 });

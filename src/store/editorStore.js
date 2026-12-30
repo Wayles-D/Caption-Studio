@@ -98,6 +98,7 @@ export const STYLE_DEFAULTS = {
   // Hierarchy's small lines against the big keyword (V2.7.2): the words
   // before it (above) and after it (below) — 'left' | 'center' | 'right'.
   hierarchyLeadAlign: "left",
+  stackAlign: "stagger",
   // The video on each keyword (V2.8.3, shared/motion/focusFlash.js): 'none' |
   // 'mono' | 'dim' | 'blur', for a beat as the word is said.
   focusFlash: "none",
@@ -146,6 +147,8 @@ export const STYLE_DEFAULTS = {
   customPosY: 85,
   enableKeywordHighlighting: true,
   keywordColor: "#EF4444",
+  // A second colour keywords run across to, or null for one plain colour (V2.9.132).
+  keywordColor2: null,
   // Keywords' letter case, in every look (V2.6.7): 'auto' lets the look
   // decide; 'uppercase' | 'lowercase' | 'none' (as typed) | 'match' (the caption's).
   keywordCase: "auto",

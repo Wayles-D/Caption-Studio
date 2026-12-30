@@ -31,6 +31,9 @@ export function phraseFades(baseParams, phrase) {
   };
 }
 
+/** The layout settings one caption can have for itself (V2.9.132). */
+export const CAPTION_LAYOUT_FIELDS = ['captionLayout', 'emphasisSize', 'stackAlign'];
+
 /** Where a caption's fades animate it (the exporter samples there densely); `keyPhrase` names whose settings. */
 export function phraseFadeSpans(baseParams, phrase, keyPhrase = phrase) {
   const { fadeIn, fadeOut } = phraseFades(baseParams, keyPhrase);
@@ -185,7 +188,8 @@ export function resolvePhraseParams(baseParams, phrase, currentTime) {
   // THIS caption's text motion (V2.6.5 — set by auto-motion or by the Motion
   // tool scoped to one caption): its entrance style, exit, loop and keyword
   // mark, each replacing the project-wide choice for this caption alone.
-  ['textMotion', 'textMotionExit', 'textMotionLoop', 'keywordMark', 'focusFlash'].forEach((field) => {
+  // …and its own layout: which way it is laid out, how big its big words are, where its rows stand (V2.9.132).
+  ['textMotion', 'textMotionExit', 'textMotionLoop', 'keywordMark', 'focusFlash', ...CAPTION_LAYOUT_FIELDS].forEach((field) => {
     if (override[field] != null) merged[field] = override[field];
   });
 
