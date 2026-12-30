@@ -30,6 +30,7 @@ import { updateState } from '../../js/state.js';
 import { CAPTION_TEMPLATES } from '../../../shared/captionTemplates.js';
 import { BrandMark, LiveMark } from '../BrandMark.jsx';
 import { TemplateThumb } from '../TemplatesPanel.jsx';
+import { isProjectFile, PROJECT_FILE_EXTENSION } from '../../js/projectFile.js';
 import { useUserStyles } from '../YourStyles.jsx';
 import { styleAsLook } from '../../../shared/userStyles.js';
 import { ProjectCollection, SortMenu, LayoutSwitch, sortProjects, useProjectActions } from './ProjectLibrary.jsx';
@@ -383,10 +384,16 @@ export function AppHome({ ready, onNewProject, onFileDropped, onOpen, onDemo }) 
   const searching = !!q;
   const empty = loaded && projects.length === 0;
 
-  const controls = !empty && (
+  const controls = (
     <>
-      <SortMenu sort={sort} onSort={setSort} />
-      <LayoutSwitch layout={layout} onLayout={setLayout} />
+      {/* A project saved as a file elsewhere (V2.9.129). Any file can be picked: phones grey out an extension they do not know. */}
+      <label className="h-ctl px-3 rounded-lg text-[13px] font-medium text-[var(--text-secondary)] flex items-center whitespace-nowrap cursor-pointer hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)] focus-within:outline-2 focus-within:outline-[var(--accent-color)]">
+        Open a file
+        <input type="file" id="open-project-file" className="sr-only" aria-label={`Open a project file (${PROJECT_FILE_EXTENSION})`}
+          onChange={(e) => { const [file] = e.target.files; e.target.value = ''; actions.onOpenFile(file); }} />
+      </label>
+      {!empty && <SortMenu sort={sort} onSort={setSort} />}
+      {!empty && <LayoutSwitch layout={layout} onLayout={setLayout} />}
     </>
   );
   const noMatch = <p className="m-0 py-12 text-center text-[13.5px] text-[var(--text-secondary)]">No projects match “{query.trim()}”.</p>;
@@ -476,7 +483,7 @@ export function AppHome({ ready, onNewProject, onFileDropped, onOpen, onDemo }) 
       className="bhynd-home fixed inset-0 z-[150] flex bg-[var(--bg-app)] text-[var(--text-primary)] font-[family-name:var(--font-main)] antialiased"
       onDragOver={(e) => { if ([...e.dataTransfer.types].includes('Files')) { e.preventDefault(); setDragging(true); } }}
       onDragLeave={(e) => { if (!e.relatedTarget) setDragging(false); }}
-      onDrop={(e) => { e.preventDefault(); setDragging(false); if (e.dataTransfer.files.length) onFileDropped(e.dataTransfer.files[0]); }}
+      onDrop={(e) => { e.preventDefault(); setDragging(false); const file = e.dataTransfer.files[0]; if (isProjectFile(file)) actions.onOpenFile(file); else if (file) onFileDropped(file); }}
     >
       {/* SIDEBAR (tablet and up) */}
       {wide && <aside className="w-[232px] shrink-0 flex flex-col gap-1 p-3 border-r border-[var(--border-subtle)] bg-[var(--bg-sidebar)]">
