@@ -48,10 +48,12 @@ import { paintSubjectRun, canOcclude } from './occlusion.js';
 import { getTimelineTime, getTimelineDuration, seekTimeline, sourceTimeAt, isBlankAt } from '../timelineClock.js';
 import { focusFlashSpans, focusFlashAt, focusFlashCss } from '../../../shared/motion/focusFlash.js';
 import { isListActive, drawListLayer } from '../../../shared/listCards.js';
-import { isMotionLayerActive, drawMotionLayer, prepareMotionLayer, MOTION_RECIPES, motionLayerUsesCode, motionPictureId } from '../../../shared/motionLayer.js';
+import { isMotionLayerActive, drawMotionLayer, prepareMotionLayer, recipeFonts, MOTION_RECIPES, motionLayerUsesCode, motionPictureId, solidFonts } from '../../../shared/motionLayer.js';
 import { motionTextFont } from '../../../shared/motionStudio/textFont.js';
+import { styledFaces } from '../../../shared/motionStudio/typeset.js';
 import { motionCodeReady, loadMotionCode } from '../../../shared/motionStudio/code.js';
 import { motionGlyphs } from './motionLayers.js';
+import { liveSolids } from './solidSource.js';
 import { syncMotionOverlay } from './motionOverlay.js';
 
 // KEYWORD FOCUS FLASH (V2.8.3, shared/motion/focusFlash.js): the video — and
@@ -448,26 +450,29 @@ const motionFontsAsked = new Set();
 function loadMotionTextFonts(scene) {
   (scene?.nodes || []).forEach((nd) => {
     if (nd.kind !== 'text' || !nd.text) return;
-    const f = motionTextFont(nd.text);
-    const key = `${f.family}::${f.italic}::${f.displayName}::${f.face}`;
-    if (!f.displayName || motionFontsAsked.has(key)) return;
-    motionFontsAsked.add(key);
-    loadLocalFontFace(f.displayName, f.face);
-    document.fonts?.load(`${f.italic ? 'italic ' : ''}${nd.text.weight || 700} 64px "${f.family}"`)
-      .then((faces) => { if (faces?.length) syncVideoSubtitles(); })
-      .catch(() => {});
+    [nd.text, ...styledFaces(nd)].forEach(loadMotionTextFont);
   });
+}
+function loadMotionTextFont(text) {
+  const f = motionTextFont(text);
+  const key = `${f.family}::${f.italic}::${f.displayName}::${f.face}`;
+  if (!f.displayName || motionFontsAsked.has(key)) return;
+  motionFontsAsked.add(key);
+  loadLocalFontFace(f.displayName, f.face);
+  document.fonts?.load(`${f.italic ? 'italic ' : ''}${text.weight || 700} 64px "${f.family}"`)
+    .then((faces) => { if (faces?.length) syncVideoSubtitles(); })
+    .catch(() => {});
 }
 
 function paintMotionLayer(ctx, layer, currentTime, prepped) {
-  const font = MOTION_RECIPES[layer.recipe]?.font;
-  if (font) loadLocalFontFace(font, 'bold');
-  if (layer.scene) loadMotionTextFonts(layer.scene);
+  const faces = recipeFonts(MOTION_RECIPES[layer.recipe]);
+  loadMotionTextFonts(layer.scene || { nodes: faces.map((f) => ({ kind: 'text', text: { font: f.font, weight: f.weight, italic: f.face === 'italic' } })) });
   const drawn = drawMotionLayer(ctx, layer, {
     canvasWidth: prepped.targetW,
     canvasHeight: prepped.targetH,
     time: currentTime,
     glyphs: motionGlyphs,
+    solid: liveSolids(syncVideoSubtitles),
     media: (source) => {
       // A picture from Media (V2.9.34): drawn once it has loaded (the picture listener redraws).
       const pictureId = motionPictureId(source);
@@ -488,7 +493,7 @@ function paintMotionLayer(ctx, layer, currentTime, prepped) {
     createCanvas: motionCanvas,
     blurCap: (getPicturePlayer() || document.getElementById('preview-video'))?.paused === false ? 8 : null
   });
-  if (!drawn) prepareMotionLayer(layer, motionGlyphs).then((ok) => { if (ok) syncVideoSubtitles(); });
+  if (!drawn || solidFonts(layer).some((f) => motionGlyphs.advance('.', f.font, 100, f.weight) == null)) prepareMotionLayer(layer, motionGlyphs).then((ok) => { if (ok) syncVideoSubtitles(); });
   // Code on its parts (Stage 4): drawn without it until the sandbox is in, then redrawn.
   if (motionLayerUsesCode(layer) && !motionCodeReady()) loadMotionCode().then((ok) => { if (ok) syncVideoSubtitles(); });
   return {

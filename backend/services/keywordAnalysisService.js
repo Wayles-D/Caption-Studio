@@ -213,7 +213,7 @@ function buildResponseSchema() {
  * word). The task is judgement about a transcript, not multi-step reasoning;
  * longer deliberation mostly bought more chances to talk itself out of it.
  */
-function supportsReasoningEffort(modelName) {
+export function supportsReasoningEffort(modelName) {
   return /gpt-oss|qwen3/i.test(String(modelName));
 }
 

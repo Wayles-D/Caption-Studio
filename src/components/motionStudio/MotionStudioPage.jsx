@@ -24,11 +24,14 @@ import { usePlayheadTime } from '../../lib/usePlayheadTime.js';
 import { PartsCard, PartCard, BackgroundCard } from '../MotionParts.jsx';
 import { ScriptCard, PartCodeCard } from '../MotionCode.jsx';
 import { AiCard } from '../MotionAi.jsx';
+import { DescribeBox } from '../MotionDescribe.jsx';
 import { MotionTimingCard } from '../MotionInspector.jsx';
 import { LayerOrderControls } from '../LayerControls.jsx';
 import { ThemeButton } from '../Toolbar.jsx';
 import { Icon } from '../Icon.jsx';
 import { CARD, SECTION_TITLE, HINT, SECONDARY_BTN } from '../LayerInspectorControls.jsx';
+import { SeveralCard } from './MotionSeveral.jsx';
+import { PiecesCard } from './MotionPieces.jsx';
 import { MotionTimeline } from './MotionTimeline.jsx';
 import { BetaBadge } from '../ui/BetaBadge.jsx';
 import { useVideoPlaying, togglePlayback, useLoopMotion } from './transport.js';
@@ -36,13 +39,13 @@ import { useVideoPlaying, togglePlayback, useLoopMotion } from './transport.js';
 // --- Following the motion ------------------------------------------------------------------
 
 const subscribeMotion = (fn) => {
-  const offs = ['motionLayers', 'selectedMotionNodeId', 'selectedMotionLayerId', 'motionPathDrawing'].map((k) => subscribe(k, fn));
+  const offs = ['motionLayers', 'selectedMotionNodeId', 'motionPickedIds', 'selectedMotionLayerId', 'motionPathDrawing'].map((k) => subscribe(k, fn));
   return () => offs.forEach((off) => off?.());
 };
 
 /** The motion the page is on (re-rendered when it, or the picked part, changes). */
 export function useStudioLayer(id) {
-  useSyncExternalStore(subscribeMotion, () => `${appState.selectedMotionNodeId}|${JSON.stringify(appState.motionPathDrawing || null)}`);
+  useSyncExternalStore(subscribeMotion, () => `${appState.selectedMotionNodeId}|${(appState.motionPickedIds || []).join()}|${JSON.stringify(appState.motionPathDrawing || null)}`);
   return useSyncExternalStore(subscribeMotion, () => (id ? motionLayers.getMotionLayer(id) || null : null));
 }
 
@@ -152,9 +155,9 @@ function ReadyMadeNote({ layer }) {
 /** What the left column shows for a tab. */
 export function StudioLeftBody({ layer, tab }) {
   if (!layer.scene) return <ReadyMadeNote layer={layer} />;
-  if (tab === 'ai') return <AiCard key={`ai-${layer.id}`} layer={layer} />;
+  if (tab === 'ai') return <>{layer.plan && <DescribeBox key={`describe-${layer.id}`} layer={layer} />}<AiCard key={`ai-${layer.id}`} layer={layer} /></>;
   if (tab === 'code') return <ScriptCard key={`script-${layer.id}`} layer={layer} />;
-  return <PartsCard layer={layer} />;
+  return <><PartsCard layer={layer} /><PiecesCard layer={layer} /></>;
 }
 
 export function StudioLeftColumn({ layer }) {
@@ -176,6 +179,10 @@ export function StudioLeftColumn({ layer }) {
 export function StudioSettings({ layer }) {
   const playhead = usePlayheadTime(!!layer.scene);
   const picked = layer.scene && appState.selectedMotionNodeId && motionLayers.getMotionLayer(layer.id) ? appState.selectedMotionNodeId : null;
+  const several = layer.scene ? motionLayers.pickedMotionNodes(layer) : [];
+  if (several.length > 1) {
+    return <div className="flex flex-col gap-3"><SeveralCard layer={layer} ids={several} playhead={playhead} /></div>;
+  }
   return (
     <div className="flex flex-col gap-3">
       {layer.scene && !picked && (

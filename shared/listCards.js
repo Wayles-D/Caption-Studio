@@ -17,6 +17,7 @@
  * speech through cuts); `t` holds them on the timeline, written by the editor
  * whenever the list is (src/js/components/listCards.js).
  */
+import { setCanvasFont } from './canvasFont.js';
 import { normalizeShapeLayer, drawShapeLayer, SHAPE_KINDS } from './shapeLayer.js';
 import { isKeywordIcon } from './motion/keywordIcons.js';
 import { isAnnotationKind } from './annotationStrokes.js';
@@ -462,7 +463,7 @@ function fitText(ctx, text, maxW, maxH, maxSize, font) {
   // Down to 2 px: the floor must not depend on the canvas size, or a small
   // preview would overflow where the full-size export fits.
   for (let size = Math.floor(maxSize); size >= 2; size -= 0.5) {
-    ctx.font = `${font.weight} ${size}px ${font.family}`;
+    setCanvasFont(ctx, `${font.weight} ${size}px ${font.family}`);
     const lines = [];
     let line = '';
     let fits = true;
@@ -474,13 +475,13 @@ function fitText(ctx, text, maxW, maxH, maxSize, font) {
     if (line) lines.push(line);
     if (fits && lines.length <= 3 && lines.length * size * 1.12 <= maxH) return { size, lines };
   }
-  ctx.font = `${font.weight} 2px ${font.family}`;
+  setCanvasFont(ctx, `${font.weight} 2px ${font.family}`);
   return { size: 2, lines: words };
 }
 
 function drawLines(ctx, lines, size, cx, cy, colour, font, shadow = false) {
   ctx.save();
-  ctx.font = `${font.weight} ${size}px ${font.family}`;
+  setCanvasFont(ctx, `${font.weight} ${size}px ${font.family}`);
   ctx.textAlign = 'center';
   ctx.textBaseline = 'middle';
   ctx.fillStyle = colour;

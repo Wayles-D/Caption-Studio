@@ -17,6 +17,20 @@ import { resolveFontFace } from '../fontRegistry.js';
 
 const opentype = opentypeModule?.parse ? opentypeModule : opentypeModule?.default || opentypeModule;
 
+/** For a font with every weight in one file: draw it at this one, not its default (often Thin). */
+const atWeight = (font, weight) => {
+  const axis = font.tables?.fvar?.axes?.find((a) => a.tag === 'wght');
+  return axis ? { variation: { wght: Math.max(axis.minValue, Math.min(axis.maxValue, Number(weight) || 400)) } } : {};
+};
+/**
+ * The glyph of one letter. Some fonts (Outfit, Inter, Rubik) carry joining rules opentype.js
+ * cannot read and throws on; a letter on its own needs none of them, so it is looked up directly.
+ */
+const glyphOf = (font, char) => font.charToGlyph(String(char));
+function outline(font, char, x, y, size, weight) {
+  try { return font.getPath(String(char), x, y, size, atWeight(font, weight)); } catch { return glyphOf(font, char).getPath(x, y, size, atWeight(font, weight), font); }
+}
+
 export function createGlyphSource(loadFont) {
   const fonts = new Map(); // file → parsed font | Promise
   const glyphs = new Map();
@@ -61,10 +75,10 @@ export function createGlyphSource(loadFont) {
     if (glyphs.has(key)) return glyphs.get(key);
     const f = parsed(font, weight);
     if (!f || !char) return null;
-    const p = f.getPath(String(char), 0, 0, size);
+    const p = outline(f, char, 0, 0, size, weight);
     const bb = p.getBoundingBox();
     const cx = (bb.x1 + bb.x2) / 2; const cy = (bb.y1 + bb.y2) / 2;
-    const centred = f.getPath(String(char), -cx, -cy, size);
+    const centred = outline(f, char, -cx, -cy, size, weight);
     const out = { d: centred.toPathData(3), w: bb.x2 - bb.x1, h: bb.y2 - bb.y1, cx, cy };
     if (glyphs.size > 500) glyphs.clear();
     glyphs.set(key, out);
@@ -74,7 +88,9 @@ export function createGlyphSource(loadFont) {
   /** The width of `text` set in this font and size (its advance), or null until the font is in. */
   function advance(text, font, size, weight = 700) {
     const f = parsed(font, weight);
-    return f ? f.getAdvanceWidth(String(text), size) : null;
+    if (!f) return null;
+    try { return f.getAdvanceWidth(String(text), size, atWeight(f, weight)); } catch { /* as in glyphOf */ }
+    return [...String(text)].reduce((x, ch) => x + (glyphOf(f, ch).advanceWidth || 0) * (size / f.unitsPerEm), 0);
   }
 
   return { glyph, advance, ready, readySync };

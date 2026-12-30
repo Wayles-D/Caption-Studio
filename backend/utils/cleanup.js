@@ -64,6 +64,11 @@ export function cleanupJobAssets(baseName) {
     filesToDelete.push(path.join(uploadsDir, `${baseName}${ext}`));
   });
 
+  // The voice's finished files (V2.9.128, voiceJobs.js), one per look tried.
+  try {
+    fs.readdirSync(outputDir).filter((f) => f.startsWith(`${baseName}_voice_`)).forEach((f) => filesToDelete.push(path.join(outputDir, f)));
+  } catch { /* nothing there */ }
+
   let deletedCount = 0;
 
   filesToDelete.forEach(filePath => {

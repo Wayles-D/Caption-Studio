@@ -14,7 +14,8 @@
  *
  * What interpolates: numbers (overshooting with a springy easing), colours,
  * shape specs (a morph — same-kind specs blend their sizes, different kinds
- * morph their outlines; see ./paths.js), and objects of numbers. Anything
+ * morph their outlines; see ./paths.js), gradients with as many colours as
+ * each other (./gradient.js), and objects of numbers. Anything
  * else (text, a source) holds until the next key.
  */
 import { applyEasing, isEasing } from '../motion/easing.js';
@@ -36,7 +37,8 @@ export function normalizeKeys(prop) {
 }
 
 const HEX = /^#[0-9a-f]{6}$/i;
-const isSpec = (v) => !!v && typeof v === 'object' && typeof v.type === 'string';
+// A gradient names its kind in `type` too, but it is colours, never an outline to morph.
+const isSpec = (v) => !!v && typeof v === 'object' && typeof v.type === 'string' && !Array.isArray(v.colors);
 
 /**
  * A value between `a` and `b` at eased progress `p`. `morph(a, b, p)` blends
@@ -50,7 +52,9 @@ export function interpolateValue(a, b, p, morph) {
     if (a.type === b.type && a.type !== 'svg' && a.type !== 'glyph' && (a.type !== 'icon' || a.name === b.name)) return blendObject(a, b, p);
     return morph ? morph(a, b, p) : (p < 0.5 ? a : b);
   }
-  if (a && b && typeof a === 'object' && typeof b === 'object' && !Array.isArray(a)) return blendObject(a, b, p);
+  // Two lists of the same length blend item by item (a gradient's colours).
+  if (Array.isArray(a) && Array.isArray(b) && a.length === b.length) return p >= 1 ? b : a.map((v, i) => interpolateValue(v, b[i], p));
+  if (a && b && typeof a === 'object' && typeof b === 'object' && !Array.isArray(a) && !Array.isArray(b)) return blendObject(a, b, p);
   return p < 1 ? a : b;
 }
 

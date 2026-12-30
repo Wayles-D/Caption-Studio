@@ -55,6 +55,11 @@ export const useCaptionGenerationStore = create((set, get) => ({
   error: null,
   /** The look picked for the captions to come: { kind: 'template'|'style'|'mine', id, label } or null. */
   chosen: null,
+  /** Words a server sent with the import, unasked: { baseName, data }. Used when captions are asked for. */
+  held: null,
+
+  /** Keeps an import's unasked-for words aside, shown to nobody until captions are asked for. */
+  hold(baseName, data) { set({ held: { baseName, data } }); },
 
   /** Chooses (or, chosen again, un-chooses) the look the captions will be made in. Makes nothing. */
   choose(look) {
@@ -86,10 +91,11 @@ export const useCaptionGenerationStore = create((set, get) => ({
     const lookLabel = getEditStyle(style)?.label || getCaptionTemplate(template)?.label || named || null;
     set({ status: 'working', lookLabel, error: null });
     try {
+      const held = get().held?.baseName === baseName ? get().held.data : null;
       // A reopened project: the server may have cleared its copy of the
       // video meanwhile. Puts it back first (projectPersistence.js).
-      await ensureServerHasProjectFiles(API_BASE_URL);
-      const data = await fetchJson(`${API_BASE_URL}/api/upload/transcribe`, {
+      if (!held) await ensureServerHasProjectFiles(API_BASE_URL);
+      const data = held || await fetchJson(`${API_BASE_URL}/api/upload/transcribe`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ baseName, styles: getStyleParams() })
@@ -112,7 +118,7 @@ export const useCaptionGenerationStore = create((set, get) => ({
       captureCaptionEventsFromPhrases(data.phrases || [], { force: true });
       if (style) applyEditStyle(style);
       else if (template) applyCaptionTemplate(template);
-      set({ chosen: null });
+      set({ chosen: null, held: null });
       // The SAME analysis pass that tagged the keywords reported what the
       // speech is doing; the editor's own mapping decides which sound, if
       // any, each moment gets (honours the Auto Sound Effects switch).
@@ -139,5 +145,5 @@ export const useCaptionGenerationStore = create((set, get) => ({
   reset() { set({ status: 'idle', lookLabel: null, error: null }); },
 
   /** A new video: nothing chosen, nothing showing. */
-  clear() { set({ status: 'idle', lookLabel: null, error: null, chosen: null }); }
+  clear() { set({ status: 'idle', lookLabel: null, error: null, chosen: null, held: null }); }
 }));

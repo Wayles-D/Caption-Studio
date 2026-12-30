@@ -7,7 +7,7 @@ import fs from 'fs';
 import path from 'path';
 import { fileURLToPath } from 'url';
 import { createGlyphSource } from '../../shared/motionStudio/glyphs.js';
-import { MOTION_RECIPES } from '../../shared/motionLayer.js';
+import { MOTION_RECIPES, recipeFonts, solidFonts } from '../../shared/motionLayer.js';
 
 const fontsDir = path.join(path.dirname(fileURLToPath(import.meta.url)), '..', 'fonts');
 
@@ -19,9 +19,12 @@ export const exportGlyphs = createGlyphSource((file) => {
 /** Loads the letters these motion layers are built from (synchronously: drawing is). */
 export function loadMotionGlyphs(layers) {
   (layers || []).forEach((layer) => {
+    solidFonts(layer?.scene).forEach((f) => { try { exportGlyphs.readySync(f.font, f.weight); } catch (err) { console.warn(`[MotionGlyphs] ${f.font}: ${err.message}`); } });
     const def = MOTION_RECIPES[layer?.recipe];
     if (def?.usesGlyphs) {
-      try { exportGlyphs.readySync(def.font, def.weight); } catch (err) { console.warn(`[MotionGlyphs] ${def.font}: ${err.message}`); }
+      recipeFonts(def).forEach((f) => {
+        try { exportGlyphs.readySync(f.font, f.weight); } catch (err) { console.warn(`[MotionGlyphs] ${f.font}: ${err.message}`); }
+      });
     }
   });
 }

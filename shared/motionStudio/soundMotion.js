@@ -9,6 +9,7 @@
  *   loudnessEnvelope(samples, rate)    PCM → [{ time, strength }] (source seconds, 0..1)
  *   beatPulse(beats, opts)             beats → [{ t, s, e }]  (how far up, 0..1, per key)
  *   loudnessCurve(points, opts)        loudness → [{ t, s, e }]
+ *   heardLevels(levelAt, length)       a level at any moment → the levels loud() reads (0..100)
  *   soundKeyframes(target, base, amount, curve)   → { k: [{ t, v, e }] } for the property
  */
 
@@ -105,4 +106,36 @@ export function soundKeyframes(path, base, amount, curve) {
   if (!target || !curve.length) return null;
   const k = clamp(Number(amount) || 0, 0, 1);
   return { k: curve.map((c) => ({ t: c.t, v: round(target.value(base, k, c.s), 4), e: c.e })) };
+}
+
+/**
+ * What loud() in a motion's code reads (V2.9.114): how loud it is, 0..100, so
+ * many times a second, from a little before the motion starts (a wave may look
+ * back) to its end. Up at once, down gently, as an eye expects of a sound.
+ * `levelAt(t)`: 0..1 at a moment of the motion.
+ */
+export const LOUD_RATE = 20;
+export const LOUD_BEFORE = 1;
+const MAX_LEVELS = 72000; // an hour
+export function heardLevels(levelAt, length) {
+  const out = []; let level = 0;
+  const n = Math.min(MAX_LEVELS, Math.ceil((length + LOUD_BEFORE) * LOUD_RATE) + 2);
+  for (let i = 0; i < n; i += 1) {
+    level = Math.max(clamp(Number(levelAt(i / LOUD_RATE - LOUD_BEFORE)) || 0, 0, 1), level * 0.74);
+    out.push(Math.round(level * 100));
+  }
+  return out;
+}
+export const cleanLevels = (raw) => (Array.isArray(raw) ? raw.slice(0, MAX_LEVELS).map((v) => (Number.isFinite(v) ? clamp(Math.round(v), 0, 100) : 0)) : []);
+/** Whether a piece of code asks how loud it is. */
+export const asksLoud = (code) => typeof code === 'string' && /\bloud\s*\(/.test(code);
+
+/** The code that keeps a property moving with the voice, live (the "The voice" choice); marked, so it is known again. */
+const VOICE_MARK = '/* moves with the voice */ ';
+export const isVoiceCode = (code) => typeof code === 'string' && code.startsWith(VOICE_MARK);
+export function voiceCode(path, amount) {
+  const k = round(clamp(Number(amount) || 0, 0, 1), 2);
+  const code = { 'transform.scale': `value * (1 + ${round(0.6 * k)} * loud())`, 'transform.y': `value - ${round(200 * k)} * loud()`, 'transform.rotation': `value + ${round(30 * k)} * loud()`,
+    'transform.opacity': `value * (${round(1 - k)} + ${k} * loud())`, 'effects.glow': `value + ${round(80 * k)} * loud()` }[path];
+  return code ? VOICE_MARK + code : null;
 }

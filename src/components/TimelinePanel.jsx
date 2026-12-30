@@ -22,8 +22,14 @@ import { useEffect, useRef, useState } from 'react';
 import { initTimelinePanel } from '../js/components/timelinePanel.js';
 import { KeyframeCurveButton } from './KeyframeCurveButton.jsx';
 
-/** The panel's default height, and its limits: never so short the lanes vanish, never so tall the preview does. */
-export const TIMELINE_DEFAULT_HEIGHT = 288;
+/**
+ * THE VIDEO COMES FIRST (V2.9.107). The timeline used to be 288px on every
+ * screen and the video got what was left: on a short phone, about 100px. Until
+ * someone drags its edge the height is `null`, and style.css gives it a share
+ * of the screen (--timeline-auto-h). A dragged height stops where the video
+ * would get too small (--timeline-max-h holds the same line when the screen
+ * itself changes: turned, resized, an address bar).
+ */
 const TIMELINE_MIN_HEIGHT = 140;
 const PREVIEW_MIN_HEIGHT = 220;
 const HEIGHT_STORAGE_KEY = 'bhynd.timeline.height';
@@ -39,17 +45,19 @@ function dockHeight() {
 }
 
 function clampHeight(h) {
-  const max = Math.max(TIMELINE_MIN_HEIGHT, window.innerHeight - 56 - dockHeight() - PREVIEW_MIN_HEIGHT);
+  // On a phone the play bar has a row of its own between the two.
+  const playRow = document.querySelector('.editor-playback-row')?.offsetHeight || 0;
+  const max = Math.max(TIMELINE_MIN_HEIGHT, window.innerHeight - 56 - dockHeight() - playRow - PREVIEW_MIN_HEIGHT);
   return Math.round(Math.min(max, Math.max(TIMELINE_MIN_HEIGHT, h)));
 }
 
-/** The height the user last left the timeline at (an editor preference, kept per browser). */
+/** The height the user last left the timeline at (an editor preference, kept per browser), or null: never dragged. */
 export function readStoredTimelineHeight() {
   try {
     const v = Number(window.localStorage.getItem(HEIGHT_STORAGE_KEY));
-    return Number.isFinite(v) && v > 0 ? clampHeight(v) : TIMELINE_DEFAULT_HEIGHT;
+    return Number.isFinite(v) && v > 0 ? clampHeight(v) : null;
   } catch {
-    return TIMELINE_DEFAULT_HEIGHT;
+    return null;
   }
 }
 
@@ -63,7 +71,7 @@ export function TimelinePanel({
   onSoundLibraryClose,
   onSoundReplace,
   getPlaybackRowContainer,
-  height = TIMELINE_DEFAULT_HEIGHT,
+  height = null,
   onHeightChange
 }) {
   const internalContainerRef = useRef(null);
@@ -101,7 +109,7 @@ export function TimelinePanel({
     if (e.button !== 0) return;
     e.preventDefault();
     const startY = e.clientY;
-    const startH = height;
+    const startH = containerRef.current.offsetHeight;
     setResizing(true);
     const move = (ev) => onHeightChange?.(clampHeight(startH + (startY - ev.clientY)));
     const up = (ev) => {
@@ -116,7 +124,7 @@ export function TimelinePanel({
     window.addEventListener('pointerup', up);
   };
   const reset = () => {
-    onHeightChange?.(clampHeight(TIMELINE_DEFAULT_HEIGHT));
+    onHeightChange?.(null);
     try { window.localStorage.removeItem(HEIGHT_STORAGE_KEY); } catch { /* preference only */ }
   };
 
@@ -138,7 +146,7 @@ export function TimelinePanel({
       <div
         id="timeline-panel-container"
         className="w-full bg-[var(--bg-sidebar)] border-t border-[var(--border-color)]"
-        style={{ height }}
+        style={{ height: height ?? 'var(--timeline-auto-h)', maxHeight: 'var(--timeline-max-h)' }}
         ref={containerRef}
       />
       <KeyframeCurveButton slot={curveSlot} />

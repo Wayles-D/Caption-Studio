@@ -106,16 +106,30 @@ export function specSize(spec, sources = {}) {
   return { w: num(spec.w, 100), h: num(spec.h, num(spec.w, 100)) };
 }
 
-/** Rough bounds of SVG path data, from its coordinates (good for sizes and fits). */
+const BOUNDS = new Map(); // path data → bounds (asked for on every frame)
+/**
+ * Rough bounds of SVG path data, from its coordinates (good for sizes and
+ * fits). Paths with one-number or relative commands (a rounded rectangle's H
+ * and V) are written out as plain points first: read as pairs, they measured
+ * every rounded rectangle as a square, and a picture inside one was cropped
+ * to that square (V2.9.82).
+ */
 export function boundsOfD(d) {
-  const nums = String(d || '').match(/-?\d*\.?\d+(?:e[-+]?\d+)?/gi)?.map(Number) || [];
+  const key = String(d || '');
+  const known = BOUNDS.get(key);
+  if (known) return { ...known };
+  const plain = /[a-bd-y]/i.test(key.replace(/[MLCZ]|e[-+]?\d/g, '')) || /[mlc]/.test(key) ? absolutePath(key) : key;
+  const nums = plain.match(/-?\d*\.?\d+(?:e[-+]?\d+)?/gi)?.map(Number) || [];
   if (nums.length < 2) return { w: 0, h: 0, x: 0, y: 0 };
   let x0 = Infinity; let x1 = -Infinity; let y0 = Infinity; let y1 = -Infinity;
   for (let i = 0; i + 1 < nums.length; i += 2) {
     x0 = Math.min(x0, nums[i]); x1 = Math.max(x1, nums[i]);
     y0 = Math.min(y0, nums[i + 1]); y1 = Math.max(y1, nums[i + 1]);
   }
-  return { w: x1 - x0, h: y1 - y0, x: x0, y: y0 };
+  const out = { w: x1 - x0, h: y1 - y0, x: x0, y: y0 };
+  if (BOUNDS.size > 400) BOUNDS.clear();
+  BOUNDS.set(key, out);
+  return { ...out };
 }
 
 // --- Any SVG path as absolute lines and cubics (V2.9.66) ----------------------------

@@ -109,10 +109,10 @@ export function createFrameWriter({ concurrency = DEFAULT_CONCURRENCY } = {}) {
       }
       return createCanvas(width, height);
     },
-    /** Saves `canvas` to `file` as a PNG in the background; the canvas is the writer's again once saved. */
+    /** Saves `canvas` to `file` as a PNG in the background; the canvas is the writer's again once saved. Resolves with whether it was. */
     write(canvas, file) {
+      countFrame(); // throws once the render was stopped
       inFlight += 1;
-      countFrame();
       const key = keyOf(canvas.width, canvas.height);
       const giveBack = () => {
         if (!free.has(key)) free.set(key, []);
@@ -129,13 +129,14 @@ export function createFrameWriter({ concurrency = DEFAULT_CONCURRENCY } = {}) {
       }
       const job = encoded
         .then((buffer) => fs.promises.writeFile(file, buffer))
-        .catch((err) => { failure = failure || err; })
+        .then(() => true, (err) => { failure = failure || err; return false; })
         .finally(() => {
           inFlight -= 1;
           pending.delete(job);
           waiters.shift()?.();
         });
       pending.add(job);
+      return job;
     },
     /** Waits for every frame still saving; throws the first save that failed. Lets the pool go. */
     async flush() {

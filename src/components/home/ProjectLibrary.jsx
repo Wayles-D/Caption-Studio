@@ -73,7 +73,7 @@ function RenameField({ initial, onSave, onCancel }) {
   );
 }
 
-function ProjectMenu({ project, onOpen, onRename, onDuplicate, onDelete }) {
+function ProjectMenu({ project, onOpen, onRename, onDuplicate, onSaveFile, onDelete }) {
   const [open, setOpen] = useState(false);
   const pick = (fn) => () => { setOpen(false); fn(); };
   return (
@@ -88,6 +88,7 @@ function ProjectMenu({ project, onOpen, onRename, onDuplicate, onDelete }) {
           <button type="button" role="menuitem" className={MENU_ITEM} onClick={pick(() => onOpen(project.id))} data-action="open">Open</button>
           <button type="button" role="menuitem" className={MENU_ITEM} onClick={pick(onRename)} data-action="rename">Rename</button>
           <button type="button" role="menuitem" className={MENU_ITEM} onClick={pick(() => onDuplicate(project.id))} data-action="duplicate">Duplicate</button>
+          <button type="button" role="menuitem" className={MENU_ITEM} onClick={pick(() => onSaveFile(project.id))} data-action="save-file">Save as a file</button>
           <span className="h-px my-1 bg-[var(--border-color)]" aria-hidden="true" />
           <button type="button" role="menuitem" className={`${MENU_ITEM} !text-[var(--error)]`} onClick={pick(() => onDelete(project))} data-action="delete">Delete</button>
         </div>
@@ -227,7 +228,8 @@ export function LayoutSwitch({ layout, onLayout }) {
  * toast that go with them. Returns the actions and the UI to render once.
  */
 export function useProjectActions(onOpen) {
-  const { rename, duplicate, trash, restore, purge } = useProjectsStore.getState();
+  const { rename, duplicate, trash, restore, purge, saveAsFile, openFile } = useProjectsStore.getState();
+  const [problem, setProblem] = useState(null);
   const [asking, setAsking] = useState(null);
   const [undo, setUndo] = useState(null);
   const undoTimer = useRef(null);
@@ -250,8 +252,26 @@ export function useProjectActions(onOpen) {
     setUndo(null);
   };
 
+  const onSaveFile = async (id) => setProblem(await saveAsFile(id));
+  /** Opens a project file (V2.9.129): into the library, then straight into the editor. */
+  const onOpenFile = async (file) => {
+    if (!file) return;
+    setProblem(null);
+    const { card, error } = await openFile(file);
+    if (card) onOpen(card.id); else setProblem(error);
+  };
+
   const ui = (
     <>
+      <ConfirmDialog
+        id="project-file-problem"
+        open={!!problem}
+        title="That did not work"
+        message={problem || ''}
+        confirmLabel="OK"
+        onConfirm={() => setProblem(null)}
+        onCancel={() => setProblem(null)}
+      />
       <ConfirmDialog
         id="delete-project-dialog"
         open={!!asking}
@@ -275,5 +295,5 @@ export function useProjectActions(onOpen) {
       </div>
     </>
   );
-  return { actions: { onOpen, onRename: rename, onDuplicate: duplicate, onDelete: setAsking }, ui };
+  return { actions: { onOpen, onRename: rename, onDuplicate: duplicate, onSaveFile, onOpenFile, onDelete: setAsking }, ui };
 }

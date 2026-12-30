@@ -47,6 +47,9 @@ const run = (code, extra = {}) => runExpression(code, { value: 100, time: 1, nod
   ok(run('width + height + duration', { width: 1080, height: 1920, duration: 4 }).value === 3004, 'width, height, duration');
   ok(run('index * 2', { index: 3 }).value === 6, 'index');
   ok(run('let a = 2;\nreturn a * value').value === 200, 'several lines with return');
+  ok(run('const twice = (v) => { return v * 2; };\ntwice(value)').value === 200, 'a return inside a helper of its own, the answer on the last line');
+  ok(run('const twice = (v) => { return v * 2; };\nreturn twice(value) + 1').value === 201, 'and with a return of its own too');
+  ok(run('if (value > 1) { return 7; }\nvalue').value === 7, 'a return inside an if is the answer');
   ok(run('const a = 3;\na * value').value === 300, 'several lines, last line is the answer');
   ok(run('clamp(value, 0, 50) + lerp(0, 10, 0.5) + linear(0.5, 0, 1, 0, 100)').value === 105, 'clamp, lerp, linear');
   ok(Math.abs(run('ease(1, 0, 2, 0, 100, "linear")').value - 50) < 1e-9, 'ease with a curve');
@@ -247,4 +250,31 @@ const run = (code, extra = {}) => runExpression(code, { value: 100, time: 1, nod
   fs.rmSync(work, { recursive: true, force: true });
 }
 
+{
+  // loud(): the sound a motion sits on, read by its code (V2.9.114).
+  const { heardLevels, LOUD_BEFORE, LOUD_RATE } = await import('../shared/motionStudio/soundMotion.js');
+  const { normalizeMotionLayer: norm, createMotionLayer: make, motionLayerListens, prepareMotionLayer, drawMotionLayer } = await import('../shared/motionLayer.js');
+  const { exportGlyphs } = await import('./utils/motionGlyphs.js');
+  const sound = heardLevels((t) => (t >= 1 && t < 2 ? 1 : 0), 4);
+  ok(run('loud()').value === 0 && run('loud()', { sound }).value === 1, 'loud() is how loud it is now, and 0 with no sound');
+  ok(run('loud(0.5)', { sound }).value === 0 && run('loud(2.1)', { sound }).value > 0.4 && run('loud(3.5)', { sound }).value < 0.02, 'up at once, down gently, at the moment asked for');
+  ok(run('loud(-50) + loud(9999)', { sound }).value === 0 && run('loud()').value === 0, 'any moment is safe, and one motion never hears another\'s sound');
+  ok(sound.length >= (4 + LOUD_BEFORE) * LOUD_RATE && sound.every((v) => Number.isInteger(v) && v >= 0 && v <= 100), 'kept small');
+  const part = { id: 'a', kind: 'shape', shape: { type: 'rect', w: 9, h: 9 }, fill: { color: '#FFFFFF' } };
+  const hears = norm({ start: 0, end: 4, scene: { width: 100, height: 100, nodes: [{ ...part, code: { 'transform.scale': '1 + loud()' } }] }, sound });
+  ok(motionLayerListens(hears) && norm(JSON.parse(JSON.stringify(hears))).sound.length === sound.length, 'a motion that asks keeps the sound when saved');
+  ok(norm({ ...hears, scene: { width: 100, height: 100, nodes: [part] } }).sound === undefined, 'one that does not, carries nothing');
+  const { setVoiceMotion } = await import('../shared/motionStudio/edit.js');
+  const { SOUND_TARGETS, isVoiceCode } = await import('../shared/motionStudio/soundMotion.js');
+  for (const { path: p } of SOUND_TARGETS) {
+    const s = normalizeScene(setVoiceMotion(normalizeScene({ width: 100, height: 100, nodes: [part] }), 'a', p, 0.5));
+    const now = (t) => { const r = evaluateScene(s, t, { sound }).resolved.get('a'); return p === 'effects.glow' ? r.effects?.glow : p === 'transform.opacity' ? r.opacity : p === 'transform.y' ? r.world[5] : p === 'transform.rotation' ? r.world[1] : r.world[0]; };
+    ok(isVoiceCode(s.nodes[0].code[p]) && Number.isFinite(now(1.6)) && Math.abs(now(1.6) - now(0.5)) > 0.05, `${p} moves with the voice (${now(0.5)} → ${now(1.6)})`);
+  }
+  const wave = make({ recipe: 'voiceWave', start: 0 });
+  const tall = async (l, t) => { const c = createCanvas(320, 180); const x = c.getContext('2d'); drawMotionLayer(x, l, { canvasWidth: 320, canvasHeight: 180, time: t, glyphs: exportGlyphs, createCanvas: (w, h) => createCanvas(w, h) }); const d = x.getImageData(0, 0, 320, 180).data; let a = 180; let b = 0; for (let i = 3; i < d.length; i += 4) if (d[i] > 40) { const y = Math.floor(i / 1280); a = Math.min(a, y); b = Math.max(b, y); } return b - a; };
+  await prepareMotionLayer(wave, exportGlyphs);
+  const loudWave = norm({ ...wave, sound }); const at = [await tall(loudWave, 0.8), await tall(loudWave, 1.6), await tall(loudWave, 3.6)];
+  ok(at[1] > at[0] * 3 && at[1] > at[2] * 3, `the voice wave swells with the voice and lies still without it (${at})`);
+}
 console.log(`\n✓ Motion code: ${checks} checks passed`);

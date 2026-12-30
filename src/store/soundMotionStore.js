@@ -18,7 +18,7 @@ export const useSoundMotionChoice = create(persist(
     settle: 0.25,
     smooth: 0.5,
     setPath: (path) => set({ path: SOUND_TARGETS.some((x) => x.path === path) ? path : 'transform.scale' }),
-    setMode: (mode) => set({ mode: mode === 'loudness' ? 'loudness' : 'beats' }),
+    setMode: (mode) => set({ mode: ['loudness', 'voice'].includes(mode) ? mode : 'beats' }),
     setAmount: (amount) => set({ amount: clamp(amount, 0, 1) }),
     setSettle: (settle) => set({ settle: clamp(settle, 0.05, 2) }),
     setSmooth: (smooth) => set({ smooth: clamp(smooth, 0, 1) })

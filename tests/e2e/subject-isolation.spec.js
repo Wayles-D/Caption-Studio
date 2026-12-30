@@ -299,7 +299,7 @@ test('cut-out looks from live cards: a black silhouette on colour, then a moving
   expect(errs).toEqual([]);
 });
 
-test('sharpen the edge: the effect is followed again with the matting engine and still draws the silhouette', async ({ page }) => {
+test('sharpen the edge: the effect is followed again with its fine edge and still draws the silhouette', async ({ page }) => {
   const errs = [];
   page.on('pageerror', (e) => errs.push(e.message));
   await open(page);

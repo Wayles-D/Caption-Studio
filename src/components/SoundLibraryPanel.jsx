@@ -24,6 +24,7 @@ import * as audioTimeline from '../js/components/audioTimeline.js';
 import * as textElements from '../js/components/textElements.js';
 import { takeFreeSound } from '../js/components/freeSounds.js';
 import { FreeSounds } from './FreeSounds.jsx';
+import { ElevenLabsCard } from './ElevenLabsCard.jsx';
 import { Tabs, TabsList, TabsTrigger } from './ui/tabs.jsx';
 import { Icon } from './Icon.jsx';
 
@@ -50,7 +51,8 @@ export function SoundLibraryPanel({ onClose, replaceTargetId = null, attachToTex
   const rootRef = useRef(null);
   const searchRef = useRef(null);
   const [query, setQuery] = useState(findFree || '');
-  // 'bhynd': the sounds that come with the app; 'free': the open library online.
+  // 'bhynd': the sounds that come with the app; 'free': the open library online;
+  // 'make': made from words on the person's own ElevenLabs account.
   const [source, setSource] = useState(findFree ? 'free' : 'bhynd');
   // ONE SOUND PER SYLLABLE of the word a ♪ came from (shared/syllables.js).
   // The count is read from the word's SPELLING, which English supports
@@ -162,14 +164,15 @@ export function SoundLibraryPanel({ onClose, replaceTargetId = null, attachToTex
 
       <div className="px-3 pt-3 shrink-0">
         <Tabs value={source} onValueChange={setSource}>
-          <TabsList className="grid-cols-2" aria-label="Where to look for a sound">
+          <TabsList className="grid-cols-3" aria-label="Where to look for a sound">
             <TabsTrigger value="bhynd" id="sound-source-bhynd">BHYND sounds</TabsTrigger>
             <TabsTrigger value="free" id="sound-source-free">Free library</TabsTrigger>
+            <TabsTrigger value="make" id="sound-source-make">Make one</TabsTrigger>
           </TabsList>
         </Tabs>
       </div>
 
-      {source === 'free' ? (
+      {source === 'make' ? <ElevenLabsCard only="sfx" onUse={place} /> : source === 'free' ? (
         <FreeSounds
           key={placeWord ? `${wordText}@${placeWord.start}` : replaceTargetId || 'any'}
           query={query} onQuery={setQuery} word={placeWord}
@@ -281,8 +284,8 @@ export function SoundLibraryPanel({ onClose, replaceTargetId = null, attachToTex
       </div>
       </>)}
 
-      {/* The free library leaves its place to the results; the × closes it. */}
-      {source !== 'free' && (
+      {/* The other two leave its place to what they show; the × closes them. */}
+      {source === 'bhynd' && (
       <div className="px-4 py-3 border-t border-[var(--border-color)] shrink-0">
         <button
           type="button"

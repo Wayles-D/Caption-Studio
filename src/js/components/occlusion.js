@@ -14,6 +14,8 @@
  * Every write goes through updateState: `occlusions` is a document key
  * (src/store/objectStore.js), so relationships are undoable and saved.
  */
+import { getLayerStack } from './layerStack.js';
+import { orderBeneathCaptions } from '../../../shared/visualLayers.js';
 import { appState, updateState, registerStyleParamsExtra } from '../state.js';
 import {
   createOcclusion, normalizeOcclusion, normalizeOcclusionList, occlusionTrackKeys,
@@ -75,7 +77,9 @@ export function addOcclusion({ trackKey, layerIds, mode = 'behind', label = '', 
   const to = Number.isFinite(end) ? end : Math.max(from + MIN_OCCLUSION_DURATION, track.endTime);
   const relation = createOcclusion({ trackKey, layerIds, mode, label: label || track.label || 'Object', start: from, end: to });
   if (!relation) return null;
-  updateState({ occlusions: [...getOcclusions(), relation] }, { recordHistory });
+  // The captions stay in front of the person (one Undo with the rest).
+  const layerOrder = relation.mode === 'behind' ? orderBeneathCaptions(getLayerStack(), relation.layerIds) : null;
+  updateState({ occlusions: [...getOcclusions(), relation], ...(layerOrder ? { layerOrder } : {}) }, { recordHistory });
   return relation;
 }
 

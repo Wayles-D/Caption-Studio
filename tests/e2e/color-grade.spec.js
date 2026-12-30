@@ -60,6 +60,15 @@ test('a look grades the preview, each tile shows the frame in its look, Compare 
   // Black and white on screen: red, green and blue all but equal.
   await expect.poll(async () => { const a = await shownAverage(page); return Math.max(Math.abs(a.r - a.g), Math.abs(a.g - a.b)); }).toBeLessThan(3);
 
+  // Graded as big as it is shown, not as big as the file (V2.9.130: full size on every frame made playback lag).
+  const size = await page.evaluate(() => {
+    const c = document.getElementById('preview-grade-canvas'); const r = c.getBoundingClientRect(); const v = document.getElementById('preview-video');
+    return { canvas: Math.max(c.width, c.height), shown: Math.max(r.width, r.height) * window.devicePixelRatio, file: Math.max(v.videoWidth, v.videoHeight) };
+  });
+  expect(size.canvas).toBeLessThanOrEqual(size.file);
+  expect(size.canvas).toBeGreaterThanOrEqual(Math.min(size.file, Math.floor(size.shown)));
+  if (size.shown <= size.file * 0.75) expect(size.canvas).toBeLessThan(size.file);
+
   // Compare (held): the video as shot, then the look again.
   const compare = page.locator('#color-grade-compare');
   await compare.hover();

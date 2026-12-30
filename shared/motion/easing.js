@@ -228,6 +228,30 @@ export function springBounce(spec) {
   return p?.kind === 'spring' ? p.args[0] : null;
 }
 
+/**
+ * Named curves and their closest cubic-bezier twins (the standard Penner fits, as on
+ * easings.net; Ease In/Out here are the quadratic family), to start a custom curve from.
+ */
+export const BEZIER_EQUIVALENTS = {
+  linear: [0, 0, 1, 1],
+  'ease-in': [0.11, 0, 0.5, 0],
+  'ease-out': [0.5, 1, 0.89, 1],
+  'ease-in-out': [0.45, 0, 0.55, 1],
+  'sine-in-out': [0.37, 0, 0.63, 1],
+  'cubic-in': [0.32, 0, 0.67, 0],
+  'cubic-in-out': [0.65, 0, 0.35, 1],
+  'cubic-out': [0.33, 1, 0.68, 1],
+  'quint-out': [0.22, 1, 0.36, 1],
+  'expo-in': [0.7, 0, 0.84, 0],
+  'expo-out': [0.16, 1, 0.3, 1],
+  'circ-in-out': [0.85, 0, 0.15, 1],
+  'back-in': [0.36, 0, 0.66, -0.56],
+  'back-out': [0.34, 1.56, 0.64, 1],
+  'back-in-out': [0.68, -0.6, 0.32, 1.6]
+};
+/** The handles of a curve, or of the custom curve nearest to it; null for one that has none (springs, bounces, steps). */
+export const bezierNear = (spec) => bezierHandles(spec) || BEZIER_EQUIVALENTS[spec]?.slice() || null;
+
 /** Adds (or replaces) a named curve. `fn` maps [0, 1] to eased progress, with fn(0) = 0 and fn(1) = 1. */
 export function registerEasing(name, fn) {
   if (typeof name !== 'string' || !name || typeof fn !== 'function') throw new Error('registerEasing: a name and a curve function are required');

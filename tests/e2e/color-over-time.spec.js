@@ -52,8 +52,8 @@ test('colour keyframes: the picture flows from one look to the next; step, remov
 
   await expect.poll(() => colourfulness(page)).toBeLessThan(4);
   await seek(page, 1);
+  await expect.poll(() => colourfulness(page), { message: 'as shot at the first keyframe' }).toBeGreaterThan(60);
   const shot = await colourfulness(page);
-  expect(shot, 'as shot at the first keyframe').toBeGreaterThan(60);
   await seek(page, 3);
   await expect.poll(() => colourfulness(page), { message: 'part way between the two' }).toBeLessThan(shot - 20);
   expect(await colourfulness(page)).toBeGreaterThan(8);

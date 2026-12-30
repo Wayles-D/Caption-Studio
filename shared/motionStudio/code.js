@@ -24,6 +24,7 @@
  * The full list of what code can use is ./codeApi.js (it is also the brief
  * an AI is given in Stage 5).
  */
+import { LOUD_RATE, LOUD_BEFORE } from './soundMotion.js';
 import { applyEasing, isEasing } from '../motion/easing.js';
 
 /** Time limits (ms): one expression on one frame, and one scene script. */
@@ -130,6 +131,13 @@ function random(lo, hi, key) {
   if (hi === undefined) { hi = lo; lo = 0; }
   return lo + (hi - lo) * r;
 }
+var __levels = null;
+function loud(t) {
+  if (!__levels || !__levels.length) return 0;
+  var at = clamp(((t === undefined ? time : t) + ${LOUD_BEFORE}) * ${LOUD_RATE}, 0, __levels.length - 1), i = Math.floor(at);
+  return lerp(__levels[i], __levels[Math.min(i + 1, __levels.length - 1)], at - i) / 100;
+}
+function __setLevels(json) { __levels = json ? JSON.parse(json) : null; }
 function loop(period, t) { var at = t === undefined ? time : t; return period > 0 ? ((at % period) + period) % period : at; }
 function pingpong(period, t) { var at = loop(period * 2, t); return at > period ? period * 2 - at : at; }
 function seed(n) { __partSeed = __seedOf(n); __rcount = 0; __rand.seed(__partSeed); }
@@ -153,7 +161,11 @@ function __compile(src) {
   try { f = new Function('return (\n' + src + '\n)'); }
   catch (e) {
     var body = new Function(src);
-    if (/\breturn\b/.test(src)) { f = body; form = 1; }
+    var answers = /\breturn\b/.test(src);
+    // "return" inside a helper of the code's own is not the code's answer: only one that would
+    // be out of place in plain statements is (a class's static block takes none, and is never run here).
+    if (answers) { try { new Function('if (0) { class A { static {\n' + src + '\n} } }'); answers = false; } catch (e) { /* its own return */ } }
+    if (answers) { f = body; form = 1; }
     else { f = new Function('__src', 'return eval(__src)').bind(null, src); form = 2; }
   }
   __fns.push(f);
@@ -177,7 +189,8 @@ function __setScene(w, h, d) { width = w; height = h; duration = d; }
 const SCRIPT_RUNTIME = String.raw`
 var __nodes = [], __used = {};
 var TRANSFORM_KEYS = ['x', 'y', 'scale', 'scaleX', 'scaleY', 'rotation', 'skewX', 'opacity', 'anchorX', 'anchorY', 'rotateX', 'rotateY', 'z'];
-var TEXT_KEYS = ['content', 'font', 'size', 'weight', 'align'];
+var SOLID_KEYS = ['type', 'content', 'font', 'weight', 'size', 'tracking', 'lineHeight', 'align', 'shape', 'd', 'source', 'ratio', 'cut', 'depth', 'edge', 'look', 'color', 'side', 'open', 'tilt', 'turn', 'roll', 'light', 'enter', 'enterTime', 'stay', 'pace', 'sway', 'leave', 'leaveTime'];
+var TEXT_KEYS = ['content', 'font', 'size', 'weight', 'align', 'italic', 'tracking', 'lineHeight', 'bend', 'gradient'];
 function keys(list) {
   if (!Array.isArray(list)) throw new Error('keys() takes a list, like keys([[0, 100], [1, 300, "spring(0.4)"]]).');
   return { k: list.map(function (key) {
@@ -200,17 +213,44 @@ function __add(kind, spec) {
   var transform = Object.assign({}, spec.transform || {});
   TRANSFORM_KEYS.forEach(function (k) { if (spec[k] !== undefined) transform[k] = spec[k]; });
   node.transform = transform;
-  ['in', 'out', 'visible', 'shape', 'fill', 'stroke', 'mask', 'matte', 'media', 'follow', 'roll', 'code', 'effects', 'blend'].forEach(function (k) { if (spec[k] !== undefined) node[k] = spec[k]; });
+  ['in', 'out', 'visible', 'shape', 'fill', 'stroke', 'glass', 'mask', 'matte', 'media', 'follow', 'roll', 'code', 'effects', 'blend', 'looks', 'shatter', 'repeat', 'textAnim', 'motionBlur', 'hug', 'flow', 'onPath'].forEach(function (k) { if (spec[k] !== undefined) node[k] = spec[k]; });
   if (kind === 'text') {
     var t = Object.assign({}, typeof spec.text === 'object' ? spec.text : {});
     if (typeof spec.text === 'string') t.content = spec.text;
     TEXT_KEYS.forEach(function (k) { if (spec[k] !== undefined) t[k] = spec[k]; });
     if (spec.color !== undefined) t.color = spec.color;
+    if (spec.styles !== undefined) {
+      if (!Array.isArray(spec.styles)) throw new Error('styles takes a list, like styles: [{ words: "free", color: "#FF3366" }].');
+      node.wordStyles = spec.styles;
+    }
+    if (spec.moves !== undefined) {
+      if (!Array.isArray(spec.moves)) throw new Error('moves takes a list, like moves: [{ words: "long", kind: "stretch", start: 1 }].');
+      node.wordMoves = spec.moves;
+    }
+    if (typeof node.onPath === 'string') node.onPath = { target: node.onPath };
     node.text = t;
   } else if (spec.color !== undefined) {
     node.fill = Object.assign({}, node.fill || {}, { color: spec.color });
   }
   if (kind === 'camera') node.camera = { perspective: spec.perspective !== undefined ? spec.perspective : (spec.camera && spec.camera.perspective !== undefined ? spec.camera.perspective : 50) };
+  if (kind === 'particles') {
+    var p = Object.assign({}, spec.particles || {});
+    ['look', 'colors', 'mode', 'count', 'every', 'start', 'until', 'already', 'life', 'size', 'sizeEnd', 'speed', 'angle', 'spread', 'gravity', 'drag', 'wander', 'spin', 'areaW', 'areaH', 'vary', 'twinkle', 'leave', 'seed'].forEach(function (k) { if (spec[k] !== undefined) p[k] = spec[k]; });
+    if (typeof spec.shape === 'string') p.shape = spec.shape;
+    delete node.shape;
+    node.particles = p;
+  }
+  if (kind === 'solid') {
+    var o = Object.assign({}, spec.solid || {});
+    SOLID_KEYS.forEach(function (k) { if (spec[k] !== undefined) o[k] = spec[k]; });
+    if (typeof spec.text === 'string') { o.content = spec.text; o.type = o.type || 'text'; }
+    if (typeof spec.shape === 'object' && spec.shape) throw new Error('solid() takes a shape by its name, like solid({ shape: "donut" }).');
+    if (spec.picture !== undefined) { o.source = spec.picture; o.type = o.type || 'picture'; }
+    if (!o.type) o.type = o.shape ? 'shape' : 'text';
+    if (spec.side === undefined && o.color !== undefined && o.type === 'shape') o.side = o.color;
+    delete node.shape; delete node.fill; delete node.roll;
+    node.solid = o;
+  }
   if (kind === 'video') node.media = Object.assign({ source: 'video', fit: 'cover' }, node.media || {}, spec.w ? { w: spec.w } : {}, spec.h ? { h: spec.h } : {});
   if (kind === 'shape' && !node.shape) node.shape = { type: 'ellipse', w: 200, h: 200 };
   __nodes.push(node);
@@ -219,7 +259,16 @@ function __add(kind, spec) {
 function shape(spec) { return __add('shape', spec); }
 function text(spec) { return __add('text', spec); }
 function group(spec) { return __add('group', spec); }
+function __flow(dir, spec) {
+  spec = Object.assign({}, spec || {});
+  spec.flow = { dir: dir, gap: spec.gap, align: spec.align, cross: spec.cross };
+  return __add('group', spec);
+}
+function row(spec) { return __flow('row', spec); }
+function column(spec) { return __flow('column', spec); }
 function video(spec) { return __add('video', spec); }
+function particles(spec) { return __add('particles', Object.assign({ x: width / 2, y: height / 2 }, spec || {})); }
+function solid(spec) { return __add('solid', Object.assign({ x: width / 2, y: height / 2 }, spec || {})); }
 function camera(spec) {
   if (__nodes.some(function (n) { return n.kind === 'camera'; })) throw new Error('A motion has one camera: change the one you made instead of making another.');
   spec = Object.assign({ x: width / 2, y: height / 2 }, spec || {});
@@ -315,6 +364,8 @@ let vm = null;
 let runFn = null;
 let compileFn = null;
 let setSceneFn = null;
+let setLevelsFn = null;
+let levelsIn = null; // the sound the sandbox holds now
 let deadline = 0;
 let depth = 0;
 let loopHit = false;
@@ -323,9 +374,9 @@ let lookupStack = [];
 const compiled = new Map(); // code → { index } | { error }
 
 function disposeVm() {
-  try { runFn?.dispose(); compileFn?.dispose(); setSceneFn?.dispose(); } catch { /* already gone */ }
+  try { runFn?.dispose(); compileFn?.dispose(); setSceneFn?.dispose(); setLevelsFn?.dispose(); } catch { /* already gone */ }
   try { vm?.runtime?.dispose ? (vm.dispose(), vm.runtime.dispose()) : vm?.dispose(); } catch { /* a runtime that died with work in it */ }
-  vm = null; runFn = null; compileFn = null; setSceneFn = null;
+  vm = null; runFn = null; compileFn = null; setSceneFn = null; setLevelsFn = null; levelsIn = null;
   compiled.clear();
 }
 
@@ -371,6 +422,7 @@ function makeVm() {
   runFn = ctx.getProp(ctx.global, '__run');
   compileFn = ctx.getProp(ctx.global, '__compile');
   setSceneFn = ctx.getProp(ctx.global, '__setScene');
+  setLevelsFn = ctx.getProp(ctx.global, '__setLevels');
 }
 
 function ensureVm() {
@@ -444,7 +496,7 @@ const seedFor = (s) => {
  * when the code cannot run), with `error` when it failed and `pending` when
  * the engine is not in yet (it starts loading).
  */
-export function runExpression(code, { time = 0, value, nodeId = '', name = '', path = '', index = 0, width = 0, height = 0, duration = 0, lookup = null } = {}) {
+export function runExpression(code, { time = 0, value, nodeId = '', name = '', path = '', index = 0, width = 0, height = 0, duration = 0, sound = null, lookup = null } = {}) {
   const key = `${nodeId}|${path}`;
   if (!QJS) { loadMotionCode(); return { value, pending: true }; }
   if (!ensureVm()) return { value, pending: true };
@@ -465,6 +517,11 @@ export function runExpression(code, { time = 0, value, nodeId = '', name = '', p
       const sh = [num(width), num(height), num(duration)];
       const r0 = vm.callFunction(setSceneFn, vm.undefined, ...sh);
       if (r0.error) r0.error.dispose(); else r0.value.dispose();
+      if ((sound || null) !== levelsIn) {
+        const r1 = vm.callFunction(setLevelsFn, vm.undefined, str(sound?.length ? JSON.stringify(sound) : ''));
+        if (r1.error) r1.error.dispose(); else r1.value.dispose();
+        levelsIn = sound || null;
+      }
     }
     const frameSeed = Math.round(time * 1000) | 0;
     result = vm.callFunction(runFn, vm.undefined,

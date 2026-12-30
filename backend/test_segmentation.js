@@ -182,7 +182,7 @@ console.log('\n[Test 4] Reading a mask at any time: follows the track, morphs be
   // A MATTED record (V2.9.3): its fine, soft edges (hair, see-through strands)
   // are CROSS-FADED between keyframes — a morph would cut them hard again.
   const softEdge = (m) => m.map((v) => (v === 255 ? 255 : v ? 128 : 0)); // a soft band where a strand is half there
-  const matted = buildSegmentation({ track: t, trackKey: 'km', config: { step: 0.4, matte: { model: 'vitmatte-small', tamGrid: { width: 20, height: 48 } } }, grid, keyframes: kfs });
+  const matted = buildSegmentation({ track: t, trackKey: 'km', config: { step: 0.4, matte: { model: 'edge-finder', tamGrid: { width: 20, height: 48 } } }, grid, keyframes: kfs });
   const mReader = createMaskReader(matted, masks.map((m) => encodeRLE(Uint8Array.from(softEdge(Array.from(m))))));
   const mMid = getMaskAtTime(mReader, boxAt, 0.2);
   const SA = softEdge(Array.from(A)); const SB = softEdge(Array.from(B));

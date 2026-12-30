@@ -569,6 +569,11 @@ body.light-theme .phone-frame.is-playing {
   height: 100%;
   overflow: visible;
 }
+.cs-motion-catch { fill: transparent; pointer-events: all; cursor: default; touch-action: none; }
+.cs-motion-outline { fill: none; stroke: var(--accent-color); stroke-width: 1.5; }
+.cs-motion-snap { stroke: #FF3D8B; stroke-width: 1; }
+.cs-motion-marquee { fill: color-mix(in srgb, var(--accent-color) 16%, transparent); stroke: var(--accent-color); stroke-width: 1; }
+.cs-motion-box, .cs-motion-handle { touch-action: none; }
 .cs-motion-box {
   fill: transparent;
   stroke: var(--accent-color);
@@ -3156,21 +3161,6 @@ body.light-theme .phone-frame.is-playing {
   .timeline-touch-only { display: none; }
 }
 
-/* THE PLAYHEAD IN THE MIDDLE (V2.9.76, touch screens; timelinePanel.js):
-   half a screen of room before the start and after the end of every row, so
-   the start and the end can both slide under the middle. The lane names stay
-   pinned on the left over the room at the start. */
-.timeline-scroll.is-centred .timeline-ruler-row,
-.timeline-scroll.is-centred .timeline-lane,
-.timeline-scroll.is-centred .timeline-filmstrip-row {
-  box-sizing: border-box;
-  column-gap: var(--tl-edge-room, 0px);
-  padding-right: var(--tl-edge-room, 0px);
-}
-/* The timeline moves, not the playhead: its head is a marker, and a swipe
-   over it scrubs like a swipe anywhere else. */
-.timeline-scroll.is-centred .timeline-playhead::after { pointer-events: none; }
-
 .timeline-header {
   min-height: 48px;
   margin: 0 -16px;
@@ -4568,6 +4558,19 @@ body.light-theme { --auth-error: #C62828; }
   .timeline-filmstrip-track { touch-action: pan-y; }
 }
 
+/* THE VIDEO COMES FIRST (V2.9.107): the timeline's height until it is dragged is
+   a share of what the header, the dock and the play bar leave (all of its 288px
+   where the video has 300 without it), and never more
+   than leaves the video a usable size (see TimelinePanel.jsx). */
+:root {
+  --work-h: calc(100dvh - 56px - var(--dock-h));
+  --timeline-auto-h: min(288px, max(140px, var(--work-h) * 0.46));
+  --timeline-max-h: max(140px, calc(var(--work-h) - 220px));
+}
+@media (max-width: 1023px) {
+  :root { --work-h: calc(100dvh - 56px - var(--dock-h) - 68px); --timeline-auto-h: min(288px, max(140px, var(--work-h) * 0.42, var(--work-h) - 300px)); }
+}
+
 /* LANDSCAPE ON A PHONE OR A FOLDABLE (V2.9.15): a short, wide screen. Stacked
    as in portrait, the timeline took the whole height and the video shrank to
    nothing. Side by side instead, as CapCut does it: the video on the left,
@@ -4585,7 +4588,7 @@ body.light-theme { --auth-error: #C62828; }
   .editor-body > .bhynd-stage { grid-column: 1; grid-row: 1 / 3; padding: 8px; border-right: 1px solid var(--border-color); }
   .editor-body > .editor-playback-row { grid-column: 2; grid-row: 1; }
   .editor-body > .editor-timeline { grid-column: 2; grid-row: 2; min-height: 0; display: flex; flex-direction: column; }
-  .editor-timeline #timeline-panel-container { height: auto !important; flex: 1; min-height: 0; }
+  .editor-timeline #timeline-panel-container { height: auto !important; max-height: none !important; flex: 1; min-height: 0; }
   /* No height to drag here: the column is the height. */
   .editor-timeline #timeline-resize-handle { display: none; }
 }
@@ -4796,6 +4799,7 @@ body.light-theme { --auth-error: #C62828; }
 .media-used { bottom: 6px; left: 6px; background: color-mix(in srgb, var(--accent-color) 88%, #000); color: var(--text-on-accent); }
 .media-add,
 .media-remove,
+.media-cut,
 .media-play {
   position: absolute;
   display: inline-flex;
@@ -4807,13 +4811,14 @@ body.light-theme { --auth-error: #C62828; }
 }
 .media-add { top: 6px; right: 6px; width: 26px; height: 26px; background: var(--accent-color); color: var(--text-on-accent); box-shadow: 0 2px 6px rgba(0, 0, 0, 0.35); }
 .media-remove { top: 6px; right: 36px; width: 26px; height: 26px; background: rgba(0, 0, 0, 0.62); color: #FFFFFF; }
+.media-cut { bottom: 6px; right: 6px; width: 26px; height: 26px; background: rgba(0, 0, 0, 0.62); color: #FFFFFF; }
 .media-play { left: 50%; top: 50%; width: 34px; height: 34px; transform: translate(-50%, -50%); background: rgba(0, 0, 0, 0.62); color: #FFFFFF; }
 .media-play[aria-pressed="true"] { background: var(--accent-color); color: var(--text-on-accent); }
 /* With a mouse the corner buttons appear on hover; a finger always sees them. */
 @media (hover: hover) and (pointer: fine) {
-  .media-add, .media-remove { opacity: 0; transition: opacity 120ms; }
-  .media-tile:hover .media-add, .media-tile:hover .media-remove,
-  .media-tile:focus-within .media-add, .media-tile:focus-within .media-remove { opacity: 1; }
+  .media-add, .media-remove, .media-cut { opacity: 0; transition: opacity 120ms; }
+  .media-tile:hover .media-add, .media-tile:hover .media-remove, .media-tile:hover .media-cut,
+  .media-tile:focus-within .media-add, .media-tile:focus-within .media-remove, .media-tile:focus-within .media-cut { opacity: 1; }
 }
 .media-name { font-size: 11px; font-weight: 600; color: var(--text-secondary); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; padding: 0 2px; }
 .media-tile.is-pending { cursor: default; opacity: 0.8; }
@@ -4869,7 +4874,7 @@ body.light-theme { --auth-error: #C62828; }
 }
 .media-drag-ghost .media-thumb { border: 2px solid var(--border-color); }
 .media-drag-ghost.is-placeable .media-thumb { border-color: var(--accent-color); }
-.media-drag-ghost .media-add, .media-drag-ghost .media-remove, .media-drag-ghost .media-play { display: none; }
+.media-drag-ghost .media-cut, .media-drag-ghost .media-add, .media-drag-ghost .media-remove, .media-drag-ghost .media-play { display: none; }
 body.is-media-dragging, body.is-media-dragging * { cursor: grabbing !important; }
 .phone-frame.is-media-drop { box-shadow: 0 0 0 3px var(--accent-color), 0 0 32px color-mix(in srgb, var(--accent-color) 45%, transparent); }
 .media-drop-line {
@@ -5072,3 +5077,10 @@ body.is-media-dragging, body.is-media-dragging * { cursor: grabbing !important; 
     stroke: Highlight;
   }
 }
+
+/* Cutting a picture out (V2.9.90, CutoutSheet.jsx): the picture on a chequered
+   ground, the sign for "nothing here", in both themes. */
+.cutout-stage { position: relative; display: grid; place-items: center; min-height: 180px; border-radius: 12px; overflow: hidden; border: 1px solid var(--border-color);
+  background: repeating-conic-gradient(color-mix(in srgb, var(--text-primary) 14%, var(--bg-raised)) 0% 25%, color-mix(in srgb, var(--text-primary) 5%, var(--bg-raised)) 0% 50%) 0 0 / 20px 20px; }
+.cutout-stage canvas { display: block; max-width: 100%; max-height: min(52dvh, 560px); touch-action: none; }
+.cutout-busy { position: absolute; inset: 0; display: grid; place-items: center; color: #FFFFFF; background: rgba(0, 0, 0, 0.28); pointer-events: none; }

@@ -253,8 +253,7 @@ function applyDefaultZoomOnce(duration) {
   defaultZoom = defaultZoomFor(duration);
   applyTimelineZoom(defaultZoom);
   // Start at the start, not wherever the centre anchor put the view.
-  if (centredPlayhead()) centreOnTime(getTimelineTime());
-  else setScrollLeft(0);
+  setScrollLeft(0);
 }
 // The lane-name column. Its width is responsive (168px on laptops, narrower
 // on tablets and phones — see --tl-gutter in style.css), so it is read from
@@ -266,19 +265,11 @@ function gutterPx() {
 }
 let timelineZoom = 1;
 
-// THE PLAYHEAD STAYS IN THE MIDDLE ON A TOUCH SCREEN (V2.9.76), as phone
-// editors do it (CapCut, VN, InShot): the timeline slides under a fixed
-// playhead, so swiping it IS scrubbing the video, and playing slides it along.
-// Each end has half a screen of room, so the start and the end can both reach
-// the middle. A mouse keeps the moving playhead. Decided by the device's main
-// pointer, so a laptop with a touch screen stays as it was.
-const coarsePointer = typeof window !== 'undefined' && window.matchMedia ? window.matchMedia('(pointer: coarse)') : null;
-const centredPlayhead = () => !!coarsePointer?.matches;
-let edgeRoom = 0; // the room at each end, px (half the visible track when centred)
-// While a finger (or its glide) moves the timeline, it leads: the follow does
-// not pull the timeline back to where the video's seek has got to.
-let fingerScrubUntil = 0;
-const fingerScrubbing = () => performance.now() < fingerScrubUntil;
+// THE PLAYHEAD STARTS AT THE LEFT EVERYWHERE (V2.9.82): at 0:00 it stands on
+// the start of the video, on a phone as on a computer, and the timeline slides
+// only once it has walked across (followPlayhead). From V2.9.76 to V2.9.81 a
+// touch screen kept it fixed in the middle, which left half the timeline empty
+// at the start and read as broken.
 
 /**
  * Sizes every row for the current zoom, anchored so the same instant stays
@@ -304,29 +295,22 @@ function applyTimelineZoom(nextZoom, anchorClientX = null) {
   // supposed to fit the panel exactly.
   const viewportTrack = Math.max(1, els.scroll.clientWidth - gutterPx());
   const anchorX = anchorClientX == null ? scrollRect.left + scrollRect.width / 2 : anchorClientX;
-  const roomBefore = edgeRoom;
-  const roomAfter = centredPlayhead() ? Math.round(viewportTrack / 2) : 0;
 
   // The timeline position under the anchor, as a fraction of the track, BEFORE
   // the resize — so zooming feels like it happens around that point rather
   // than yanking the view back to wherever the scroll happened to be.
   const beforeTrackWidth = viewportTrack * timelineZoom;
-  const beforeOffset = els.scroll.scrollLeft + (anchorX - scrollRect.left) - gutterPx() - roomBefore;
+  const beforeOffset = els.scroll.scrollLeft + (anchorX - scrollRect.left) - gutterPx();
   const anchorFraction = beforeTrackWidth > 0 ? beforeOffset / beforeTrackWidth : 0;
 
   timelineZoom = clamped;
-  edgeRoom = roomAfter;
-  const rowWidth = gutterPx() + 2 * edgeRoom + viewportTrack * clamped;
+  const rowWidth = gutterPx() + viewportTrack * clamped;
   els.scroll.style.setProperty('--timeline-row-width', `${rowWidth}px`);
-  els.scroll.style.setProperty('--tl-edge-room', `${edgeRoom}px`);
-  els.scroll.classList.toggle('is-centred', centredPlayhead());
 
   const afterTrackWidth = viewportTrack * clamped;
-  const desired = (anchorFraction * afterTrackWidth) - (anchorX - scrollRect.left) + gutterPx() + edgeRoom;
+  const desired = (anchorFraction * afterTrackWidth) - (anchorX - scrollRect.left) + gutterPx();
   // A deliberate scroll the follow must not mistake for the user taking over.
   setScrollLeft(Math.max(0, desired));
-  // Centred: the playhead's moment stays in the middle, whatever the zoom.
-  if (centredPlayhead()) centreOnTime(getTimelineTime());
 
   if (els.zoomLevel) els.zoomLevel.textContent = zoomLabel(clamped);
   if (els.zoomOutBtn) els.zoomOutBtn.disabled = clamped <= TIMELINE_ZOOM_MIN;
@@ -404,14 +388,6 @@ function followPlayhead(contentX, force = false) {
   const scroll = els?.scroll;
   if (!scroll) return;
   const maxScroll = scroll.scrollWidth - scroll.clientWidth;
-  // Centred: the timeline always slides so the playhead's moment is in the
-  // middle — playing, after a tap, after a seek — unless a finger is moving it.
-  if (centredPlayhead()) {
-    if (fingerScrubbing()) return;
-    const middle = gutterPx() + edgeRoom;
-    setScrollLeft(Math.max(0, Math.min(maxScroll, contentX - middle)));
-    return;
-  }
   // Fitted timeline — the whole clip is on screen, so there is nothing to
   // follow and no scrollbar to move.
   if (maxScroll <= 1) return;
@@ -442,22 +418,6 @@ function followPlayhead(contentX, force = false) {
   // Scrolled by hand since the last frame, its event not in yet: leave it there.
   if (!isOwnScroll()) { autoFollow = false; return; }
   setScrollLeft(Math.max(0, Math.min(maxScroll, contentX - anchor)));
-}
-
-/** Centred: slides the timeline so moment `t` is under the playhead in the middle. */
-function centreOnTime(t) {
-  const duration = getVideo() ? getTimelineDuration() : 0;
-  if (!els?.scroll || !(duration > 0)) return;
-  const trackWidth = Math.max(1, els.scroll.clientWidth - gutterPx()) * timelineZoom;
-  setScrollLeft(Math.max(0, timeToX(Math.max(0, Math.min(duration, t)), trackWidth, duration)));
-}
-
-/** Centred: the moment under the playhead in the middle, from where the timeline is scrolled. */
-function timeAtMiddle() {
-  const duration = getVideo() ? getTimelineDuration() : 0;
-  if (!els?.scroll || !(duration > 0)) return null;
-  const trackWidth = Math.max(1, els.scroll.clientWidth - gutterPx()) * timelineZoom;
-  return xToTime(Math.max(0, Math.min(trackWidth, els.scroll.scrollLeft)), trackWidth, duration);
 }
 
 /** Re-arms following and pulls the playhead into view — after play or a seek. */
@@ -4420,7 +4380,6 @@ export function initTimelinePanel(container, options = {}) {
   // being dragged to a new height.
   const onResize = () => refreshTimelineZoom();
   window.addEventListener('resize', onResize);
-  coarsePointer?.addEventListener?.('change', onResize);
   const panelObserver = typeof ResizeObserver === 'function'
     ? new ResizeObserver(() => refreshTimelineZoom())
     : null;
@@ -4435,16 +4394,6 @@ export function initTimelinePanel(container, options = {}) {
   const onScroll = () => {
     if (isOwnScroll()) return;
     const video = getVideo();
-    // Centred: the person slid the timeline, so the video goes to the moment
-    // now under the playhead — swiping is scrubbing (playback pauses, as it
-    // does in every phone editor).
-    if (centredPlayhead()) {
-      fingerScrubUntil = performance.now() + 250;
-      if (video && !video.paused && !video.ended) video.pause();
-      const t = timeAtMiddle();
-      if (t != null) seekTimeline(t);
-      return;
-    }
     if (video && !video.paused && !video.ended) autoFollow = false;
   };
   els.scroll.addEventListener('scroll', onScroll, { passive: true });
@@ -4913,7 +4862,6 @@ export function initTimelinePanel(container, options = {}) {
     // rebuilds the DOM, so a stale observer would go on measuring a detached
     // element and a stale video listener would call into a dead panel.
     window.removeEventListener('resize', onResize);
-    coarsePointer?.removeEventListener?.('change', onResize);
     panelObserver?.disconnect();
     els.scroll.removeEventListener('wheel', onWheel);
     els.scroll.removeEventListener('scroll', onScroll);

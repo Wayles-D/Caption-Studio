@@ -26,6 +26,7 @@ const fmt = (n) => (Math.round(n * 100) / 100).toString();
 
 const SCENE_RULES = `HOW THE SCENE WORKS (exact rules)
 - Coordinates are pixels of the scene. x grows to the right, y grows DOWN. (0, 0) is the top-left corner; the centre is (width / 2, height / 2).
+- Never guess how wide words are. Things beside each other go in row({ … }) or column({ … }); a box, button or bubble round words is a shape with hug and the text inside it (parent). One word that looks different is styles: [{ words, color }] on one text, not several texts.
 - Every part is centred on its x, y: a circle(200) at (540, 960) covers 440..640 across. Text is centred on x, y too (align: "center").
 - rotation is in degrees, clockwise. scale 1 is natural size; scaleX / scaleY stretch one way (squash and stretch). opacity is 0..1.
 - 3D: rotateX tips a part (+ top away), rotateY turns it sideways (+ right side away; 180 shows its back, a card flip), z pushes it away (+ smaller) or closer (-). Parts inside a group turn with it in 3D. Nearer parts are drawn over farther ones. camera({ ... }) adds the one camera (never drawn): keys on its z push in, on its x / y glide, on its rotateY orbit round the point it looks at.
@@ -35,8 +36,10 @@ const SCENE_RULES = `HOW THE SCENE WORKS (exact rules)
 - in / out: seconds a part is on screen. Without them it is on for the whole motion.
 - matte: shapeId — the part is seen only inside that shape, and does NOT move with it (a window onto the video). mask: true on a shape — its children are seen only inside it, and DO move with it.
 - follow: { target: pathPartId, progress: keys([[0, 0], [2, 1]]), orient: true } — rides along another shape's outline (make the path with shape({ shape: path("M ... "), visible: false }) so it is not drawn). Its own x, y then become an offset from the path point. roll: true turns it like a wheel as it travels.
-- stroke: { color, width, trimStart, trimEnd } draws the outline; animate trimEnd from 0 to 1 and the outline draws itself on.
+- stroke: { color, width, trimStart, trimEnd } draws the outline; animate trimEnd from 0 to 1 and the outline draws itself on. stroke.taperEnd: 1 thins the line to a point, and stroke.gradient: { along: true, colors: [ … ] } runs colours along it.
+- glass: { blur: 30, tint: 0.25, edge: 0.5 } makes a shape frosted glass over the video and the parts before it: use it for a card or bar that must keep what is behind it visible. A gradient of type "conic" is a swirl of colour.
 - effects: { blur, glow, glowColor, shadowOpacity (0..1), shadowBlur, shadowX, shadowY, shadowColor } — any of them can be keys (blur: keys([[0, 40], [0.6, 0, 'cubic-out']]) is a soft focus-in). On a group they reach every part inside it. Use glow for neon looks and a soft shadow (shadowOpacity 0.35, shadowBlur 30, shadowY 16) to lift text off the video.
+- looks: { ... } puts special effects on any part (glitch, neon, liquid, sticker outline, film grain, light rays …) and shatter: { amount: keys(...) } breaks it apart or brings it together; particles({ look: "confetti" }) is confetti, sparks, snow, smoke and more. Use them when the person asks for that kind of thing, one or two at a time.
 - blend: 'screen' (light adds, good for glows and light leaks), 'multiply' (darkens), 'overlay', 'soft-light', 'difference' and the other canvas blend modes; leave it out for normal.
 - code: { "transform.y": "..." } is PROPERTY CODE: a string of JavaScript run on every frame (time, value, wiggle, noise, prop(...) are there). Use it for endless or organic movement (wobble, spin, pulse, follow another part); use keys for designed moves with a start and an end.
 - The person's video plays under the whole motion. Anything not drawn is see-through.

@@ -30,6 +30,7 @@ import { updateState } from '../../js/state.js';
 import { CAPTION_TEMPLATES } from '../../../shared/captionTemplates.js';
 import { BrandMark, LiveMark } from '../BrandMark.jsx';
 import { TemplateThumb } from '../TemplatesPanel.jsx';
+import { isProjectFile, PROJECT_FILE_EXTENSION } from '../../js/projectFile.js';
 import { useUserStyles } from '../YourStyles.jsx';
 import { styleAsLook } from '../../../shared/userStyles.js';
 import { ProjectCollection, SortMenu, LayoutSwitch, sortProjects, useProjectActions } from './ProjectLibrary.jsx';
@@ -111,7 +112,21 @@ function PausesLive() {
   );
 }
 
+/** Three pictures standing in a room, sliding in one after another. */
+function StoryLive() {
+  return (
+    <span className="absolute inset-0 bg-[linear-gradient(180deg,#d3d7dc,#f7f8f9_62%,#dfe2e6_62.5%,#cfd3d8)] [perspective:60cqw]" aria-hidden="true">
+      {[['sound', 8, 0], ['behind', 36, 160], ['edit', 64, 320]].map(([photo, left, delay]) => (
+        <span key={photo} className="bhynd-home-word absolute top-[16%] w-[30%] h-[46%]" style={{ left: `${left}%`, animationDelay: `${delay}ms` }}>
+          <span className="absolute inset-0 overflow-hidden rounded-[0.6cqw] shadow-[0_2cqw_4cqw_rgba(0,0,0,0.28)] [transform:rotateY(24deg)]"><Photo name={photo} focus="60% 40%" /></span>
+        </span>
+      ))}
+    </span>
+  );
+}
+
 const START_TILES = [
+  { key: 'story', title: 'Story from a script', line: 'Paste your words, add pictures. No video needed', blank: true, focus: '50% 50%', Live: StoryLive },
   { key: 'captions', title: 'Auto captions', line: 'Captioned word by word, then pick a look', tool: 'caption-templates', photo: 'sound', focus: '70% 45%', Live: CaptionsLive },
   { key: 'behind', title: 'Text behind you', line: 'Click yourself; your title goes behind', tool: 'objects', photo: 'behind', focus: '56% 30%', Live: BehindLive },
   { key: 'pauses', title: 'Remove pauses', line: 'Silences cut out in one pass', tool: 'silence', photo: 'edit', focus: '72% 50%', Live: PausesLive }
@@ -123,14 +138,14 @@ function StartTile({ tile, onStart }) {
   const { Live } = tile;
   return (
     <button
-      type="button" data-start-tile={tile.key} onClick={() => onStart({ tool: tile.tool })}
+      type="button" data-start-tile={tile.key} onClick={() => onStart(tile.blank ? { blank: true } : { tool: tile.tool })}
       onPointerEnter={() => setRound((r) => r + 1)} onFocus={() => setRound((r) => r + 1)}
-      aria-label={`${tile.title}: choose a video to start`}
+      aria-label={tile.blank ? `${tile.title}: ${tile.line}` : `${tile.title}: choose a video to start`}
       className="group @container relative h-full min-h-[200px] p-0 border-0 rounded-2xl overflow-hidden cursor-pointer text-left bg-[#0B0B0D]
         focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--accent-color)] max-md:w-[78vw] max-md:shrink-0 max-md:snap-start"
     >
       <span className="absolute inset-0 transition-transform duration-700 ease-[cubic-bezier(0.2,0.7,0.2,1)] group-hover:scale-[1.04]">
-        <Photo name={tile.photo} focus={tile.focus} />
+        {tile.photo && <Photo name={tile.photo} focus={tile.focus} />}
         <Live key={round} focus={tile.focus} />
       </span>
       {/* Always over a photo: light text on a dark fade, in both themes. */}
@@ -138,7 +153,7 @@ function StartTile({ tile, onStart }) {
       <span className="absolute inset-x-0 bottom-0 p-4 flex items-end justify-between gap-3">
         <span className="flex flex-col gap-0.5 min-w-0">
           <span className="text-[15px] font-semibold text-white">{tile.title}</span>
-          <span className="text-[12px] text-white/70 truncate">{tile.line}</span>
+          <span className="text-[12px] leading-snug text-white/70 line-clamp-2">{tile.line}</span>
         </span>
         <span className="shrink-0 h-8 w-8 rounded-full bg-white text-black grid place-items-center opacity-0 translate-y-1 transition-all duration-300 group-hover:opacity-100 group-hover:translate-y-0 group-focus-visible:opacity-100">
           <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round"><path d="M5 12h14M13 6l6 6-6 6" /></svg>
@@ -369,10 +384,16 @@ export function AppHome({ ready, onNewProject, onFileDropped, onOpen, onDemo }) 
   const searching = !!q;
   const empty = loaded && projects.length === 0;
 
-  const controls = !empty && (
+  const controls = (
     <>
-      <SortMenu sort={sort} onSort={setSort} />
-      <LayoutSwitch layout={layout} onLayout={setLayout} />
+      {/* A project saved as a file elsewhere (V2.9.129). Any file can be picked: phones grey out an extension they do not know. */}
+      <label className="h-ctl px-3 rounded-lg text-[13px] font-medium text-[var(--text-secondary)] flex items-center whitespace-nowrap cursor-pointer hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)] focus-within:outline-2 focus-within:outline-[var(--accent-color)]">
+        Open a file
+        <input type="file" id="open-project-file" className="sr-only" aria-label={`Open a project file (${PROJECT_FILE_EXTENSION})`}
+          onChange={(e) => { const [file] = e.target.files; e.target.value = ''; actions.onOpenFile(file); }} />
+      </label>
+      {!empty && <SortMenu sort={sort} onSort={setSort} />}
+      {!empty && <LayoutSwitch layout={layout} onLayout={setLayout} />}
     </>
   );
   const noMatch = <p className="m-0 py-12 text-center text-[13.5px] text-[var(--text-secondary)]">No projects match “{query.trim()}”.</p>;
@@ -393,7 +414,7 @@ export function AppHome({ ready, onNewProject, onFileDropped, onOpen, onDemo }) 
     <>
       {!searching && (
         <section aria-label="Start" {...enter(0)} className={`${enter(0).className} mb-10`}>
-          <div className="grid gap-4 md:grid-cols-[1.15fr_1fr_1fr_1fr] max-md:flex max-md:flex-col">
+          <div className="grid gap-4 md:grid-cols-3 xl:grid-cols-[1.15fr_1fr_1fr_1fr_1fr] max-md:flex max-md:flex-col">
             <NewProjectCard onNew={onNewProject} />
             <div className="contents max-md:flex max-md:gap-3 max-md:overflow-x-auto max-md:snap-x max-md:snap-mandatory max-md:-mx-4 max-md:px-4 max-md:pb-1 max-md:[scrollbar-width:none]">
               {START_TILES.map((t) => <StartTile key={t.key} tile={t} onStart={onNewProject} />)}
@@ -462,7 +483,7 @@ export function AppHome({ ready, onNewProject, onFileDropped, onOpen, onDemo }) 
       className="bhynd-home fixed inset-0 z-[150] flex bg-[var(--bg-app)] text-[var(--text-primary)] font-[family-name:var(--font-main)] antialiased"
       onDragOver={(e) => { if ([...e.dataTransfer.types].includes('Files')) { e.preventDefault(); setDragging(true); } }}
       onDragLeave={(e) => { if (!e.relatedTarget) setDragging(false); }}
-      onDrop={(e) => { e.preventDefault(); setDragging(false); if (e.dataTransfer.files.length) onFileDropped(e.dataTransfer.files[0]); }}
+      onDrop={(e) => { e.preventDefault(); setDragging(false); const file = e.dataTransfer.files[0]; if (isProjectFile(file)) actions.onOpenFile(file); else if (file) onFileDropped(file); }}
     >
       {/* SIDEBAR (tablet and up) */}
       {wide && <aside className="w-[232px] shrink-0 flex flex-col gap-1 p-3 border-r border-[var(--border-subtle)] bg-[var(--bg-sidebar)]">

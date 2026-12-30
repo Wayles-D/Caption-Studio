@@ -125,6 +125,22 @@ export function moveInLayerOrder(stack, id, direction) {
 }
 
 /**
+ * The order with `layerIds` directly beneath the captions (V2.9.108), for
+ * layers going behind a person: the person is drawn right above them, so any
+ * captions left underneath would vanish behind the person too. Null when none
+ * of them is above the captions (or the captions are going behind as well).
+ */
+export function orderBeneathCaptions(stack, layerIds) {
+  const ids = layerOrderOf(stack);
+  const line = ids.indexOf(CAPTIONS_LAYER_ID);
+  const above = ids.filter((id, i) => i > line && layerIds.includes(id));
+  if (line === -1 || !above.length || layerIds.includes(CAPTIONS_LAYER_ID)) return null;
+  const rest = ids.filter((id) => !above.includes(id));
+  rest.splice(rest.indexOf(CAPTIONS_LAYER_ID), 0, ...above);
+  return rest;
+}
+
+/**
  * How an entry composites onto what is beneath it. A manual caption is meant
  * to look exactly like the transcript's captions, so it takes their blend
  * mode; everything else is a plain alpha-over. The transcript's captions are

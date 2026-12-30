@@ -17,6 +17,7 @@
  * exactly as it was: the file it burns onto is already in timeline time, which
  * is where the sound effects, text and images live.
  */
+import { EXPORT_AUDIO } from './exportAudio.js';
 import fs from 'fs';
 import path from 'path';
 import { spawn } from 'child_process';
@@ -61,7 +62,7 @@ async function renderEditedVideo(videoPath, pictureSegments, soundSegments, info
   const argsFor = (encoder) => [
     '-hide_banner', '-loglevel', 'error', '-y', ...inputs,
     '-filter_complex', stages.join(';'),
-    '-map', '[v]', ...(info.hasAudio ? ['-map', '[a]', '-c:a', 'aac', '-b:a', '192k'] : []),
+    '-map', '[v]', ...(info.hasAudio ? ['-map', '[a]', ...EXPORT_AUDIO] : []),
     ...encoder, '-movflags', '+faststart', outputPath
   ];
   try {

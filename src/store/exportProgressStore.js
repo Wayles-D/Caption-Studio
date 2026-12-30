@@ -6,6 +6,7 @@
  * ahead of the work or animated to look busy:
  *
  *   prepare   the project is being sent and set up (no count exists yet)
+ *   solid     3D pictures drawn by this device, out of all of them
  *   frames    parts of the video drawn, out of all of them (+ frames written)
  *   chunks    background-rendered pieces finished, out of all of them
  *   encode    seconds of the finished video written, out of its length
@@ -19,7 +20,7 @@ import { create } from 'zustand';
 
 /** The four steps the sheet shows, and which server stages belong to each. */
 export const EXPORT_STEPS = [
-  { key: 'prepare', label: 'Preparing', stages: ['prepare'] },
+  { key: 'prepare', label: 'Preparing', stages: ['prepare', 'solid'] },
   { key: 'draw', label: 'Drawing', stages: ['frames', 'chunks'] },
   { key: 'write', label: 'Writing the video', stages: ['encode', 'join', 'loudness'] },
   { key: 'save', label: 'Saving', stages: ['download'] }
@@ -97,6 +98,13 @@ export const useExportProgressStore = create((set, get) => ({
       events.onerror = () => { if (events?.readyState === 2) closeEvents(); };
     } catch { /* no live numbers; the export still runs */ }
     return { progressId: id, signal };
+  },
+
+  /** 3D pictures drawn by this device before the server starts (solidBake.js). */
+  solid(done, total) {
+    const cur = get();
+    if (cur.status !== 'running' || !['prepare', 'solid'].includes(cur.stage)) return;
+    set({ stage: 'solid', done, total, unit: 'solid', stageStartedAt: cur.stage === 'solid' ? cur.stageStartedAt : Date.now(), seen: cur.seen.includes('solid') ? cur.seen : [...cur.seen, 'solid'] });
   },
 
   /** One update from the server (exportProgress.js's job state). */

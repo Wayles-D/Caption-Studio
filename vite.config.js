@@ -77,7 +77,9 @@ export default defineConfig({
   // worker starts — and RELOADS THE PAGE to re-optimise, mid-detection or
   // mid-segmentation. Declared up front, they are ready from the start.
   optimizeDeps: {
-    include: ['onnxruntime-web/wasm', 'onnxruntime-web/webgpu', '@techstark/opencv-js']
+    include: ['onnxruntime-web/wasm', 'onnxruntime-web/webgpu', '@techstark/opencv-js',
+      // Real 3D: loaded only when used, and meeting them only then would reload the page mid-edit.
+      'three', 'three/addons/loaders/SVGLoader.js', 'three/addons/geometries/RoundedBoxGeometry.js', 'three/addons/utils/BufferGeometryUtils.js', 'mp4-muxer']
   },
   // The production preview, opened on a phone through an HTTPS tunnel (an
   // app can only be installed over HTTPS): Vite refuses unknown host names,

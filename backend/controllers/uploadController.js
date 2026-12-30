@@ -1,3 +1,4 @@
+import { keepAnswering } from '../utils/longAnswer.js';
 import fs from 'fs';
 import path from 'path';
 import { fileURLToPath } from 'url';
@@ -37,6 +38,8 @@ async function addTextElementsToFallbackRender(renderedVideoPath, styles, frames
 import { getVideoInfo, getAudioInfo } from '../utils/graphicsCompositor.js';
 import { normalizeAudioTimeline, hasAnyAudio } from '../../shared/audioTimeline.js';
 import { levelLoudness, cleanLoudness } from '../utils/loudness.js';
+import { voiceSoundFile, voiceVideoFile, withVoiceTracks, VoiceError } from '../utils/voiceJobs.js';
+import { normalizeVideoVoice } from '../../shared/voicePolish.js';
 import { isValidProgressId, runWithProgress, currentProgressJob, trackFfmpeg, finishProgress, cancelProgress, ExportCancelled } from '../utils/exportProgress.js';
 
 /**
@@ -472,10 +475,11 @@ export async function regenerateCaptions(req, res, next) {
   // The app's id for following this export's progress (exportProgress.js).
   const progressId = isValidProgressId(req.body.progressId) ? req.body.progressId : null;
   if (!progressId) return regenerateCaptionsWithProgress(req, res, next, null);
-  await runWithProgress(progressId, () => regenerateCaptionsWithProgress(req, res, next, progressId));
+  const answer = keepAnswering(res, next);
+  await runWithProgress(progressId, () => regenerateCaptionsWithProgress(req, res, answer.next, progressId));
   // Refused before it began (a bad request, the job already running): the
   // stream still ends, with the outcome. A no-op once the export reported it.
-  finishProgress(progressId, { ok: res.statusCode < 400, error: 'The export could not start.' });
+  finishProgress(progressId, { ok: answer.status() < 400, error: 'The export could not start.' });
 }
 
 async function regenerateCaptionsWithProgress(req, res, next, progressId) {
@@ -588,20 +592,31 @@ async function regenerateCaptionsWithProgress(req, res, next, progressId) {
     const resolvedStyle = resolveASSStyle(styles || {});
     // From the background render's chunks when it can (renderCache.js) —
     // most of the work is usually done already — else in one pass, as before.
+    // The voice made better, or a mic recording in place of the camera's sound
+    // (V2.9.128, voiceJobs.js): the very file the editor played. When it cannot
+    // be made the export says so, rather than quietly using the camera's.
+    const wantedVoice = normalizeVideoVoice(normalizeAudioTimeline(styles?.audio).video.voice);
+    const voiceSound = wantedVoice ? await voiceSoundFile({ baseName, videoPath, outputDir }, wantedVoice) : null;
+    stopIfCancelled();
+    let finalStyles = styles;
     let usedGraphicsRenderer = false;
     let editedFallback = null;
     try {
       usedGraphicsRenderer = await renderFromChunks(baseName, {
-        videoPath, words, styles, exportSize: await effectiveExportSize(videoPath, exportSize), dir: renderCacheDirFor(outputDir, baseName), outputPath: renderedVideoPath
+        videoPath, soundPath: voiceSound, words, styles, exportSize: await effectiveExportSize(videoPath, exportSize), dir: renderCacheDirFor(outputDir, baseName), outputPath: renderedVideoPath
       });
     } catch (err) {
       stopIfCancelled();
       console.warn(`[Regenerate] [${baseName}] Rendering from the background chunks failed, rendering in one pass: ${err.message}`);
     }
     stopIfCancelled();
+    // In one pass, the voice's sound comes in the video itself, and the tracks as their finished files.
     if (!usedGraphicsRenderer) {
+      if (wantedVoice) videoPath = await voiceVideoFile({ baseName, videoPath, outputDir }, wantedVoice);
+      const toned = await withVoiceTracks(normalizeAudioTimeline(styles?.audio));
+      if (toned.audioTracks.some((t) => t.voice || t.voiceAlone)) finalStyles = { ...styles, audio: toned };
       usedGraphicsRenderer = await tryRenderCaptionsWithGraphics(
-        videoPath, words, styles, renderedVideoPath, graphicsFramesDirFor(outputDir, baseName), { exportSize }
+        videoPath, words, finalStyles, renderedVideoPath, graphicsFramesDirFor(outputDir, baseName), { exportSize }
       );
     }
     stopIfCancelled();
@@ -630,7 +645,7 @@ async function regenerateCaptionsWithProgress(req, res, next, progressId) {
         // See the matching call in uploadAndExtractAudio: the audio timeline
         // is mixed on the fallback path too, so a fallback can't silently
         // strip the sound effects out of the export.
-        ...(await resolveFallbackAudioOptions(burnSource, styles))
+        ...(await resolveFallbackAudioOptions(burnSource, finalStyles))
       });
     }
     const textElementsRendered = usedGraphicsRenderer
@@ -681,11 +696,11 @@ async function regenerateCaptionsWithProgress(req, res, next, progressId) {
     if (error instanceof ExportCancelled || progressJob?.cancelled) {
       console.log(`[Regenerate] [${baseName}] Cancelled.`);
       if (progressId) finishProgress(progressId, { ok: false, error: 'cancelled' });
-      if (!res.headersSent) return res.status(499).json({ success: false, cancelled: true, message: 'The export was cancelled.' });
+      if (!res.writableEnded) return res.status(499).json({ success: false, cancelled: true, message: 'The export was cancelled.' });
       return undefined;
     }
     console.error(`[Regenerate] [${baseName}] Error: ${error.message}`);
-    if (progressId) finishProgress(progressId, { ok: false, error: 'The export failed on the server.' });
+    if (progressId) finishProgress(progressId, { ok: false, error: error instanceof VoiceError ? error.message : 'The export failed on the server.' });
     next(error);
   } finally {
     activeJobIds.delete(baseName);
@@ -866,6 +881,7 @@ export async function videoInfo(req, res) {
       width: sideways ? info.height : info.width,
       height: sideways ? info.width : info.height,
       duration: info.duration,
+      fps: info.fps,
       // How far the background render has got (null before it starts).
       prerender: prerenderStatus(baseName)
     });

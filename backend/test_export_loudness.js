@@ -6,6 +6,8 @@
  */
 import assert from 'assert';
 import fs from 'fs';
+import { fileURLToPath } from 'url';
+import { EXPORT_AUDIO } from './utils/exportAudio.js';
 import os from 'os';
 import path from 'path';
 import { spawnSync } from 'child_process';
@@ -56,6 +58,14 @@ try {
   await levelLoudness(loud, 'social');
   const loudAfter = Number((await measureLoudness(loud)).input_i);
   ok(Math.abs(loudAfter + 14) <= 1, `a loud mix comes down to it (${loudAfter} LUFS)`);
+
+  // A pluck out of silence (0.35 s of music made for this project): FFmpeg's default
+  // AAC coder wrote its -1.9 dB peak at +0.4 (V2.9.83). Exports use one that does not.
+  const peakOf = (file) => Number(/Peak level dB: (-?[\d.]+)/.exec(spawnSync(ffmpegPath, ['-i', file, '-af', 'astats=measure_perchannel=none', '-f', 'null', '-'], { encoding: 'utf8' }).stderr)?.[1]);
+  const pluck = path.join(path.dirname(fileURLToPath(import.meta.url)), 'fixtures', 'pluck.flac');
+  const written = path.join(dir, 'pluck.m4a');
+  spawnSync(ffmpegPath, ['-y', '-i', pluck, ...EXPORT_AUDIO, written]);
+  ok(peakOf(written) <= peakOf(pluck) + 0.3, `a pluck out of silence is written at its own peak (${peakOf(pluck)} -> ${peakOf(written)} dB)`);
 
   // Silence and no sound: left as they were.
   const silent = make('silent.mp4', 'anullsrc=r=48000:cl=stereo');

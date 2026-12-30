@@ -97,6 +97,16 @@ export const FONT_REGISTRY = {
     category: FONT_CATEGORY.SANS,
     faces: { regular: { file: 'Inter.ttf', familyName: 'Inter' } }
   },
+  // Instrument Sans (SIL Open Font License), a little narrow: what the 3D scenes are set in (V2.9.91).
+  // Two still cuts made from its variable file, so its letters measure the same in the preview and the export.
+  instrumentSansNarrow: {
+    displayName: 'Instrument Sans Narrow',
+    category: FONT_CATEGORY.SANS,
+    faces: {
+      regular: { file: 'InstrumentSansNarrow-Regular.ttf', familyName: 'Instrument Sans Narrow' },
+      bold: { file: 'InstrumentSansNarrow-Bold.ttf', familyName: 'Instrument Sans Narrow', bold: true }
+    }
+  },
   outfit: {
     displayName: 'Outfit',
     category: FONT_CATEGORY.SANS,

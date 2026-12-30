@@ -12,9 +12,12 @@
  *               `angle` degrees (180 = top to bottom), or a picture 'image:<assetId>' (V2.9.34);
  *                                    absent = see-through, the video shows behind
  *   node  = {
- *     id, name, kind: 'group' | 'shape' | 'text' | 'media' | 'camera',
+ *     id, name, kind: 'group' | 'shape' | 'text' | 'media' | 'camera' | 'particles',
  *     parent: id | null,
  *     in, out,                          seconds of scene time it is on screen (optional)
+ *     still: true                       not moved by hand when the scene is (./handmade.js)
+ *     smooth: true                      its transform glides although the scene moves in steps (a camera's drift)
+ *     boil:   pixels                    its outline is drawn afresh all the time, this far off (one line only)
  *     visible: false                    a helper (a motion path) that is never drawn
  *     transform: { x, y, scale, scaleX, scaleY, rotation, skewX, opacity, anchorX, anchorY,
  *                  rotateX, rotateY, z }   the last three place it in 3D (./space3d.js, V2.9.65)
@@ -32,6 +35,9 @@
  *     repeat: { count, layout, … }      drawn as copies in a line, circle or grid, each
  *                                       able to wait behind the last (./repeat.js, V2.9.63)
  *     motionBlur: { shutter, samples }  fast moves leave a soft streak (./motionBlur.js, V2.9.64)
+ *     particles: { shape, colors, … }   particles nodes: confetti, sparks, snow (./particles.js, V2.9.85)
+ *     looks:  { glitch, neon, … }       special effects, as many as you like (./looks.js, V2.9.85)
+ *     shatter: { amount, style, … }     broken into pieces that fly off or come together (./shatter.js, V2.9.85)
  *     soundBase: { 'transform.scale': 1 }   the value a property moves from when it was
  *                                       made to move with the sound (V2.9.63)
  *     media:  { source, w, h, fit }     media nodes: 'video' (the video, playing) or 'image:<assetId>'
@@ -47,13 +53,22 @@
  * plain numbers, paths and colours, with a world matrix each — what
  * ./render.js draws. Pure and deterministic.
  */
+import { SOLID_DEFAULTS, solidSafe, solidFace, solidSpans } from './solid.js';
 import { svgPathProperties } from 'svg-path-properties';
 import { evaluateProp, normalizeKeys, isKeyframed } from './props.js';
-import { pathData, morphPath, specSize } from './paths.js';
+import { pathData, morphPath, specSize, boundsOfD, absolutePath } from './paths.js';
 import { runExpression, MAX_EXPRESSION_LENGTH } from './code.js';
 import { normalizeTextAnim, textUnits, textAnimSpans } from './textAnim.js';
+import { normalizeWordMoves, wordMoveSpans } from './wordMoves.js';
+import { normalizeWordStyles, typeset, isRichText, defaultMeasure, ON_PATH_DEFAULTS } from './typeset.js';
+import { GLASS_DEFAULTS, glassAt } from './glass.js';
+import { FLOW_EASE, normalizeFlow, normalizeHug, flowOffsets, unionBox, mapBox } from './fit.js';
 import { normalizeRepeat, repeatTail } from './repeat.js';
 import { normalizeMotionBlur } from './motionBlur.js';
+import { normalizeParticles, particleSpan } from './particles.js';
+import { LOOK_DEFAULTS, LOOKS, looksMove } from './looks.js';
+import { SHATTER_DEFAULTS } from './shatter.js';
+import { normalizeHandmade, handmadeTime, handmadeShift, boiled } from './handmade.js';
 import { TRANSFORM_3D_DEFAULTS, CAMERA_DEFAULTS, I4, mul4, local3, sceneIs3d, viewFor } from './space3d.js';
 
 /** The properties code can drive: a group's field ('transform.x', 'fill.color') or the whole shape. */
@@ -62,9 +77,10 @@ export const CODE_PROPERTIES = [
   'transform.skewX', 'transform.opacity', 'transform.anchorX', 'transform.anchorY',
   'transform.rotateX', 'transform.rotateY', 'transform.z', 'camera.perspective',
   'fill.color', 'stroke.color', 'stroke.width', 'stroke.trimStart', 'stroke.trimEnd', 'stroke.trimOffset',
-  'text.content', 'text.size', 'text.weight', 'text.color', 'text.font', 'text.align', 'text.tracking', 'text.lineHeight',
-  'media.w', 'media.h', 'follow.progress', 'follow.orient', 'shape',
-  'effects.blur', 'effects.shadowOpacity', 'effects.shadowBlur', 'effects.shadowX', 'effects.shadowY', 'effects.glow', 'effects.shadowColor', 'effects.glowColor'
+  'text.content', 'text.size', 'text.weight', 'text.color', 'text.font', 'text.align', 'text.tracking', 'text.lineHeight', 'text.bend',
+  'media.w', 'media.h', 'follow.progress', 'follow.orient', 'onPath.start', 'onPath.offset', 'shape',
+  'effects.blur', 'effects.shadowOpacity', 'effects.shadowBlur', 'effects.shadowX', 'effects.shadowY', 'effects.glow', 'effects.shadowColor', 'effects.glowColor',
+  ...LOOKS.map((l) => `looks.${l.id}`), 'shatter.amount'
 ];
 const CODE_SET = new Set(CODE_PROPERTIES);
 export const CODE_PATH = { test: (path) => CODE_SET.has(path) };
@@ -79,7 +95,7 @@ function cleanCode(raw) {
   return Object.keys(out).length ? out : null;
 }
 
-export const NODE_KINDS = ['group', 'shape', 'text', 'media', 'camera'];
+export const NODE_KINDS = ['group', 'shape', 'text', 'media', 'camera', 'particles', 'solid'];
 
 /**
  * EFFECTS on a part (V2.9.33), every one animatable: a blur, a drop shadow
@@ -130,18 +146,33 @@ export function normalizeScene(raw) {
       ...(Number.isFinite(nd.in) ? { in: nd.in } : {}),
       ...(Number.isFinite(nd.out) ? { out: nd.out } : {}),
       ...(nd.visible === false ? { visible: false } : {}),
+      ...(nd.still === true ? { still: true } : {}),
+      ...(nd.smooth === true ? { smooth: true } : {}),
+      ...(Number(nd.boil) > 0 ? { boil: Math.min(60, Number(nd.boil)) } : {}),
       // A path drawn on the video for one part (Stage 3): removed with it, replaced when it is redrawn.
       ...(typeof nd.drawnFor === 'string' && nd.drawnFor ? { drawnFor: nd.drawnFor } : {}),
+      // A ready-made piece with something of its own to offer (./pieces.js): a pointer that can click.
+      ...(nd.block === 'pointer' ? { block: 'pointer' } : {}),
       transform: cleanGroup(nd.transform, TRANSFORM_DEFAULTS),
       ...(nd.shape ? { shape: cleanProp(nd.shape) } : {}),
       ...(nd.fill ? { fill: cleanGroup(nd.fill) } : {}),
       ...(nd.stroke ? { stroke: cleanGroup(nd.stroke, { color: '#FFFFFF', width: 4, trimStart: 0, trimEnd: 1, trimOffset: 0 }) } : {}),
       ...(nd.effects && typeof nd.effects === 'object' ? { effects: cleanGroup(nd.effects, EFFECT_DEFAULTS) } : {}),
+      ...(nd.kind === 'shape' && nd.glass && typeof nd.glass === 'object' ? { glass: cleanGroup(nd.glass, GLASS_DEFAULTS) } : {}),
+      ...(nd.kind === 'particles' ? { particles: normalizeParticles(nd.particles) } : {}),
+      ...(nd.kind === 'solid' ? { solid: cleanGroup(nd.solid || {}, SOLID_DEFAULTS) } : {}),
+      ...(nd.looks && typeof nd.looks === 'object' && nd.kind !== 'camera' ? { looks: cleanGroup(nd.looks) } : {}),
+      ...(nd.shatter && typeof nd.shatter === 'object' && nd.kind !== 'camera' ? { shatter: cleanGroup(nd.shatter, SHATTER_DEFAULTS) } : {}),
       ...(BLEND_MODES.includes(nd.blend) && nd.blend !== 'normal' ? { blend: nd.blend } : {}),
       ...(nd.mask ? { mask: true } : {}),
       ...(typeof nd.matte === 'string' && nd.matte ? { matte: nd.matte } : {}),
       ...(nd.text ? { text: cleanGroup(nd.text, { content: '', font: 'Poppins', size: 64, weight: 700, color: '#FFFFFF', align: 'center' }) } : {}),
       ...(nd.kind === 'text' && normalizeTextAnim(nd.textAnim) ? { textAnim: normalizeTextAnim(nd.textAnim) } : {}),
+      ...(nd.kind === 'text' && normalizeWordStyles(nd.wordStyles) ? { wordStyles: normalizeWordStyles(nd.wordStyles) } : {}),
+      ...(nd.kind === 'text' && normalizeWordMoves(nd.wordMoves) ? { wordMoves: normalizeWordMoves(nd.wordMoves) } : {}),
+      ...(nd.kind === 'text' && nd.onPath?.target ? { onPath: cleanGroup(nd.onPath, ON_PATH_DEFAULTS) } : {}),
+      ...(nd.kind === 'group' && normalizeFlow(nd.flow) ? { flow: cleanGroup(normalizeFlow(nd.flow)) } : {}),
+      ...(nd.kind === 'shape' && normalizeHug(nd.hug) ? { hug: cleanGroup(normalizeHug(nd.hug)) } : {}),
       ...(normalizeRepeat(nd.repeat) ? { repeat: normalizeRepeat(nd.repeat) } : {}),
       ...(normalizeMotionBlur(nd.motionBlur) ? { motionBlur: normalizeMotionBlur(nd.motionBlur) } : {}),
       ...(cleanSoundBase(nd.soundBase) ? { soundBase: cleanSoundBase(nd.soundBase) } : {}),
@@ -162,7 +193,8 @@ export function normalizeScene(raw) {
   });
   // The backdrop behind every part: a colour (keyframe it to change colour) at an opacity.
   const background = raw?.background && typeof raw.background === 'object' ? cleanGroup(raw.background, BACKGROUND_DEFAULTS) : null;
-  return { width, height, ...(background ? { background } : {}), nodes };
+  const handmade = normalizeHandmade(raw?.handmade);
+  return { width, height, ...(background ? { background } : {}), ...(handmade ? { handmade } : {}), nodes };
 }
 
 // --- 2D matrices ([a, b, c, d, e, f], the canvas' own convention) ----------------------
@@ -230,7 +262,7 @@ export function evaluateScene(scene, t, sources = {}) {
   // Code on a property (./code.js): run on the property's own value at that
   // moment; its answer replaces it. prop('Ball', 'transform.x') reads another
   // part's property (its own value, code included — not where a path puts it).
-  const env = { width: scene.width, height: scene.height, duration: Number(sources.duration) || 0 };
+  const env = { width: scene.width, height: scene.height, duration: Number(sources.duration) || 0, sound: sources.sound || null };
   const indexOf = new Map(scene.nodes.map((nd, i) => [nd.id, i]));
   const coded = (nd, path, base, at) => {
     const src = nd.code?.[path];
@@ -240,11 +272,13 @@ export function evaluateScene(scene, t, sources = {}) {
   const propOf = (nd, path, at) => {
     const [group, field] = path.split('.');
     const raw = path === 'shape' ? nd.shape : nd[group]?.[field];
-    const base = raw === undefined ? (group === 'transform' ? TRANSFORM_DEFAULTS[field] ?? TRANSFORM_3D_DEFAULTS[field] : group === 'camera' ? CAMERA_DEFAULTS[field] : undefined) : evaluateProp(raw, at, morph);
+    const base = raw === undefined ? (group === 'transform' ? TRANSFORM_DEFAULTS[field] ?? TRANSFORM_3D_DEFAULTS[field] : group === 'camera' ? CAMERA_DEFAULTS[field] : group === 'looks' ? LOOK_DEFAULTS[field] : group === 'shatter' ? SHATTER_DEFAULTS[field] : group === 'solid' ? SOLID_DEFAULTS[field] : undefined) : evaluateProp(raw, at, morph);
     return coded(nd, path, base, at);
   };
   function lookup(ref, path, at) {
     const nd = byId.get(ref) || scene.nodes.find((n) => n.name === ref);
+    // How big a part is now (its words, its shape, or all that is in it): "size.w" and "size.h".
+    if (nd && (path === 'size.w' || path === 'size.h')) return contentBox(nd)?.[path.slice(-1)] ?? 0;
     return nd && CODE_PATH.test(path) ? propOf(nd, path, at) : undefined;
   }
   /** A group of properties at t (transform, fill…), code applied. */
@@ -253,19 +287,77 @@ export function evaluateScene(scene, t, sources = {}) {
     const codes = nd.code ? Object.keys(nd.code).filter((p) => p.startsWith(`${name}.`)) : [];
     if (!group && !codes.length) return undefined;
     const out = {};
-    Object.entries(group || {}).forEach(([k, v]) => { out[k] = evaluateProp(v, t, morph); });
+    const at = nd.smooth && name === 'transform' ? sources.now ?? t : t;
+    Object.entries(group || {}).forEach(([k, v]) => { out[k] = evaluateProp(v, at, morph); });
     codes.forEach((p) => { const field = p.slice(name.length + 1); out[field] = coded(nd, p, out[field], t); });
     return out;
   };
+
+  // --- Parts that know each other's size (./fit.js, ./typeset.js) ---
+  const measureText = sources.measure || defaultMeasure();
+  const kidsOf = new Map();
+  scene.nodes.forEach((nd) => { if (nd.parent) { if (!kidsOf.has(nd.parent)) kidsOf.set(nd.parent, []); kidsOf.get(nd.parent).push(nd); } });
+  const once = (fn) => { const seen = new Map(); const busy = new Set(); return (nd) => { if (seen.has(nd.id)) return seen.get(nd.id); if (busy.has(nd.id)) return null; busy.add(nd.id); const v = fn(nd); busy.delete(nd.id); seen.set(nd.id, v); return v; }; };
+  /** How much of a part has come on (0..1): it makes room for itself as it arrives, and gives it back as it leaves. */
+  const presence = (nd) => {
+    const p = nd.in === undefined ? 1 : Math.max(0, Math.min(1, (t - nd.in) / FLOW_EASE));
+    const q = nd.out === undefined ? 1 : 1 - Math.max(0, Math.min(1, (t - nd.out) / FLOW_EASE));
+    const x = Math.min(p, q);
+    return x * x * (3 - 2 * x);
+  };
+  /** Where a group that lays its parts out puts each of them: { at: Map(id → [x, y]), box }. */
+  const flowed = once((nd) => {
+    const items = (kidsOf.get(nd.id) || []).filter((c) => !c.hug?.target && c.visible !== false && c.kind !== 'camera' && c.kind !== 'particles').map((c) => {
+      const tr = { ...TRANSFORM_DEFAULTS, ...groupAt(c, 'transform') };
+      const box = contentBox(c);
+      return { id: c.id, share: presence(c), box: box ? mapBox(localMatrix({ ...tr, x: 0, y: 0 }), box, apply) : null };
+    });
+    return flowOffsets(groupAt(nd, 'flow'), items);
+  });
+  /** A part's own transform, moved to its place in the row it stands in. */
+  const placed = once((nd) => {
+    const tr = { ...TRANSFORM_DEFAULTS, ...TRANSFORM_3D_DEFAULTS, ...groupAt(nd, 'transform') };
+    const parent = nd.parent && byId.get(nd.parent);
+    const at = parent?.flow ? flowed(parent)?.at.get(nd.id) : null;
+    return at ? { ...tr, x: tr.x + at[0], y: tr.y + at[1] } : tr;
+  });
+  /** Its place in the scene from parents alone (what a box needs to know of the part it fits). */
+  const chain = (nd) => { let m = IDENTITY; for (let p = nd, hops = 0; p && hops < 64; p = p.parent ? byId.get(p.parent) : null, hops += 1) m = multiply(localMatrix(placed(p) || TRANSFORM_DEFAULTS), m); return m; };
+  const textOf = once((nd) => groupAt(nd, 'text'));
+  const solidOf = once((nd) => solidSafe(groupAt(nd, 'solid')));
+  /** A shape's outline now, fitted round what it hugs when it does. */
+  const outlined = once((nd) => {
+    const spec = nd.shape ? coded(nd, 'shape', evaluateProp(nd.shape, t, morph), t) : null;
+    if (!spec || !nd.hug) { const d = spec ? pathData(spec, sources) : ''; return { spec, d: nd.boil && d ? boiled(d, measure(d), nd.boil, scene.handmade, nd.id, t) : d }; }
+    const hug = groupAt(nd, 'hug');
+    const target = hug.target ? byId.get(hug.target) || scene.nodes.find((n) => n.name === hug.target) : null;
+    let b = null;
+    if (target && target !== nd) { const inner = contentBox(target); b = inner && mapBox(multiply(invert(chain(nd)), chain(target)), inner, apply); }
+    else if (!hug.target) b = insideBox(nd);
+    if (!b) return { spec, d: pathData(spec, sources) };
+    const w = Math.max(Number(hug.minW) || 0, b.w + (Number(hug.padX) || 0) * 2, 0.01); const h = Math.max(Number(hug.minH) || 0, b.h + (Number(hug.padY) || 0) * 2, 0.01);
+    const fitted = { ...spec, w, h };
+    return { spec: fitted, d: absolutePath(pathData(fitted, sources), 1, b.x + b.w / 2, b.y + b.h / 2) };
+  });
+  /** The box round everything inside a part, in the part's own space. */
+  const insideBox = (nd) => unionBox((kidsOf.get(nd.id) || []).filter((c) => c.visible !== false && onScreenAt(c, t)).map((c) => { const b = contentBox(c); return b && mapBox(localMatrix(placed(c) || TRANSFORM_DEFAULTS), b, apply); }));
+  /** What a part takes up, in its own space; null for one with no size (a camera, particles). */
+  const contentBox = once((nd) => {
+    if (nd.kind === 'text') return typeset(nd, textOf(nd), t, measureText).box;
+    if (nd.kind === 'shape') { const { d } = outlined(nd) || {}; const b = d ? boundsOfD(d) : null; return b ? { x: b.x, y: b.y, w: b.w, h: b.h } : null; }
+    if (nd.kind === 'media') { const m = groupAt(nd, 'media') || {}; const w = Number(m.w); const h = Number(m.h); return w > 0 && h > 0 ? { x: -w / 2, y: -h / 2, w, h } : null; }
+    if (nd.kind === 'solid') return solidFace(solidOf(nd), sources);
+    if (nd.kind === 'group') return nd.flow ? flowed(nd)?.box || null : insideBox(nd);
+    return null;
+  });
 
   const resolve = (nd, depth = 0) => {
     if (resolved.has(nd.id)) return resolved.get(nd.id);
     if (depth > 64) return null;
     const parent = nd.parent ? resolve(byId.get(nd.parent), depth + 1) : null;
-    const tr = { ...TRANSFORM_DEFAULTS, ...TRANSFORM_3D_DEFAULTS, ...groupAt(nd, 'transform') };
-    const spec = nd.shape ? coded(nd, 'shape', evaluateProp(nd.shape, t, morph), t) : null;
+    const tr = { ...placed(nd) };
+    const { spec, d } = outlined(nd);
     const follow = nd.follow ? groupAt(nd, 'follow') : null;
-    const d = spec ? pathData(spec, sources) : '';
     const parentWorld = parent?.world || IDENTITY;
 
     // Following another node's path: placed on it, optionally turned with it.
@@ -288,6 +380,16 @@ export function evaluateScene(scene, t, sources = {}) {
         travelled = (share - start) * at.length * scaleOfTarget;
       }
     }
+    // Words along another part's outline: they sit where it is, each letter on it (./typeset.js).
+    let guide = null;
+    if (nd.onPath?.target && byId.has(nd.onPath.target) && nd.onPath.target !== nd.id) {
+      const target = resolve(byId.get(nd.onPath.target), depth + 1);
+      if (target?.d) {
+        const back = multiply(invert(parentWorld), target.world);
+        tr.x += back[4]; tr.y += back[5];
+        guide = guideAlong(target.d, back, groupAt(nd, 'onPath'));
+      }
+    }
     // Rolling: a wheel turns by the distance it travels over its radius.
     if (nd.roll) {
       const size = spec ? specSize(spec, sources) : { w: 100, h: 100 };
@@ -295,6 +397,9 @@ export function evaluateScene(scene, t, sources = {}) {
       const distance = travelled ?? parent?.travelled ?? (tr.x - (Number(propOf(nd, 'transform.x', followStartTime(nd))) || 0));
       tr.rotation += (distance / Math.max(1e-3, radius)) * 180 / Math.PI;
     }
+
+    // Groups and cameras only hold other parts: moved as well, everything in them would shake twice.
+    if (scene.handmade && !nd.still && nd.kind !== 'group' && nd.kind !== 'camera') { const by = handmadeShift(scene.handmade, nd.id, t, Math.min(scene.width, scene.height)); if (by) { tr.x += by.x; tr.y += by.y; tr.rotation += by.rotation; } }
 
     const local = localMatrix(tr);
     const world = multiply(parentWorld, local);
@@ -324,18 +429,27 @@ export function evaluateScene(scene, t, sources = {}) {
       d,
       fill: groupAt(nd, 'fill'),
       stroke: groupAt(nd, 'stroke'),
-      text: groupAt(nd, 'text'),
+      ...(nd.kind === 'shape' && nd.glass ? { glass: glassAt(groupAt(nd, 'glass')) } : {}),
+      text: nd.kind === 'text' ? textOf(nd) : groupAt(nd, 'text'),
       textAnim: nd.textAnim || null,
       media: groupAt(nd, 'media'),
+      // A real 3D thing (./solid.js), with the moment it is at in its own life.
+      ...(nd.kind === 'solid' ? { solid: solidOf(nd), solidAt: { t: t - (nd.in ?? 0), life: (nd.out ?? (Number(sources.duration) || Infinity)) - (nd.in ?? 0), scene: t } } : {}),
       effects: groupAt(nd, 'effects'),
+      looks: groupAt(nd, 'looks'),
+      shatter: groupAt(nd, 'shatter'),
       children: []
     };
+    if (nd.kind === 'text' && r.text?.content && isRichText(nd, r.text)) r.set = typeset(nd, r.text, t, measureText, guide);
     resolved.set(nd.id, r);
     return r;
   };
 
   scene.nodes.forEach((nd) => resolve(nd));
   scene.nodes.forEach((nd) => { if (nd.parent && resolved.has(nd.parent)) resolved.get(nd.parent).children.push(nd.id); });
+  // What a part takes up in its own space, for whoever needs it (./edit.js nodeFrame).
+  // A row's parts can be moved from their places in it: this is the box round where they are.
+  resolved.boxOf = (id) => { const nd = byId.get(id); return nd ? (nd.flow && insideBox(nd)) || contentBox(nd) : null; };
   // 3D: what the motion is seen through at t (the first camera on screen, else the default one).
   // Kept on the map, so a moment fetched again for copies or motion blur carries its own view.
   if (in3d) {
@@ -343,6 +457,27 @@ export function evaluateScene(scene, t, sources = {}) {
     resolved.view = viewFor(scene, cam || null);
   }
   return { resolved, roots: scene.nodes.filter((nd) => !nd.parent || !resolved.has(nd.parent)).map((nd) => nd.id) };
+}
+
+/**
+ * The curve letters ride: how far along the line (from where it starts) and
+ * how far off it → where, and turned how much. Null past an open path's ends.
+ */
+function guideAlong(d, m, on) {
+  const { length } = pointAlong(d, 0);
+  if (!(length > 0)) return null;
+  const a = pointAlong(d, 0); const z = pointAlong(d, 1);
+  const closed = /z\s*$/i.test(d) || Math.hypot(a.x - z.x, a.y - z.y) < 1;
+  const from = (Number(on.start) || 0) * length; const off = Number(on.offset) || 0;
+  return (x, y) => {
+    let at = from + x;
+    if (closed) at = ((at % length) + length) % length;
+    else if (at < 0 || at > length) return null;
+    const p = pointAlong(d, at / length); const r = (p.angle * Math.PI) / 180;
+    const vx = m[0] * Math.cos(r) + m[2] * Math.sin(r); const vy = m[1] * Math.cos(r) + m[3] * Math.sin(r);
+    const turn = Math.atan2(vy, vx); const away = y - off;
+    return { x: m[0] * p.x + m[2] * p.y - Math.sin(turn) * away, y: m[1] * p.x + m[3] * p.y + Math.cos(turn) * away, turn };
+  };
 }
 
 /** Whether a node is on screen at scene time t (its in and out points). */
@@ -366,15 +501,31 @@ function followStartTime(nd) {
  * first-to-last key; a part with code, all the time it is on) — what the
  * exporter samples densely.
  */
+/** Whether glass can have the video behind it: always, unless the scene has a solid background of its own. */
+export function glassSeesVideo(scene, nd) {
+  if (!nd.glass) return false;
+  const bg = scene.background;
+  return !(bg && typeof bg.color === 'string' && (bg.opacity ?? 1) === 1 && !scene.background.picture);
+}
+
 export function sceneMotionSpans(scene) {
-  const spans = [];
+  // Moved by hand, it is never still.
+  const spans = scene.handmade ? [{ start: 0, end: Infinity }] : [];
+  const flows = new Set(scene.nodes.filter((nd) => nd.flow).map((nd) => nd.id));
   const visit = (v) => {
     if (isKeyframed(v) && v.k.length > 1) spans.push({ start: v.k[0].t, end: v.k[v.k.length - 1].t });
     else if (v && typeof v === 'object' && !Array.isArray(v)) Object.values(v).forEach(visit);
   };
   scene.nodes.forEach((nd) => {
-    visit(nd.camera); visit(nd.transform); visit(nd.shape); visit(nd.fill); visit(nd.stroke); visit(nd.text); visit(nd.follow); visit(nd.effects);
-    if (nd.media?.source === 'video') spans.push({ start: nd.in ?? 0, end: nd.out ?? Infinity, video: true });
+    visit(nd.camera); visit(nd.solid); visit(nd.transform); visit(nd.shape); visit(nd.fill); visit(nd.stroke); visit(nd.glass); visit(nd.text); visit(nd.follow); visit(nd.effects); visit(nd.looks); visit(nd.shatter); visit(nd.onPath); visit(nd.hug); visit(nd.flow);
+    (nd.wordStyles || []).forEach((s) => { if (s.marker?.start !== undefined) spans.push({ start: s.marker.start, end: s.marker.start + s.marker.each + 1 / 60 }); });
+    spans.push(...wordMoveSpans(nd.wordMoves));
+    // A row makes room for a part as it comes, and closes up as it goes.
+    if (nd.parent && flows.has(nd.parent)) ['in', 'out'].forEach((k) => { if (nd[k] !== undefined) spans.push({ start: nd[k], end: nd[k] + FLOW_EASE + 1 / 60 }); });
+    if (nd.kind === 'particles') { const s = particleSpan(nd.particles); spans.push({ start: Math.max(nd.in ?? 0, s.start), end: Math.min(nd.out ?? Infinity, s.end) }); }
+    if (nd.kind === 'solid') solidSpans(nd.solid).forEach((s) => spans.push({ start: (nd.in ?? 0) + s.start, end: Math.min(nd.out ?? Infinity, (nd.in ?? 0) + s.end) }));
+    if (looksMove(nd.looks)) spans.push({ start: nd.in ?? 0, end: nd.out ?? Infinity });
+    if (nd.media?.source === 'video' || glassSeesVideo(scene, nd)) spans.push({ start: nd.in ?? 0, end: nd.out ?? Infinity, video: true });
     if (nd.code) spans.push({ start: nd.in ?? 0, end: nd.out ?? Infinity });
     if (nd.textAnim) spans.push(...textAnimSpans(nd.textAnim, mostUnits(nd)));
   });

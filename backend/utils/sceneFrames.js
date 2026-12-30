@@ -121,6 +121,15 @@ export async function prepareSceneFrames({ elements, motionLayers = [], sourcePa
     files.set(el.id, byFrame);
   }
 
+  return sceneFrameReader({ scenes, files, rate, videoTransform, pictureSegments });
+}
+
+/**
+ * Reads the pulled frames back. Everything it needs is in `state` (kept on the
+ * reader), so a drawing helper opens its own on the same files (drawHelper.js).
+ */
+export function sceneFrameReader(state) {
+  const { scenes, files, rate, videoTransform, pictureSegments } = state;
   // A SPEAKER scene is the video itself: it wears the video's colour at that
   // moment (V2.9.27, shared/adjust.js), as the preview's does — a b-roll clip
   // keeps its own.
@@ -147,6 +156,7 @@ export async function prepareSceneFrames({ elements, motionLayers = [], sourcePa
   const fileAt = (element, time) => files.get(element?.id)?.get(Math.round(time * rate)) || null;
 
   return {
+    state,
     /** Decodes the frames the segment at `time` draws (and drops older ones). */
     async prepare(time) {
       for (const { el, bg } of scenes) {

@@ -19,12 +19,23 @@
  * imperatively — the EXACT same buildWordChip DOM logic as before — only
  * when `words` itself changes (a new transcript), never on every render.
  */
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import { useEditorStore } from '../store/editorStore.js';
 import { useAudioStore } from '../store/audioStore.js';
 import { buildWordChip, refreshWordSoundMarks, markTranscriptSearch, hideWordActions, reanchorWordActions } from '../js/components/transcriptEditorState.js';
 import { toggleShortcutsDialog } from '../js/components/keyboardShortcuts.js';
 import { Icon } from './Icon.jsx';
+import { subscribe } from '../js/state.js';
+import { getComposition } from '../js/components/compositionView.js';
+
+/** The canvas's real size and shape (V2.9.91): it used to say 1080 × 1920 whatever the video was. */
+const sizeNow = () => { const c = getComposition(); return c?.width > 0 ? `${c.width} × ${c.height}` : ''; };
+const onAnyChange = (fn) => { const stop = subscribe('*', fn); document.getElementById('preview-video')?.addEventListener('loadedmetadata', fn); return () => { stop(); document.getElementById('preview-video')?.removeEventListener('loadedmetadata', fn); }; };
+function CanvasSize() {
+  const size = useSyncExternalStore(onAnyChange, sizeNow);
+  const [w, h] = size.split(' × ').map(Number); const d = (a, b) => (b ? d(b, a % b) : a); const k = w > 0 ? d(w, h) : 1;
+  return <>{size} {w / k <= 21 && <span className="text-[var(--text-muted)]">{w / k}:{h / k}</span>}</>;
+}
 
 // Matches SidebarInspector's SIDEBAR_SECTION_KEYS pattern — App.jsx's mobile
 // bottom toolbar uses these two ids to show just one block at a time.
@@ -163,7 +174,7 @@ export function RightInspector({ sectionFilter, active = true }) {
               </div>
               <div className="bg-[var(--bg-card)] px-3 py-2.5 flex flex-col gap-0.5">
                 <dt className="text-[12px] text-[var(--text-muted)]">Canvas</dt>
-                <dd className="text-[13px] font-medium text-[var(--text-primary)]">1080 × 1920 <span className="text-[var(--text-muted)]">9:16</span></dd>
+                <dd className="text-[13px] font-medium text-[var(--text-primary)]"><CanvasSize /></dd>
               </div>
             </dl>
           </section>

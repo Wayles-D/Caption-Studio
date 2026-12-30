@@ -272,4 +272,11 @@ test('without a segmentation nothing is occluded, the panel says so, and the exp
   expect(payload.trackKeys).toEqual([trackKey]);
   expect(payload.masks).toBe(payload.keyframes);
   expect(payload.masks).toBeGreaterThan(1);
+  // Encoded once, then reused: the preview asks on every frame (V2.9.130: encoding afresh made playback lag).
+  expect(await page.evaluate(() => {
+    const real = window.btoa; let calls = 0;
+    window.btoa = (t) => { calls += 1; return real(t); };
+    try { for (let i = 0; i < 5; i++) window.__occlusion.occlusionsPayload(); } finally { window.btoa = real; }
+    return calls;
+  })).toBe(0);
 });

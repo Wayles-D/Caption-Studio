@@ -18,13 +18,23 @@
  * structural edit re-flattens the tree depth-first, so sibling order is
  * stacking order.
  */
+import { SOLID_DEFAULTS } from './solid.js';
+import { gradientFromColour } from './gradient.js';
 import { evaluateProp, isKeyframed, DEFAULT_KEY_EASING } from './props.js';
 import { evaluateScene, invert, apply, EFFECT_DEFAULTS } from './scene.js';
-import { boundsOfD, absolutePath } from './paths.js';
+import { boundsOfD, absolutePath, pathData, isClosedSpec } from './paths.js';
 import { normalizeTextAnim, entryLength, textUnits, TEXT_ANIM_DEFAULTS, TEXT_ANIM_GAPS } from './textAnim.js';
 import { normalizeRepeat, REPEAT_DEFAULTS } from './repeat.js';
-import { soundKeyframes } from './soundMotion.js';
+import { soundKeyframes, voiceCode } from './soundMotion.js';
 import { normalizeMotionBlur, MOTION_BLUR_DEFAULTS } from './motionBlur.js';
+import { LOOKS, LOOK_DEFAULTS } from './looks.js';
+import { SHATTER_DEFAULTS, SHATTER_LOOKS } from './shatter.js';
+import { normalizeWordStyles, typeset, findWords, defaultMeasure, MARKER_DEFAULTS, ON_PATH_DEFAULTS } from './typeset.js';
+import { normalizeWordMoves, stretchLetter, WORD_MOVES, STRETCH_TIMES } from './wordMoves.js';
+import { GLASS_DEFAULTS } from './glass.js';
+import { TAPER_DEFAULTS } from './line.js';
+import { FLOW_DEFAULTS, HUG_DEFAULTS, normalizeFlow, normalizeHug } from './fit.js';
+import { particlesFromLook, normalizeParticles } from './particles.js';
 import { CAMERA_DEFAULTS, planeHomography } from './space3d.js';
 import { projectPoint, perspectiveDistance } from '../transform3d.js';
 
@@ -38,10 +48,17 @@ const GROUP_DEFAULTS = {
   camera: { perspective: 50 },
   fill: { color: '#FFFFFF' },
   stroke: { color: '#FFFFFF', width: 4, trimStart: 0, trimEnd: 1, trimOffset: 0 },
-  text: { content: '', font: 'Poppins', size: 64, weight: 700, color: '#FFFFFF', align: 'center', tracking: 0, lineHeight: 1.2 },
+  text: { content: '', font: 'Poppins', size: 64, weight: 700, color: '#FFFFFF', align: 'center', tracking: 0, lineHeight: 1.2, bend: 0 },
   media: { source: 'video', fit: 'cover' },
   follow: { progress: 0, orient: false },
-  effects: EFFECT_DEFAULTS
+  onPath: ON_PATH_DEFAULTS,
+  hug: HUG_DEFAULTS,
+  flow: FLOW_DEFAULTS,
+  glass: GLASS_DEFAULTS,
+  effects: EFFECT_DEFAULTS,
+  looks: LOOK_DEFAULTS,
+  shatter: SHATTER_DEFAULTS,
+  solid: SOLID_DEFAULTS
 };
 
 // --- Paths ---------------------------------------------------------------------------------
@@ -63,7 +80,7 @@ function setIn(obj, segs, value) {
   return { ...base, [head]: setIn(base[head], rest, value) };
 }
 
-const rootDefault = (rootSegs) => (rootSegs[0] === 'shape' ? undefined : GROUP_DEFAULTS[rootSegs[0]]?.[rootSegs[1]]);
+const rootDefault = (rootSegs) => (rootSegs[0] === 'shape' ? undefined : rootSegs[1] in TAPER_DEFAULTS ? 0 : GROUP_DEFAULTS[rootSegs[0]]?.[rootSegs[1]]);
 const sameTime = (a, b) => Math.abs(a - b) < KEY_TOLERANCE;
 
 // --- Reading ------------------------------------------------------------------------------
@@ -79,6 +96,9 @@ export function valueAt(node, path, t) {
   return sub.length ? getIn(v, sub) : v;
 }
 
+/** A property as it is stored: its value, or its keys. */
+export const getProp = (node, path) => (node ? getIn(node, propRoot(path).rootSegs) : undefined);
+
 /** Whether the property at `path` (its root) has keyframes. */
 export const isAnimated = (node, path) => isKeyframed(getIn(node, propRoot(path).rootSegs));
 
@@ -92,7 +112,7 @@ export function hasKeyAt(node, path, t) {
 export function animatedProps(node) {
   if (!node) return [];
   const out = [];
-  ['transform', 'fill', 'stroke', 'text', 'media', 'follow', 'effects'].forEach((group) => {
+  ['transform', 'fill', 'stroke', 'text', 'media', 'follow', 'onPath', 'hug', 'flow', 'glass', 'effects', 'looks', 'shatter', 'solid'].forEach((group) => {
     Object.entries(node[group] || {}).forEach(([field, prop]) => {
       if (isKeyframed(prop)) out.push({ root: `${group}.${field}`, keys: prop.k.map((key) => ({ t: key.t, e: key.e || DEFAULT_KEY_EASING })) });
     });
@@ -236,6 +256,165 @@ export function setTextAnim(scene, id, which, patch) {
   });
 }
 
+/** A part's own x and y back to 0 (unless they are animated): it sits exactly where its row puts it. */
+function atItsPlace(scene, id) {
+  return updateNode(scene, id, (nd) => ({ ...nd, transform: { ...nd.transform, ...(isAnimated(nd, 'transform.x') ? {} : { x: 0 }), ...(isAnimated(nd, 'transform.y') ? {} : { y: 0 }) } }));
+}
+
+/**
+ * One word style of a text part (V2.9.116, ./typeset.js): `patch` changes style `index` (one past
+ * the last adds one), null takes it away. A field set to undefined goes back to the text's own.
+ * `marker` is changed field by field; null takes the marker off.
+ */
+export function setWordStyle(scene, id, index, patch) {
+  return updateNode(scene, id, (nd) => {
+    if (nd.kind !== 'text') return nd;
+    const list = (nd.wordStyles || []).slice();
+    if (patch === null) list.splice(index, 1);
+    else {
+      const now = list[index] || {};
+      const next = { ...now, ...patch };
+      if (patch.marker) next.marker = { ...MARKER_DEFAULTS, ...now.marker, ...patch.marker };
+      list[index] = next;
+    }
+    const clean = normalizeWordStyles(list);
+    const out = { ...nd };
+    if (clean) out.wordStyles = clean; else delete out.wordStyles;
+    return out;
+  });
+}
+
+const sameWords = (a, b) => a.words === b.words && (a.nth || 0) === (b.nth || 0);
+/** The move a word has, or null. */
+export const wordMoveOf = (node, target) => node?.wordMoves?.find((m) => sameWords(m, target)) || null;
+
+/**
+ * What one word does (V2.9.120, ./wordMoves.js): `target` is { words, nth }, `patch` changes its move
+ * (a new kind starts it afresh, at the same moment), null takes it away. A word has one move at a time.
+ * A stretch is as long as the frame has room for, at time `t`.
+ */
+export function setWordMove(scene, id, target, patch, t = 0) {
+  return updateNode(scene, id, (nd) => {
+    if (nd.kind !== 'text') return nd;
+    const list = nd.wordMoves || []; const now = list.find((m) => sameWords(m, target));
+    let next = null;
+    if (patch !== null) {
+      const fresh = patch.kind && patch.kind !== now?.kind;
+      const kept = fresh && now ? { start: now.start, said: now.said } : now || {};
+      next = { ...kept, ...patch, words: target.words, nth: target.nth };
+      if (fresh && next.each === undefined) next.each = WORD_MOVES.find((m) => m.id === patch.kind)?.each;
+      if (fresh && next.kind === 'stretch' && next.times === undefined) next.times = roomToStretch(scene, nd, target, t);
+    }
+    const clean = normalizeWordMoves(now ? list.map((m) => (m === now ? next : m)) : [...list, next]);
+    const { wordMoves: _w, ...rest } = nd;
+    return clean ? { ...rest, wordMoves: clean } : rest;
+  });
+}
+function roomToStretch(scene, nd, target, t) {
+  const text = Object.fromEntries(Object.keys(nd.text || {}).map((k) => [k, valueAt(nd, `text.${k}`, t)]));
+  const word = findWords(String(text.content ?? ''), target)[0];
+  if (!word) return STRETCH_TIMES;
+  const { letters, lines, track } = typeset({ ...nd, textAnim: undefined, wordMoves: undefined }, text, t, defaultMeasure());
+  const inside = letters.filter((l) => l.index >= word[0] && l.index < word[1]);
+  const letter = inside[Math.min(stretchLetter(inside.map((l) => l.ch).join('')), inside.length - 1)];
+  const scale = Math.abs((Number(valueAt(nd, 'transform.scale', t)) || 1) * (Number(valueAt(nd, 'transform.scaleX', t)) || 1));
+  const room = (scene.width * 0.88) / scale - lines[letter.line].width;
+  return Math.max(3, Math.min(14, Math.floor(room / (letter.w + track))));
+}
+
+/** The words come in one by one as a voice says them (./voice.js times them): on, or off. */
+export function setWordsWithVoice(scene, id, on, t = 0) {
+  const node = findNode(scene, id);
+  if (!on) return setTextAnim(scene, id, 'in', null);
+  const now = node?.textAnim?.in;
+  return setTextAnim(scene, id, 'in', { style: 'blur', start: t, each: 0.3, ...(now ? { style: now.style, start: now.start } : {}), by: 'word', order: 'start' });
+}
+
+/** Writes a text along a shape's outline (its id), or takes it off (null). It goes on the line itself: x and y start at 0. */
+export function setOnPath(scene, id, target) {
+  const node = findNode(scene, id);
+  if (node?.kind !== 'text') return scene;
+  if (!target) return updateNode(scene, id, ({ onPath: _off, ...rest }) => ({ ...rest, transform: { ...rest.transform, ...(node.onPath && !isAnimated(node, 'transform.x') ? { x: scene.width / 2 } : {}), ...(node.onPath && !isAnimated(node, 'transform.y') ? { y: scene.height / 2 } : {}) } }));
+  // A line set from its left starts at the start of the path; a centred one is in the middle of it.
+  const align = valueAt(node, 'text.align', 0);
+  const start = align === 'left' ? 0 : align === 'right' ? 1 : 0.5;
+  return updateNode(node.onPath ? scene : atItsPlace(scene, id), id, (nd) => { const { follow: _f, ...rest } = nd; return { ...rest, onPath: { ...ON_PATH_DEFAULTS, start, ...nd.onPath, target } }; });
+}
+
+/** Makes a shape as big as what is inside it, or as another part (`target`); null gives it its own size back. */
+export function setHug(scene, id, patch) {
+  return updateNode(scene, id, (nd) => {
+    if (nd.kind !== 'shape') return nd;
+    const { hug, ...rest } = nd;
+    if (patch === null) return rest;
+    const clean = normalizeHug({ ...HUG_DEFAULTS, ...hug, ...patch });
+    return { ...rest, hug: clean };
+  });
+}
+
+/** Makes a shape frosted glass (./glass.js), or solid again. */
+export function setGlass(scene, id, on) {
+  return updateNode(scene, id, (nd) => {
+    if (nd.kind !== 'shape') return nd;
+    const { glass, ...rest } = nd;
+    return on ? { ...rest, glass: glass || { ...GLASS_DEFAULTS } } : rest;
+  });
+}
+
+/** Gives a shape's outline a gradient (running along it), or one colour again: the gradient's first. */
+export function setLineGradient(scene, id, on, t = 0) {
+  return updateNode(scene, id, (nd) => {
+    if (nd.kind !== 'shape') return nd;
+    const now = valueAt(nd, 'stroke.gradient', t);
+    if (!!now === !!on) return nd;
+    const { gradient, ...stroke } = { ...GROUP_DEFAULTS.stroke, ...nd.stroke };
+    return { ...nd, stroke: on ? { ...stroke, ...(stroke.width === 0 ? { width: 12 } : {}), gradient: { ...gradientFromColour(valueAt(nd, 'stroke.color', t)), along: true } } : { ...stroke, color: now.colors[0] } };
+  });
+}
+
+/**
+ * Lays a group's parts out in a row or a column, or stops (null). Turning it on keeps the parts in
+ * the order they stand in now and the row where they are; turning it off leaves each where it is.
+ */
+export function setFlow(scene, id, patch, t = 0, sources = {}) {
+  const group = findNode(scene, id);
+  if (group?.kind !== 'group') return scene;
+  const kids = scene.nodes.filter((nd) => nd.parent === id && nd.kind !== 'camera');
+  if (patch && group.flow) return updateNode(scene, id, (nd) => ({ ...nd, flow: normalizeFlow({ ...nd.flow, ...patch }) }));
+  const { resolved } = evaluateScene(scene, t, sources);
+  const world = resolved.get(id)?.world;
+  // Where a part's own origin is, in the group's space.
+  const placeOf = (nd) => {
+    const m = resolved.get(nd.id)?.world;
+    return m && world ? apply(invert(world), ...apply(m, Number(valueAt(nd, 'transform.anchorX', t)) || 0, Number(valueAt(nd, 'transform.anchorY', t)) || 0)) : [0, 0];
+  };
+  if (!patch) {
+    let next = updateNode(scene, id, ({ flow: _gone, ...rest }) => rest);
+    kids.forEach((nd) => {
+      const [x, y] = placeOf(nd);
+      if (!isAnimated(nd, 'transform.x')) next = setValue(next, nd.id, 'transform.x', Math.round(x * 10) / 10, t);
+      if (!isAnimated(nd, 'transform.y')) next = setValue(next, nd.id, 'transform.y', Math.round(y * 10) / 10, t);
+    });
+    return next;
+  }
+  const flow = normalizeFlow(patch);
+  const along = flow.dir === 'column' ? 1 : 0;
+  const places = new Map(kids.map((nd) => [nd.id, placeOf(nd)]));
+  const middle = [0, 1].map((i) => { const v = kids.map((nd) => places.get(nd.id)[i]); return v.length ? (Math.min(...v) + Math.max(...v)) / 2 : 0; });
+  const ordered = kids.slice().sort((a, b) => places.get(a.id)[along] - places.get(b.id)[along]);
+  const rank = new Set(kids.map((nd) => nd.id));
+  let at = 0;
+  let next = { ...scene, nodes: scene.nodes.map((nd) => (rank.has(nd.id) ? ordered[at++] : nd)) };
+  next = { ...next, nodes: flatten(next.nodes) };
+  kids.forEach((nd) => { next = atItsPlace(next, nd.id); });
+  if (world && kids.length && !isAnimated(group, 'transform.x') && !isAnimated(group, 'transform.y')) {
+    const out = invert(group.parent ? resolved.get(group.parent)?.world || [1, 0, 0, 1, 0, 0] : [1, 0, 0, 1, 0, 0]);
+    const [x, y] = apply(out, ...apply(world, middle[0], middle[1])); const [ox, oy] = apply(out, ...apply(world, 0, 0));
+    next = updateNode(next, id, (nd) => ({ ...nd, transform: { ...nd.transform, x: Math.round(((nd.transform?.x || 0) + x - ox) * 10) / 10, y: Math.round(((nd.transform?.y || 0) + y - oy) * 10) / 10 } }));
+  }
+  return updateNode(next, id, (nd) => ({ ...nd, flow }));
+}
+
 /**
  * Copies of a part (V2.9.63, ./repeat.js): `patch` changes its setting
  * (made from the defaults when it has none), null takes the copies away.
@@ -247,6 +426,56 @@ export function setRepeat(scene, id, patch) {
     if (clean) out.repeat = clean; else delete out.repeat;
     return out;
   });
+}
+
+/** The special effects a part wears, in the panel's order (V2.9.85, ./looks.js). */
+export const looksOn = (node) => LOOKS.filter((l) => node?.looks?.[l.id] !== undefined || node?.code?.[`looks.${l.id}`]);
+
+/** Puts a special effect on a part at its starting strength, or takes it off with its keys, its code and its own settings. */
+export function setLook(scene, id, lookId, on) {
+  const def = LOOKS.find((l) => l.id === lookId);
+  if (!def) return scene;
+  return updateNode(scene, id, (nd) => {
+    const looks = { ...(nd.looks || {}) };
+    if (on) return { ...nd, looks: { ...looks, [lookId]: looks[lookId] ?? def.start } };
+    delete looks[lookId];
+    (def.more || []).forEach((m) => { delete looks[m.key]; });
+    const out = { ...nd, looks };
+    if (!Object.keys(looks).length) delete out.looks;
+    if (nd.code?.[`looks.${lookId}`]) { const code = { ...nd.code }; delete code[`looks.${lookId}`]; if (Object.keys(code).length) out.code = code; else delete out.code; }
+    return out;
+  });
+}
+
+/** Breaking a part apart (./shatter.js): a style to start from, or null to make it whole again. */
+export function setShatter(scene, id, style) {
+  return updateNode(scene, id, (nd) => {
+    const out = { ...nd };
+    if (!style) {
+      delete out.shatter;
+      if (nd.code?.['shatter.amount']) { const code = { ...nd.code }; delete code['shatter.amount']; if (Object.keys(code).length) out.code = code; else delete out.code; }
+      return out;
+    }
+    const k = Math.min(scene.width, scene.height) / 1080;
+    const look = { ...(SHATTER_LOOKS[style] || SHATTER_LOOKS.shards) };
+    look.power = Math.round(look.power * k); look.gravity = Math.round(look.gravity * k);
+    out.shatter = { ...SHATTER_DEFAULTS, ...(nd.shatter || {}), ...look };
+    return out;
+  });
+}
+
+/** A patch on a particles part's settings (./particles.js), kept safe. */
+export function setParticles(scene, id, patch) {
+  return updateNode(scene, id, (nd) => (nd.kind === 'particles' ? { ...nd, particles: normalizeParticles({ ...nd.particles, ...patch }) } : nd));
+}
+/** One of the ready looks (confetti, snow…) on a particles part: all its settings, and where it comes from. Its start, and anything keyed, stay. */
+export function setParticleLook(scene, id, lookId) {
+  const { particles, x, y } = particlesFromLook(lookId, scene);
+  const nd = findNode(scene, id);
+  if (nd?.kind !== 'particles') return scene;
+  const next = setParticles(scene, id, { ...particles, start: nd.particles.start });
+  if (nd.parent || isKeyframed(nd.transform.x) || isKeyframed(nd.transform.y) || nd.follow) return next;
+  return updateNode(next, id, (n) => ({ ...n, transform: { ...n.transform, x, y } }));
 }
 
 /**
@@ -331,6 +560,15 @@ export function setCode(scene, id, path, code) {
   });
 }
 
+/** A property moving with the voice for as long as there is one: code, so it stays with the voice wherever that goes. */
+export function setVoiceMotion(scene, id, path, amount) {
+  const code = voiceCode(path, amount);
+  if (!code) return scene;
+  // A glow needs the part's effects to be there to add to.
+  const ready = path.startsWith('effects.') ? updateNode(scene, id, (nd) => (nd.effects ? nd : { ...nd, effects: { ...EFFECT_DEFAULTS } })) : scene;
+  return setCode(ready, id, path, code);
+}
+
 /** The code on a property (its root), or ''. */
 export const codeOf = (node, path) => node?.code?.[propRoot(path).root] || '';
 
@@ -385,7 +623,7 @@ export function subtreeIds(scene, id) {
   return out;
 }
 
-function uniqueId(scene, base) {
+export function uniqueId(scene, base) {
   const taken = new Set(scene.nodes.map((nd) => nd.id));
   const stem = String(base || 'part').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') || 'part';
   let id = stem; let i = 2;
@@ -393,7 +631,7 @@ function uniqueId(scene, base) {
   return id;
 }
 
-function uniqueName(scene, base) {
+export function uniqueName(scene, base) {
   const taken = new Set(scene.nodes.map((nd) => nd.name));
   if (!taken.has(base)) return base;
   let i = 2;
@@ -402,7 +640,7 @@ function uniqueName(scene, base) {
 }
 
 const SHAPE_NAMES = { ellipse: 'Circle', rect: 'Square', star: 'Star', polygon: 'Hexagon', line: 'Line', icon: 'Icon' };
-const KIND_NAMES = { group: 'Group', text: 'Text', media: 'Video', camera: 'Camera' };
+const KIND_NAMES = { group: 'Group', text: 'Text', media: 'Video', camera: 'Camera', particles: 'Particles', solid: '3D' };
 
 /** The shape a new part starts as. */
 export function defaultSpec(type, size = 240) {
@@ -423,9 +661,9 @@ export function defaultSpec(type, size = 240) {
  * 'group'. It goes on top of its siblings, in the middle of the screen (or of
  * its parent). Returns { scene, id }.
  */
-export function addNode(scene, { kind = 'shape', shapeType = 'ellipse', parent = null, colour = '#7C5CFF', name, icon } = {}) {
+export function addNode(scene, { kind = 'shape', shapeType = 'ellipse', parent = null, colour = '#7C5CFF', name, icon, look = 'confetti', at = 0 } = {}) {
   const iconName = shapeType === 'icon' && icon ? String(icon) : null;
-  const base = name || (iconName ? iconName.replace(/([a-z0-9])([A-Z])/g, '$1 $2') : kind === 'shape' ? SHAPE_NAMES[shapeType] || 'Shape' : KIND_NAMES[kind] || 'Part');
+  const base = name || (iconName ? iconName.replace(/([a-z0-9])([A-Z])/g, '$1 $2') : kind === 'shape' ? SHAPE_NAMES[shapeType] || 'Shape' : kind === 'solid' ? { picture: '3D logo', shape: '3D shape', phone: 'Phone', laptop: 'Laptop' }[shapeType] || '3D words' : KIND_NAMES[kind] || 'Part');
   const id = uniqueId(scene, base);
   // A camera sits at the top level: it looks at the middle of the scene.
   if (kind === 'camera') parent = null;
@@ -442,6 +680,12 @@ export function addNode(scene, { kind = 'shape', shapeType = 'ellipse', parent =
     node.text = { ...GROUP_DEFAULTS.text, content: 'Your words', size: Math.round(scene.width * 0.08) };
   } else if (kind === 'media') {
     node.media = { source: 'video', w: Math.round(scene.width * 0.6), h: Math.round(scene.height * 0.34), fit: 'cover' };
+  } else if (kind === 'particles') {
+    const made = particlesFromLook(look, scene);
+    node.particles = { ...made.particles, start: made.particles.already ? 0 : Math.round(at * 100) / 100 };
+    if (!node.parent) { node.transform.x = made.x; node.transform.y = made.y; }
+  } else if (kind === 'solid') {
+    node.solid = newSolid(scene, shapeType);
   } else if (kind === 'camera') {
     node.camera = { ...CAMERA_DEFAULTS };
   }
@@ -469,6 +713,49 @@ export function addDrawnShape(scene, d, { colour = '#FFFFFF', width = 12, parent
   return { scene: next, id };
 }
 
+/** A new 3D thing: its words, a logo, a shape, a phone or a laptop, at a size that suits the frame. */
+function newSolid(scene, what) {
+  const u = Math.min(scene.width, scene.height);
+  const s = { ...SOLID_DEFAULTS };
+  if (what === 'picture') return { ...s, type: 'picture', size: Math.round(u * 0.5), depth: 12, edge: 1.5, side: '#C9CED8', stay: 'swing' };
+  if (what === 'phone') return { ...s, type: 'phone', size: Math.round(u * 0.95), color: '#0B0D12', side: '#8E949F', turn: -28, tilt: 6, stay: 'float' };
+  if (what === 'laptop') return { ...s, type: 'laptop', size: Math.round(u * 0.8), color: '#0B0D12', side: '#B9BEC8', turn: -24, tilt: 14, stay: 'float' };
+  if (what && what !== 'text') return { ...s, type: 'shape', shape: what === 'shape' ? 'ball' : what, size: Math.round(u * 0.35), color: '#FF6A1F', side: '#FF6A1F', stay: 'spin' };
+  // Five letters fill about three quarters of the frame's width.
+  return { ...s, size: Math.round(Math.min(u * 0.4, scene.width * 0.22)) };
+}
+
+/** What a part can be given thickness from: its words, a closed shape, or a picture. */
+export const canBeSolid = (node, t = 0) => !!node && ((node.kind === 'text' && !!String(valueAt(node, 'text.content', t) || '').trim())
+  || (node.kind === 'shape' && isClosedSpec(valueAt(node, 'shape', t)) && !!node.fill)
+  || (node.kind === 'media' && /^image:/.test(String(valueAt(node, 'media.source', t)))));
+
+/** A flat part made into a real 3D one, where it is, with its own words, outline, picture and colour. */
+export function makeSolid(scene, id, t = 0) {
+  const node = findNode(scene, id);
+  if (!canBeSolid(node, t)) return scene;
+  const u = Math.min(scene.width, scene.height); const colour = partColour(node, t) || '#FFFFFF'; const side = colour === '#FF6A1F' ? '#FFFFFF' : '#FF6A1F';
+  let solid;
+  if (node.kind === 'shape' && valueAt(node, 'shape', t)?.type === 'glyph') {
+    const g = valueAt(node, 'shape', t);
+    solid = { ...SOLID_DEFAULTS, content: g.char, font: g.font || 'Poppins', size: Number(g.size) || 200, color: colour, side };
+  } else if (node.kind === 'text') {
+    const v = (k) => valueAt(node, `text.${k}`, t);
+    solid = { ...SOLID_DEFAULTS, content: String(v('content')), font: v('font'), weight: v('weight'), size: Number(v('size')) || 64, align: v('align') || 'center', color: colour, side };
+  } else if (node.kind === 'media') {
+    const w = Number(valueAt(node, 'media.w', t)) || u * 0.5; const h = Number(valueAt(node, 'media.h', t)) || w;
+    solid = { ...newSolid(scene, 'picture'), stay: 'still', source: valueAt(node, 'media.source', t), size: Math.max(w, h), ratio: w / h };
+  } else {
+    const d = pathData(valueAt(node, 'shape', t)); const b = boundsOfD(d); const k = 100 / Math.max(b.w, b.h, 1);
+    solid = { ...SOLID_DEFAULTS, type: 'shape', shape: 'path', d: absolutePath(d, k, -(b.x + b.w / 2) * k, -(b.y + b.h / 2) * k), size: Math.max(b.w, b.h), color: colour, side };
+  }
+  return updateNode(scene, id, (old) => {
+    const next = { ...old, kind: 'solid', solid };
+    ['text', 'shape', 'fill', 'stroke', 'media', 'textAnim', 'wordStyles', 'wordMoves', 'onPath', 'hug', 'mask', 'glass'].forEach((k) => delete next[k]);
+    return next;
+  });
+}
+
 /** An icon's outline width for its size: the library's own 2 in 24. */
 export const iconStroke = (size) => Math.max(2, Math.round((Number(size) || 240) / 12));
 
@@ -479,6 +766,8 @@ export function removeNode(scene, id) {
     let next = nd;
     if (nd.matte && gone.has(nd.matte)) { next = { ...next }; delete next.matte; }
     if (nd.follow?.target && gone.has(nd.follow.target)) { next = { ...next }; delete next.follow; }
+    if (nd.onPath?.target && gone.has(nd.onPath.target)) { next = { ...next }; delete next.onPath; }
+    if (nd.hug?.target && gone.has(nd.hug.target)) { next = { ...next }; delete next.hug; }
     return next;
   });
   return { ...scene, nodes };
@@ -501,6 +790,8 @@ export function duplicateNode(scene, id) {
     if (copy.parent && map.has(copy.parent)) copy.parent = map.get(copy.parent);
     if (copy.matte && map.has(copy.matte)) copy.matte = map.get(copy.matte);
     if (copy.follow?.target && map.has(copy.follow.target)) copy.follow.target = map.get(copy.follow.target);
+    if (copy.onPath?.target && map.has(copy.onPath.target)) copy.onPath.target = map.get(copy.onPath.target);
+    if (copy.hug?.target && map.has(copy.hug.target)) copy.hug.target = map.get(copy.hug.target);
     return copy;
   });
   // Right after the original's block, so it stacks just above it.
@@ -551,6 +842,8 @@ export function setParent(scene, id, parentId, t = 0, sources = {}) {
     next = setValue(next, id, 'transform.x', Math.round(lx * 10) / 10, t);
     next = setValue(next, id, 'transform.y', Math.round(ly * 10) / 10, t);
   }
+  // In a row or column its place comes from the row: it goes to the end of it.
+  if (target && findNode(next, target).flow) next = atItsPlace(next, id);
   // A parent goes before its child: moved to the end of the new parent's children.
   const moved = findNode(next, id);
   const nodes = [...next.nodes.filter((nd) => nd.id !== id), moved];
@@ -578,12 +871,15 @@ function textBlock(content, size, tracking, lineHeight) {
   return { w, h: size + (lines.length - 1) * lh, top: -((lines.length - 1) / 2) * lh };
 }
 
-export function nodeFrame(scene, id, t, sources = {}) {
-  const { resolved } = evaluateScene(scene, t, sources);
+export function nodeFrame(scene, id, t, sources = {}, now = null) {
+  const { resolved } = now || evaluateScene(scene, t, sources);
   const r = resolved.get(id);
   if (!r) return null;
   let box;
   if (r.d) box = boundsOfD(r.d);
+  else if (r.set) box = { ...r.set.box };
+  // Words as they really measure, and a group by all that is in it (V2.9.118).
+  else if ((r.node.kind === 'text' || r.node.kind === 'group' || r.node.kind === 'solid') && resolved.boxOf?.(id)?.w > 0) box = { ...resolved.boxOf(id) };
   else if (r.node.kind === 'text' && r.text) {
     const size = Number(r.text.size) || 64;
     const { w, h, top } = textBlock(r.text.content, size, r.text.tracking, r.text.lineHeight);
@@ -591,6 +887,10 @@ export function nodeFrame(scene, id, t, sources = {}) {
     box = { x: left, y: top - size * 0.8, w, h };
   } else if (r.node.kind === 'media' && r.media) {
     const w = Number(r.media.w) || scene.width; const h = Number(r.media.h) || scene.height;
+    box = { x: -w / 2, y: -h / 2, w, h };
+  } else if (r.node.kind === 'particles') {
+    // Where they come from: its box, big enough to take hold of.
+    const w = Math.max(80, r.node.particles.areaW); const h = Math.max(80, r.node.particles.areaH);
     box = { x: -w / 2, y: -h / 2, w, h };
   } else box = { x: -24, y: -24, w: 48, h: 48 };
   if (!(box.w > 0)) box = { ...box, x: box.x - 12, w: 24 };
@@ -833,6 +1133,10 @@ export const ANIMATION_PRESETS = [
   { id: 'flip-in', label: 'Flip in', group: 'in' },
   { id: 'fly-in', label: 'Fly in from far', group: 'in' },
   { id: 'draw-on', label: 'Draw on', group: 'in', needs: 'stroke' },
+  { id: 'shards-in', label: 'Come together', group: 'in', needs: 'look' },
+  { id: 'dust-in', label: 'Form from dust', group: 'in', needs: 'look' },
+  { id: 'burn-in', label: 'Burn in', group: 'in', needs: 'look' },
+  { id: 'glitch-in', label: 'Glitch in', group: 'in', needs: 'look' },
   { id: 'fade-out', label: 'Fade out', group: 'out' },
   { id: 'sink-out', label: 'Sink out', group: 'out' },
   { id: 'slide-out', label: 'Slide out', group: 'out' },
@@ -840,6 +1144,10 @@ export const ANIMATION_PRESETS = [
   { id: 'blur-out', label: 'Blur out', group: 'out' },
   { id: 'flip-out', label: 'Flip out', group: 'out' },
   { id: 'fly-out', label: 'Fly away', group: 'out' },
+  { id: 'shards-out', label: 'Burst apart', group: 'out', needs: 'look' },
+  { id: 'dust-out', label: 'Blow away', group: 'out', needs: 'look' },
+  { id: 'burn-out', label: 'Burn away', group: 'out', needs: 'look' },
+  { id: 'glitch-out', label: 'Glitch out', group: 'out', needs: 'look' },
   { id: 'pulse', label: 'Pulse', group: 'loop' },
   { id: 'float', label: 'Float', group: 'loop' },
   { id: 'spin', label: 'Spin', group: 'loop' },
@@ -864,7 +1172,7 @@ export const CAMERA_PRESET_GROUP = { id: 'camera', label: 'Camera moves' };
 const r3 = (x) => Math.round(x * 1000) / 1000;
 
 /** Replaces a property's keys between `from` and `to` with `keys` (others are kept). */
-function writeKeys(scene, id, root, keys, from, to) {
+export function writeKeys(scene, id, root, keys, from, to) {
   const { rootSegs } = propRoot(root);
   return updateNode(scene, id, (nd) => {
     const raw = getIn(nd, rootSegs);
@@ -883,7 +1191,8 @@ export function applyAnimationPreset(scene, id, presetId, { t = 0, length = 5, d
   const preset = ANIMATION_PRESETS.find((p) => p.id === presetId);
   if (!node || !preset) return scene;
   const start = Math.max(0, Math.min(t, length - 0.05));
-  const end = Math.min(length, start + duration);
+  // Breaking up needs a moment longer than a fade to be seen.
+  const end = Math.min(length, start + (preset.needs === 'look' ? duration * 2 : duration));
   const now = (path) => Number(valueAt(node, path, start));
   const slide = Math.round(Math.min(scene.width, scene.height) * 0.18);
   let next = scene;
@@ -903,6 +1212,16 @@ export function applyAnimationPreset(scene, id, presetId, { t = 0, length = 5, d
       case 'spin-in': pair('transform.rotation', now('transform.rotation') - 180, 'back-out'); pair('transform.scale', 0, 'back-out'); break;
       case 'blur-in': case 'blur-out': pair('effects.blur', 40); pair('transform.opacity', 0); break;
       case 'draw-on': two('stroke.trimEnd', 0, 1, 'cubic-in-out'); break;
+      case 'shards-in': case 'shards-out': case 'dust-in': case 'dust-out': {
+        const style = presetId.startsWith('dust') ? 'dust' : 'shards';
+        // Its pieces stay as they were set when it already breaks up this way.
+        if (node.shatter?.style !== style) next = setShatter(next, id, style);
+        // Keys for coming in and going out can both be there: whole in between.
+        two('shatter.amount', into ? 1 : 0, into ? 0 : 1, into ? 'cubic-out' : 'cubic-in');
+        break;
+      }
+      case 'burn-in': case 'burn-out': two('looks.dissolve', into ? 1 : 0, into ? 0 : 1, 'linear'); break;
+      case 'glitch-in': case 'glitch-out': two('looks.glitch', into ? 1 : 0, into ? 0 : 1, 'linear'); pair('transform.opacity', 0, into ? 'expo-out' : 'expo-in'); break;
       case 'flip-in': pair('transform.rotateY', now('transform.rotateY') - 90, 'back-out'); pair('transform.opacity', 0, 'expo-out'); break;
       case 'flip-out': pair('transform.rotateY', now('transform.rotateY') + 90, 'back-in'); pair('transform.opacity', 0, 'expo-in'); break;
       case 'fly-in': pair('transform.z', now('transform.z') + scene.width * 3, 'expo-out'); pair('transform.opacity', 0); break;
@@ -994,10 +1313,37 @@ export function partSize(node, t = 0) {
   return { w: 0, h: 0 };
 }
 
+/**
+ * What fills a closed shape: 'colour', 'gradient', 'video' or 'picture'. One
+ * at a time, as the panel shows it (a picture or the video is drawn over both).
+ */
+export function fillKind(node, t = 0) {
+  const media = valueAt(node, 'fill.media', t) || '';
+  if (media) return media === 'video' ? 'video' : 'picture';
+  return valueAt(node, 'fill.gradient', t) ? 'gradient' : 'colour';
+}
+
+/**
+ * Fills a shape with one colour or a gradient, in place of what it had. Going
+ * to a gradient starts from the shape's own colour; coming back keeps the
+ * gradient's first colour. Copies nothing it does not need: the other kind goes.
+ */
+export function setFillKind(scene, id, kind, t = 0) {
+  const node = findNode(scene, id);
+  if (!node || node.kind !== 'shape' || !['colour', 'gradient', 'video'].includes(kind) || fillKind(node, t) === kind) return scene;
+  const colour = partColour(node, t) || '#FFFFFF';
+  return updateNode(scene, id, (old) => {
+    const { media, gradient, ...fill } = old.fill || {};
+    if (kind === 'video') return { ...old, fill: { ...(old.fill || {}), media: 'video' } };
+    if (kind === 'gradient') return { ...old, fill: { ...fill, gradient: gradient || gradientFromColour(colour) } };
+    return { ...old, fill: gradient ? { ...fill, color: colour } : fill };
+  });
+}
+
 /** The part's main colour at t (a shape's fill or outline, the words' colour), or null. */
 function partColour(node, t) {
   // An outline-only part (an icon, a line) has no fill of its own: its colour is its outline's.
-  const c = node.kind === 'shape' ? (node.fill ? valueAt(node, 'fill.color', t) : valueAt(node, 'stroke.color', t))
+  const c = node.kind === 'shape' ? (node.fill ? valueAt(node, 'fill.gradient', t)?.colors?.[0] ?? valueAt(node, 'fill.color', t) : valueAt(node, 'stroke.color', t))
     : node.kind === 'text' ? valueAt(node, 'text.color', t) : null;
   return typeof c === 'string' && /^#[0-9a-f]{6}$/i.test(c) ? c.toUpperCase() : null;
 }
@@ -1011,7 +1357,7 @@ const KIND_ROOTS = { shape: ['shape', 'fill', 'stroke'], text: ['text'], media: 
  */
 export function turnNodeInto(scene, id, target, t = 0) {
   const node = findNode(scene, id);
-  if (!node || node.kind === 'group' || !TURN_INTO_OPTIONS.some((o) => o.value === target)) return scene;
+  if (!node || node.kind === 'group' || node.kind === 'solid' || !TURN_INTO_OPTIONS.some((o) => o.value === target)) return scene;
   const [kind, shapeType] = target.startsWith('shape:') ? ['shape', target.slice(6)] : [target, null];
   if (kind === node.kind && (kind !== 'shape' || valueAt(node, 'shape', t)?.type === shapeType)) return scene;
   const colour = partColour(node, t) || (kind === 'media' ? null : '#FFFFFF');

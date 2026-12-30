@@ -6,6 +6,7 @@
  * visual decision (font, color, position, shadow, outline, word timing) was
  * already baked into the PNGs; this file only places them in time and space.
  */
+import { EXPORT_AUDIO } from './exportAudio.js';
 import { spawn } from 'child_process';
 import fs from 'fs';
 import path from 'path';
@@ -374,8 +375,14 @@ export function compositeGraphicsCaptionTrack(inputVideoPath, segments, outputPa
     // the frame grid, so a chunk's frames are the ones the whole export has.
     const renderWindow = videoTransformOpts.window || null;
     const windowSeconds = renderWindow ? renderWindow.frames * FRAME_QUANTUM : null;
+    // Each layer's list of pictures starts here, not at the video's beginning
+    // (V2.9.93): a window used to read every picture before it as well, so
+    // each ten seconds of a long export took longer than the ten before. On
+    // the frame grid, with a little to spare, so every frame falls as it did.
+    const listFrom = renderWindow ? Math.max(0, Math.round(renderWindow.start / FRAME_QUANTUM) - 3) * FRAME_QUANTUM : 0;
+    const listTo = renderWindow ? renderWindow.start + windowSeconds + 3 * FRAME_QUANTUM : Infinity;
     const trimTo = (total) => (renderWindow
-      ? `trim=start=${renderWindow.start.toFixed(6)}:duration=${windowSeconds.toFixed(6)}`
+      ? `trim=start=${(renderWindow.start - listFrom).toFixed(6)}:duration=${windowSeconds.toFixed(6)}`
       : `trim=duration=${total.toFixed(3)}`);
 
     // Quantize each segment's BOUNDARY onto the frame grid, then take each
@@ -433,7 +440,16 @@ export function compositeGraphicsCaptionTrack(inputVideoPath, segments, outputPa
         cursor = end;
       });
       if (!entries.length) return null;
-      return { entries, total: cursor - trackStart };
+      const total = cursor - trackStart;
+      if (!renderWindow) return { entries, total };
+      // Only what this window shows; its last picture stays when the layer ends before it.
+      let at = 0;
+      const near = entries.flatMap((entry) => {
+        const from = Math.max(at, listFrom); at += entry.duration;
+        const to = Math.min(at, listTo);
+        return to - from > 1e-9 ? [{ file: entry.file, duration: to - from }] : [];
+      });
+      return { entries: near.length ? near : [{ file: entries[entries.length - 1].file, duration: FRAME_QUANTUM }], total };
     };
 
     const captionLayer = buildLayerTimeline(segments);
@@ -882,9 +898,9 @@ export function compositeGraphicsCaptionTrack(inputVideoPath, segments, outputPa
       // to copy). AAC 192k stereo is the safe, universally-playable choice for
       // an MP4 and is well above transparent for speech plus effects.
       ...(renderWindow ? [] : audioMix
-        ? ['-map', audioMix.outputLabel, '-c:a', 'aac', '-b:a', '192k', '-ar', '48000', '-ac', '2']
+        ? ['-map', audioMix.outputLabel, ...EXPORT_AUDIO, '-ar', '48000', '-ac', '2']
         : pieces
-          ? (editAudio ? ['-map', '[aedit]', '-c:a', 'aac', '-b:a', '192k', '-ar', '48000', '-ac', '2'] : [])
+          ? (editAudio ? ['-map', '[aedit]', ...EXPORT_AUDIO, '-ar', '48000', '-ac', '2'] : [])
           : ['-map', '0:a?', '-c:a', 'copy']),
       ...encoderArgs,
       outputPath

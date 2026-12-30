@@ -123,8 +123,9 @@ export function PreviewStage({
                 className="w-[160px] h-[160px] -my-5 shrink-0"
               />
             )}
-            <h3 id="preview-processing-title">{processingTitle}</h3>
-            <p id="preview-processing-text">Extracting word timestamps</p>
+            {/* The frame is black in both themes, so its words are always light. */}
+            <h3 id="preview-processing-title" className="text-[#F4F4F6]">{processingTitle}</h3>
+            <p id="preview-processing-text" className="text-[#A9A9B2]">Getting it ready to edit</p>
           </div>
         </div>
 

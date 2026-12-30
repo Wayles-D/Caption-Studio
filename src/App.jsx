@@ -70,8 +70,10 @@ import { Icon } from './components/Icon.jsx';
 import { MotionStudioHeader, StudioLeftColumn, StudioSettings, StudioTimelineDock, StudioPhonePanel, useStudioLayer } from './components/motionStudio/MotionStudioPage.jsx';
 import { initMotionStudioRoute, closeMotionStudio, dropMotionStudio } from './js/motionStudioRoute.js';
 import { useMotionStudioStore } from './store/motionStudioStore.js';
-import { removeNode } from '../shared/motionStudio/edit.js';
+import { removeParts } from '../shared/motionStudio/arrange.js';
+import { partShortcut } from './js/components/motionPicked.js';
 import * as graphicLayersApi from './js/components/graphicLayers.js';
+import { MAX_STORY_SECONDS } from '../shared/story.js';
 import * as motionLayersApi from './js/components/motionLayers.js';
 import { CanvasInspector } from './components/CanvasInspector.jsx';
 import { LayoutsPanel } from './components/LayoutsPanel.jsx';
@@ -91,6 +93,7 @@ import * as objectEffectsApi from './js/components/objectEffects.js';
 import * as occlusionApi from './js/components/occlusion.js';
 import * as bigWordBehindApi from './js/components/bigWordBehind.js';
 import * as listCardsApi from './js/components/listCards.js';
+import { SolidError } from './js/components/solidBake.js';
 import { exportPayload, startBackgroundRender, backgroundRenderSettled } from './js/backgroundRender.js';
 import * as segmentationApi from './js/components/objectSegmentation.js';
 import * as tamSegmentationApi from './js/components/tamSegmentation.js';
@@ -99,9 +102,15 @@ import { TextInspector } from './components/TextInspector.jsx';
 import { setSelectionOptionsHost, setMultiBarHost, selectionNeedsOptionsPanel, onSelectionChange } from './js/components/canvasTransform.js';
 import { initHoverPreview } from './js/hoverPreview.js';
 import { videoUploadProblem } from '../shared/uploadLimits.js';
+import { initVoice } from './js/components/voice.js';
+import { useVoiceStore } from './store/voiceStore.js';
 import { followProxy, swapVideoSourceKeepingPlace, cancelProxyWait } from './js/proxyPlayback.js';
 import { TimelinePanel, readStoredTimelineHeight } from './components/TimelinePanel.jsx';
 import { PasteEditsSheet } from './components/PasteEditsSheet.jsx';
+import { CutoutSheet } from './components/CutoutSheet.jsx';
+import { StorySheet, BlankStart } from './components/StorySheet.jsx';
+import { openStory, blankCanvasFile } from './js/components/story.js';
+import './js/components/loudFollow.js'; // keeps motions that move with the voice in step with it
 import { MediaPanel } from './components/MediaPanel.jsx';
 import { useMediaPanelStore, MEDIA_PANEL_WIDTH, MEDIA_RAIL_WIDTH, PANEL_GAP } from './store/mediaPanelStore.js';
 import * as objectClipboardApi from './js/components/objectClipboard.js';
@@ -927,7 +936,10 @@ export function App() {
   // uploads and applied once its captions exist — the tool open, the
   // template on every caption. Cleared once used, or by a plain New project.
   const startIntent = useRef(null);
+  // Starting with no video (V2.9.91): the shape is asked first, then the empty canvas comes in like any video.
+  const [blankOpen, setBlankOpen] = useState(false);
   const startNewProject = useCallback((intent = null) => {
+    if (intent?.blank) { setBlankOpen(true); return; }
     startIntent.current = intent;
     videoFileInputRef.current?.click();
   }, []);
@@ -935,6 +947,7 @@ export function App() {
     const intent = startIntent.current;
     startIntent.current = null;
     if (!intent) return;
+    if (intent.story) { openStory({ fresh: true }); return; }
     if (intent.template) applyCaptionTemplate(intent.template);
     // One of your own styles (V2.9.59): the new video opens dressed in it.
     if (intent.myStyle) applyUserStyle(intent.myStyle);
@@ -952,6 +965,18 @@ export function App() {
   }, []);
   const [processingTitle, setProcessingTitle] = useState('Importing your video...');
   const [videoSrc, setVideoSrc] = useState(undefined);
+  // The same video with its finished voice (V2.9.128, src/js/components/voice.js),
+  // played in its place once made, at the same moment.
+  const [voicedSrc, setVoicedSrc] = useState(null);
+  const voiceUrl = useVoiceStore((s) => (s.comparing ? null : s.videoUrl));
+  const shownVoice = useRef(null);
+  useEffect(() => { initVoice(); }, []);
+  useEffect(() => {
+    if (shownVoice.current === voiceUrl) return;
+    shownVoice.current = voiceUrl;
+    if (useVoiceStore.getState().opening) setVoicedSrc(voiceUrl);
+    else swapVideoSourceKeepingPlace(document.getElementById('preview-video'), setVoicedSrc, voiceUrl);
+  }, [voiceUrl]);
   // The sentence over the video while the editing proxy is being prepared.
   const [previewNotice, setPreviewNotice] = useState(null);
   const [toastMessage, setToastMessage] = useState('');
@@ -988,7 +1013,9 @@ export function App() {
       }
     }).then((url) => {
       if (!url) return;
-      swapVideoSourceKeepingPlace(document.getElementById('preview-video'), setVideoSrc, url);
+      // Its finished voice is playing already, on this very copy: nothing to swap.
+      if (shownVoice.current) setVideoSrc(url);
+      else swapVideoSourceKeepingPlace(document.getElementById('preview-video'), setVideoSrc, url);
       setPreviewNotice(null);
       showToast('Preview ready.');
     });
@@ -1090,12 +1117,16 @@ export function App() {
       if ((e.key === 'Delete' || e.key === 'Backspace') && !typing(document.activeElement) && !layerOpen) {
         e.preventDefault();
         if (e.target.closest?.('#motion-timeline')) return;
-        const nodeId = appState.selectedMotionNodeId;
-        if (nodeId && studioId) motionLayersApi.editMotionScene(studioId, (sc) => removeNode(sc, nodeId));
+        const ids = motionLayersApi.pickedMotionNodes();
+        if (ids.length && studioId) motionLayersApi.editMotionScene(studioId, (sc) => removeParts(sc, ids));
       }
+      // Copy, paste, duplicate and group the picked parts (V2.9.118).
+      if ((e.ctrlKey || e.metaKey) && !e.altKey && !typing(document.activeElement) && !layerOpen && studioId && partShortcut(studioId, e)) { e.preventDefault(); e.stopPropagation(); }
     };
     const after = (e) => {
       if (e.key !== 'Escape' || e.defaultPrevented || layerOpen || typing(document.activeElement) || appState.motionPathDrawing) return;
+      // Several picked: let them go first.
+      if (motionLayersApi.pickedMotionNodes().length > 1) { motionLayersApi.selectMotionNode(null); return; }
       closeMotionStudio();
     };
     window.addEventListener('keydown', before, true);
@@ -1221,8 +1252,9 @@ export function App() {
 
       updateState({
         baseName: data.baseName,
-        words: data.words || [],
-        phrases: data.phrases || [],
+        // An import never shows captions (V2.9.82), whatever the server sent.
+        words: [],
+        phrases: [],
         renderedVideoPath: data.renderedVideoPath,
         isProcessing: false,
         isLoaded: true
@@ -1232,7 +1264,7 @@ export function App() {
       // see shared/captionEvent.js. `force` because this is a brand new
       // transcript: whatever caption list a previous video left behind
       // addresses word indices that no longer mean anything.
-      captionEventsApi.captureCaptionEventsFromPhrases(data.phrases || [], { force: true });
+      captionEventsApi.captureCaptionEventsFromPhrases([], { force: true });
 
       // A new project in the library, keeping THIS video for reopening later.
       // Awaited: the proxy saved shortly after must land in this project.
@@ -1246,13 +1278,12 @@ export function App() {
       if (data.proxy && data.proxy.status !== 'not-needed') followProxyFor(data.baseName);
 
       // Captions are not made on import (V2.9.36): watch, cut, then add them
-      // from Captions. A server that transcribed anyway (an old one) still
-      // hands its words over above, and nothing is lost.
-      updateState({ visualSuggestions: data.visualSuggestions || [] }, { recordHistory: false });
-      if ((data.words || []).length) applySemanticEvents(data.contentEvents || []);
-      showToast((data.words || []).length
-        ? 'Video imported with captions.'
-        : 'Video imported. Watch it and cut it, then add captions from Captions when you are ready.');
+      // from Captions. A server that transcribed anyway (one still running an
+      // older version) has its words kept aside until the person asks for
+      // captions (V2.9.82); they used to appear on the video by themselves.
+      updateState({ visualSuggestions: [] }, { recordHistory: false });
+      if ((data.words || []).length) useCaptionGenerationStore.getState().hold(data.baseName, data);
+      showToast('Video imported. Watch it and cut it, then add captions from Captions when you are ready.');
       // Transcript chips rebuild reactively inside RightInspector's own
       // effect (keyed on the `words` field this updateState call just set).
     } catch (err) {
@@ -1263,6 +1294,13 @@ export function App() {
       showToast(`Upload failed: ${describeFetchError(err)}`);
     }
   }, [showToast, followProxyFor, projectCreated, applyStartIntent]);
+
+  const startBlank = useCallback(async (shape, { story }) => {
+    const file = await blankCanvasFile(shape, story ? MAX_STORY_SECONDS : 30);
+    startIntent.current = story ? { story: true } : null;
+    setBlankOpen(false);
+    await handleFileSelected(file);
+  }, [handleFileSelected]);
 
   const handleDemoVideo = useCallback(() => {
     updateState({
@@ -1337,10 +1375,12 @@ export function App() {
       await ensureServerHasProjectFiles(API_BASE_URL);
       // The same payload the background render was sent (backgroundRender.js):
       // the server reuses its chunks only for the identical project.
+      const payload = await exportPayload(exportSize, { apiBase: API_BASE_URL, signal, onSolid: (done, total) => useExportProgressStore.getState().solid(done, total) });
+      if (signal.aborted) throw new DOMException('Stopped', 'AbortError');
       const result = await fetchJson(`${API_BASE_URL}/api/upload/regenerate`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ ...(await exportPayload(exportSize)), loudness: useWorkspaceStore.getState().exportLoudness, progressId }),
+        body: JSON.stringify({ ...payload, loudness: useWorkspaceStore.getState().exportLoudness, progressId }),
         signal
       });
       useExportProgressStore.getState().rendered();
@@ -1378,7 +1418,7 @@ export function App() {
         return { ok: false, cancelled: true, renderedWithEffects: true };
       }
       console.error("Regeneration Error:", err, describeFetchError(err));
-      useExportProgressStore.getState().fail(err instanceof TypeError
+      useExportProgressStore.getState().fail(err instanceof SolidError ? `${err.message} Your project is safe.` : err instanceof TypeError
         ? 'The connection to the server was lost before your video was finished. Your project is safe — try again.'
         : 'Something went wrong while making your video. Your project is safe — try again.');
       return { ok: false, renderedWithEffects: true };
@@ -1593,7 +1633,7 @@ export function App() {
             in what you can actually see rather than half under the panel. */}
         <main
           ref={stageRef}
-          className="bhynd-stage flex-1 flex flex-col items-center justify-center relative p-5 min-h-0 overflow-hidden lg:pr-[380px]"
+          className="bhynd-stage flex-1 flex flex-col items-center justify-center relative p-5 min-h-0 overflow-hidden max-lg:p-2.5 lg:pr-[380px]"
           style={studioOpen
             ? (isDesktop ? { paddingLeft: STUDIO_LEFT_WIDTH + PANEL_GAP * 2, paddingRight: 360 + PANEL_GAP } : undefined)
             : showMedia ? { [mediaSide === 'left' ? 'paddingLeft' : 'paddingRight']: (mediaSide === 'right' && isDesktop ? 380 : 20) + mediaWidth + PANEL_GAP } : undefined}
@@ -1605,7 +1645,7 @@ export function App() {
           <PreviewStage
             viewState={viewState}
             processingTitle={processingTitle}
-            videoSrc={videoSrc}
+            videoSrc={voicedSrc || videoSrc}
             previewNotice={previewNotice}
             onSelectFileClick={() => videoFileInputRef.current?.click()}
             onUseDemo={() => handleDemoVideo()}
@@ -1691,7 +1731,7 @@ export function App() {
         <div
           id="sound-library-panel"
           className="sidebar-card flex flex-col fixed z-40 w-[300px] bg-[var(--bg-sidebar)]"
-          style={{ top: `calc(var(--stage-top, 56px) + ${PANEL_GAP}px)`, left: PANEL_GAP, bottom: `calc(var(--stage-bottom, calc(${DOCK_HEIGHT} + ${timelineHeight}px)) + ${PANEL_GAP}px)` }}
+          style={{ top: `calc(var(--stage-top, 56px) + ${PANEL_GAP}px)`, left: PANEL_GAP, bottom: `calc(var(--stage-bottom, calc(${DOCK_HEIGHT} + ${timelineHeight ?? 288}px)) + ${PANEL_GAP}px)` }}
         >
           <SoundLibraryPanel key={soundFindFree || 'library'} findFree={soundFindFree} onClose={closeSoundLibrary} replaceTargetId={soundReplaceTargetId} attachToTextElementId={soundAttachTargetId} placeAt={soundPlaceAt} placeWord={soundPlaceWord} />
         </div>
@@ -1728,7 +1768,7 @@ export function App() {
           id="desktop-side-panel"
           aria-label={PANEL_TITLES[desktopSidePanel] || 'Project'}
           className="sidebar-card flex flex-col fixed z-40 bg-[var(--bg-sidebar)]"
-          style={{ top: `calc(var(--stage-top, 56px) + ${PANEL_GAP}px)`, right: PANEL_GAP, width: 360 - PANEL_GAP, bottom: `calc(var(--stage-bottom, calc(${DOCK_HEIGHT} + ${timelineHeight}px)) + ${PANEL_GAP}px)`, ...(studioOpen ? { display: 'none' } : {}) }}
+          style={{ top: `calc(var(--stage-top, 56px) + ${PANEL_GAP}px)`, right: PANEL_GAP, width: 360 - PANEL_GAP, bottom: `calc(var(--stage-bottom, calc(${DOCK_HEIGHT} + ${timelineHeight ?? 288}px)) + ${PANEL_GAP}px)`, ...(studioOpen ? { display: 'none' } : {}) }}
         >
           <div className="flex items-center justify-between gap-2 h-12 pl-4 pr-2 border-b border-[var(--border-color)] shrink-0">
             <span className="flex items-center gap-2 min-w-0 text-[13px] font-semibold tracking-[-0.01em] text-[var(--text-primary)]">
@@ -1869,6 +1909,9 @@ export function App() {
       />
 
       <PasteEditsSheet />
+      <StorySheet />
+      <BlankStart open={blankOpen} onClose={() => setBlankOpen(false)} onStart={startBlank} />
+      <CutoutSheet />
       <div
         id="app-toast"
         role="status"

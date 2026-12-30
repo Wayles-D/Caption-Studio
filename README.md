@@ -70,6 +70,12 @@ then composites with ffmpeg (`utils/graphicsCompositor.js`,
 `utils/audioMixFilter.js`). `backend/test_*.js` are engine-level harnesses that
 render and measure real frames.
 
+Long drawings are shared out to helper processes (`utils/drawHelpers.js`), as
+many as the machine's processors and free memory allow: about one per core and
+450 MB each for a 1080p export, none on a one-core or small server, where the
+export draws as it always did. `BHYND_DRAW_HELPERS` sets the number by hand
+(0 turns them off).
+
 ---
 
 ## What it can do

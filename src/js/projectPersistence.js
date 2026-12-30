@@ -39,6 +39,7 @@ import { userSoundAssetId } from '../../shared/soundRegistry.js';
 import { scenePictureAssets, sceneClipAssets } from '../../shared/scene.js';
 import { motionLayerPictureAssets } from '../../shared/motionLayer.js';
 import { graphicLayerPictureAssets } from '../../shared/graphicLayer.js';
+import { packProject, unpackProject, PROJECT_FILE_EXTENSION } from './projectFile.js';
 
 const DB_NAME = 'bhynd';
 const DB_VERSION = 2;
@@ -241,6 +242,46 @@ export async function duplicateProject(id) {
     store(PROJECT_STORE).put(copy, copyId);
   });
   return copy;
+}
+
+/** A project as one file to keep or open elsewhere (V2.9.129): { blob, name }, or null when it is gone. */
+export async function projectAsFile(id) {
+  if (id === currentId) await flushProjectSave();
+  const [card, doc] = await Promise.all([getProjectCard(id), run(DOC_STORE, 'readonly', (store) => store.get(id))]);
+  if (!card || !doc) return null;
+  const keys = (await run(FILE_STORE, 'readonly', (store) => store.getAllKeys(projectRange(id)))) || [];
+  const files = [];
+  for (const key of keys) {
+    const blob = await run(FILE_STORE, 'readonly', (store) => store.get(key));
+    if (blob instanceof Blob) files.push([String(key).slice(id.length + 1), blob]);
+  }
+  // The card's picture goes as a file of its own; whose it is stays behind.
+  if (card.thumbnail instanceof Blob) files.push(['thumbnail', card.thumbnail]);
+  const blob = packProject({ card: { name: card.name, createdAt: card.createdAt, duration: card.duration, demo: !!card.demo }, doc, files });
+  const safe = card.name.replace(/[\\/:*?"<>|\p{Cc}]+/gu, ' ').replace(/ {2,}/g, ' ').trim() || 'Project';
+  return { blob, name: `${safe}${PROJECT_FILE_EXTENSION}` };
+}
+
+/** Puts a project file in this device's library, as a new project of this account. Returns its card; throws with a message to show. */
+export async function addProjectFromFile(file) {
+  const { card, doc, files } = await unpackProject(file);
+  const id = newProjectId();
+  const now = Date.now();
+  // Read out before the write: a file just picked can be slow, and a transaction does not wait.
+  const ready = [];
+  for (const [key, blob] of files) ready.push([key, blob instanceof File ? new File([await blob.arrayBuffer()], blob.name, { type: blob.type }) : new Blob([await blob.arrayBuffer()], { type: blob.type })]);
+  const added = {
+    id, name: (String(card.name || '').trim() || nameFromFile(file.name)).slice(0, NAME_MAX), createdAt: now, updatedAt: now,
+    duration: Number(card.duration) || null, demo: !!card.demo, thumbnail: ready.find(([key]) => key === 'thumbnail')?.[1] || null,
+    ownerId: getSessionUser()?.id ?? null
+  };
+  const done = await run([PROJECT_STORE, DOC_STORE, FILE_STORE], 'readwrite', (store) => {
+    ready.forEach(([key, blob]) => { if (key !== 'thumbnail') store(FILE_STORE).put(blob, prefixed(id, key)); });
+    store(DOC_STORE).put(doc, id);
+    return store(PROJECT_STORE).put(added, id);
+  });
+  if (!done) throw new Error('There is not enough room on this device for that project. Free some space, then try again.');
+  return added;
 }
 
 /** Asks the browser to keep this site's data when the disk runs low (best effort; some browsers ask the user, some decide on their own). */
@@ -514,7 +555,9 @@ export async function ensureServerHasProjectFiles(apiBase) {
   // ...and your own sounds used as sound effects (V2.9.28), the same imported files.
   const assetIds = isRealUpload ? [
     ...(appState.audioTracks || []).map((t) => t?.assetId),
-    ...(appState.soundEvents || []).map((e) => userSoundAssetId(e?.soundId))
+    ...(appState.soundEvents || []).map((e) => userSoundAssetId(e?.soundId)),
+    // ...and the video's separate mic recording (V2.9.128).
+    appState.videoVoice?.mic?.assetId
   ].filter(Boolean) : [];
   // Image layers AND an image used as a replaced BACKGROUND (V2.1 subject
   // isolation): both are the user's own pictures, purged alike, and an

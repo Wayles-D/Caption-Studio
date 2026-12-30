@@ -34,7 +34,7 @@ import {
 import { buildTrack, normalizeTrack } from '../shared/objects/tracking.js';
 import { buildSegmentation, encodeRLE, maskFrame, DEFAULT_SEGMENTATION_CONFIG } from '../shared/objects/segmentation.js';
 import { videoToComposition } from '../shared/objects/coordinates.js';
-import { resolveLayerStack, layerRuns } from '../shared/visualLayers.js';
+import { resolveLayerStack, layerRuns, orderBeneathCaptions } from '../shared/visualLayers.js';
 import { normalizeShapeLayer } from '../shared/shapeLayer.js';
 import { normalizeTextElement } from '../shared/textElement.js';
 import { normalizeImageLayer } from '../shared/imageLayer.js';
@@ -110,6 +110,11 @@ console.log('\n[Test 2] The stack: the subject takes its place; one pass per rel
   const rAll = createOcclusion({ trackKey: 't', layerIds: ['A', 'captions'], start: 0, end: 4 });
   assert.deepStrictEqual(ids(stackWithSubjects(stack, occludedLayersAt([rAll], 1))),
     ['A', 'B', 'captions', subjectEntryId(rAll.id), 'C'], 'above the topmost layer it hides');
+
+  // THE CAPTIONS STAY IN FRONT (V2.9.108): a layer above them that goes behind him goes beneath them first.
+  assert.deepStrictEqual(orderBeneathCaptions(stack, ['C']), ['A', 'B', 'C', 'captions']);
+  assert.strictEqual(orderBeneathCaptions(stack, ['A']), null, 'already beneath: nothing moves');
+  assert.strictEqual(orderBeneathCaptions(stack, ['C', 'captions']), null, 'the captions are going behind him too');
 
   // A subject is always its own compositing run, never merged into a neighbour.
   const runs = layerRuns(stackWithSubjects(stack, occludedLayersAt([rA], 1)));

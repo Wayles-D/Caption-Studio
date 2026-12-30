@@ -17,6 +17,8 @@ import { BACKGROUND_DEFAULTS } from '../../../shared/motionStudio/scene.js';
 import { createGlyphSource } from '../../../shared/motionStudio/index.js';
 import { runSceneScript } from '../../../shared/motionStudio/code.js';
 import { SCRIPT_EXAMPLES } from '../../../shared/motionStudio/codeApi.js';
+import { buildPlan, PLAN_FONT, PLAN_WEIGHT } from '../../../shared/motionStudio/ai/plan.js';
+import { getMediaItems } from './mediaLibrary.js';
 import { getPlayheadTime } from './textElements.js';
 import { getTimelineDuration } from '../timelineClock.js';
 import { getComposition, getSourceSize } from './compositionView.js';
@@ -149,7 +151,7 @@ export function getSelectedMotionLayer() {
 // --- Building by hand (Stage 3) ------------------------------------------------------------
 
 /** The frame's size (a new scene is made in its shape): the export's frame, else the preview canvas. */
-function canvasSize() {
+export function canvasSize() {
   // The frame the export renders (the composition), once the video's size is known: right
   // after an import the on-screen canvas can still be mid-layout and the wrong shape.
   if (getSourceSize()) {
@@ -256,7 +258,7 @@ export async function runMotionScript(id, script) {
   const result = await runSceneScript(script, { ...size, duration: layer.end - layer.start });
   if (!result.ok) return result;
   if (!getMotionLayer(id)) return { ok: false, error: 'This motion was deleted while its code ran.', logs: result.logs };
-  const next = updateMotionLayer(id, { recipe: null, params: {}, scene: result.scene, script });
+  const next = updateMotionLayer(id, { recipe: null, params: {}, scene: result.scene, script, plan: undefined });
   builtByScript.set(id, JSON.stringify(next.scene));
   if (appState.selectedMotionNodeId && !findNode(next.scene, appState.selectedMotionNodeId)) selectMotionNode(null);
   return { ...result, count: next.scene.nodes.length };
@@ -287,10 +289,79 @@ export async function addCodeMotion({ start = getPlayheadTime() } = {}) {
   return layer;
 }
 
+// --- Motion from plain words (Describe it, V2.9.86) ------------------------------------------
+
+/** The person's pictures, in the order the AI is told of them. */
+export const describePictures = () => getMediaItems().filter((i) => i.kind === 'image').slice(0, 8);
+
+/** What Describe it needs to know about where the motion goes: the frame, and the time left after the playhead. */
+export function describeContext(id = null) {
+  const layer = id ? getMotionLayer(id) : null;
+  const { canvasWidth, canvasHeight } = canvasSize();
+  const d = videoDuration();
+  // A ready-made one carries the settings it has now, so changes made by hand are kept.
+  const plan = layer?.plan ? (layer.recipe ? { ...layer.plan, ready: layer.recipe, settings: layer.params } : layer.plan) : null;
+  return { ...motionSceneSize(canvasWidth, canvasHeight), room: d > 0 ? Math.max(1, d - (layer ? layer.start : clampToTimeline(getPlayheadTime()))) : null, plan };
+}
+
+/**
+ * Builds a plan (shared/motionStudio/ai/plan.js) as a new motion at the
+ * playhead, or in place of the motion `id`; one Undo either way. Resolves the
+ * layer, or null when there was nothing to build.
+ */
+export async function applyMotionPlan(plan, { id = null } = {}) {
+  await motionGlyphs.ready(PLAN_FONT, PLAN_WEIGHT);
+  const old = id ? getMotionLayer(id) : null;
+  if (id && !old) return null;
+  const { canvasWidth, canvasHeight } = canvasSize();
+  const made = buildPlan(plan, { ...motionSceneSize(canvasWidth, canvasHeight), glyphs: motionGlyphs, pictures: describePictures() });
+  if (!made) return null;
+  const d = videoDuration();
+  let start = old ? old.start : clampToTimeline(getPlayheadTime());
+  // Too close to the end for all of it: it starts earlier rather than being cut short.
+  if (!old && d > 0 && d - start < made.duration) start = Math.max(0, d - made.duration);
+  const name = (made.recipe ? MOTION_RECIPES[made.recipe].label : (made.plan.items.find((i) => i.kind === 'words')?.text || 'Described motion').replace(/\n/g, ' ')).slice(0, 40);
+  const layer = normalizeMotionLayer({
+    ...(old ? { id: old.id, enabled: old.enabled } : {}), name, start, end: d > 0 ? Math.min(d, start + made.duration) : start + made.duration, plan: made.plan,
+    ...(made.recipe ? { recipe: made.recipe, params: made.params } : { scene: made.scene })
+  });
+  const layers = getMotionLayers();
+  updateState({ motionLayers: old ? layers.map((m) => (m.id === old.id ? layer : m)) : [...layers, layer] }, { recordHistory: true });
+  if (layer.scene) builtByScript.set(layer.id, JSON.stringify(layer.scene)); else builtByScript.delete(layer.id);
+  selectMotionNode(null);
+  selectMotionLayer(layer.id);
+  prepareMotionLayer(layer, motionGlyphs);
+  return layer;
+}
+
 /** Picks one part of the selected motion (null lets go). */
 export function selectMotionNode(nodeId) {
-  if (appState.selectedMotionNodeId === nodeId) return;
-  updateState({ selectedMotionNodeId: nodeId || null, motionPathDrawing: null }, { recordHistory: false });
+  if ((appState.selectedMotionNodeId || null) === (nodeId || null) && !appState.motionPickedIds?.length) return;
+  updateState({ selectedMotionNodeId: nodeId || null, motionPickedIds: [], motionPathDrawing: null }, { recordHistory: false });
+}
+
+/**
+ * Every picked part (V2.9.118): the one, or several, the last picked at the end. Read this,
+ * not the state: a list left from another pick, or a part that is gone, never counts.
+ */
+export function pickedMotionNodes(layer = getMotionLayer(appState.selectedMotionLayerId)) {
+  const one = appState.selectedMotionNodeId;
+  if (!one || !findNode(layer?.scene, one)) return [];
+  const many = appState.motionPickedIds || [];
+  return many.length > 1 && many.includes(one) ? many.filter((id) => findNode(layer.scene, id)) : [one];
+}
+
+/** Picks several parts at once. */
+export function selectMotionNodes(ids) {
+  const list = [...new Set(ids)].filter(Boolean);
+  if (list.length < 2) { selectMotionNode(list[0] || null); return; }
+  updateState({ selectedMotionNodeId: list[list.length - 1], motionPickedIds: list, motionPathDrawing: null }, { recordHistory: false });
+}
+
+/** Adds a part to the picked ones, or lets it go. */
+export function toggleMotionNode(id) {
+  const now = pickedMotionNodes();
+  selectMotionNodes(now.includes(id) ? now.filter((x) => x !== id) : [...now, id]);
 }
 
 /** The scene time of the playhead inside a motion (0 at its start). */

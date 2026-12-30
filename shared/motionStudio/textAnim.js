@@ -16,6 +16,10 @@
  *   each   seconds one piece takes
  *   gap    seconds between one piece starting and the next
  *   seed   which random order (order 'random' only)
+ *   color  the colour a piece arrives in, before it settles to its own (`in` only, ./typeset.js)
+ *   grow   the line is only as long as what has arrived, so it stays centred (`in` only)
+ *   at     [seconds] when each piece starts, one per piece, in place of start + gap:
+ *          the words of a voice (./voice.js, V2.9.91)
  *
  * Pure: unitStates() says, for each piece at scene time t, how far it has
  * moved, turned, grown, blurred and faded (in ems, so it scales with the
@@ -45,7 +49,10 @@ function cleanEntry(raw) {
     start: num(raw.start, 0, 0, 36000),
     each: num(raw.each, TEXT_ANIM_DEFAULTS.each, 0.02, 10),
     gap: num(raw.gap, TEXT_ANIM_GAPS[by], 0, 5),
-    seed: Math.round(num(raw.seed, 1, 0, 1e6))
+    seed: Math.round(num(raw.seed, 1, 0, 1e6)),
+    ...(typeof raw.color === 'string' && /^#[0-9a-f]{6}$/i.test(raw.color) ? { color: raw.color } : {}),
+    ...(raw.grow === true ? { grow: true } : {}),
+    ...(Array.isArray(raw.at) && raw.at.length && raw.at.length <= 200 && raw.at.every((t) => Number.isFinite(t) && t >= 0) ? { at: raw.at } : {})
   };
 }
 
@@ -111,8 +118,10 @@ export function unitDelays(order, n, seed = 1) {
 /** Seconds from an entry's start to its last piece finishing. */
 export function entryLength(entry, n) {
   if (!entry || n <= 0) return 0;
+  const each = entry.style === 'type' ? 0 : entry.each;
+  if (entry.at) return Math.max(...entry.at) - entry.start + each;
   const delays = unitDelays(entry.order, n, entry.seed);
-  return Math.max(0, ...delays) * entry.gap + (entry.style === 'type' ? 0 : entry.each);
+  return Math.max(0, ...delays) * entry.gap + each;
 }
 
 const easeOut = (p) => 1 - (1 - p) ** 3;
@@ -122,8 +131,9 @@ const backOut = (p) => 1 + (BACK + 1) * (p - 1) ** 3 + BACK * (p - 1) ** 2;
 const backIn = (p) => (BACK + 1) * p ** 3 - BACK * p ** 2;
 
 /** How settled one piece is: 0 = not there yet (or gone), 1 = in its place. */
-function settled(entry, delay, t, coming) {
-  const begin = entry.start + delay * entry.gap;
+const beginOf = (entry, delay, i) => entry.at?.[i] ?? entry.start + delay * entry.gap;
+function settled(entry, delay, t, coming, i) {
+  const begin = beginOf(entry, delay, i);
   if (entry.style === 'type') return coming ? (t >= begin ? 1 : 0) : (t >= begin ? 0 : 1);
   const raw = clamp((t - begin) / entry.each, 0, 1);
   if (coming) return entry.style === 'pop' ? backOut(raw) : easeOut(raw);
@@ -161,11 +171,11 @@ export function unitStates(anim, n, t) {
   let moving = false;
   const states = Array.from({ length: n }, (_, i) => {
     let s = null;
-    if (mixed && outNow && t < anim.out.start + delaysOut[i] * anim.out.gap) s = { alpha: 1, dx: 0, dy: 0, rotation: 0, scale: 1, blur: 0 };
-    else if (anim.out && t >= anim.out.start + delaysOut[i] * anim.out.gap) s = look(anim.out.style, settled(anim.out, delaysOut[i], t, false), -1);
-    else if (anim.in) s = look(anim.in.style, settled(anim.in, delaysIn[i], t, true), 1);
+    if (mixed && outNow && t < beginOf(anim.out, delaysOut[i], i)) s = { alpha: 1, dx: 0, dy: 0, rotation: 0, scale: 1, blur: 0 };
+    else if (anim.out && t >= beginOf(anim.out, delaysOut[i], i)) s = look(anim.out.style, settled(anim.out, delaysOut[i], t, false, i), -1);
+    else if (anim.in) { const q = settled(anim.in, delaysIn[i], t, true, i); s = { ...look(anim.in.style, q, 1), q }; }
     if (!s) return { alpha: 1, dx: 0, dy: 0, rotation: 0, scale: 1, blur: 0 };
-    if (s.alpha !== 1 || s.dx || s.dy || s.rotation || s.scale !== 1 || s.blur) moving = true;
+    if (s.alpha !== 1 || (s.q !== undefined && s.q !== 1) || s.dx || s.dy || s.rotation || s.scale !== 1 || s.blur) moving = true;
     return s;
   });
   return moving ? states : null;

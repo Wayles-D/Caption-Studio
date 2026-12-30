@@ -42,6 +42,7 @@ function countLine({ unit, done, total, frames }, stageMs) {
   if (done == null) return null;
   const n = (v) => Number(v).toLocaleString();
   if (unit === 'parts') return `${n(done)} of ${n(total)} parts${frames ? ` · ${n(frames)} frames` : ''}`;
+  if (unit === 'solid') return `Drawing the 3D: ${n(done)} of ${n(total)}`;
   if (unit === 'pieces') return `${n(done)} of ${n(total)} pieces`;
   if (unit === 'seconds') return total ? `${clock(done)} of ${clock(total)} of video` : `${clock(done)} of video`;
   if (unit === 'bytes') {

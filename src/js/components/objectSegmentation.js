@@ -359,6 +359,23 @@ export function setMaskView(view) {
 // A re-tracked object (or a removed track) leaves its old masks stale.
 subscribe('objectTracks', () => dropStaleSegmentations());
 
+// Encoded ONCE per set of masks (V2.9.130): the payload is part of the style
+// params, which the preview reads on every frame, and encoding a long follow
+// afresh each time took playback down to 5 frames a second.
+const encoded = new WeakMap();
+function encodedParts(parts) {
+  let text = encoded.get(parts);
+  if (text === undefined) {
+    text = parts.map((part) => {
+      let s = '';
+      for (let i = 0; i < part.length; i += 8192) s += String.fromCharCode(...part.subarray(i, i + 8192));
+      return btoa(s);
+    }).join(' ');
+    encoded.set(parts, text);
+  }
+  return text;
+}
+
 /**
  * The masks the EXPORT needs, for the given tracks: each one's record and
  * its keyframes' RLE bytes, base64'd for JSON. Only what is asked for, and
@@ -377,17 +394,7 @@ export function segmentationPayloadFor(trackKeys) {
     if (!record || record.status === 'failed') return;
     const reader = readerFor(record);
     if (!reader?.parts) return;
-    let masks = '';
-    try {
-      masks = reader.parts.map((part) => btoa(String.fromCharCode(...part))).join(' ');
-    } catch {
-      // A very long run of masks can overflow the argument list: chunk it.
-      masks = reader.parts.map((part) => {
-        let s = '';
-        for (let i = 0; i < part.length; i += 8192) s += String.fromCharCode(...part.subarray(i, i + 8192));
-        return btoa(s);
-      }).join(' ');
-    }
+    const masks = encodedParts(reader.parts);
     out[trackKey] = { record, masks };
   });
   return out;
