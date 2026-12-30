@@ -108,9 +108,9 @@ export function ideaWeb({ width, height, glyphs, seconds = 6, heard, middle, ite
     if (!i) return [cx, cy]; if (tall) return [round[i - 1][0] * width, round[i - 1][1] * height]; const a = -Math.PI / 2 + ((i - 1) / ring) * Math.PI * 2 + (ring % 2 ? 0 : Math.PI / ring); return [cx + Math.cos(a) * width * 0.35, cy + Math.sin(a) * height * 0.35];
   });
   const maxW = width * (tall ? 0.4 : 0.24); const size = Math.min(u * 0.07, ...all.slice(hub ? 1 : 0).map((q) => fit(glyphs, q, maxW * 0.8, u * 0.07, { ...HEAD, lines: 2 }).size)); const ink = inkOn(pop);
-  // It is seen from close by while there is little of it, and from farther off as it fills up; never quite still.
+  // It is seen from close by while there is little of it, and from farther off as it fills up, a moment before there is more; never quite still.
   const eye = (k) => { const q = at.slice(0, k + 1); const mid = (j) => (Math.min(...q.map((p) => p[j])) + Math.max(...q.map((p) => p[j]))) / 2; const far = Math.max((Math.max(...q.map((p) => p[0])) - Math.min(...q.map((p) => p[0])) + maxW * 1.15) / width, (Math.max(...q.map((p) => p[1])) - Math.min(...q.map((p) => p[1])) + u * 0.4) / height); return [mid(0), mid(1), Math.max(1, Math.min(1.5, 0.94 / far))]; };
-  const stops = [[0, ...eye(0)]]; for (let i = 1; i < n; i++) { const p = eye(i); const start = Math.max(times[i] - 0.15, stops.at(-1)[0]); stops.push([start, ...stops.at(-1).slice(1, 4), 'linear'], [start + 0.6, ...p, 'sine-in-out']); }
+  const stops = [[0, ...eye(0)]]; for (let i = 1; i < n; i++) { const p = eye(i); const start = Math.max(times[i] - 0.5, stops.at(-1)[0]); stops.push([start, ...stops.at(-1).slice(1, 4), 'linear'], [Math.max(start + 0.2, times[i] + 0.08), ...p, 'sine-in-out']); }
   { const [x, y, z] = eye(n - 1); stops.push([Math.max(seconds, stops.at(-1)[0] + 0.1), x, y, z * 0.97, 'sine-in-out']); } const of = (k) => keys(stops.map((s) => [r3(s[0]), r3(s[k]), ...(s[4] ? [s[4]] : [])]));
   nodes.push({ id: 'web', name: 'Camera', kind: 'group', transform: { x: cx, y: cy, anchorX: of(1), anchorY: of(2), scale: of(3) } });
   all.forEach((label, i) => {

@@ -49,6 +49,10 @@ const heardScene = (recipe, params, duration, heard) => motionLayerScene(normali
     const boxes = web.nodes.filter((q) => /^label-\d+-box$/.test(q.id)).map((q) => { const at = node(web, q.parent).transform; return [at.x, at.y, q.shape.w / 2, q.shape.h / 2]; });
     boxes.forEach((a, i) => boxes.slice(i + 1).forEach((b) => assert.ok(Math.abs(a[0] - b[0]) > a[2] + b[2] || Math.abs(a[1] - b[1]) > a[3] + b[3], `${n} round a middle at ${frame}: two labels meet`))); ok(boxes.length === n + 1 && boxes.every(([x, y, w, h]) => x - w > 0 && x + w < canvasWidth && y - h > 0 && y + h < canvasHeight), 'all inside the frame'); }
 }
+{ // The camera is there first: a label is in the frame from the moment it can be seen.
+  for (const middle of ['', 'One app']) for (const frame of frames) { const [canvasWidth, canvasHeight] = frame; const s = sceneFor('ideaWeb', { middle }, 6, { ...tall, canvasWidth, canvasHeight });
+    s.nodes.filter((q) => /^label-\d+$/.test(q.id)).forEach((q) => { const t = q.in + 0.12; const [, , , , x, y] = evaluateScene(s, t, {}).resolved.get(q.id).world; const { w, h } = node(s, `${q.id}-box`).shape; assert.ok(x - w / 2 > -w * 0.1 && x + w / 2 < canvasWidth + w * 0.1 && y - h / 2 > 0 && y + h / 2 < canvasHeight, `${q.id} at ${frame} is cut off`); }); ok(true, 'in the frame'); }
+}
 { // The light goes out on the word; pages turn as they are said; a photo and its cut-out lie exactly over each other.
   const ring = heardScene('spinRing', { line: 'Some people wait', word: 'years' }, 5, said([['Some', 0.2], ['people', 0.5], ['wait', 0.9], ['years', 1.8]])); ok(Math.abs(node(ring, 'word').in - 1.7) < 0.02 && node(ring, 'line').out === node(ring, 'word').in, 'one gives way to the other'); ok(!node(sceneFor('spinRing', { word: '' }), 'dark'), 'no word, no dark');
   const pages = heardScene('numberedPages', { items: 'Contrast; Balance' }, 6, said([['contrast', 0.3], ['balance', 2.5]])); ok(Math.abs(node(pages, 'page-2').in - 2.4) < 0.02 && node(pages, 'page-1').out > 2.4 && node(pages, 'page-1').out < 3, 'on their words'); ok(node(sceneFor('numberedPages'), 'page-1').in === 0, 'never an empty window');
