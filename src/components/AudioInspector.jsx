@@ -491,7 +491,8 @@ function AudioTrackRow({ track, isSelected }) {
       {isSelected && (
         <div className="flex flex-col gap-2" onClick={(e) => e.stopPropagation()}>
           <span className="text-[12px] font-medium text-[var(--text-secondary)]">If this is a voice{voiceStatus === 'working' ? ': working on it…' : voiceStatus === 'failed' ? ': it could not be improved just now' : ''}</span>
-          <VoiceLooks idPrefix="track-voice" value={track.voice} onChoose={(look) => audio.updateAudioTrack(track.id, { voice: look })} />
+          <VoiceLooks idPrefix="track-voice" value={track.voice} onChoose={(look) => audio.updateAudioTrack(track.id, { voice: look })}
+            alone={track.voiceAlone} onAlone={(voiceAlone) => audio.updateAudioTrack(track.id, { voiceAlone })} />
         </div>
       )}
       {isSelected && <ToneCard clip={track} start={track.startTime} update={audio.updateAudioTrack} idPrefix="track" />}

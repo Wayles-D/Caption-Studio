@@ -12,12 +12,13 @@ import os from 'os';
 import path from 'path';
 import { execFileSync, spawnSync } from 'child_process';
 import ffmpegPath from 'ffmpeg-static';
-import { normalizeVideoVoice, voiceKey, voiceField, LOOK_RECIPES, VOICE_LOOKS } from '../shared/voicePolish.js';
+import { normalizeVideoVoice, voiceKey, voiceField, trackVoice, LOOK_RECIPES, VOICE_LOOKS } from '../shared/voicePolish.js';
 import { normalizeAudioTrack, normalizeAudioTimeline } from '../shared/audioTimeline.js';
 import { makeFft } from './utils/fft.js';
 import { studyVoice } from './utils/voiceClean.js';
 import { makeVoice, readSound } from './utils/voicePolish.js';
 import { lineUpMic } from './utils/voiceSync.js';
+import { voiceAlone, keptMoments } from './utils/voiceAlone.js';
 import { voiceSoundFile, voiceVideoFile, voiceTrackFile, withVoiceTracks, askFor } from './utils/voiceJobs.js';
 import { AUDIO_UPLOADS_DIR } from './utils/audioMixFilter.js';
 import { madeUpVoice, acrossTheRoom, wavOf, VOICE_RATE } from '../tests/helpers/madeUpVoice.js';
@@ -70,7 +71,15 @@ try {
     assert.deepStrictEqual(v, { look: 'rich', mic: { assetId: 'a-1.m4a', name: 'Mic recording', offset: 7.6, drift: 0.002, nudge: -0.5 } });
     assert.notStrictEqual(voiceKey(v), voiceKey({ ...v, look: 'radio' }));
     assert.notStrictEqual(voiceKey(v), voiceKey({ ...v, mic: { ...v.mic, nudge: 0.1 } }));
-    assert.deepStrictEqual(voiceField('radio'), { voice: 'radio' });
+    assert.deepStrictEqual(voiceField({ voice: 'radio' }), { voice: 'radio' });
+    // Only my voice: kept when it is on, and another sound than without it.
+    assert.deepStrictEqual(voiceField({ voice: 'loud', voiceAlone: true }), { voiceAlone: true });
+    assert.deepStrictEqual(trackVoice({ voiceAlone: true }), { look: null, alone: true });
+    assert.strictEqual(trackVoice({ voiceAlone: 'yes' }), null);
+    assert.strictEqual(normalizeAudioTrack({ id: 'a', assetId: 'a.wav', sourceDuration: 5, voiceAlone: true }).voiceAlone, true);
+    assert.deepStrictEqual(normalizeVideoVoice({ alone: true }), { look: null, mic: null, alone: true });
+    assert.deepStrictEqual(normalizeVideoVoice({ look: 'rich', alone: false }), { look: 'rich', mic: null });
+    assert.notStrictEqual(voiceKey({ look: 'rich', alone: true }), voiceKey({ look: 'rich' }));
     assert.strictEqual(normalizeAudioTrack({ name: 'me', voice: 'rich' }).voice, 'rich');
     assert.ok(!('voice' in normalizeAudioTrack({ name: 'me', voice: 'x' })));
     assert.strictEqual(normalizeAudioTimeline({ video: { voice: { look: 'natural' } } }).video.voice.look, 'natural');
@@ -136,6 +145,57 @@ try {
   const long = madeUpVoice(80, 21, 190);
   const part = (from, to) => long.subarray(Math.round(from * VOICE_RATE), Math.round(to * VOICE_RATE));
   save('cam.wav', acrossTheRoom(part(20, 70)));
+  await check('only my voice: a cock crowing goes, the voice stays, in step', async () => {
+    const said = madeUpVoice(12, 31).fill(0, 8 * VOICE_RATE);
+    const crowing = said.map((v, i) => {
+      const t = (i / VOICE_RATE) % 2; // one crow every 2 s, under the words and after them
+      if (t > 0.9) return v;
+      const hz = 700 + 500 * Math.sin((Math.PI * t) / 0.9);
+      let c = 0;
+      for (let h = 1; h <= 6; h++) c += Math.sin(2 * Math.PI * hz * h * t) / h;
+      return v + 0.04 * c * Math.sin((Math.PI * t) / 0.9);
+    });
+    const file = save('crowing.wav', crowing);
+    const level = (x, a, b) => 10 * Math.log10(x.subarray(a * VOICE_RATE, b * VOICE_RATE).reduce((t, v) => t + v * v, 0) / ((b - a) * VOICE_RATE) + 1e-12);
+    for (const look of [null, 'rich']) {
+      const r = await makeVoice({ file, look, alone: true, output: at(`alone-${look}.flac`) });
+      assert.ok(r.voice);
+      const out = await read(at(`alone-${look}.flac`));
+      assert.strictEqual(out.length, crowing.length);
+      const [before, after] = [crowing, out].map((x) => level(x, 0, 8) - level(x, 9, 12));
+      assert.ok(after > before + 30, `${look}: the crowing ${before.toFixed(1)} dB under the voice before, ${after.toFixed(1)} after`);
+      near(lag(said, out), 0, look ? 2 : 0.1, `${look}: in step (ms)`); // a look's tone leans a little
+      if (!look) near(level(out, 0, 8), level(said, 0, 8), 2, 'the voice at its own level');
+    }
+  });
+  await check('only my voice: the same however the sound arrives, and across the stretches', async () => {
+    const said = madeUpVoice(11, 5);
+    const run = async (size) => {
+      const out = [];
+      const speaking = await voiceAlone((async function* parts() { for (let i = 0; i < said.length; i += size) yield said.subarray(i, i + size); }()), (b) => { out.push(Float32Array.from(b)); });
+      return { sound: Buffer.concat(out.map((b) => Buffer.from(b.buffer))), speaking };
+    };
+    const [a, b] = [await run(said.length), await run(7001)];
+    assert.strictEqual(a.sound.length, said.length * 4);
+    assert.ok(a.sound.equals(b.sound));
+    assert.deepStrictEqual(a.speaking, b.speaking);
+    // No jump where one stretch meets the next (every 4 s).
+    const x = new Float32Array(a.sound.buffer, a.sound.byteOffset, said.length);
+    const jump = (at0) => Math.max(...Array.from({ length: 960 }, (_, i) => Math.abs(x[at0 + i] - x[at0 + i - 1])));
+    const usual = Math.max(...Array.from({ length: 60 }, (_, i) => jump(24000 + i * 7777)));
+    [4, 8].forEach((s) => assert.ok(jump(s * VOICE_RATE - 480) <= usual * 1.2));
+  });
+  await check('only my voice: nobody speaking is left as it was, and soft edges of words are kept', async () => {
+    const hum = Float32Array.from({ length: 4 * VOICE_RATE }, (_, i) => 0.05 * Math.sin((2 * Math.PI * 200 * i) / VOICE_RATE));
+    const r = await makeVoice({ file: save('hum.wav', hum), look: null, alone: true, output: at('hum.flac') });
+    assert.strictEqual(r.voice, false);
+    const out = await read(at('hum.flac'));
+    assert.ok(out.every((v, i) => Math.abs(v - hum[i]) < 1e-3));
+    const kept = keptMoments([...Array(20).fill(0), 0.2, 0.9, 0.3, 0.2, ...Array(20).fill(0), 0.4, ...Array(9).fill(0)]);
+    assert.strictEqual(kept.indexOf(1), 14);
+    assert.strictEqual(kept.lastIndexOf(1), 29, 'a moment that is only maybe does not count on its own');
+  });
+
   await check('a mic started before the camera is lined up', async () => {
     const found = await lineUpMic(at('cam.wav'), save('early.wav', part(12.34, 78)));
     assert.ok(found.sure);
@@ -190,7 +250,7 @@ try {
     try {
       const audio = { audioTracks: [{ assetId: id, name: 'me', voice: 'radio' }, { assetId: 'gone.wav', name: 'x', voice: 'rich' }, { assetId: id, name: 'plain' }] };
       const out = await withVoiceTracks(audio);
-      finished = await voiceTrackFile(id, 'radio');
+      finished = await voiceTrackFile(id, { voice: 'radio' });
       assert.deepStrictEqual(out.audioTracks.map((t) => t.assetId), [path.basename(finished), 'gone.wav', id]);
       assert.strictEqual(audio.audioTracks[0].assetId, id, 'the project itself is not changed');
     } finally {

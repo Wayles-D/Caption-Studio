@@ -15,7 +15,7 @@ import { fileURLToPath } from 'url';
 import { getProxyJob, needsProxy, probeVideo } from '../utils/proxyVideo.js';
 import { askFor, lineUp, voiceVideoFile, voiceTrackFile, VoiceError } from '../utils/voiceJobs.js';
 import { resolveAudioAssetPath } from '../utils/audioMixFilter.js';
-import { normalizeVideoVoice, voiceKey, voiceLook } from '../../shared/voicePolish.js';
+import { normalizeVideoVoice, voiceKey, voiceField, trackVoice as asksFor } from '../../shared/voicePolish.js';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const uploadsDir = path.join(here, '../uploads');
@@ -57,10 +57,11 @@ export async function videoVoice(req, res) {
 
 export async function trackVoice(req, res) {
   const { assetId } = req.body || {};
-  const look = voiceLook(req.body?.look);
-  if (!look || typeof assetId !== 'string') return res.status(400).json({ success: false, message: 'assetId and look are required.' });
+  const track = voiceField({ voice: req.body?.look, voiceAlone: req.body?.alone });
+  const want = asksFor(track);
+  if (!want || typeof assetId !== 'string') return res.status(400).json({ success: false, message: 'assetId and a look or alone are required.' });
   if (!resolveAudioAssetPath(assetId)) return res.status(404).json({ success: false, message: 'That recording is not on the server right now.' });
-  return answer(res, await askFor(`track|${assetId}|${look}`, async () => ({ url: `/api/upload/voice/sound/${path.basename(await voiceTrackFile(assetId, look))}` })));
+  return answer(res, await askFor(`track|${assetId}|${want.look}|${want.alone}`, async () => ({ url: `/api/upload/voice/sound/${path.basename(await voiceTrackFile(assetId, track))}` })));
 }
 
 export async function syncMic(req, res) {
@@ -81,7 +82,7 @@ export async function syncMic(req, res) {
 
 export function voiceSound(req, res) {
   const name = req.params.name;
-  const file = /_voice-[a-z]+\d+\.flac$/.test(name) ? resolveAudioAssetPath(name) : null;
+  const file = /_voice-[a-z]+(-alone)?\d+\.flac$/.test(name) ? resolveAudioAssetPath(name) : null;
   if (!file) return res.status(404).json({ success: false, message: 'That sound is no longer on the server.' });
   return res.type('audio/flac').sendFile(path.resolve(file));
 }

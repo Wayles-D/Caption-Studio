@@ -614,7 +614,7 @@ async function regenerateCaptionsWithProgress(req, res, next, progressId) {
     if (!usedGraphicsRenderer) {
       if (wantedVoice) videoPath = await voiceVideoFile({ baseName, videoPath, outputDir }, wantedVoice);
       const toned = await withVoiceTracks(normalizeAudioTimeline(styles?.audio));
-      if (toned.audioTracks.some((t) => t.voice)) finalStyles = { ...styles, audio: toned };
+      if (toned.audioTracks.some((t) => t.voice || t.voiceAlone)) finalStyles = { ...styles, audio: toned };
       usedGraphicsRenderer = await tryRenderCaptionsWithGraphics(
         videoPath, words, finalStyles, renderedVideoPath, graphicsFramesDirFor(outputDir, baseName), { exportSize }
       );

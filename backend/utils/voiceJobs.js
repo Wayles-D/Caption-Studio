@@ -14,15 +14,17 @@
 import fs from 'fs';
 import path from 'path';
 import crypto from 'crypto';
-import { spawn } from 'child_process';
-import { Worker } from 'worker_threads';
+import { fork, spawn } from 'child_process';
+import { fileURLToPath } from 'url';
 import ffmpegPath from 'ffmpeg-static';
 import { EXPORT_AUDIO } from './exportAudio.js';
 import { resolveAudioAssetPath, AUDIO_UPLOADS_DIR } from './audioMixFilter.js';
 import { probeVideo } from './proxyVideo.js';
-import { normalizeVideoVoice, voiceKey, voiceLook, VOICE_RECIPE } from '../../shared/voicePolish.js';
+import { normalizeVideoVoice, voiceKey, trackVoice, VOICE_RECIPE } from '../../shared/voicePolish.js';
 
-const WORKER = new URL('./voiceWorker.js', import.meta.url);
+const WORKER = fileURLToPath(new URL('./voiceWorker.js', import.meta.url));
+/** The voice models (voiceAlone.js) in half the memory, for a third more time: a small server has little of it. */
+const LEAN = ['--liftoff-only'];
 
 /** What went wrong, in words for the person. */
 export class VoiceError extends Error {
@@ -39,10 +41,11 @@ function inTurn(task) {
 
 function work(kind, args) {
   return new Promise((resolve, reject) => {
-    const worker = new Worker(WORKER, { workerData: { kind, args } });
+    const worker = fork(WORKER, [], { execArgv: LEAN, stdio: ['ignore', 'ignore', 'inherit', 'ipc'] });
     worker.once('message', (m) => (m.ok ? resolve(m.result) : reject(new Error(m.message))));
     worker.once('error', reject);
-    worker.once('exit', (code) => reject(new Error(`The voice work stopped early (${code}).`)));
+    worker.once('exit', (code, signal) => reject(new Error(`The voice work stopped early (${signal || code}).`)));
+    worker.send({ kind, args });
   });
 }
 
@@ -77,8 +80,8 @@ export async function voiceSoundFile({ baseName, videoPath, outputDir }, rawVoic
   const output = path.join(outputDir, `${baseName}_voice_${short(voiceKey(voice))}.flac`);
   return once(output, () => inTurn(async () => {
     const t0 = Date.now();
-    const r = await work('make', { file: videoPath, mic, look: voice.look, seconds: info.duration, hasCameraSound: info.hasAudio, output });
-    console.log(`[Voice] [${baseName}] ${voice.look || 'as recorded'}${mic ? ' from the mic recording' : ''} in ${Date.now() - t0}ms${r.voice || !voice.look ? '' : ' (no voice heard: left as it was)'}`);
+    const r = await work('make', { file: videoPath, mic, look: voice.look, alone: !!voice.alone, seconds: info.duration, hasCameraSound: info.hasAudio, output });
+    console.log(`[Voice] [${baseName}] ${voice.look || 'as recorded'}${voice.alone ? ', only the voice' : ''}${mic ? ' from the mic recording' : ''} in ${Date.now() - t0}ms${r.voice || !(voice.look || voice.alone) ? '' : ' (no voice heard: left as it was)'}`);
   }));
 }
 
@@ -113,24 +116,24 @@ export async function voiceVideoFile({ baseName, videoPath, outputDir, picture =
   return once(output, () => mux(picture, sound, output));
 }
 
-/** The finished sound of an imported recording, beside it: `<asset>_voice-<look>N.flac`. */
-export async function voiceTrackFile(assetId, rawLook) {
-  const look = voiceLook(rawLook);
-  if (!look) return null;
+/** The finished sound of an imported recording, beside it: `<asset>_voice-<look>[-alone]N.flac`. `asked`: { voice, voiceAlone }, as a track keeps them. */
+export async function voiceTrackFile(assetId, asked) {
+  const want = trackVoice(asked);
+  if (!want) return null;
   const file = resolveAudioAssetPath(assetId);
   if (!file) throw new VoiceError('That recording is not on the server right now. Add it again.', 404);
-  const output = path.join(AUDIO_UPLOADS_DIR, `${path.parse(file).name}_voice-${look}${VOICE_RECIPE}.flac`);
-  return once(output, () => inTurn(() => work('make', { file, look, output })));
+  const output = path.join(AUDIO_UPLOADS_DIR, `${path.parse(file).name}_voice-${want.look || 'plain'}${want.alone ? '-alone' : ''}${VOICE_RECIPE}.flac`);
+  return once(output, () => inTurn(() => work('make', { file, ...want, output })));
 }
 
 /** Every look a project's audio tracks ask for, made; the project then pointed at the finished files. */
 export async function withVoiceTracks(audio) {
-  if (!Array.isArray(audio?.audioTracks) || !audio.audioTracks.some((t) => voiceLook(t?.voice) && t.assetId && t.enabled !== false)) return audio;
+  if (!Array.isArray(audio?.audioTracks) || !audio.audioTracks.some((t) => trackVoice(t) && t.assetId && t.enabled !== false)) return audio;
   const audioTracks = [];
   for (const track of audio.audioTracks) {
-    if (!voiceLook(track?.voice) || !track.assetId || track.enabled === false) { audioTracks.push(track); continue; }
+    if (!trackVoice(track) || !track.assetId || track.enabled === false) { audioTracks.push(track); continue; }
     try {
-      audioTracks.push({ ...track, assetId: path.basename(await voiceTrackFile(track.assetId, track.voice)) });
+      audioTracks.push({ ...track, assetId: path.basename(await voiceTrackFile(track.assetId, track)) });
     } catch (err) {
       console.warn(`[Voice] "${track.name}" is exported as recorded: ${err.message}`);
       audioTracks.push(track);

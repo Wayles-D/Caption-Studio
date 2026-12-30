@@ -9,6 +9,7 @@ import { useVoiceStore } from '../store/voiceStore.js';
 import * as voice from '../js/components/voice.js';
 import { VOICE_LOOKS, normalizeVideoVoice, MIC_NUDGE_MAX } from '../../shared/voicePolish.js';
 import { Choice, GestureSlider, SECONDARY_BTN, ICON_BTN } from './LayerInspectorControls.jsx';
+import { ToggleSwitch } from './ToggleSwitch.jsx';
 import { Icon } from './Icon.jsx';
 
 const CARD = 'bg-[var(--bg-card)] border border-[var(--border-color)] rounded-[var(--radius-md)] p-4 flex flex-col gap-3';
@@ -16,10 +17,15 @@ const TITLE = 'text-[13px] font-semibold tracking-[-0.01em] text-[var(--text-pri
 const HINT = 'text-[12px] text-[var(--text-muted)] m-0';
 const CHOICES = [{ value: 'off', label: 'As recorded' }, ...VOICE_LOOKS.map((l) => ({ value: l.id, label: l.label }))];
 
-/** Natural, Rich, Radio, or as recorded: for the video's voice and for a track. */
-export function VoiceLooks({ idPrefix, value, onChoose, columns = 2 }) {
+/** Only the voice, on or off; and Natural, Rich, Radio, or as recorded: for the video's voice and for a track. */
+export function VoiceLooks({ idPrefix, value, onChoose, alone, onAlone, columns = 2 }) {
   return (
     <>
+      <div className="flex items-center justify-between gap-3">
+        <span className="text-[13px] font-medium text-[var(--text-primary)]">Only my voice</span>
+        <ToggleSwitch id={`${idPrefix}-alone`} checked={!!alone} onChange={(e) => onAlone(e.target.checked)} title="Only my voice" />
+      </div>
+      <p className={HINT}>Takes out everything else: birds, cocks, dogs, car horns, generators, traffic. Other people talking stay.</p>
       <Choice idPrefix={idPrefix} label="Voice" columns={columns} value={value || 'off'} options={CHOICES} onChoose={(v) => onChoose(v === 'off' ? null : v)} />
       <p className={HINT}>{VOICE_LOOKS.find((l) => l.id === value)?.hint || 'Pick one and listen. You can always come back to how it was recorded.'}</p>
     </>
@@ -58,7 +64,7 @@ export function VoiceCard({ onNotify }) {
           </button>
         )}
       </div>
-      <VoiceLooks idPrefix="voice-look" value={current?.look} onChoose={needsVideo(voice.setVoiceLook)} />
+      <VoiceLooks idPrefix="voice-look" value={current?.look} onChoose={needsVideo(voice.setVoiceLook)} alone={current?.alone} onAlone={needsVideo(voice.setVoiceAlone)} />
       {status === 'working' && <p className={HINT} id="voice-status" role="status">Working on your voice… you can keep editing.</p>}
       {status === 'ready' && comparing && <p className={HINT} id="voice-status" role="status">This is the original. The export still uses the improved one.</p>}
       {status === 'failed' && (

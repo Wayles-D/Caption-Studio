@@ -6,14 +6,18 @@
  *
  * The server makes the sound once (backend/utils/voicePolish.js) and both the
  * preview and the export play that same file, so what is heard while editing
- * is what is exported. Nothing is sent to any other company: it is FFmpeg.
+ * is what is exported. Nothing is sent to any other company.
  *
- * What is kept on the project: videoVoice = { look, mic } or null.
+ * ONLY MY VOICE (V2.9.131): before any look, or with none, everything that is
+ * not somebody speaking can be taken out (backend/utils/voiceAlone.js).
+ *
+ * What is kept on the project: videoVoice = { look, mic, alone } or null
+ * (`alone` only when it is on).
  *   mic: { assetId, name, offset, drift, nudge }. A moment t of the video is
  *   the moment offset + nudge + t × (1 + drift) of the recording: offset is
  *   negative when the recording started after the camera; drift is how much
  *   faster one device's clock runs than the other's (a few parts in 100,000).
- * An audio track keeps only its look, as `voice`.
+ * An audio track keeps its look, as `voice`, and `voiceAlone`.
  */
 export const VOICE_LOOKS = [
   { id: 'natural', label: 'Natural', hint: 'Cleans the voice and evens it out. Still sounds like the room you were in.' },
@@ -60,16 +64,24 @@ export function normalizeVideoVoice(raw) {
   if (!raw || typeof raw !== 'object') return null;
   const look = voiceLook(raw.look);
   const mic = normalizeMic(raw.mic);
-  return look || mic ? { look, mic } : null;
+  const alone = raw.alone === true;
+  return look || mic || alone ? { look, mic, ...(alone ? { alone } : {}) } : null;
 }
 
-/** `{ voice }` for an audio track with a look; nothing for one without. */
-export const voiceField = (raw) => (voiceLook(raw) ? { voice: raw } : {});
+/** `{ voice, voiceAlone }` for an audio track, each only when it is asked for. */
+export const voiceField = (track) => ({ ...(voiceLook(track?.voice) ? { voice: track.voice } : {}), ...(track?.voiceAlone === true ? { voiceAlone: true } : {}) });
+
+/** What an audio track asks for, { look, alone }, or null. */
+export function trackVoice(track) {
+  const look = voiceLook(track?.voice);
+  const alone = track?.voiceAlone === true;
+  return look || alone ? { look, alone } : null;
+}
 
 /** What decides the sound of the file made: two the same are the same file. */
 export function voiceKey(voice) {
   const v = normalizeVideoVoice(voice);
   if (!v) return '';
   const m = v.mic;
-  return [v.look || 'plain', ...(m ? [m.assetId, (m.offset + m.nudge).toFixed(4), m.drift.toFixed(7)] : [])].join('|');
+  return [v.look || 'plain', ...(v.alone ? ['alone'] : []), ...(m ? [m.assetId, (m.offset + m.nudge).toFixed(4), m.drift.toFixed(7)] : [])].join('|');
 }

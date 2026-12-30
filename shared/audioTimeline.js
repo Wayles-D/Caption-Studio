@@ -252,7 +252,7 @@ export function normalizeAudioTrack(raw) {
     volume: clamp(finiteOr(raw.volume, 0.5), 0, MAX_VOLUME),
     ...volumeKeyframesField(raw.keyframes),
     ...toneField(raw.tone),
-    ...voiceField(raw.voice),
+    ...voiceField(raw),
     fadeIn: Math.max(0, finiteOr(raw.fadeIn, 0)),
     fadeOut: Math.max(0, finiteOr(raw.fadeOut, 0)),
     loop: raw.loop === true,

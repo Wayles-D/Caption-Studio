@@ -76,6 +76,41 @@ test('Rich: the finished voice plays at the same moment; the original, Undo, a r
   expect(errors).toEqual([]);
 });
 
+test('Only my voice: on its own and with a look, for the video and for a recording on the Audio lane', async ({ page }, info) => {
+  const errors = [];
+  page.on('pageerror', (e) => errors.push(e.message));
+  fs.mkdirSync(info.outputPath('r'), { recursive: true });
+  const { video, mic } = recordings(info.outputPath('r'));
+  await upload(page, video);
+  const recorded = (await state(page)).src;
+  const playing = (want) => expect.poll(async () => { const s = await state(page); return s.status === 'ready' && s.src === s.videoUrl && s.voice; }, { timeout: 40000 }).toEqual(want);
+
+  await page.locator('label:has(#voice-look-alone)').click();
+  await playing({ look: null, mic: null, alone: true });
+  const alone = (await state(page)).src;
+  await page.locator('#voice-look-rich').click();
+  await expect.poll(async () => (await state(page)).src, { timeout: 40000 }).not.toBe(alone);
+  await playing({ look: 'rich', mic: null, alone: true });
+  await page.locator('#voice-look-off').click();
+  await page.locator('label:has(#voice-look-alone)').click();
+  await expect.poll(async () => (await state(page)).src).toBe(recorded);
+  expect((await state(page)).voice).toBeNull();
+
+  // A voice recorded on its own.
+  const id = await page.evaluate(async (bytes) => {
+    const { importAudioFile } = await import('/src/js/components/audioImport.js');
+    return (await importAudioFile(new File([Uint8Array.from(atob(bytes), (c) => c.charCodeAt(0))], 'voiceover.wav', { type: 'audio/wav' }), { startTime: 0 })).id;
+  }, fs.readFileSync(mic).toString('base64'));
+  await page.locator(`[data-audio-row="${id}"]`).click();
+  await page.locator('label:has(#track-voice-alone)').click();
+  await expect.poll(() => page.evaluate(async () => {
+    const { trackPlayUrl } = await import('/src/js/components/voice.js');
+    const [track] = window.__appState.audioTracks;
+    return !!track.voiceAlone && trackPlayUrl(track) !== track.url;
+  }), { timeout: 40000 }).toBe(true);
+  expect(errors).toEqual([]);
+});
+
 test('a mic recording is lined up by itself, a wrong one refused, and the export carries it', async ({ page }, info) => {
   fs.mkdirSync(info.outputPath('r'), { recursive: true });
   const { video, mic, other } = recordings(info.outputPath('r'));

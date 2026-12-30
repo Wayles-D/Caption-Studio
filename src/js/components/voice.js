@@ -11,7 +11,7 @@
 import { appState, updateState, subscribe } from '../state.js';
 import { ensureServerHasProjectFiles } from '../projectPersistence.js';
 import { useVoiceStore } from '../../store/voiceStore.js';
-import { normalizeVideoVoice, voiceKey, voiceLook, MIC_NUDGE_MAX } from '../../../shared/voicePolish.js';
+import { normalizeVideoVoice, voiceKey, voiceLook, trackVoice, MIC_NUDGE_MAX } from '../../../shared/voicePolish.js';
 import { importAudioAsset } from './audioImport.js';
 
 const API_BASE_URL = import.meta.env.VITE_API_URL || 'http://localhost:5000';
@@ -121,6 +121,8 @@ function write(patch, options) {
 
 /** Chooses a look for the video's voice; null = as recorded. */
 export const setVoiceLook = (look) => write({ look: voiceLook(look) });
+/** Takes out everything that is not the voice, or leaves it. */
+export const setVoiceAlone = (alone) => write({ alone: !!alone });
 /** Plays it as recorded for a moment, or back. */
 export const setVoiceComparing = (comparing) => set({ comparing: !!comparing });
 
@@ -160,7 +162,10 @@ export function nudgeMic(seconds, options) {
 
 // --- Recordings on the Audio lane -------------------------------------------
 
-const trackKey = (track) => (track && voiceLook(track.voice) && track.assetId ? `${track.assetId}|${track.voice}` : null);
+const trackKey = (track) => {
+  const want = track?.assetId ? trackVoice(track) : null;
+  return want ? `${track.assetId}|${want.look || 'plain'}${want.alone ? '|alone' : ''}` : null;
+};
 const setTrack = (key, state) => set({ tracks: { ...store.getState().tracks, [key]: state } });
 
 /** The file to play for a track: its finished sound once made, else as imported. */
@@ -178,7 +183,7 @@ function refreshTracks() {
     if (store.getState().tracks[key]?.status === 'failed' && Date.now() - store.getState().tracks[key].at < 5000) return;
     setTrack(key, { status: 'working' });
     const wanted = () => (appState.audioTracks || []).some((t) => trackKey(t) === key);
-    ask('voice/track', { assetId: track.assetId, look: track.voice }, wanted)
+    ask('voice/track', { assetId: track.assetId, look: track.voice || null, alone: !!track.voiceAlone }, wanted)
       .then((done) => (done ? download(done.url) : null))
       .then((url) => setTrack(key, url ? { status: 'ready', url } : undefined))
       .catch((err) => setTrack(key, { status: 'failed', message: err.message, at: Date.now() }));

@@ -2,18 +2,21 @@
  * MAKING THE VOICE'S SOUND (V2.9.128, shared/voicePolish.js) — the one file
  * the preview plays and the export mixes.
  *
- *   in → [the mic recording laid on the video's clock] → cleaned (voiceClean.js)
+ *   in → [the mic recording laid on the video's clock]
+ *      → [only the voice: all else taken out (voiceAlone.js)]
+ *      → cleaned (voiceClean.js)
  *      → tone (matched to a well recorded voice, by how far THIS one is off)
  *      → evened and brought close (two compressors, a touch of warmth)
  *      → brought to its level → a mono FLAC, sample for sample as long.
  *
- * It runs in a worker thread (voiceJobs.js), so the server keeps answering.
+ * It runs in a process of its own (voiceJobs.js), so the server keeps answering.
  */
 import fs from 'fs';
 import { spawn } from 'child_process';
 import ffmpegPath from 'ffmpeg-static';
 import { ON_FILE_CLOCK } from './soundClock.js';
 import { RATE, BANDS, studyVoice, cleanVoice } from './voiceClean.js';
+import { voiceAlone, keptMoments, whileSpeaking } from './voiceAlone.js';
 import { LOOK_RECIPES } from '../../shared/voicePolish.js';
 
 const clamp = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
@@ -169,6 +172,15 @@ function finishGraph({ stages, density }) {
     + `[dry]volume=${n(1 - density * 0.5)}[clean];[clean][wet]amix=inputs=2:normalize=0`;
 }
 
+/** Something to give a running FFmpeg its samples with, no faster than it takes them. */
+const feed = ({ proc, done }) => (block) => {
+  const bytes = Buffer.from(block.buffer, block.byteOffset, block.byteLength);
+  return proc.stdin.write(bytes) || proc.exitCode !== null
+    ? undefined
+    : Promise.race([new Promise((r) => { proc.stdin.once('drain', r); }), done.catch(() => {})]);
+};
+const SAMPLES_IN = ['-f', 'f32le', '-ar', String(RATE), '-ac', '1', '-i', 'pipe:0'];
+
 /** The loudness FFmpeg read (LUFS), from its summary. */
 function loudnessIn(text) {
   const all = [...text.matchAll(/\bI:\s*(-?[\d.]+) LUFS/g)];
@@ -177,35 +189,44 @@ function loudnessIn(text) {
 
 /**
  * Makes the file.
- * @param {{file: string, look: string|null, mic?: object|null, seconds?: number|null, hasCameraSound?: boolean, output: string}} job
+ * @param {{file: string, look: string|null, alone?: boolean, mic?: object|null, seconds?: number|null, hasCameraSound?: boolean, output: string}} job
  * @returns {Promise<{voice: boolean, before: number|null, after: number|null, study: object|null}>}
  */
-export async function makeVoice({ file, look: lookId, mic = null, seconds = null, hasCameraSound = true, output }) {
+export async function makeVoice({ file, look: lookId, alone = false, mic = null, seconds = null, hasCameraSound = true, output }) {
   const temp = (name) => `${output}.${name}.part`;
-  const made = [temp('in'), temp('mid'), temp('out')];
+  const made = [temp('in'), temp('mid'), temp('out'), temp('alone')];
   try {
     await writeSource({ file, mic, seconds, hasCameraSound }, made[0]);
-    const source = ['-loglevel', 'error', '-i', made[0]];
+    let sound = () => readSound(['-loglevel', 'error', '-i', made[0]]);
+    let onlyVoice = false;
+    if (alone) {
+      const taken = start(['-y', ...SAMPLES_IN, '-c:a', 'pcm_f32le', '-f', 'wav', '-rf64', 'auto', made[3]]);
+      const kept = keptMoments(await voiceAlone(sound(), feed(taken)));
+      taken.proc.stdin.end();
+      await taken.done;
+      // Nobody speaks in it: there is no voice to keep, so it is left alone.
+      onlyVoice = kept.includes(1);
+      if (onlyVoice) sound = () => whileSpeaking(readSound(['-loglevel', 'error', '-i', made[3]]), kept);
+    }
     const recipe = LOOK_RECIPES[lookId];
-    const study = recipe ? await studyVoice(readSound(source)) : null;
+    const study = recipe ? await studyVoice(sound()) : null;
     if (!study?.hasVoice) {
       // No look asked for, or nobody speaks in it: as recorded.
-      await run(['-loglevel', 'error', '-y', '-i', made[0], '-af', 'alimiter=limit=0.98:level=disabled:latency=1', '-sample_fmt', 's16', '-c:a', 'flac', '-f', 'flac', made[2]]);
+      const plain = start(['-loglevel', 'error', '-y', ...SAMPLES_IN, '-af', 'alimiter=limit=0.98:level=disabled:latency=1', '-sample_fmt', 's16', '-c:a', 'flac', '-f', 'flac', made[2]]);
+      const give = feed(plain);
+      for await (const block of sound()) await give(block);
+      plain.proc.stdin.end();
+      await plain.done;
       fs.renameSync(made[2], output);
-      return { voice: false, before: null, after: null, study: null };
+      return { voice: onlyVoice, before: null, after: null, study: null };
     }
     const look = lookFor(recipe, study);
     // S sounds are judged against how this voice usually is.
     const usual = 10 * Math.log10(10 ** (study.balance[5] / 10) * 0.35 + 10 ** (study.balance[6] / 10))
       - 10 * Math.log10(study.balance.slice(1, 5).reduce((s, b) => s + 10 ** (b / 10), 0));
-    const finish = start(['-y', '-f', 'f32le', '-ar', String(RATE), '-ac', '1', '-i', 'pipe:0', '-filter_complex', `${finishGraph(finishStages(study, look))},ebur128=framelog=quiet[out]`, '-map', '[out]', '-c:a', 'pcm_f32le', '-f', 'wav', '-rf64', 'auto', made[1]]);
+    const finish = start(['-y', ...SAMPLES_IN, '-filter_complex', `${finishGraph(finishStages(study, look))},ebur128=framelog=quiet[out]`, '-map', '[out]', '-c:a', 'pcm_f32le', '-f', 'wav', '-rf64', 'auto', made[1]]);
     finish.proc.stdout.resume();
-    await cleanVoice(readSound(source), (block) => {
-      const bytes = Buffer.from(block.buffer, block.byteOffset, block.byteLength);
-      return finish.proc.stdin.write(bytes) || finish.proc.exitCode !== null
-        ? undefined
-        : Promise.race([new Promise((r) => { finish.proc.stdin.once('drain', r); }), finish.done.catch(() => {})]);
-    }, study, { noise: look.noise, even: 3 + look.correct * 4, sharp: clamp(usual, -14, 0) + 9 });
+    await cleanVoice(sound(), feed(finish), study, { noise: look.noise, even: 3 + look.correct * 4, sharp: clamp(usual, -14, 0) + 9 });
     finish.proc.stdin.end();
     const heard = loudnessIn(await finish.done);
     const gain = heard == null || heard < -60 ? 0 : clamp(look.loudness - heard, -20, 20);

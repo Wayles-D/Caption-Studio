@@ -17,6 +17,6 @@ export const useVoiceStore = create(() => ({
   comparing: false,
   /** Adding a mic recording: null | 'sending' | 'matching' */
   micStep: null,
-  /** `${assetId}|${look}` → { status, url } for recordings on the Audio lane. */
+  /** What a track asks for (voice.js trackKey) → { status, url } for recordings on the Audio lane. */
   tracks: {}
 }));
