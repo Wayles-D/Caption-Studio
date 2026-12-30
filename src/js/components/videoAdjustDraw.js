@@ -91,7 +91,7 @@ export function videoAdjustedCopy(video, { maxSide = 960, slot = 'scene' } = {})
   if (!video || !(video.videoWidth > 0)) return video;
   const colour = videoAdjustFilter();
   if (!colour && !gradeIsOn()) return video;
-  const source = gradedFrame(video);
+  const source = gradedFrame(video, maxSide);
   const scale = Math.min(1, maxSide / Math.max(video.videoWidth, video.videoHeight));
   const w = Math.max(1, Math.round(video.videoWidth * scale));
   const h = Math.max(1, Math.round(video.videoHeight * scale));

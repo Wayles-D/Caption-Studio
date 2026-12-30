@@ -69,46 +69,38 @@ export const MAX_FEATHER = 40;
 
 const clamp01 = (v) => Math.min(1, Math.max(0, v));
 
-/** A separable box pass over a grid — `reduce` is Math.max (dilate) or a sum (blur). */
+/**
+ * A separable box pass over a grid: the largest value within `radius`
+ * (dilate) or the average (blur), along rows and then down columns. The
+ * average keeps a RUNNING SUM (V2.9.130), so a wide soft edge costs no more
+ * than a narrow one: this runs on every frame of the preview.
+ */
 function boxPass(src, width, height, radius, dilate) {
   if (radius < 1) return src;
-  const mid = new Uint8Array(src.length);
-  const out = new Uint8Array(src.length);
-  const run = (input, output, w, h, stride, step) => {
-    for (let a = 0; a < h; a++) {
-      const base = a * stride;
-      for (let b = 0; b < w; b++) {
-        const lo = Math.max(0, b - radius);
-        const hi = Math.min(w - 1, b + radius);
-        if (dilate) {
-          let m = 0;
-          for (let c = lo; c <= hi; c++) { const v = input[base + c * step]; if (v > m) m = v; }
-          output[base + b * step] = m;
-        } else {
-          let s = 0;
-          for (let c = lo; c <= hi; c++) s += input[base + c * step];
-          output[base + b * step] = Math.round(s / (hi - lo + 1));
-        }
+  const line = (input, output, base, step, count) => {
+    if (dilate) {
+      for (let b = 0; b < count; b++) {
+        const hi = Math.min(count - 1, b + radius);
+        let m = 0;
+        for (let c = Math.max(0, b - radius); c <= hi; c++) { const v = input[base + c * step]; if (v > m) m = v; }
+        output[base + b * step] = m;
       }
+      return;
+    }
+    let sum = 0;
+    for (let c = 0; c <= Math.min(count - 1, radius); c++) sum += input[base + c * step];
+    for (let b = 0; b < count; b++) {
+      const lo = Math.max(0, b - radius);
+      const hi = Math.min(count - 1, b + radius);
+      output[base + b * step] = Math.round(sum / (hi - lo + 1));
+      if (hi + 1 < count) sum += input[base + (hi + 1) * step];
+      if (b - radius >= 0) sum -= input[base + lo * step];
     }
   };
-  run(src, mid, width, height, width, 1);
-  // Down the columns: the same pass with the roles of the two axes swapped.
-  for (let x = 0; x < width; x++) {
-    for (let y = 0; y < height; y++) {
-      const lo = Math.max(0, y - radius);
-      const hi = Math.min(height - 1, y + radius);
-      if (dilate) {
-        let m = 0;
-        for (let c = lo; c <= hi; c++) { const v = mid[c * width + x]; if (v > m) m = v; }
-        out[y * width + x] = m;
-      } else {
-        let s = 0;
-        for (let c = lo; c <= hi; c++) s += mid[c * width + x];
-        out[y * width + x] = Math.round(s / (hi - lo + 1));
-      }
-    }
-  }
+  const mid = new Uint8Array(src.length);
+  const out = new Uint8Array(src.length);
+  for (let y = 0; y < height; y++) line(src, mid, y * width, 1, width);
+  for (let x = 0; x < width; x++) line(mid, out, x, width, height);
   return out;
 }
 

@@ -208,14 +208,56 @@ function uprightFrame(video, w, h) {
   return upright;
 }
 
+/**
+ * HOW BIG TO GRADE (V2.9.130): as big as the video is shown, not as big as it
+ * is. A 1080x1920 video in a 300 px preview was graded and copied at full
+ * size on every frame, which a computer without a strong graphics card shows
+ * as lag. In steps, so a zoom does not resize the canvas on every frame, and
+ * never above the video's own size. A painter that keeps a larger copy
+ * (videoAdjustedCopy) says so, and is remembered for a moment.
+ */
+const SIZE_STEPS = [0.25, 0.375, 0.5, 0.75, 1];
+let asked = { longSide: 0, at: 0 };
+function sizeFor(video) {
+  const { width, height } = shownPlayer()?.getBoundingClientRect() || { width: 0, height: 0 };
+  if (!(width > 0)) return 1; // hidden or not laid out: nothing to go by
+  const shown = Math.max(width, height) * (window.devicePixelRatio || 1);
+  const copy = performance.now() - asked.at < 1000 ? asked.longSide : 0;
+  const need = Math.max(shown, copy) / Math.max(video.videoWidth, video.videoHeight);
+  return SIZE_STEPS.find((step) => step >= need) || 1;
+}
+
+/**
+ * Which picture of the video is on screen, counted by the browser as it shows
+ * each one: a 30-a-second video on a 60-a-second screen is graded 30 times.
+ * Null where the browser does not count them.
+ */
+const shownFrames = new WeakMap();
+function frameNumber(video) {
+  if (typeof video.requestVideoFrameCallback !== 'function') return null;
+  let n = shownFrames.get(video);
+  if (n === undefined) {
+    n = 0;
+    const next = () => { shownFrames.set(video, (shownFrames.get(video) || 0) + 1); video.requestVideoFrameCallback(next); };
+    video.requestVideoFrameCallback(next);
+    shownFrames.set(video, n);
+  }
+  return n;
+}
+
 /** Draws `video`'s current frame graded into the canvas (once per frame). */
 function render(video) {
   if (!setup() || !video || !(video.videoWidth > 0) || video.readyState < 2) return false;
   uploadState(bypass ? { a: null, b: null, mix: 0 } : currentGradeState());
-  const w = video.videoWidth; const h = video.videoHeight;
+  // While playing, once per screen frame: the video on screen and a subject cut from it show the same picture.
+  const now = document.timeline?.currentTime ?? performance.now();
+  const frame = frameNumber(video);
+  if (!video.paused && !video.seeking && lastFrame.el === video && lastFrame.key === lutKey && (lastFrame.at === now || (frame !== null && lastFrame.frame === frame && now - lastFrame.at < 200))) return true;
+  const size = sizeFor(video);
+  const w = Math.max(1, Math.round(video.videoWidth * size)); const h = Math.max(1, Math.round(video.videoHeight * size));
   if (canvas.width !== w) canvas.width = w;
   if (canvas.height !== h) canvas.height = h;
-  if (lastFrame.el === video && lastFrame.time === video.currentTime && lastFrame.key === lutKey && lastFrame.w === w && !video.seeking && video.paused) return true;
+  if (lastFrame.el === video && lastFrame.time === video.currentTime && lastFrame.key === lutKey && lastFrame.w === w && lastFrame.at !== null && !video.seeking && video.paused) return true;
   gl.viewport(0, 0, w, h);
   gl.activeTexture(gl.TEXTURE0);
   gl.bindTexture(gl.TEXTURE_2D, videoTex);
@@ -226,9 +268,9 @@ function render(video) {
     return false;
   }
   gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
-  lastFrame = { el: video, time: video.currentTime, w, h, key: lutKey };
+  lastFrame = { el: video, time: video.currentTime, w, h, key: lutKey, frame, at: video.seeking ? null : now };
   // Painters that measure their source (videoWidth / videoHeight) frame it as they would the video.
-  canvas.videoWidth = w; canvas.videoHeight = h;
+  canvas.videoWidth = video.videoWidth; canvas.videoHeight = video.videoHeight;
   return true;
 }
 
@@ -279,9 +321,11 @@ function sync() {
 /**
  * The video's frame as it should be painted by hand: the graded canvas when
  * a grade is on (rendered for `video`'s frame now), else the video itself.
+ * `longSide`: how many pixels the painter needs, when that is more than what is shown.
  */
-export function gradedFrame(video) {
+export function gradedFrame(video, longSide = 0) {
   if (!active || bypass || !video) return video;
+  if (longSide) asked = { longSide, at: performance.now() };
   return render(video) ? canvas : video;
 }
 
