@@ -91,9 +91,9 @@ export function MotionPicturesPicker({ id, value, onChange, max = 24, onFiles = 
 
 /**
  * `value` = the chosen picture's asset id (or null); `onPick(item)` gets the
- * Media item ({ assetId, width, height, name }).
+ * Media item ({ assetId, width, height, name }). `whole`: a cut-out made here keeps the photo's size, so it lies exactly over it.
  */
-export function MotionPicturePicker({ id, value, onPick }) {
+export function MotionPicturePicker({ id, value, onPick, whole = false }) {
   const pictures = useSyncExternalStore(subscribeMedia, getPictures);
   const adding = useMediaImports((s) => s.pending.some((p) => p.kind === 'image'));
   const fileRef = useRef(null);
@@ -126,7 +126,7 @@ export function MotionPicturePicker({ id, value, onPick }) {
       </button>
       {canCutOut(chosen) && (
         // The cut-out takes the chosen picture's place here; the original stays in Media.
-        <button type="button" id={`${id}-cutout`} className={`${SMALL_BTN} px-3 inline-flex items-center gap-1.5`} onClick={() => openCutout({ item: chosen, onDone: onPick })}>
+        <button type="button" id={`${id}-cutout`} className={`${SMALL_BTN} px-3 inline-flex items-center gap-1.5`} onClick={() => openCutout({ item: chosen, whole, onDone: onPick })}>
           <Icon name="cutout" size={14} />Cut out its background
         </button>
       )}

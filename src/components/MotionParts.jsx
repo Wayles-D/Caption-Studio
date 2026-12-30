@@ -664,7 +664,7 @@ export function PartCard({ layer, playhead }) {
           {wears.map((l) => (
             <div key={l.id} className="flex flex-col gap-2" id={`motion-look-${l.id}`}>
               {num(`looks.${l.id}`, l.label, l.unit === '%' ? { unit: '%', scale: 100, min: 0, max: 100, digits: 0 } : { unit: 'px', min: 0, max: l.max, digits: 0 })}
-              {(l.more || []).map((m) => (m.colour ? colour(`looks.${m.key}`, m.label) : num(`looks.${m.key}`, m.label, { unit: m.unit, min: m.min, max: m.max, digits: 0 })))}
+              {(l.more || []).map((m) => (m.colour ? colour(`looks.${m.key}`, m.label) : num(`looks.${m.key}`, m.label, { unit: m.unit, min: m.min, max: m.max, digits: m.digits ?? 0 })))}
             </div>
           ))}
           {node.kind === 'group' && <p className={HINT}>On a group, everything inside it is treated as one picture.</p>}

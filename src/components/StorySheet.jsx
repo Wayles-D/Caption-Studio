@@ -3,7 +3,7 @@
  * who reads it and which pictures belong to it; check the scenes; done. Two
  * steps and one main button each. The same frame as the app's other dialogs.
  */
-import { useEffect, useRef, useState, useSyncExternalStore } from 'react';
+import { useDeferredValue, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import { Icon } from './Icon.jsx';
 import { DIALOG_PRIMARY, DIALOG_SECONDARY } from './ui/dialogButtons.js';
 import { INPUT, TEXTAREA, SELECT, HINT, GROUP_LABEL, SMALL_BTN, Choice } from './LayerInspectorControls.jsx';
@@ -15,6 +15,7 @@ import { getMediaItems, importMediaFiles } from '../js/components/mediaLibrary.j
 import { AUDIO_ACCEPT } from '../js/components/audioImport.js';
 import { useElevenLabsStore } from '../store/elevenLabsStore.js';
 import { STORY_STYLES, kindsOf, MAX_SCRIPT, scriptWords } from '../../shared/story.js';
+import { scriptCheck, sayTime } from '../../shared/scriptCheck.js';
 import { ROOMS } from '../../shared/motionStudio/spaceScenes.js';
 import { COLLAGE_COLOURS, ARRIVALS } from '../../shared/motionStudio/collageScenes.js';
 
@@ -81,6 +82,28 @@ function VoicePick() {
   );
 }
 
+/** What is likely to lose people, said plainly (shared/scriptCheck.js). Advice: nothing waits for it. */
+function Stay({ script }) {
+  const later = useDeferredValue(script); const { notes, seconds } = useMemo(() => scriptCheck(later), [later]);
+  if (!notes.length) return null;
+  const wrong = notes.filter((n) => !n.good).length;
+  return (
+    <details id="story-stay" className="rounded-[var(--radius-sm)] border border-[var(--border-color)] px-3">
+      <summary className="cursor-pointer min-h-10 flex items-center justify-between gap-3 text-[13px] font-semibold text-[var(--text-primary)]">
+        <span>Will people stay?</span><span className="font-normal text-[var(--text-secondary)]">{wrong ? `${wrong} ${wrong === 1 ? 'thing' : 'things'} to look at` : 'Looks good'}, about {sayTime(seconds)}</span>
+      </summary>
+      <ul className="list-none m-0 p-0 pb-3 flex flex-col gap-2.5">
+        {notes.map((n) => (
+          <li key={n.id} data-stay={n.id} data-good={n.good} className="flex items-start gap-2 text-[13px] leading-snug text-[var(--text-primary)]">
+            <Icon name={n.good ? 'check' : 'alert'} size={15} className={`mt-px shrink-0 ${n.good ? 'text-[var(--text-secondary)]' : 'text-[var(--warning-color)]'}`} />
+            <span className={n.good ? 'text-[var(--text-secondary)]' : ''}>{n.say}{n.quote && <span className="block mt-0.5 text-[12.5px] text-[var(--text-secondary)]">“{n.quote}”</span>}</span>
+          </li>
+        ))}
+      </ul>
+    </details>
+  );
+}
+
 function Tell() {
   const s = useStory(); const count = scriptWords(s.script).length;
   const said = getMediaItems().find((i) => i.assetId === s.voice)?.voiceWords;
@@ -92,6 +115,7 @@ function Tell() {
         <span className="flex justify-between gap-3"><span className={GROUP_LABEL}>Your script</span>{count > 0 && <span className="text-[12px] text-[var(--text-secondary)]">{count} words</span>}</span>
         <textarea id="story-script" className={`${TEXTAREA} min-h-[150px]`} maxLength={MAX_SCRIPT} value={s.script} placeholder={said ? 'Leave this empty to use the words your voice already says.' : 'Paste what should be said. Every sentence becomes a scene or two.'} onChange={(e) => set({ script: e.target.value })} />
       </label>
+      <Stay script={s.script} />
       <VoicePick />
       <div className={FIELD}>
         <span className={GROUP_LABEL}>Pictures</span>

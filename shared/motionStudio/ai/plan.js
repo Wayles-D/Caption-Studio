@@ -60,7 +60,7 @@ const settingsOf = (id) => MOTION_RECIPES[id].fields.filter((f) => !['picture', 
 const needsPictures = (id) => (MOTION_RECIPES[id].space || MOTION_RECIPES[id].collage) && MOTION_RECIPES[id].fields.some((f) => ['picture', 'pictures'].includes(f.type)) && !['screenShow', 'quietEnd', 'fullStop'].includes(id);
 
 /** Scenes made by hand from the gallery, never offered here: they need the voice, your own logo and screenshots, or stops placed by eye, and the brief must stay short. */
-export const SET_BY_HAND = ['smallCaptions', 'cuedTitle', 'scrollPast', 'bothScreens', 'followUs', 'voiceWave', 'title3d', 'logo3d', 'phone3d', 'laptop3d', 'shapes3d', 'heart3d', 'paperCollage', 'piecesLand', 'pinBoard', 'insidePhoto', 'paperPerson', 'paperPhoto', 'emptyFrame', 'paperMap', 'paperBars'];
+export const SET_BY_HAND = ['smallCaptions', 'cuedTitle', 'scrollPast', 'bothScreens', 'followUs', 'voiceWave', 'title3d', 'logo3d', 'phone3d', 'laptop3d', 'shapes3d', 'heart3d', 'paperCollage', 'piecesLand', 'pinBoard', 'insidePhoto', 'paperPerson', 'paperPhoto', 'emptyFrame', 'paperMap', 'paperBars', 'stackUp', 'ideaWeb', 'spinRing', 'echoShape', 'numberedPages', 'photoGrows'];
 
 export function planSystemPrompt({ pictures = true } = {}) {
   const ready = MOTION_RECIPE_IDS.filter((id) => !SET_BY_HAND.includes(id) && (pictures || !needsPictures(id))).map((id) => `${id}(${settingsOf(id).join(', ')}) ${MOTION_RECIPES[id].description}`).join('\n');
@@ -95,7 +95,7 @@ ${ready}
 
 DESIGN
 - One clear idea. 1 to 5 items is usually best. Only what they asked for, plus at most one touch that helps it.
-- Tell it in time: things that happen "then" or "after" start later. Leave words still at least 1.5 s to be read. End before "length" with an out, unless it should stay.
+- Tell it in time: things that happen "then" or "after" start later. Words stay still at least 1.5 s. End before "length" with an out, unless it should stay.
 - Things that happen together share a moment: a burst of particles starts exactly when the word breaks apart (its "end" minus 1.2).
 - 2 to 4 colours that belong together. Use the colours they name. Over a video, words are white or bright.
 - Match the mood: playful is pop, drop, spin; elegant is blur, fade, words; loud is glitch, shards, fly.

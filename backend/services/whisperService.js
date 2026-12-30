@@ -25,6 +25,19 @@ function toFlac(wavPath) {
 }
 
 /**
+ * One word heard as two pieces ("hand" "-drawn", "don" "'t") put back together:
+ * shown apart they read "hand -drawn", and highlight in two goes.
+ */
+export function joinSplitWords(words) {
+  return words.reduce((out, w) => {
+    const last = out[out.length - 1]; const piece = String(w?.word ?? '').trim();
+    if (last && /^(?:[-‑]\p{L}|['’](?:s|t|re|ve|ll|d|m)(?!\p{L}))/iu.test(piece) && /\p{L}\s*$|\d\s*$/u.test(last.word) && !(w.start - last.end > 0.3)) out[out.length - 1] = { ...last, word: String(last.word).trimEnd() + piece, end: w.end };
+    else out.push(w);
+    return out;
+  }, []);
+}
+
+/**
  * Sends the audio WAV file to a Whisper-compatible endpoint.
  * Handles headers, request formatting, timeouts, parameter fallbacks,
  * and calls the retry utility.
@@ -174,6 +187,8 @@ export async function transcribeAudio(audioPath) {
 
   // Validate response integrity
   validateWhisperResponse(responseData);
+  if (Array.isArray(responseData.words)) responseData.words = joinSplitWords(responseData.words);
+  responseData.segments.forEach((seg) => { if (Array.isArray(seg.words)) seg.words = joinSplitWords(seg.words); });
 
   return responseData;
 }

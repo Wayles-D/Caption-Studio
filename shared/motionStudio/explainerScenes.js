@@ -104,7 +104,7 @@ function cutOut(w, h, seed, rough = 0.02) {
   return svg(`M${pts.map(([x, y]) => `${r1(x)},${r1(y)}`).join('L')}Z`);
 }
 /** A round cut with scissors: many short cuts. */
-function cutRound(d, seed) {
+export function cutRound(d, seed) {
   const roll = dice(seed); const n = 26; let out = '';
   for (let i = 0; i < n; i++) { const a = (i / n) * Math.PI * 2; const r = (d / 2) * (0.975 + roll() * 0.05); out += `${i ? 'L' : 'M'}${r1(Math.cos(a) * r)},${r1(Math.sin(a) * r)}`; }
   return svg(`${out}Z`);

@@ -192,3 +192,38 @@ between the two.
 
 How it holds attention, in its own words: open in the middle of something, bring a contrast or a
 shocking fact within ten seconds, then release and peak again, over and over, to the end.
+
+## Nine short videos, frame by frame and word by word (end of December 2026)
+
+Each was brought into BHYND, captioned there, and measured from its words and its cuts. Nothing of theirs is kept here.
+
+| What they do | In BHYND |
+| --- | --- |
+| A list as labelled 3D blocks that fly in and stack as each is said | "Blocks stack up" (V2.9.133) |
+| Labels joined by lines that draw themselves | "Ideas joined up" (V2.9.133) |
+| Rings of pictures turning round a word, then the light goes out | "Pictures spin round" (V2.9.133) |
+| Bands in the shape of a cut-out head, filling the frame | "Outlines spread out", and "Echo rings" on any part (V2.9.133) |
+| Numbered points in an old computer window, diving from one to the next | "Points in a window" (V2.9.133) |
+| A photo gets a drawn edge, then pieces arrive round it | "Photo grows" (V2.9.133) |
+| A picture turned into a blueprint | "Line drawing" on any part (V2.9.133) |
+| Pen marks that never sit still; paper and red tape | Yes, Explainer |
+| A card over a blurred copy of the same video | Yes, Layouts |
+| Small pictures or pills inside a line of words | Not yet |
+| A logo drawn as an outline, then filled | Not yet for a picture; yes for a shape |
+| A funnel, dominoes, a magnet, a ring that closes: 3D objects standing for an idea | Not yet |
+| Round spots that melt into each other | Not yet |
+
+### How the nine hold people
+
+- The first word is at 0.0 seconds in all nine, and the hook is over by about 3.
+- Hooks used: a contradiction; "everyone can do this, few can do that"; "stop thinking..."; "look at this"; a question; a problem nobody tells you about.
+- Sentences of 6 to 9 words, mostly; 145 to 195 words a minute (one fast tutorial: 237).
+- A new picture every 2 to 5 seconds, and one thing on screen for one thing said.
+- Something is left open before each part ends ("but that is not the craziest part"), so the next one matters.
+- Threes ("rhythm, detail, taste"). Half a second to a second of quiet after the line that matters.
+- One colour family from start to finish.
+- One thing to do at the end.
+- Weak spots: a sudden sell at the end, a last line that trails off, a list of thirteen that sags in the middle.
+
+"Will people stay?" in "Make a story" checks a script for these (`shared/scriptCheck.js`): rules, not AI, and only advice.
+Rules for the scenes: `shared/motionStudio/ideaScenes.js`, `looks.js`. Proof: `backend/test_ideas.js`, `tests/e2e/motion-ideas.spec.js`.

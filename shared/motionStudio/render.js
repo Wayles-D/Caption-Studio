@@ -363,6 +363,7 @@ function drawProjected(ctx, r, h, base, time, sources, env) {
     ctx.restore();
     return;
   }
+  if (drawFace(ctx, r, h, env)) return;
   const k = { world: s, scene: s / Math.max(1e-9, Math.hypot(r.world[0], r.world[1])) };
   const reach = effectReach(r, k) / s + lb.pad;
   let x0 = lb.b[0]; let y0 = lb.b[1]; let x1 = lb.b[2]; let y1 = lb.b[3];
@@ -389,6 +390,22 @@ function drawProjected(ctx, r, h, base, time, sources, env) {
   if (r.node.blend) ctx.globalCompositeOperation = r.node.blend;
   if (!drawTurned(ctx, flat, w, hh, H)) projectCanvasRegion(ctx, flat, 0, 0, H, { canvasWidth: ctx.canvas.width, canvasHeight: ctx.canvas.height, createOffscreenCanvas: sources.canvas });
   ctx.restore();
+}
+/**
+ * A plain face with straight edges and one colour (the side of a box): its
+ * corners put in perspective and filled, exact and next to free (V2.9.133).
+ * False when there is more to it than that.
+ */
+function drawFace(ctx, r, h, env) {
+  if (r.node.kind !== 'shape' || !r.fill?.color || r.fill.color === 'none' || r.fill.gradient || r.fill.media || r.stroke?.width > 0 || r.effects || r.glass || !/^M[^M]*$/.test(r.d || '') || !/^[MLHVZ\d\s,.-]+$/.test(r.d)) return false;
+  let x = 0; let y = 0; const corners = [...r.d.matchAll(/([MLHV])\s*(-?[\d.]+)(?:[\s,]+(-?[\d.]+))?/g)].map(([, c, a, b]) => { if (c === 'V') y = Number(a); else { x = Number(a); if (c !== 'H') y = Number(b); } return [x, y]; });
+  const at = corners.map(([a, b]) => projectPoint(h, a, b));
+  if (at.length < 3 || at.some((p) => !p)) return false;
+  ctx.save(); ctx.setTransform(1, 0, 0, 1, 0, 0);
+  if (r.node.blend) ctx.globalCompositeOperation = r.node.blend;
+  ctx.globalAlpha = r.opacity * env.alpha; ctx.fillStyle = r.fill.color;
+  ctx.beginPath(); at.forEach((p, i) => (i ? ctx.lineTo(p.x, p.y) : ctx.moveTo(p.x, p.y))); ctx.closePath(); ctx.fill(); ctx.restore();
+  return true;
 }
 /**
  * Something lying turned on a tilted table (V2.9.98): turned flat first, it is
