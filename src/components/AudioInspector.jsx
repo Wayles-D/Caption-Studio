@@ -50,6 +50,9 @@ import { baseSoundOf } from '../js/components/autoSoundSource.js';
 import { ToneCard } from './ToneCard.jsx';
 import { DreamFlashbackCard } from './DreamFlashbackCard.jsx';
 import { ElevenLabsCard } from './ElevenLabsCard.jsx';
+import { VoiceCard, VoiceLooks } from './VoiceCard.jsx';
+import { trackVoiceStatus } from '../js/components/voice.js';
+import { useVoiceStore } from '../store/voiceStore.js';
 
 const clock = (t) => `${Math.floor(t / 60)}:${String(Math.floor(t % 60)).padStart(2, '0')}`;
 
@@ -447,6 +450,7 @@ function SoundSourceChoice({ source }) {
 /** One row of the Audio Tracks list. */
 function AudioTrackRow({ track, isSelected }) {
   const duration = getAudioTrackDuration(track);
+  const voiceStatus = useVoiceStore((s) => trackVoiceStatus(s.tracks, track));
   const rowRef = useScrollIntoViewWhen(isSelected);
   return (
     <div
@@ -483,6 +487,13 @@ function AudioTrackRow({ track, isSelected }) {
         ><ApplyAllIcon /></button>
       </div>
 
+      {/* For a voice recorded on its own (V2.9.128), as for the video's. */}
+      {isSelected && (
+        <div className="flex flex-col gap-2" onClick={(e) => e.stopPropagation()}>
+          <span className="text-[12px] font-medium text-[var(--text-secondary)]">If this is a voice{voiceStatus === 'working' ? ': working on it…' : voiceStatus === 'failed' ? ': it could not be improved just now' : ''}</span>
+          <VoiceLooks idPrefix="track-voice" value={track.voice} onChoose={(look) => audio.updateAudioTrack(track.id, { voice: look })} />
+        </div>
+      )}
       {isSelected && <ToneCard clip={track} start={track.startTime} update={audio.updateAudioTrack} idPrefix="track" />}
 
       {/* Numeric trim, alongside the timeline's own drag handles. Typing an
@@ -623,6 +634,8 @@ export function AudioInspector({ onNotify }) {
 
   return (
     <div className="flex flex-col gap-4">
+      {/* The video's own voice made better, and a separate mic recording (V2.9.128). */}
+      <VoiceCard onNotify={onNotify} />
       {/* A voice, a sound or music from plain words (V2.9.88). */}
       <ElevenLabsCard />
       {/* The rhythm the beats on the timeline come from (V1.6). */}

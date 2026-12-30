@@ -28,6 +28,7 @@
  */
 import { getSoundDefinition, isKnownSoundId, FALLBACK_SOUND_ID, isUserSoundId, userSoundAssetId, registerUserSound } from './soundRegistry.js';
 import { normalizeVideoSoundClip, isDefaultVideoSound } from './videoSound.js';
+import { normalizeVideoVoice, voiceField } from './voicePolish.js';
 import { normalizeKeyframeList } from './keyframes.js';
 import { toneField } from './soundTone.js';
 
@@ -251,6 +252,7 @@ export function normalizeAudioTrack(raw) {
     volume: clamp(finiteOr(raw.volume, 0.5), 0, MAX_VOLUME),
     ...volumeKeyframesField(raw.keyframes),
     ...toneField(raw.tone),
+    ...voiceField(raw.voice),
     fadeIn: Math.max(0, finiteOr(raw.fadeIn, 0)),
     fadeOut: Math.max(0, finiteOr(raw.fadeOut, 0)),
     loop: raw.loop === true,
@@ -300,7 +302,10 @@ export function normalizeVideoAudio(raw) {
     muted: value.muted === true,
     // Its parts on the Video sound lane (V2.9.25, ./videoSound.js) — laid
     // over the timeline by the exporter, which knows its length.
-    ...(Array.isArray(value.clips) && value.clips.length ? { clips: value.clips.map(normalizeVideoSoundClip) } : {})
+    ...(Array.isArray(value.clips) && value.clips.length ? { clips: value.clips.map(normalizeVideoSoundClip) } : {}),
+    // What is done to its voice (V2.9.128, ./voicePolish.js): a finished file
+    // both the preview and the export play, so nothing here mixes it.
+    ...(normalizeVideoVoice(value.voice) ? { voice: normalizeVideoVoice(value.voice) } : {})
   };
 }
 

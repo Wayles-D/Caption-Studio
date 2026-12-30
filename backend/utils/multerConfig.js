@@ -90,7 +90,8 @@ const audioStorage = multer.diskStorage({
 
 // Kept in sync with the client's own file-picker filter (see
 // src/js/components/audioImport.js's AUDIO_ACCEPT).
-const allowedAudioExtensions = ['.mp3', '.wav', '.m4a', '.aac', '.ogg', '.oga', '.webm', '.flac'];
+// (.opus, .3gp, .amr and a video's own .mp4/.mov: what another phone saves a mic as, V2.9.128, src/js/components/voice.js's MIC_ACCEPT.)
+const allowedAudioExtensions = ['.mp3', '.wav', '.m4a', '.aac', '.ogg', '.oga', '.webm', '.flac', '.opus', '.3gp', '.amr', '.mp4', '.mov'];
 
 const audioFileFilter = (req, file, cb) => {
   const fileExt = path.extname(file.originalname).toLowerCase();
@@ -103,7 +104,7 @@ const audioFileFilter = (req, file, cb) => {
   const isExtensionValid = allowedAudioExtensions.includes(fileExt);
   const isMimePlausible = fileMime.startsWith('audio/')
     || fileMime === 'application/octet-stream'
-    || fileMime === 'video/webm' // how some browsers label .webm audio
+    || ['video/webm', 'video/mp4', 'video/quicktime', 'video/3gpp'].includes(fileMime) // how some browsers label sound in these files
     || fileMime === '';
 
   if (isExtensionValid && isMimePlausible) {

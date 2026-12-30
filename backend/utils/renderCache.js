@@ -37,6 +37,7 @@ import { compositeGraphicsCaptionTrack, exportEncoderInUse, frameRateValue } fro
 import { buildAudioMixGraph } from './audioMixFilter.js';
 import { sourcePiecesForRange } from '../../shared/timelineMap.js';
 import { audioJoinStages } from './editedSource.js';
+import { withVoiceTracks } from './voiceJobs.js';
 import { normalizeFade } from '../../shared/adjust.js';
 import { trackFfmpeg, currentProgressJob, reportProgress, ExportCancelled, withoutProgress, localProgress, runInProgress } from './exportProgress.js';
 
@@ -399,7 +400,7 @@ async function runPass(job, want, pass) {
  * the sound. Resolves true with the file written, false when the cache cannot
  * produce it (the caller then renders in one pass, as before).
  */
-export async function renderFromChunks(baseName, { videoPath, words, styles, exportSize, dir, outputPath }) {
+export async function renderFromChunks(baseName, { videoPath, soundPath = null, words, styles, exportSize, dir, outputPath }) {
   const job = jobFor(baseName, dir);
   const key = projectKey(words, styles, exportSize);
   if (job.want?.key !== key) {
@@ -449,7 +450,9 @@ export async function renderFromChunks(baseName, { videoPath, words, styles, exp
   const files = plan.chunks.map((c) => job.chunks.get(c.index));
   if (!files.every((f, i) => f && f.hash === plan.chunks[i].hash && fs.existsSync(f.file))) return false;
   const joinStart = Date.now();
-  await joinChunks(files.map((f) => f.file), videoPath, plan, outputPath, progressJob);
+  // The voice's own finished sound (V2.9.128, voiceJobs.js) in place of the file's; and the tracks' finished files.
+  const sounded = { ...plan, ...(soundPath ? { hasSourceAudio: true, sourceSound: true } : {}), ...(plan.audio ? { audio: await withVoiceTracks(plan.audio) } : {}) };
+  await joinChunks(files.map((f) => f.file), soundPath || videoPath, sounded, outputPath, progressJob);
   console.log(`[RenderCache] Joined ${files.length} chunks and mixed the sound in ${Date.now() - joinStart}ms`);
   return true;
 }
@@ -480,7 +483,7 @@ function joinChunks(files, videoPath, plan, outputPath, progressJob = null) {
         ? ['-map', audioMix.outputLabel, ...EXPORT_AUDIO, '-ar', '48000', '-ac', '2']
         : pieces
           ? (editAudio ? ['-map', '[aedit]', ...EXPORT_AUDIO, '-ar', '48000', '-ac', '2'] : [])
-          : ['-map', '0:a?', '-c:a', 'copy']),
+          : ['-map', '0:a?', ...(plan.sourceSound ? [...EXPORT_AUDIO, '-ar', '48000', '-ac', '2'] : ['-c:a', 'copy'])]),
       '-c:v', 'copy',
       '-t', plan.duration.toFixed(6),
       outputPath

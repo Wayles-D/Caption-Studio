@@ -36,6 +36,9 @@ export const AUDIO_DEFAULTS = {
   // parts in timeline time, each with its own level, keyframes, fades and
   // mute. null = one clip over the whole timeline, as recorded.
   videoSoundClips: null,
+  // What is done to the video's voice (V2.9.128, shared/voicePolish.js):
+  // { look, mic } or null, as recorded.
+  videoVoice: null,
 
   // Which sound profile maps semantic events to sounds, plus the user's own
   // per-event-type overrides on top of it (see shared/soundProfiles.js's
@@ -96,6 +99,7 @@ export const AUDIO_DOCUMENT_KEYS = [
   'videoVolume',
   'videoMuted',
   'videoSoundClips',
+  'videoVoice',
   'soundProfileId',
   'soundEventMapping',
   'autoSoundEffects',

@@ -27,6 +27,8 @@
  * playing, so dragging the playhead stays as cheap as it was before this
  * feature existed.
  */
+import { trackPlayUrl } from './voice.js';
+import { useVoiceStore } from '../../store/voiceStore.js';
 import { hasVolumeKeyframes, volumeEnvelope } from '../../../shared/audioKeyframes.js';
 import { appState, subscribe } from '../state.js';
 import { resolveSoundUrl } from '../../../shared/soundRegistry.js';
@@ -163,7 +165,8 @@ function prefetchTimeline() {
     if (url && !bufferCache.has(url)) fetchBytes(url).catch(() => {});
   });
   (appState.audioTracks || []).forEach((track) => {
-    if (track.url && !bufferCache.has(track.url)) fetchBytes(track.url).catch(() => {});
+    const url = trackPlayUrl(track);
+    if (url && !bufferCache.has(url)) fetchBytes(url).catch(() => {});
   });
 }
 
@@ -408,7 +411,7 @@ function reschedule() {
 
   (appState.audioTracks || []).forEach((track) => {
     if (!track.enabled || !track.url) return;
-    loadBuffer(track.url).then((buffer) => {
+    loadBuffer(trackPlayUrl(track)).then((buffer) => {
       if (!ready(buffer)) return;
 
       // sourceDuration may not have been known when the clip was created
@@ -702,7 +705,7 @@ export function previewUrl(url, volume = 1, trimStart = 0) {
 export function previewAudioTrack(track) {
   const context = getContext();
   if (!context || !track?.url) return;
-  loadBuffer(track.url).then((buffer) => {
+  loadBuffer(trackPlayUrl(track)).then((buffer) => {
     if (!buffer) return;
     const trimEnd = track.trimEnd != null ? Math.min(track.trimEnd, buffer.duration) : buffer.duration;
     scheduleBuffer(buffer, context.currentTime + 0.01, track.trimStart, Math.max(0, trimEnd - track.trimStart), {
@@ -787,6 +790,8 @@ export function initAudioEngine() {
   // Edits to the audio timeline while playing take effect immediately —
   // adding a sound mid-playback should be audible on this pass, not the next.
   const unsubscribers = [
+    // A track's finished voice arriving (V2.9.128).
+    useVoiceStore.subscribe((s, was) => { if (s.tracks !== was.tracks) { prefetchTimeline(); queueReschedule(); } }),
     ...['soundEvents', 'audioTracks'].map((key) => subscribe(key, () => { prefetchTimeline(); queueReschedule(); })),
     // The video's own level is applied to the element directly rather than
     // scheduled, so it takes effect instantly — including mid-playback.

@@ -7,7 +7,16 @@ import { storeSolid, hasSolid } from '../utils/solidFrames.js';
 import { blankCanvas } from '../utils/blankCanvas.js';
 import { streamProgress, cancelExport } from '../utils/exportProgress.js';
 
+import { videoVoice, trackVoice, syncMic, voiceSound } from '../controllers/voiceController.js';
+
 const router = Router();
+
+// The voice (V2.9.128): cleaned and brought close, and a separate mic
+// recording lined up with the video (controllers/voiceController.js).
+router.post('/voice', videoVoice);
+router.post('/voice/track', trackVoice);
+router.post('/voice/sync', syncMic);
+router.get('/voice/sound/:name', voiceSound);
 
 /**
  * @route   POST /api/upload

@@ -514,7 +514,9 @@ export async function ensureServerHasProjectFiles(apiBase) {
   // ...and your own sounds used as sound effects (V2.9.28), the same imported files.
   const assetIds = isRealUpload ? [
     ...(appState.audioTracks || []).map((t) => t?.assetId),
-    ...(appState.soundEvents || []).map((e) => userSoundAssetId(e?.soundId))
+    ...(appState.soundEvents || []).map((e) => userSoundAssetId(e?.soundId)),
+    // ...and the video's separate mic recording (V2.9.128).
+    appState.videoVoice?.mic?.assetId
   ].filter(Boolean) : [];
   // Image layers AND an image used as a replaced BACKGROUND (V2.1 subject
   // isolation): both are the user's own pictures, purged alike, and an

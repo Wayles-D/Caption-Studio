@@ -485,7 +485,7 @@ export function getStyleParams() {
       // (see shared/audioTimeline.js's VIDEO_AUDIO_DEFAULTS). Carried here so
       // the exporter applies the SAME level the preview is playing at.
       // ...and its parts on the Video sound lane (V2.9.25, shared/videoSound.js).
-      video: { volume: appState.videoVolume, muted: appState.videoMuted, clips: appState.videoSoundClips || null },
+      video: { volume: appState.videoVolume, muted: appState.videoMuted, clips: appState.videoSoundClips || null, ...(appState.videoVoice ? { voice: appState.videoVoice } : {}) },
       // The lists that sound their own moments (V2.9.7) — the analysis's list sounds inside them stay silent.
       listSpans: soundingListSpans(appState.lists)
     },

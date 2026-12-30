@@ -102,6 +102,8 @@ import { TextInspector } from './components/TextInspector.jsx';
 import { setSelectionOptionsHost, setMultiBarHost, selectionNeedsOptionsPanel, onSelectionChange } from './js/components/canvasTransform.js';
 import { initHoverPreview } from './js/hoverPreview.js';
 import { videoUploadProblem } from '../shared/uploadLimits.js';
+import { initVoice } from './js/components/voice.js';
+import { useVoiceStore } from './store/voiceStore.js';
 import { followProxy, swapVideoSourceKeepingPlace, cancelProxyWait } from './js/proxyPlayback.js';
 import { TimelinePanel, readStoredTimelineHeight } from './components/TimelinePanel.jsx';
 import { PasteEditsSheet } from './components/PasteEditsSheet.jsx';
@@ -963,6 +965,18 @@ export function App() {
   }, []);
   const [processingTitle, setProcessingTitle] = useState('Importing your video...');
   const [videoSrc, setVideoSrc] = useState(undefined);
+  // The same video with its finished voice (V2.9.128, src/js/components/voice.js),
+  // played in its place once made, at the same moment.
+  const [voicedSrc, setVoicedSrc] = useState(null);
+  const voiceUrl = useVoiceStore((s) => (s.comparing ? null : s.videoUrl));
+  const shownVoice = useRef(null);
+  useEffect(() => { initVoice(); }, []);
+  useEffect(() => {
+    if (shownVoice.current === voiceUrl) return;
+    shownVoice.current = voiceUrl;
+    if (useVoiceStore.getState().opening) setVoicedSrc(voiceUrl);
+    else swapVideoSourceKeepingPlace(document.getElementById('preview-video'), setVoicedSrc, voiceUrl);
+  }, [voiceUrl]);
   // The sentence over the video while the editing proxy is being prepared.
   const [previewNotice, setPreviewNotice] = useState(null);
   const [toastMessage, setToastMessage] = useState('');
@@ -999,7 +1013,9 @@ export function App() {
       }
     }).then((url) => {
       if (!url) return;
-      swapVideoSourceKeepingPlace(document.getElementById('preview-video'), setVideoSrc, url);
+      // Its finished voice is playing already, on this very copy: nothing to swap.
+      if (shownVoice.current) setVideoSrc(url);
+      else swapVideoSourceKeepingPlace(document.getElementById('preview-video'), setVideoSrc, url);
       setPreviewNotice(null);
       showToast('Preview ready.');
     });
@@ -1629,7 +1645,7 @@ export function App() {
           <PreviewStage
             viewState={viewState}
             processingTitle={processingTitle}
-            videoSrc={videoSrc}
+            videoSrc={voicedSrc || videoSrc}
             previewNotice={previewNotice}
             onSelectFileClick={() => videoFileInputRef.current?.click()}
             onUseDemo={() => handleDemoVideo()}
