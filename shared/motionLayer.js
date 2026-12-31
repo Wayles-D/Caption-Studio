@@ -15,7 +15,8 @@
  */
 import { SOLID_SCENES } from './motionStudio/solidScenes.js';
 import { asksLoud, cleanLevels } from './motionStudio/soundMotion.js';
-import { normalizeScene, sceneMotionSpans, drawMotionScene, fullStopToBall, shapeReveal, appWindowClicks, FULL_SCENES, ALIVE_SCENES, AD_SCENES, EFFECT_SCENES, FULL_SCENE_FONT, STORY_SCENES, STORY_SCENE_FONT, EXPLAINER_SCENES, EXPLAINER_FONT, IDEA_SCENES, IDEA_FONT, SPACE_SCENES, SPACE_SCENE_FONT, TABLE_SCENES, TABLE_SCENE_FONT, FILM_SCENES, FILM_SCENE_FONT, COLLAGE_SCENES, COLLAGE_FONT, followVoice, cleanHeard } from './motionStudio/index.js';
+import { normalizeScene, sceneMotionSpans, drawMotionScene, fullStopToBall, shapeReveal, appWindowClicks, FULL_SCENES, ALIVE_SCENES, AD_SCENES, EFFECT_SCENES, FULL_SCENE_FONT, STORY_SCENES, STORY_SCENE_FONT, EXPLAINER_SCENES, EXPLAINER_FONT, IDEA_SCENES, IDEA_FONT, FLIGHT_SCENES, FLIGHT_FONT, SPACE_SCENES, SPACE_SCENE_FONT, TABLE_SCENES, TABLE_SCENE_FONT, FILM_SCENES, FILM_SCENE_FONT, COLLAGE_SCENES, COLLAGE_FONT, followVoice, cleanHeard } from './motionStudio/index.js';
+import { cleanStops } from './motionStudio/flightScenes.js';
 import { glassSeesVideo } from './motionStudio/scene.js';
 import { MAX_SCRIPT_LENGTH } from './motionStudio/code.js';
 
@@ -105,7 +106,7 @@ export const MOTION_RECIPES = {
 };
 // The moving collage ones (V2.9.92, ./motionStudio/collageScenes.js), the story scenes (V2.9.87, ./motionStudio/storyScenes.js), the full scenes (V2.9.84, ./motionStudio/fullScenes.js) and the effects ones (V2.9.85,
 // ./motionStudio/effectScenes.js): each field carries its own starting value.
-[...Object.entries(COLLAGE_SCENES).map((e) => [...e, { collage: true, fills: true, ...COLLAGE_FONT }]), ...Object.entries(SPACE_SCENES).map((e) => [...e, { space: true, fills: true, ...SPACE_SCENE_FONT }]), ...Object.entries(TABLE_SCENES).map((e) => [...e, { space: true, table: true, fills: true, ...TABLE_SCENE_FONT }]), ...Object.entries({ ...ALIVE_SCENES, ...AD_SCENES, ...FILM_SCENES }).map((e) => [...e, { space: true, table: true, fills: true, ...FILM_SCENE_FONT }]), ...Object.entries(STORY_SCENES).map((e) => [...e, { story: true, ...STORY_SCENE_FONT }]), ...Object.entries(EXPLAINER_SCENES).map((e) => [...e, { explainer: true, fills: true, ...EXPLAINER_FONT }]), ...Object.entries(IDEA_SCENES).map((e) => [...e, { idea: true, fills: true, ...IDEA_FONT }]), ...Object.entries(FULL_SCENES).map((e) => [...e, { full: true }]), ...Object.entries(EFFECT_SCENES).map((e) => [...e, { effect: true }]), ...Object.entries(SOLID_SCENES).map((e) => [...e, { solid: true }])].forEach(([id, def, section]) => {
+[...Object.entries(COLLAGE_SCENES).map((e) => [...e, { collage: true, fills: true, ...COLLAGE_FONT }]), ...Object.entries(SPACE_SCENES).map((e) => [...e, { space: true, fills: true, ...SPACE_SCENE_FONT }]), ...Object.entries(TABLE_SCENES).map((e) => [...e, { space: true, table: true, fills: true, ...TABLE_SCENE_FONT }]), ...Object.entries({ ...ALIVE_SCENES, ...AD_SCENES, ...FILM_SCENES }).map((e) => [...e, { space: true, table: true, fills: true, ...FILM_SCENE_FONT }]), ...Object.entries(STORY_SCENES).map((e) => [...e, { story: true, ...STORY_SCENE_FONT }]), ...Object.entries(EXPLAINER_SCENES).map((e) => [...e, { explainer: true, fills: true, ...EXPLAINER_FONT }]), ...Object.entries(IDEA_SCENES).map((e) => [...e, { idea: true, fills: true, ...IDEA_FONT }]), ...Object.entries(FLIGHT_SCENES).map((e) => [...e, { flying: true, fills: true, ...FLIGHT_FONT }]), ...Object.entries(FULL_SCENES).map((e) => [...e, { full: true }]), ...Object.entries(EFFECT_SCENES).map((e) => [...e, { effect: true }]), ...Object.entries(SOLID_SCENES).map((e) => [...e, { solid: true }])].forEach(([id, def, section]) => {
   const { fields, build, ...rest } = def;
   MOTION_RECIPES[id] = {
     ...rest, ...FULL_SCENE_FONT, ...section, maxText: FULL_SCENE_MAX_TEXT, usesGlyphs: true, fields,
@@ -118,6 +119,7 @@ export const MOTION_RECIPES = {
       if (f.type === 'spots') return [[f.key, (Array.isArray(v) ? v : []).slice(0, f.max).map((p) => (Array.isArray(p) && p.length === 2 && p.every(Number.isFinite) ? p.map((n) => Math.max(0, Math.min(1, Math.round(n * 1000) / 1000))) : null))]];
       if (f.type === 'colour') return [[f.key, colour(v, d[f.key])]];
       if (f.type === 'choice') return [[f.key, f.options.some(([o]) => o === v) ? v : d[f.key]]];
+      if (f.type === 'stops') return [[f.key, cleanStops(v, motionPictureId)]];
       if (f.type === 'pictures') {
         const list = (Array.isArray(v) ? v : []).filter(motionPictureId).slice(0, f.max);
         return [[f.key, list], [`${f.key}Ratio`, list.length && Number(p[`${f.key}Ratio`]) > 0 ? Number(p[`${f.key}Ratio`]) : 0]];
@@ -371,7 +373,7 @@ export function motionLayerPictureAssets(layers) {
   (layers || []).forEach((layer) => {
     if (!layer || layer.enabled === false) return;
     // A ready-made motion's own pictures (its settings; its scene is built when drawn).
-    (MOTION_RECIPES[layer.recipe]?.fields || []).forEach((f) => { const id = f.type === 'picture' && motionPictureId(layer.params?.[f.key]); if (id) ids.add(id); if (f.type === 'pictures') (layer.params?.[f.key] || []).forEach((v) => ids.add(motionPictureId(v))); });
+    (MOTION_RECIPES[layer.recipe]?.fields || []).forEach((f) => { const id = f.type === 'picture' && motionPictureId(layer.params?.[f.key]); if (id) ids.add(id); if (f.type === 'pictures') (layer.params?.[f.key] || []).forEach((v) => ids.add(motionPictureId(v))); if (f.type === 'stops') (layer.params?.[f.key] || []).forEach((s) => { const at = motionPictureId(s.source); if (at) ids.add(at); }); });
     [...sourcesOf(layer.scene?.background?.picture)].forEach((src) => { const id = motionPictureId(src); if (id) ids.add(id); });
     (layer.scene?.nodes || []).forEach((nd) => {
       [...sourcesOf(nd.media?.source), ...sourcesOf(nd.fill?.media), ...sourcesOf(nd.solid?.source)].forEach((src) => {

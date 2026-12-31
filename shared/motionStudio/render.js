@@ -370,6 +370,10 @@ function drawProjected(ctx, r, h, base, time, sources, env) {
   let x0 = lb.b[0]; let y0 = lb.b[1]; let x1 = lb.b[2]; let y1 = lb.b[3];
   if (lay) { const on = corners.map(([x, y]) => [lay[0] * x - lay[1] * y, lay[1] * x + lay[0] * y]); [x0, y0, x1, y1] = [Math.min(...on.map((c) => c[0])), Math.min(...on.map((c) => c[1])), Math.max(...on.map((c) => c[0])), Math.max(...on.map((c) => c[1]))]; }
   x0 -= reach; y0 -= reach; x1 += reach; y1 += reach;
+  // Wholly off the frame: nothing of it would show (V2.9.138).
+  const on = lay ? mul3(h, [lay[0], lay[1], 0, -lay[1], lay[0], 0, 0, 0, 1]) : h;
+  const seen = [[x0, y0], [x1, y0], [x0, y1], [x1, y1]].map(([x, y]) => projectPoint(on, x, y));
+  if (seen.every(Boolean) && (seen.every((p) => p.x < -2) || seen.every((p) => p.y < -2) || seen.every((p) => p.x > ctx.canvas.width + 2) || seen.every((p) => p.y > ctx.canvas.height + 2))) return;
   // Held to a sensible size: a part seen very close is not drawn at many times the frame.
   s = Math.min(s, 2048 / Math.max(1e-9, x1 - x0), 2048 / Math.max(1e-9, y1 - y0));
   x0 = Math.floor(x0 * s) / s; y0 = Math.floor(y0 * s) / s;
