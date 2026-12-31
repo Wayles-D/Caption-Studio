@@ -31,6 +31,7 @@ export { followVoice, timesFor, cue, heardDuring, cleanHeard, plainWord, numbers
 export { STORY_SCENES, STORY_SCENE_FONT } from './storyScenes.js';
 export { EXPLAINER_SCENES, EXPLAINER_FONT } from './explainerScenes.js';
 export { IDEA_SCENES, IDEA_FONT } from './ideaScenes.js';
+export { FLIGHT_SCENES, FLIGHT_FONT } from './flightScenes.js';
 export { HANDMADE_DEFAULTS, normalizeHandmade, handmadeTime, handmadeShift } from './handmade.js';
 export { gradientFor, GRADIENT_LOOKS, GRADIENT_DEFAULTS } from './gradient.js';
 export { loadMotionCode, motionCodeReady, onMotionCodeReady, runExpression, checkExpression, runSceneScript, codeProblem, onCodeProblems } from './code.js';

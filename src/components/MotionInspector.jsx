@@ -13,6 +13,7 @@ import * as motionLayers from '../js/components/motionLayers.js';
 import { loadLocalFontFace } from '../js/components/preview.js';
 import { MOTION_RECIPES, MOTION_RECIPE_IDS, createMotionLayer, drawMotionLayer, prepareMotionLayer, recipeFonts, motionPictureId, motionPictureSource } from '../../shared/motionLayer.js';
 import { MotionPicturePicker, MotionPicturesPicker, SpotsField } from './motionStudio/MotionPicturePicker.jsx';
+import { StopsField } from './motionStudio/MotionStops.jsx';
 import { registerThumb, prepareThumbCanvas } from './thumbLoop.js';
 import { LayerOrderControls } from './LayerControls.jsx';
 import { openMotionStudio } from '../js/motionStudioRoute.js';
@@ -26,6 +27,7 @@ import { getMediaItems } from '../js/components/mediaLibrary.js';
 import { DescribeBox } from './MotionDescribe.jsx';
 import { MakeMoments } from './motionStudio/MotionMoments.jsx';
 import { WAVE_STYLES } from '../../shared/motionStudio/voiceWaves.js';
+import { FLIGHT_STYLES } from '../../shared/motionStudio/flightScenes.js';
 import { BetaBadge } from './ui/BetaBadge.jsx';
 import { CARD, SECTION_TITLE, HINT, SECONDARY_BTN, PRIMARY_BTN, GROUP_LABEL, INPUT, SELECT, SMALL_BTN, ColorRow, TimeField, Choice } from './LayerInspectorControls.jsx';
 
@@ -118,6 +120,9 @@ function RecipeCard({ recipe, params, name, label, title }) {
 /** The voice wave in each of its styles (V2.9.132), a card each. */
 const WAVES = WAVE_STYLES.map(([style, label, title]) => ({ style, label, title, params: { style } }));
 
+/** The flying camera, a card for each way it flies, each in a look of its own. */
+const FLIGHTS = FLIGHT_STYLES.map(([style, label]) => ({ style, label, params: { style, look: { past: 'plain', circle: 'card', trail: 'news', tower: 'print' }[style] } }));
+
 /** A new motion that is built rather than picked opens straight on its page. */
 function openStudioOn(id, tab) {
   useMotionStudioView.getState().setLeftTab(tab);
@@ -143,6 +148,11 @@ function Gallery() {
       <button type="button" id="motion-make-story" className={`${SECONDARY_BTN} inline-flex items-center justify-center gap-1.5`} onClick={() => openStory()}>
         <Icon name="film" size={14} /> Make a story from a script
       </button>
+      <span className={`${GROUP_LABEL} mt-1`}>Flying camera</span>
+      <p className={`${HINT} -mt-1`}>Your pictures and words, in your order. The camera flies from one to the next, then shows them all.</p>
+      <div className="grid grid-cols-2 gap-2" id="motion-flights">
+        {FLIGHTS.map((f) => <RecipeCard key={f.style} recipe="flight" params={f.params} name={f.style === 'past' ? 'flight' : `flight-${f.style}`} label={f.label} />)}
+      </div>
       <span className={`${GROUP_LABEL} mt-1`}>Ideas, shown</span>
       <p className={`${HINT} -mt-1`}>For when you have words but no footage. Lists, links and points that arrive as you say them.</p>
       <div className="grid grid-cols-2 gap-2" id="motion-idea-scenes">
@@ -171,7 +181,7 @@ function Gallery() {
       <span className={`${GROUP_LABEL} mt-1`}>Or pick one</span>
       <p className={`${HINT} -mt-1`}>Each one plays here as it will on your video. It goes in at the playhead.</p>
       <div className="grid grid-cols-2 gap-2">
-        {MOTION_RECIPE_IDS.filter((id) => !MOTION_RECIPES[id].full && !MOTION_RECIPES[id].solid && !MOTION_RECIPES[id].explainer && !MOTION_RECIPES[id].idea && !MOTION_RECIPES[id].effect && !MOTION_RECIPES[id].story && !MOTION_RECIPES[id].space && !MOTION_RECIPES[id].collage).map((recipe) => <RecipeCard key={recipe} recipe={recipe} />)}
+        {MOTION_RECIPE_IDS.filter((id) => !MOTION_RECIPES[id].full && !MOTION_RECIPES[id].flying && !MOTION_RECIPES[id].solid && !MOTION_RECIPES[id].explainer && !MOTION_RECIPES[id].idea && !MOTION_RECIPES[id].effect && !MOTION_RECIPES[id].story && !MOTION_RECIPES[id].space && !MOTION_RECIPES[id].collage).map((recipe) => <RecipeCard key={recipe} recipe={recipe} />)}
         {/* Stage 3: an empty scene, built part by part. */}
         <button
           type="button" data-motion-recipe="blank" title="An empty motion: add shapes, text and the video, then animate them."
@@ -312,8 +322,9 @@ export function RecipeSettingsCard({ layer }) {
           </select>
         </label>
       )}
-      {def.fields.map((field) => {
+      {def.fields.filter((field) => !field.when || field.when(layer.params)).map((field) => {
         const fieldId = `motion-${field.key}`;
+        if (field.type === 'stops') return <StopsField key={field.key} id={fieldId} label={field.label} value={layer.params[field.key]} follows={!!layer.follow} onChange={(v, o) => setParams({ [field.key]: v }, o)} />;
         if (field.type === 'text') {
           return <TextField key={field.key} id={fieldId} label={field.label} value={layer.params[field.key]} max={field.max || def.maxText || MAX_TEXT} optional={!!field.optional} note={field.check?.(layer.params[field.key])} hint={field.hint} onCommit={(v, o) => setParams({ [field.key]: v }, o)} />;
         }

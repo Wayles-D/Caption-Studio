@@ -117,3 +117,18 @@ between two moments is made for you. "Make your own with moments" in the Motion 
 - Fonts, switches and pictures are the same in every moment.
 - Rules: `shared/motionStudio/moments.js`. Acts: `src/js/components/motionMoments.js`. Proof:
   `backend/test_moments.js`, `tests/e2e/motion-moments.spec.js`.
+
+## The flying camera (V2.9.138)
+
+Pictures and words in order, and a camera that travels from one to the next, then shows them all.
+A ready-made motion (`flight`) with a setting of a new kind: `stops`, a list the panel can reorder.
+
+- `params.stops = [{ source, ratio, text, word, stay }]`, up to 12. Four ways to fly: `past`,
+  `circle`, `trail`, `tower`. Four looks: plain, white prints, old cards, newspaper.
+- `flightTimes` says when it arrives and leaves; when it follows the voice, on the word itself.
+  The camera is keys at those times, so "Edit its parts" gives a flight that can be changed by hand.
+- Each stop fades before it reaches the lens, and when its back is turned.
+- `field.when(params)` hides a setting that does nothing just now.
+- The renderer now skips a tilted part that is wholly off the frame: the same pixels, up to a third faster.
+- Rules: `shared/motionStudio/flightScenes.js`. Panel: `src/components/motionStudio/MotionStops.jsx`.
+  Proof: `backend/test_flight.js`, `tests/e2e/motion-flight.spec.js`.
