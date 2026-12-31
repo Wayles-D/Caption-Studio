@@ -32,7 +32,7 @@
  * a no-op if IndexedDB is unavailable (a private window, a blocked origin) —
  * the editor works exactly as it did before, it just doesn't remember.
  */
-import { getSessionUser } from './auth.js';
+import { getSessionUser, isSimulatedId, REAL_ACCOUNTS } from './auth.js';
 import { withoutAutomaticPops } from '../../shared/soundProfiles.js';
 import { appState, subscribe, getProjectSnapshot, restoreProjectSnapshot } from './state.js';
 import { userSoundAssetId } from '../../shared/soundRegistry.js';
@@ -178,6 +178,9 @@ function getFile(key) {
 
 // ── THE LIBRARY ──────────────────────────────────────────────────────────
 
+/** A project made under a simulated account, before accounts were real: whoever signs in on this device has it. */
+const leftBehind = (card) => REAL_ACCOUNTS && isSimulatedId(card.ownerId);
+
 /**
  * Every project's card, newest edit first. A project deleted on the home
  * screen can be brought back until its Undo toast is gone; one left deleted
@@ -188,7 +191,8 @@ export async function listProjects({ purgeTrashed = false } = {}) {
   const cards = (await run(PROJECT_STORE, 'readonly', (store) => store.getAll())) || [];
   // ACCOUNTS (V2.8.8): each project is its account's. Projects saved before
   // accounts existed belong to the first account signed in on this device.
-  if (me) for (const card of cards.filter((c) => !c.ownerId)) { card.ownerId = me; await patchCard(card.id, { ownerId: me }); }
+  // The same for those of the simulated accounts, once accounts are real (V2.9.140).
+  if (me) for (const card of cards.filter((c) => !c.ownerId || leftBehind(c))) { card.ownerId = me; await patchCard(card.id, { ownerId: me }); }
   const mine = cards.filter((c) => c.ownerId === me);
   if (purgeTrashed) for (const card of mine.filter((c) => c.deletedAt)) await purgeProject(card.id);
   return mine.filter((c) => !c.deletedAt).sort((a, b) => (b.updatedAt || 0) - (a.updatedAt || 0));
@@ -521,7 +525,7 @@ export async function openSavedProject(id, { demoVideoUrl }) {
   if (!card || card.deletedAt || !doc || !doc.baseName) return null;
   // Another account's project does not open (a link copied between accounts on one device).
   const me = getSessionUser()?.id ?? null;
-  if (card.ownerId && card.ownerId !== me) return null;
+  if (card.ownerId && card.ownerId !== me && !leftBehind(card)) return null;
   currentId = id;
   discarded = false;
   lastThumbAt = card.thumbnail ? Date.now() : 0;

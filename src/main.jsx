@@ -4,6 +4,7 @@
  * All orchestration previously in main.js now lives in App.jsx as a single
  * React tree — this file only bootstraps the root.
  */
+import './js/accountFetch.js';
 import { createRoot } from 'react-dom/client';
 
 // Tailwind (theme + utilities only, no Preflight reset — see tailwind.css's

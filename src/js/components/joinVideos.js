@@ -15,6 +15,7 @@ import { appState, updateState } from '../state.js';
 import { ensureServerHasProjectFiles, replaceProjectVideo } from '../projectPersistence.js';
 import { explicitEdits, createSegmentId, timelineDuration } from '../../../shared/timelineMap.js';
 import { videoUploadProblem, MAX_JOINED_VIDEOS, MAX_VIDEO_UPLOAD_BYTES, MAX_VIDEO_UPLOAD_LABEL } from '../../../shared/uploadLimits.js';
+import { accountHeader } from '../accountFetch.js';
 import { seekTimeline } from '../timelineClock.js';
 import { selectVideoSegment } from './videoEditing.js';
 
@@ -88,13 +89,15 @@ export function closeJoin() {
 }
 
 /** Sends the videos, with how much has gone (fetch cannot say). */
-function send(me, files, after) {
+async function send(me, files, after) {
+  const proof = await accountHeader();
   return new Promise((resolve, reject) => {
     const form = new FormData();
     if (after) form.append('after', after);
     files.forEach((f) => form.append('videos', f, f.name));
     const xhr = new XMLHttpRequest(); me.xhr = xhr;
     xhr.open('POST', `${API}/api/upload/join`);
+    Object.entries(proof).forEach(([k, v]) => xhr.setRequestHeader(k, v));
     xhr.upload.onprogress = (e) => { if (e.lengthComputable && !me.stopped) set({ progress: e.loaded / e.total }); };
     xhr.onload = () => { let b = {}; try { b = JSON.parse(xhr.responseText); } catch { /* not ours */ } if (xhr.status < 300 && b.baseName) resolve(b.baseName); else reject(new Error(xhr.status === 404 ? 'This server cannot put videos together yet. It needs updating.' : b.message || 'The videos could not be sent. Please try again.')); };
     xhr.onerror = () => reject(new Error("We couldn't reach the server. Check your connection, then try again."));

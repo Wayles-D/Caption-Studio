@@ -7,6 +7,7 @@ import path from 'path';
 import fs from 'fs';
 import { fileURLToPath } from 'url';
 import multer from 'multer';
+import { requireAccount } from './utils/requireAccount.js';
 import uploadRouter from './routes/uploadRoute.js';
 import aiRouter from './routes/aiRoute.js';
 import soundRouter from './routes/soundRoute.js';
@@ -105,6 +106,7 @@ app.use('/subtitles', express.static(subtitlesDir));
 app.use('/fonts', express.static(fontsDir));
 
 // Route Mounting
+app.use('/api', requireAccount);
 app.use('/api/upload', uploadRouter);
 // Motion Studio's bring-your-own AI (Stage 5): a relay for services that refuse web pages.
 app.use('/api/ai', aiRouter);

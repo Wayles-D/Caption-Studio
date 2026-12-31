@@ -99,6 +99,15 @@ them (`captions-behind`, `shared/visualLayers.js`), by the same painter in the p
 phone the buttons stand in the timeline's tool row or the open sheet, never on the video. `test_word_path.js`
 and `tests/e2e/word-move.spec.js` cover it. Needs the same version in the browser and on the server.
 
+**Real accounts** (V2.9.140). Kept by Supabase Auth, and off until the site is built
+with `VITE_SUPABASE_URL` and `VITE_SUPABASE_KEY` (the public key); until then accounts
+are simulated per device as before (`src/js/auth.js` chooses). Email and password with
+a confirming email, Google when it is switched on there, reset links that work on any
+device. Projects still live on the device; those made under a simulated account go to
+the first real one signed in there. With `SUPABASE_URL` and `SUPABASE_KEY` on the server
+too, making anything there needs an account (`backend/utils/requireAccount.js`).
+`test_accounts.js` and `tests/e2e/accounts-real.spec.js` cover both, against a stand-in.
+
 **The everyday things** (V2.9.139). *Several videos in one*: choose them together,
 or add one later (`backend/utils/joinVideos.js`, `POST /api/upload/join`); the first
 sets the shape, at most 1080p, each stays a piece of its own, and a project with
