@@ -69,7 +69,9 @@ export function reloadOnBackForward() {
   backForwardWired = true;
   shownProject = projectIdFromUrl();
   window.addEventListener('popstate', async () => {
-    if (shownProject && projectIdFromUrl() === shownProject) { samePageStep?.(); return; }
+    // The same project, or the home still: only something else in the address
+    // changed (a sign-in link clearing itself, V2.9.140).
+    if (projectIdFromUrl() === shownProject) { if (shownProject) samePageStep?.(); return; }
     await flushProjectSave({ thumbnail: true });
     skipIntroOnce();
     window.location.reload();

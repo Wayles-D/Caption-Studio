@@ -25,6 +25,7 @@ import { useWorkspaceStore } from '../../store/workspaceStore.js';
 import { useThemeStore } from '../../store/themeStore.js';
 import { usePwaStore } from '../../store/pwaStore.js';
 import { useAuthStore } from '../../store/authStore.js';
+import { REAL_ACCOUNTS } from '../../js/auth.js';
 import { Popover, PopoverTrigger, PopoverContent } from '../ui/popover.jsx';
 import { updateState } from '../../js/state.js';
 import { CAPTION_TEMPLATES } from '../../../shared/captionTemplates.js';
@@ -295,7 +296,7 @@ function AccountMenu({ compact = false }) {
             {avatar(undefined)}
             <span className="min-w-0 flex flex-col">
               <span className="truncate text-[13.5px] font-medium text-[var(--text-primary)]">{user.name}</span>
-              <span className="truncate text-[12px] text-[var(--text-muted)]">@{user.username}</span>
+              <span className="truncate text-[12px] text-[var(--text-muted)]">{REAL_ACCOUNTS ? user.email : `@${user.username}`}</span>
             </span>
           </button>
         )}
@@ -305,7 +306,7 @@ function AccountMenu({ compact = false }) {
           <Avatar user={user} size={36} />
           <span className="min-w-0 flex flex-col">
             <span className="truncate text-[13.5px] font-semibold text-[var(--text-primary)]">{user.name}</span>
-            <span className="truncate text-[12px] text-[var(--text-secondary)]">@{user.username}</span>
+            {!REAL_ACCOUNTS && <span className="truncate text-[12px] text-[var(--text-secondary)]">@{user.username}</span>}
             <span className="truncate text-[12px] text-[var(--text-muted)]">{user.email}</span>
           </span>
         </div>

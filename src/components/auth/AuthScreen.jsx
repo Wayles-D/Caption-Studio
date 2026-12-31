@@ -1,21 +1,24 @@
 /**
  * SIGN IN / CREATE ACCOUNT (V2.8.8) — the first thing after the intro for
  * someone signed out. Log in (email or username), create an account,
- * "Forgot password?", and "Continue with Google". All SIMULATED for now
- * (src/js/auth.js): accounts are kept on this device and no email or Google
- * request is ever sent; the screen says so.
+ * "Forgot password?", and "Continue with Google". Real accounts (V2.9.140) as
+ * soon as the site is given them (src/js/auth.js): then there are no usernames,
+ * just an email and a password. Until then they are SIMULATED, and it says so.
  *
  * Every field is checked as you go (src/lib/useForm.js + validation.js) and
  * nothing is sent while a field is wrong. What was typed — never a password —
  * is kept if the page reloads; "Start over" clears it.
  *
+ * `method="post"`: should the page's code ever fail, the browser sends the form
+ * itself, and a password must not end up in the address.
+ *
  * Wide screens: a photo panel (always dark, light text on it on purpose)
  * beside the form. Phones: the form alone, under the mark. The form follows
  * the light/dark theme.
  */
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { useAuthStore } from '../../store/authStore.js';
-import { requestPasswordReset, usernameAvailable } from '../../js/auth.js';
+import { googleOffered, requestPasswordReset, resendConfirmation, REAL_ACCOUNTS, usernameAvailable } from '../../js/auth.js';
 import { rules } from '../../lib/validation.js';
 import { useForm } from '../../lib/useForm.js';
 import { PasswordInput } from '../ui/PasswordInput.jsx';
@@ -67,13 +70,27 @@ const Divider = () => (
 
 // ── Log in ───────────────────────────────────────────────────────────────
 
+/** "Continue with Google", where it is switched on. */
+function Google({ onGoogle }) {
+  const [offered, setOffered] = useState(!REAL_ACCOUNTS);
+  useEffect(() => { let here = true; googleOffered().then((yes) => { if (here) setOffered(yes); }); return () => { here = false; }; }, []);
+  if (!offered) return null;
+  return (
+    <>
+      <button type="button" className={SECONDARY} onClick={onGoogle} id="auth-google"><GoogleG />Continue with Google</button>
+      <Divider />
+    </>
+  );
+}
+
 function LogIn({ go, onGoogle }) {
   const signIn = useAuthStore((s) => s.signIn);
+  const notice = useAuthStore((s) => s.notice);
   const [busy, setBusy] = useState(false);
   const [problem, setProblem] = useState(null);
   const form = useForm({
     initial: { identifier: '', password: '' },
-    rules: { identifier: rules.identifier, password: rules.password },
+    rules: { identifier: REAL_ACCOUNTS ? rules.email : rules.identifier, password: rules.password },
     draftKey: 'login', draftFields: ['identifier']
   });
   const submit = form.handleSubmit(async ({ identifier, password }) => {
@@ -84,16 +101,15 @@ function LogIn({ go, onGoogle }) {
     else form.clearDraft();
   });
   return (
-    <form onSubmit={submit} noValidate className="flex flex-col gap-5" id="auth-login">
+    <form onSubmit={submit} method="post" noValidate className="flex flex-col gap-5" id="auth-login">
       <header className="flex flex-col gap-1.5">
         <h1 className="m-0 text-[26px] font-semibold tracking-[-0.025em]">Welcome back</h1>
         <p className="m-0 text-[14px] text-[var(--text-secondary)]">Log in to carry on with your projects.</p>
       </header>
-      <button type="button" className={SECONDARY} onClick={onGoogle} id="auth-google"><GoogleG />Continue with Google</button>
-      <Divider />
-      <FormProblem>{problem}</FormProblem>
-      <Field label="Email or username" name="identifier" error={form.errors.identifier}>
-        <input {...form.field('identifier')} className={inputClass(form.errors.identifier)} autoComplete="username" autoCapitalize="none" spellCheck={false} placeholder="you@example.com or @username" />
+      <Google onGoogle={onGoogle} />
+      <FormProblem>{problem || notice}</FormProblem>
+      <Field label={REAL_ACCOUNTS ? 'Email' : 'Email or username'} name="identifier" error={form.errors.identifier}>
+        <input {...form.field('identifier')} className={inputClass(form.errors.identifier)} autoComplete="username" autoCapitalize="none" spellCheck={false} inputMode={REAL_ACCOUNTS ? 'email' : undefined} placeholder={REAL_ACCOUNTS ? 'you@example.com' : 'you@example.com or @username'} />
       </Field>
       <Field label="Password" name="password" error={form.errors.password}
         aside={<button type="button" className={`${LINK} no-underline text-[12.5px]`} onClick={() => go('forgot')} id="auth-forgot-link">Forgot password?</button>}>
@@ -111,6 +127,7 @@ function LogIn({ go, onGoogle }) {
 
 function SignUp({ go, onGoogle }) {
   const signUp = useAuthStore((s) => s.signUp);
+  const [confirm, setConfirm] = useState(null);
   const [busy, setBusy] = useState(false);
   const [problem, setProblem] = useState(null);
   const form = useForm({
@@ -118,48 +135,49 @@ function SignUp({ go, onGoogle }) {
     rules: {
       name: rules.name,
       // Taken usernames are known here, so the form says so before sending.
-      username: (v) => rules.username(v) || (usernameAvailable(v) ? null : 'That username is taken. Try another.'),
+      username: (v) => (REAL_ACCOUNTS ? null : rules.username(v) || (usernameAvailable(v) ? null : 'That username is taken. Try another.')),
       email: rules.email,
       password: rules.newPassword,
-      confirmPassword: rules.confirmPassword,
+      // The password can be shown as it is typed: once is enough.
+      confirmPassword: REAL_ACCOUNTS ? () => null : rules.confirmPassword,
       terms: rules.terms
     },
     draftKey: 'signup', draftFields: ['name', 'username', 'email']
   });
   const submit = form.handleSubmit(async ({ name, username, email, password }) => {
     setBusy(true); setProblem(null);
-    const { error } = await signUp({ name, username: username.replace(/^@/, ''), email, password });
+    const { error, confirm: address } = await signUp({ name, username: username.replace(/^@/, ''), email, password });
     setBusy(false);
     if (error) setProblem(error.message);
-    else form.clearDraft();
+    else { form.clearDraft(); if (address) setConfirm(address); }
   });
+  if (confirm) return <ConfirmEmail email={confirm} go={go} />;
   return (
-    <form onSubmit={submit} noValidate className="flex flex-col gap-5" id="auth-signup">
+    <form onSubmit={submit} method="post" noValidate className="flex flex-col gap-5" id="auth-signup">
       <header className="flex flex-col gap-1.5">
         <h1 className="m-0 text-[26px] font-semibold tracking-[-0.025em]">Create your account</h1>
         <p className="m-0 text-[14px] text-[var(--text-secondary)]">Free. Captions, text behind you and sound, in one editor.</p>
       </header>
-      <button type="button" className={SECONDARY} onClick={onGoogle} id="auth-google"><GoogleG />Continue with Google</button>
-      <Divider />
+      <Google onGoogle={onGoogle} />
       <FormProblem>{problem}</FormProblem>
       <Field label="Full name" name="name" error={form.errors.name}>
         <input {...form.field('name')} className={inputClass(form.errors.name)} autoComplete="name" placeholder="Your name" />
       </Field>
-      <Field label="Username" name="username" error={form.errors.username} hint="3 to 20 letters, numbers, dots or underscores.">
+      {!REAL_ACCOUNTS && <Field label="Username" name="username" error={form.errors.username} hint="3 to 20 letters, numbers, dots or underscores.">
         <div className="relative">
           <span className="absolute left-3.5 top-1/2 -translate-y-1/2 text-[14px] text-[var(--text-muted)] pointer-events-none" aria-hidden="true">@</span>
           <input {...form.field('username')} className={`${inputClass(form.errors.username)} pl-8`} autoComplete="username" autoCapitalize="none" spellCheck={false} maxLength={21} placeholder="yourname" />
         </div>
-      </Field>
+      </Field>}
       <Field label="Email" name="email" error={form.errors.email}>
         <input {...form.field('email')} type="email" inputMode="email" className={inputClass(form.errors.email)} autoComplete="email" autoCapitalize="none" spellCheck={false} placeholder="you@example.com" />
       </Field>
       <Field label="Password" name="password" error={form.errors.password} hint="At least 8 characters, with a letter and a number.">
         <PasswordInput {...form.field('password')} className={inputClass(form.errors.password)} autoComplete="new-password" />
       </Field>
-      <Field label="Confirm password" name="confirmPassword" error={form.errors.confirmPassword}>
+      {!REAL_ACCOUNTS && <Field label="Confirm password" name="confirmPassword" error={form.errors.confirmPassword}>
         <PasswordInput {...form.field('confirmPassword')} className={inputClass(form.errors.confirmPassword)} autoComplete="new-password" />
-      </Field>
+      </Field>}
       <div className="flex flex-col gap-1.5">
         <label className="flex items-start gap-2.5 text-[13px] leading-snug text-[var(--text-secondary)] cursor-pointer">
           <input {...form.field('terms', { type: 'checkbox' })} type="checkbox" className="mt-0.5 h-4 w-4 shrink-0 accent-[var(--accent-color)] cursor-pointer" />
@@ -180,16 +198,62 @@ function SignUp({ go, onGoogle }) {
   );
 }
 
+/** The address is confirmed from the email; the link signs them in, on whichever device it is opened. */
+function ConfirmEmail({ email, go }) {
+  const [again, setAgain] = useState(null); // null | 'sending' | 'sent' | a problem
+  return (
+    <div className="flex flex-col gap-5" id="auth-confirm-sent">
+      <header className="flex flex-col gap-1.5">
+        <h1 className="m-0 text-[26px] font-semibold tracking-[-0.025em]">Check your email</h1>
+        <p className="m-0 text-[14px] leading-relaxed text-[var(--text-secondary)]">We sent a link to <strong className="text-[var(--text-primary)] font-semibold">{email}</strong>. Open it and you’re in.</p>
+        <p className="m-0 text-[12.5px] text-[var(--text-muted)]" role="status">{again === 'sent' ? 'Sent again. Look in your spam folder too.' : again && again !== 'sending' ? again : 'Nothing there? Look in your spam folder.'}</p>
+      </header>
+      <button type="button" className={PRIMARY} onClick={() => go('login')}>Back to log in</button>
+      <button type="button" className={`${LINK} self-center`} id="auth-resend" disabled={again === 'sending'}
+        onClick={async () => { setAgain('sending'); const { error } = await resendConfirmation(email); setAgain(error ? error.message : 'sent'); }}>Send it again</button>
+    </div>
+  );
+}
+
+/** From a reset link: choose a new password, and straight in. */
+function NewPassword() {
+  const setNewPassword = useAuthStore((s) => s.setNewPassword);
+  const [busy, setBusy] = useState(false);
+  const [problem, setProblem] = useState(null);
+  const form = useForm({ initial: { password: '' }, rules: { password: rules.newPassword } });
+  const submit = form.handleSubmit(async ({ password }) => {
+    setBusy(true); setProblem(null);
+    const { error } = await setNewPassword(password);
+    setBusy(false);
+    if (error) setProblem(error.message);
+  });
+  return (
+    <form onSubmit={submit} method="post" noValidate className="flex flex-col gap-5" id="auth-new-password">
+      <header className="flex flex-col gap-1.5">
+        <h1 className="m-0 text-[26px] font-semibold tracking-[-0.025em]">Choose a new password</h1>
+        <p className="m-0 text-[14px] text-[var(--text-secondary)]">Then you’re back in your projects.</p>
+      </header>
+      <FormProblem>{problem}</FormProblem>
+      <Field label="New password" name="password" error={form.errors.password} hint="At least 8 characters, with a letter and a number.">
+        <PasswordInput {...form.field('password')} className={inputClass(form.errors.password)} autoComplete="new-password" />
+      </Field>
+      <button type="submit" className={PRIMARY} disabled={busy} id="auth-new-password-submit">{busy ? 'Saving…' : 'Save and continue'}</button>
+    </form>
+  );
+}
+
 // ── Forgot password ──────────────────────────────────────────────────────
 
 function Forgot({ go }) {
   const [sentTo, setSentTo] = useState(null);
   const [busy, setBusy] = useState(false);
+  const [problem, setProblem] = useState(null);
   const form = useForm({ initial: { email: '' }, rules: { email: rules.email }, draftKey: 'forgot', draftFields: ['email'] });
   const submit = form.handleSubmit(async ({ email }) => {
-    setBusy(true);
-    await requestPasswordReset(email);
+    setBusy(true); setProblem(null);
+    const { error } = await requestPasswordReset(email);
     setBusy(false);
+    if (error) { setProblem(error.message); return; }
     form.clearDraft();
     setSentTo(email.trim());
   });
@@ -199,18 +263,19 @@ function Forgot({ go }) {
         <header className="flex flex-col gap-1.5">
           <h1 className="m-0 text-[26px] font-semibold tracking-[-0.025em]">Check your email</h1>
           <p className="m-0 text-[14px] leading-relaxed text-[var(--text-secondary)]">If there’s an account for <strong className="text-[var(--text-primary)] font-semibold">{sentTo}</strong>, a link to reset the password is on its way.</p>
-          <p className="m-0 text-[12.5px] text-[var(--text-muted)]">Simulated for now: no email is actually sent.</p>
+          <p className="m-0 text-[12.5px] text-[var(--text-muted)]">{REAL_ACCOUNTS ? 'Nothing there? Look in your spam folder.' : 'Simulated for now: no email is actually sent.'}</p>
         </header>
         <button type="button" className={PRIMARY} onClick={() => go('login')}>Back to log in</button>
       </div>
     );
   }
   return (
-    <form onSubmit={submit} noValidate className="flex flex-col gap-5" id="auth-forgot">
+    <form onSubmit={submit} method="post" noValidate className="flex flex-col gap-5" id="auth-forgot">
       <header className="flex flex-col gap-1.5">
         <h1 className="m-0 text-[26px] font-semibold tracking-[-0.025em]">Reset your password</h1>
         <p className="m-0 text-[14px] text-[var(--text-secondary)]">Enter the email you signed up with and we’ll send you a link.</p>
       </header>
+      <FormProblem>{problem}</FormProblem>
       <Field label="Email" name="email" error={form.errors.email}>
         <input {...form.field('email')} type="email" inputMode="email" className={inputClass(form.errors.email)} autoComplete="email" autoCapitalize="none" spellCheck={false} placeholder="you@example.com" />
       </Field>
@@ -250,7 +315,7 @@ function GoogleDialog({ onClose }) {
           </button>
         </div>
         <FormProblem>{problem}</FormProblem>
-        <form onSubmit={form.handleSubmit(go)} noValidate className="flex flex-col gap-4">
+        <form onSubmit={form.handleSubmit(go)} method="post" noValidate className="flex flex-col gap-4">
           <Field label="Name" name="name" error={form.errors.name}>
             <input {...form.field('name')} className={inputClass(form.errors.name)} autoComplete="name" placeholder="Your name" />
           </Field>
@@ -271,6 +336,11 @@ export function AuthScreen({ ready = true }) {
   const [google, setGoogle] = useState(false);
   const [testBusy, setTestBusy] = useState(false);
   const signInAsTestAccount = useAuthStore((s) => s.signInAsTestAccount);
+  const recovery = useAuthStore((s) => s.recovery);
+  const signInWithGoogle = useAuthStore((s) => s.signInWithGoogle);
+  const onGoogle = REAL_ACCOUNTS
+    ? async () => { const { error } = await signInWithGoogle(); if (error) useAuthStore.setState({ notice: error.message }); }
+    : () => setGoogle(true);
   return (
     <div id="auth-screen" className="bhynd-home fixed inset-0 z-[160] flex bg-[var(--bg-app)] text-[var(--text-primary)] font-[family-name:var(--font-main)] antialiased">
       {/* The photo panel (wide screens): dark in both themes, light text on purpose. */}
@@ -293,10 +363,14 @@ export function AuthScreen({ ready = true }) {
         <div className="min-h-full flex flex-col items-center justify-center px-5 py-10">
           <div className="w-full max-w-[400px] flex flex-col gap-8">
             <span className="flex lg:hidden items-center gap-2.5"><BrandMark className="h-8 w-8" /><span className="font-semibold text-[18px] tracking-[-0.02em]">bhYnd</span></span>
-            {view === 'login' && <LogIn go={setView} onGoogle={() => setGoogle(true)} />}
-            {view === 'signup' && <SignUp go={setView} onGoogle={() => setGoogle(true)} />}
-            {view === 'forgot' && <Forgot go={setView} />}
-            <div className="flex flex-col gap-3 pt-5 border-t border-[var(--border-subtle)]">
+            {recovery ? <NewPassword /> : (
+              <>
+                {view === 'login' && <LogIn go={setView} onGoogle={onGoogle} />}
+                {view === 'signup' && <SignUp go={setView} onGoogle={onGoogle} />}
+                {view === 'forgot' && <Forgot go={setView} />}
+              </>
+            )}
+            {!REAL_ACCOUNTS && <div className="flex flex-col gap-3 pt-5 border-t border-[var(--border-subtle)]">
               {view === 'login' && (
                 <button type="button" className={SECONDARY} id="auth-test-account" disabled={testBusy}
                   onClick={async () => { setTestBusy(true); await signInAsTestAccount(); setTestBusy(false); }}>
@@ -304,7 +378,7 @@ export function AuthScreen({ ready = true }) {
                 </button>
               )}
               <p className="m-0 text-[12px] leading-relaxed text-[var(--text-muted)] text-center">Accounts are simulated for now and kept on this device only.</p>
-            </div>
+            </div>}
           </div>
         </div>
       </main>

@@ -923,6 +923,7 @@ export function App() {
   // SIGNED IN (V2.8.8): nothing opens until someone is — then the project
   // in the address (a reload, a shared link) opens, if it is theirs.
   const user = useAuthStore((s) => s.user);
+  const recovery = useAuthStore((s) => s.recovery);
   const openedFromUrl = useRef(false);
   useEffect(() => {
     if (!user || openedFromUrl.current) return;
@@ -1624,7 +1625,7 @@ export function App() {
       {splashing && <SplashScreen onDone={() => setSplashing(false)} />}
       <PwaPrompts />
 
-      {!user && <AuthScreen ready={!splashing} />}
+      {(!user || recovery) && <AuthScreen ready={!splashing} />}
 
       {user && homeOpen && (
         <AppHome
