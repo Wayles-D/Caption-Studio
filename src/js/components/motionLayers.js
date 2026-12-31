@@ -13,6 +13,7 @@
 import { appState, updateState, subscribe } from '../state.js';
 import { createMotionLayer, normalizeMotionLayer, MOTION_RECIPES, prepareMotionLayer, motionLayerScene, motionSceneSize } from '../../../shared/motionLayer.js';
 import { findNode } from '../../../shared/motionStudio/edit.js';
+import { keepMoments, startMoments } from '../../../shared/motionStudio/moments.js';
 import { BACKGROUND_DEFAULTS } from '../../../shared/motionStudio/scene.js';
 import { createGlyphSource } from '../../../shared/motionStudio/index.js';
 import { runSceneScript } from '../../../shared/motionStudio/code.js';
@@ -169,8 +170,10 @@ export function canvasSize() {
 export function editMotionScene(id, fn, { recordHistory = true } = {}) {
   const layer = getMotionLayer(id);
   if (!layer?.scene) return null;
-  const next = fn(layer.scene);
-  if (!next || next === layer.scene) return layer;
+  const made = fn(layer.scene);
+  if (!made || made === layer.scene) return layer;
+  // On a moment (V2.9.135), an edit says how things look in it: the way there is made for them.
+  const next = made.moments ? keepMoments(layer.scene, made, Math.max(0, getPlayheadTime() - layer.start)) : made;
   const layers = getMotionLayers().slice();
   const idx = layers.findIndex((m) => m.id === id);
   // Already a clean scene (every edit keeps it so): replaced as is, no re-normalising per drag step.
@@ -225,12 +228,12 @@ export function setMotionBackground(id, background, options) {
 }
 
 /** A blank motion at the playhead: an empty scene to build in. */
-export function addBlankMotion({ start = getPlayheadTime() } = {}) {
+export function addBlankMotion({ start = getPlayheadTime(), moments = false } = {}) {
   const at = clampToTimeline(start);
   const d = videoDuration();
   const length = d > 0 ? Math.max(MIN_DURATION, Math.min(5, d - at)) : 5;
   const size = motionSceneSize(canvasSize().canvasWidth, canvasSize().canvasHeight);
-  const layer = normalizeMotionLayer({ name: 'My motion', start: at, end: at + length, scene: { ...size, nodes: [] } });
+  const layer = normalizeMotionLayer({ name: 'My motion', start: at, end: at + length, scene: moments ? startMoments({ ...size, nodes: [] }) : { ...size, nodes: [] } });
   updateState({ motionLayers: [...getMotionLayers(), layer] }, { recordHistory: true });
   selectMotionLayer(layer.id);
   return layer;

@@ -24,6 +24,7 @@ import { hasSpokenWords } from '../js/components/voiceFollow.js';
 import { openStory, changeSceneKind, lookEverywhere } from '../js/components/story.js';
 import { getMediaItems } from '../js/components/mediaLibrary.js';
 import { DescribeBox } from './MotionDescribe.jsx';
+import { MakeMoments } from './motionStudio/MotionMoments.jsx';
 import { WAVE_STYLES } from '../../shared/motionStudio/voiceWaves.js';
 import { BetaBadge } from './ui/BetaBadge.jsx';
 import { CARD, SECTION_TITLE, HINT, SECONDARY_BTN, PRIMARY_BTN, GROUP_LABEL, INPUT, SELECT, SMALL_BTN, ColorRow, TimeField, Choice } from './LayerInspectorControls.jsx';
@@ -137,6 +138,7 @@ function Gallery() {
   return (
     <div className={CARD} id="motion-gallery">
       <span className="flex items-center gap-2"><span className={SECTION_TITLE}>Add a motion</span><BetaBadge /></span>
+      <MakeMoments onMake={() => { useMotionStudioView.getState().setTab('moments'); openMotionStudio(motionLayers.addBlankMotion({ moments: true }).id); }} />
       <DescribeBox />
       <button type="button" id="motion-make-story" className={`${SECONDARY_BTN} inline-flex items-center justify-center gap-1.5`} onClick={() => openStory()}>
         <Icon name="film" size={14} /> Make a story from a script

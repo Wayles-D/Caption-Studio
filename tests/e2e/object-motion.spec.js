@@ -89,7 +89,8 @@ test('a shape: the gallery plays on the shape itself; an exit and a loop move it
   const playing = await playingCards(page);
   for (const [key, distinct] of Object.entries(playing)) {
     if (key.endsWith(':none')) expect(distinct, `${key} holds still`).toBe(1);
-    else expect(distinct, `${key} is playing`).toBeGreaterThan(2);
+    // A blink is only ever there or not: two pictures, never a third.
+    else expect(distinct, `${key} is playing`).toBeGreaterThan(key === 'exit:blink-out' ? 1 : 2);
   }
 
   // Exit: Sink, with its defaults; the shape fades as its time ends.

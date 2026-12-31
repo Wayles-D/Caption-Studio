@@ -95,7 +95,7 @@ function keysOf(row, t) {
   return row.props.filter((p) => p.keys.some((k) => same(k.t, t))).map((p) => ({ id: row.node.id, root: p.root, t: p.keys.find((k) => same(k.t, t)).t }));
 }
 
-export function MotionTimeline({ layer, compact = false }) {
+export function MotionTimeline({ layer, compact = false, lead = null }) {
   const LABEL_W = compact ? LABEL_COMPACT : LABEL_WIDE;
   const scene = layer.scene;
   const length = Math.max(0.1, layer.end - layer.start);
@@ -301,6 +301,7 @@ export function MotionTimeline({ layer, compact = false }) {
     <div className="flex flex-col min-h-0 h-full" id="motion-timeline" onKeyDown={onKeyDown}>
       {/* The transport, the picked keys' tools and the zoom. */}
       <div className="flex items-center gap-1 flex-wrap px-2 py-1.5 border-b border-[var(--border-color)] shrink-0" role="toolbar" aria-label="Motion timeline">
+        {lead}
         <button type="button" className={TOOL_BTN} id="motion-tl-start" aria-label="Go to the start of the motion" title="Go to the start of the motion" onClick={() => seekScene(0)}><Icon name="to-start" size={15} /></button>
         <button type="button" className={TOOL_BTN} id="motion-tl-back" aria-label="Back one frame" title="Back one frame" onClick={() => stepFrames(-1)}><Icon name="chevron-left" size={16} /></button>
         <button type="button" className={TOOL_BTN} id="motion-tl-play" aria-label={playing ? 'Pause' : 'Play the motion'} title={playing ? 'Pause (Space)' : 'Play the motion (Space)'}

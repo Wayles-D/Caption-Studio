@@ -14,12 +14,12 @@ import { safeStorage } from './safeStorage.js';
 
 export const STUDIO_ZOOM = { min: 40, max: 900, initial: 160 }; // pixels per second
 export const STUDIO_TIMELINE_HEIGHT = { min: 160, max: 560, initial: 260 };
-export const STUDIO_TABS = ['parts', 'settings', 'keyframes', 'code', 'ai'];
+export const STUDIO_TABS = ['moments', 'parts', 'settings', 'keyframes', 'code', 'ai'];
 export const STUDIO_LEFT_TABS = ['parts', 'ai', 'code'];
 
 // keyClip: keyframes copied on the page's timeline; partClip: parts copied (V2.9.118); many: a tap adds a part to the
-// picked ones, for a screen with no Shift key. This session only.
-export const useMotionStudioStore = create(() => ({ layerId: null, keyClip: null, partClip: null, many: false }));
+// picked ones, for a screen with no Shift key; dock: Moments or Timeline, as last chosen for a motion (V2.9.135). This session only.
+export const useMotionStudioStore = create(() => ({ layerId: null, keyClip: null, partClip: null, many: false, dock: null }));
 
 export const useMotionStudioView = create(persist(
   (set) => ({

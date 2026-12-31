@@ -294,7 +294,7 @@ export function rowsFrontFirst(scene) {
   return rows;
 }
 
-function AddPartMenu({ layer, parentId }) {
+export function AddPartMenu({ layer, parentId, id: menuId = 'motion-add-part' }) {
   const [open, setOpen] = useState(false);
   const add = (opt) => {
     setOpen(false);
@@ -311,7 +311,7 @@ function AddPartMenu({ layer, parentId }) {
   return (
     <Popover open={open} onOpenChange={setOpen}>
       <PopoverTrigger asChild>
-        <button type="button" id="motion-add-part" aria-haspopup="menu" aria-expanded={open} className={`${SECONDARY_BTN} px-3.5 inline-flex items-center gap-1.5`}>
+        <button type="button" id={menuId} aria-haspopup="menu" aria-expanded={open} className={`${SECONDARY_BTN} px-3.5 inline-flex items-center gap-1.5`}>
           <Icon name="plus" size={14} /> Add
         </button>
       </PopoverTrigger>
@@ -384,7 +384,7 @@ export function PartsCard({ layer }) {
             const hidden = node.visible === false;
             return (
               <li key={node.id} role="option" aria-selected={selected} data-part-id={node.id}
-                className={`flex items-center gap-1.5 min-h-9 pr-1 rounded-[var(--radius-sm)] border cursor-pointer
+                className={`flex select-none items-center gap-1.5 min-h-9 pr-1 rounded-[var(--radius-sm)] border cursor-pointer
                   ${selected ? 'border-[var(--accent-color)] bg-[var(--bg-input)]' : 'border-transparent hover:bg-[var(--bg-input)]'}`}
                 style={{ paddingLeft: 8 + depth * 14 }}
                 tabIndex={0}

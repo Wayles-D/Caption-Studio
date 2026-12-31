@@ -7,6 +7,7 @@
  * along it like a wheel; a shape can MORPH into any other, letters included.
  *
  *   scene = { width, height, background?, nodes: [node] }     nodes in draw order, parents first
+ *   moments: [{ id, at, move, … }]    the pages it was made as (./moments.js); drawing never needs them
  *   background: { color, opacity, color2?, angle?, picture?, fit? }   a fill behind every part,
  *               all animatable (V2.9.33): one colour, a gradient color → color2 at
  *               `angle` degrees (180 = top to bottom), or a picture 'image:<assetId>' (V2.9.34);
@@ -68,6 +69,7 @@ import { normalizeMotionBlur } from './motionBlur.js';
 import { normalizeParticles, particleSpan } from './particles.js';
 import { LOOK_DEFAULTS, LOOKS, looksMove } from './looks.js';
 import { SHATTER_DEFAULTS } from './shatter.js';
+import { normalizeMoments } from './momentTimes.js';
 import { normalizeHandmade, handmadeTime, handmadeShift, boiled } from './handmade.js';
 import { TRANSFORM_3D_DEFAULTS, CAMERA_DEFAULTS, I4, mul4, local3, sceneIs3d, viewFor } from './space3d.js';
 
@@ -194,7 +196,8 @@ export function normalizeScene(raw) {
   // The backdrop behind every part: a colour (keyframe it to change colour) at an opacity.
   const background = raw?.background && typeof raw.background === 'object' ? cleanGroup(raw.background, BACKGROUND_DEFAULTS) : null;
   const handmade = normalizeHandmade(raw?.handmade);
-  return { width, height, ...(background ? { background } : {}), ...(handmade ? { handmade } : {}), nodes };
+  const moments = normalizeMoments(raw?.moments);
+  return { width, height, ...(background ? { background } : {}), ...(handmade ? { handmade } : {}), ...(moments ? { moments } : {}), nodes };
 }
 
 // --- 2D matrices ([a, b, c, d, e, f], the canvas' own convention) ----------------------

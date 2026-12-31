@@ -100,3 +100,20 @@ An object's whole move list can be saved under a name and used on any picture, s
 ## Not done yet (next steps)
 
 1. **Text along a path / per-letter range selectors** (After Effects text animators). These build on `stagger.js`.
+
+## Moments (V2.9.135)
+
+Animating like a flip book: a moment is how everything looks at one time, and the movement
+between two moments is made for you. "Make your own with moments" in the Motion panel, or
+"Moments" beside "Timeline" at the bottom of Motion Studio (a tab of its own on a phone).
+
+- `scene.moments = [{ id, at, move, ease?, apart?, said? }]`. Only the times are kept. What a thing
+  looks like in a moment is read from ordinary keyframes, two for each setting that differs, so the
+  preview, the export and an older server need nothing new to draw it.
+- Every edit in the editor goes through `editMotionScene`, which hands it to `keepMoments(before,
+  after, t)`: from this moment on, until a later one already says otherwise. No tool knows about moments.
+- New here: it comes in here. Deleted here: it leaves here, or is gone if this is where it came in.
+- Settings with keys of their own between the moments are left alone, and move along with them.
+- Fonts, switches and pictures are the same in every moment.
+- Rules: `shared/motionStudio/moments.js`. Acts: `src/js/components/motionMoments.js`. Proof:
+  `backend/test_moments.js`, `tests/e2e/motion-moments.spec.js`.

@@ -8,7 +8,7 @@
  *   right    the picked part's settings and its code, the motion's timing;
  *   bottom   the motion's own timeline (./MotionTimeline.jsx), resizable.
  *
- * On a phone it stacks: the video, then tabs (Parts, Settings, Keyframes,
+ * On a phone it stacks: the video, then tabs (Moments, Parts, Settings, Keyframes,
  * Code, Ask AI).
  *
  * The page is a view of the project, not a copy: the same motion, the same
@@ -33,6 +33,7 @@ import { CARD, SECTION_TITLE, HINT, SECONDARY_BTN } from '../LayerInspectorContr
 import { SeveralCard } from './MotionSeveral.jsx';
 import { PiecesCard } from './MotionPieces.jsx';
 import { MotionTimeline } from './MotionTimeline.jsx';
+import { MotionMoments, DockSwitch, useMomentsShown } from './MotionMoments.jsx';
 import { BetaBadge } from '../ui/BetaBadge.jsx';
 import { useVideoPlaying, togglePlayback, useLoopMotion } from './transport.js';
 
@@ -123,7 +124,7 @@ function StudioTabs({ tabs, value, onChange, idPrefix }) {
         return (
           <button key={tab.id} type="button" role="tab" id={`${idPrefix}-${tab.id}`} aria-selected={on} tabIndex={on ? 0 : -1}
             onClick={() => onChange(tab.id)} onKeyDown={(e) => move(e, i)}
-            className={`flex-1 min-w-0 inline-flex items-center justify-center gap-1.5 h-8 px-2 rounded-md border-0 text-[12px] font-semibold cursor-pointer transition-colors
+            className={`flex-1 min-w-0 inline-flex items-center justify-center gap-1.5 h-8 px-2 max-[430px]:px-0.5 rounded-md border-0 text-[12px] font-semibold cursor-pointer transition-colors
               ${on ? 'bg-[var(--bg-card)] text-[var(--text-primary)] shadow-[var(--shadow-sm)]' : 'bg-transparent text-[var(--text-secondary)] hover:text-[var(--text-primary)]'}
               focus-visible:outline focus-visible:outline-2 focus-visible:outline-[var(--accent-color)]`}>
             <span className="max-[430px]:hidden inline-flex"><Icon name={tab.icon} size={14} /></span><span className="truncate">{tab.label}</span>
@@ -208,6 +209,7 @@ export function StudioTimelineDock({ layer }) {
   const setHeight = useMotionStudioView((s) => s.setTimelineHeight);
   const loop = useMotionStudioView((s) => s.loop);
   useLoopMotion(layer, loop);
+  const pages = useMomentsShown(layer);
   const grab = (e) => {
     e.preventDefault();
     const startY = e.clientY; const startH = height;
@@ -229,7 +231,7 @@ export function StudioTimelineDock({ layer }) {
         }}>
         <span className="block mx-auto mt-[5px] w-10 h-[3px] rounded-full bg-[var(--border-color-hover)] group-hover:bg-[var(--accent-color)] group-focus-visible:bg-[var(--accent-color)]" />
       </div>
-      {layer.scene ? <MotionTimeline layer={layer} /> : (
+      {layer.scene ? (pages ? <MotionMoments layer={layer} lead={<DockSwitch layer={layer} />} /> : <MotionTimeline layer={layer} lead={<DockSwitch layer={layer} />} />) : (
         <p className={`${HINT} p-4`}>Press Edit its parts to animate each piece on this timeline.</p>
       )}
     </section>
@@ -239,6 +241,7 @@ export function StudioTimelineDock({ layer }) {
 // --- Phone ---------------------------------------------------------------------------------
 
 const PHONE_TABS = [
+  { id: 'moments', label: 'Moments', icon: 'frames' },
   { id: 'parts', label: 'Parts', icon: 'layers' },
   { id: 'settings', label: 'Settings', icon: 'sliders' },
   { id: 'keyframes', label: 'Keys', icon: 'keyframe' },
@@ -257,7 +260,9 @@ export function StudioPhonePanel({ layer }) {
       <div className="p-2 border-b border-[var(--border-color)] shrink-0">
         <StudioTabs tabs={PHONE_TABS} value={tab} onChange={setTab} idPrefix="motion-studio-phone-tab" />
       </div>
-      {tab === 'keyframes' ? (
+      {tab === 'moments' ? (
+        <div className="flex-1 min-h-0" role="tabpanel">{layer.scene ? <MotionMoments layer={layer} compact /> : <ReadyMadeNote layer={layer} />}</div>
+      ) : tab === 'keyframes' ? (
         <div className="flex-1 min-h-0" role="tabpanel">
           {layer.scene ? <MotionTimeline layer={layer} compact /> : <ReadyMadeNote layer={layer} />}
         </div>
