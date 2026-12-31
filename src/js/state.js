@@ -109,6 +109,11 @@ const UNDO_TRACKED_KEYS = [
 // The Media panel's list too (V2.9.26): bringing a file in is not an edit to undo.
 const PROJECT_SESSION_KEYS = ['words', 'phrases', 'baseName', 'renderedVideoPath', 'videoDuration', 'mediaLibrary', ...AUDIO_PROJECT_KEYS, ...RHYTHM_PROJECT_KEYS, ...OBJECT_PROJECT_KEYS];
 
+// When the music goes down (V2.9.139): told by components/autoDuck.js, which
+// reads the timeline, so this module depends on nothing above it.
+let duckNow = () => null;
+export const setDuckReader = (fn) => { duckNow = fn; };
+
 /** The current project as a plain, cloneable object. */
 export function getProjectSnapshot() {
   const snapshot = {};
@@ -142,6 +147,8 @@ export function restoreProjectSnapshot(snapshot) {
   // start with now (V2.9.58), and nothing chosen from the free library.
   if (updates.soundSource === undefined) updates.soundSource = 'bhynd';
   if (updates.soundPicks === undefined) updates.soundPicks = {};
+  // ...and its music stayed where it was set (V2.9.139).
+  if (updates.autoDuck === undefined) updates.autoDuck = null;
   updateState({ ...updates, isLoaded: true, isProcessing: false }, { recordHistory: false });
   historyStack.length = 0;
   redoStack.length = 0;
@@ -489,7 +496,9 @@ export function getStyleParams() {
       // ...and its parts on the Video sound lane (V2.9.25, shared/videoSound.js).
       video: { volume: appState.videoVolume, muted: appState.videoMuted, clips: appState.videoSoundClips || null, ...(appState.videoVoice ? { voice: appState.videoVoice } : {}) },
       // The lists that sound their own moments (V2.9.7) — the analysis's list sounds inside them stay silent.
-      listSpans: soundingListSpans(appState.lists)
+      listSpans: soundingListSpans(appState.lists),
+      // The music going down under the talking (V2.9.139, components/autoDuck.js).
+      duck: duckNow()
     },
     // Manually placed captions and text overlays (see shared/textElement.js).
     // Rides in the same canonical snapshot for the same reason the audio

@@ -359,7 +359,7 @@ function HomeLookTile({ look, onUse, data }) {
   );
 }
 
-export function AppHome({ ready, onNewProject, onFileDropped, onOpen, onDemo }) {
+export function AppHome({ ready, onNewProject, onFilesDropped, onOpen, onDemo }) {
   const myStyles = useUserStyles();
   const projects = useProjectsStore((s) => s.projects);
   const loaded = useProjectsStore((s) => s.loaded);
@@ -483,7 +483,7 @@ export function AppHome({ ready, onNewProject, onFileDropped, onOpen, onDemo }) 
       className="bhynd-home fixed inset-0 z-[150] flex bg-[var(--bg-app)] text-[var(--text-primary)] font-[family-name:var(--font-main)] antialiased"
       onDragOver={(e) => { if ([...e.dataTransfer.types].includes('Files')) { e.preventDefault(); setDragging(true); } }}
       onDragLeave={(e) => { if (!e.relatedTarget) setDragging(false); }}
-      onDrop={(e) => { e.preventDefault(); setDragging(false); const file = e.dataTransfer.files[0]; if (isProjectFile(file)) actions.onOpenFile(file); else if (file) onFileDropped(file); }}
+      onDrop={(e) => { e.preventDefault(); setDragging(false); const files = [...e.dataTransfer.files]; if (isProjectFile(files[0])) actions.onOpenFile(files[0]); else if (files.length) onFilesDropped(files); }}
     >
       {/* SIDEBAR (tablet and up) */}
       {wide && <aside className="w-[232px] shrink-0 flex flex-col gap-1 p-3 border-r border-[var(--border-subtle)] bg-[var(--bg-sidebar)]">

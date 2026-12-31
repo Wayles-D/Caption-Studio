@@ -314,6 +314,20 @@ export async function startProjectWithVideo(baseName, file, { name, demo = false
   return { id, videoSaved };
 }
 
+/**
+ * The open project's video becomes a longer one with it at the start (V2.9.139,
+ * ./components/joinVideos.js): kept under its own name, the old one let go once
+ * the new one is safe. Resolves to whether this device kept it.
+ */
+export async function replaceProjectVideo(oldBaseName, baseName, file) {
+  const saved = !!(await putFile(videoKey(baseName), file));
+  if (saved && currentId) {
+    const id = currentId;
+    await run(FILE_STORE, 'readwrite', (store) => { store.delete(prefixed(id, videoKey(oldBaseName))); return store.delete(prefixed(id, proxyKey(oldBaseName))); });
+  }
+  return saved;
+}
+
 /** Keeps the editing proxy, so a reload plays it straight away instead of a video the browser may not decode. */
 export function rememberProxyFile(baseName, blob) {
   if (!baseName || !blob) return Promise.resolve(null);

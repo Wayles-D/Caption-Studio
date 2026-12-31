@@ -82,7 +82,7 @@ export function PreviewStage({
             onDrop={(e) => {
               e.preventDefault();
               setIsDragOver(false);
-              if (e.dataTransfer.files.length > 0) onFilesDropped?.(e.dataTransfer.files[0]);
+              if (e.dataTransfer.files.length > 0) onFilesDropped?.([...e.dataTransfer.files]);
             }}
           >
             {/* isDragOver has no corresponding visual treatment — the original

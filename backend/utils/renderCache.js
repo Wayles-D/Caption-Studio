@@ -25,6 +25,7 @@
  *
  * Chunks are video only, no audio, at the video's fixed frame rate.
  */
+import { TO_SDR } from './joinVideos.js';
 import { EXPORT_AUDIO } from './exportAudio.js';
 import crypto from 'crypto';
 import fs from 'fs';
@@ -399,8 +400,11 @@ async function runPass(job, want, pass) {
  * normal priority — the editor is waiting), then joins the chunks and adds
  * the sound. Resolves true with the file written, false when the cache cannot
  * produce it (the caller then renders in one pass, as before).
+ *
+ * `stillAt` (V2.9.139): one frame of that same video, at this second, written to
+ * `outputPath` as a picture instead: a cover that is exactly what is exported.
  */
-export async function renderFromChunks(baseName, { videoPath, soundPath = null, words, styles, exportSize, dir, outputPath }) {
+export async function renderFromChunks(baseName, { videoPath, soundPath = null, words, styles, exportSize, dir, outputPath, stillAt = null }) {
   const job = jobFor(baseName, dir);
   const key = projectKey(words, styles, exportSize);
   if (job.want?.key !== key) {
@@ -449,12 +453,30 @@ export async function renderFromChunks(baseName, { videoPath, soundPath = null, 
   const plan = job.plan;
   const files = plan.chunks.map((c) => job.chunks.get(c.index));
   if (!files.every((f, i) => f && f.hash === plan.chunks[i].hash && fs.existsSync(f.file))) return false;
+  if (stillAt != null) { await stillFrom(plan.chunks, files.map((f) => f.file), stillAt, outputPath); return true; }
   const joinStart = Date.now();
   // The voice's own finished sound (V2.9.128, voiceJobs.js) in place of the file's; and the tracks' finished files.
   const sounded = { ...plan, ...(soundPath ? { hasSourceAudio: true, sourceSound: true } : {}), ...(plan.audio ? { audio: await withVoiceTracks(plan.audio) } : {}) };
   await joinChunks(files.map((f) => f.file), soundPath || videoPath, sounded, outputPath, progressJob);
   console.log(`[RenderCache] Joined ${files.length} chunks and mixed the sound in ${Date.now() - joinStart}ms`);
   return true;
+}
+
+/** The frame showing at `at` seconds, as a JPG in the colours a player shows it in. */
+async function stillFrom(chunks, files, at, outputPath) {
+  const i = Math.max(0, chunks.findLastIndex((c) => c.start <= at + 1e-6)); const c = chunks[i];
+  const frame = Math.min(c.frames - 1, Math.max(0, Math.floor(((at - c.start) * c.frames) / (c.end - c.start) + 1e-4)));
+  const ask = (args) => new Promise((resolve, reject) => {
+    const proc = spawn(ffmpegPath, ['-hide_banner', ...args]); let said = '';
+    proc.stderr.on('data', (d) => { said = (said + d).slice(0, 20000); });
+    proc.on('error', reject); proc.on('close', (code) => resolve({ code, said }));
+  });
+  const { said } = await ask(['-i', files[i]]); const line = said.match(/Video:[^\n]*/)?.[0] || '';
+  // Unmarked video is read as a player reads it: HD one way, smaller the other.
+  const [w, h] = (line.match(/(\d{2,5})x(\d{2,5})/) || []).slice(1).map(Number);
+  const hdr = /arib-std-b67|smpte2084/.test(line); const hd = /bt709/.test(line) || (!/smpte170m|bt470bg/.test(line) && Math.max(w, h) >= 1280);
+  const { code, said: why } = await ask(['-v', 'error', '-y', '-i', files[i], '-vf', `select=eq(n\\,${frame}),${hdr ? `${TO_SDR},` : ''}scale=in_color_matrix=${hdr || hd ? 'bt709' : 'bt601'}:out_color_matrix=bt601:out_range=full,format=yuvj444p`, '-frames:v', '1', '-q:v', '2', '-update', '1', outputPath]);
+  if (code !== 0) throw new Error(`The picture could not be written: ${why.slice(-300)}`);
 }
 
 /** The chunks end to end (no re-encode), with the sound of the whole mixed once. */

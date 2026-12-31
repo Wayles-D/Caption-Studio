@@ -83,6 +83,21 @@ sound (`evenOut` in `services/whisperService.js`), so quiet words are heard as
 well as loud ones; the recording itself is not changed.
 `test_faster_captions.js` covers all three.
 
+**The everyday things** (V2.9.139). *Several videos in one*: choose them together,
+or add one later (`backend/utils/joinVideos.js`, `POST /api/upload/join`); the first
+sets the shape, at most 1080p, each stays a piece of its own, and a project with
+captions gets them for the new part only (`/transcribe` with `from`). *Your voice*:
+the mic records while the video plays silent (`src/js/components/recordVoice.js`).
+*Music under talk* (`shared/ducking.js`, one switch in Audio): the preview's gain and
+the export's volume read the same line, worked out from the words and the voices on
+the Audio lane. New projects start with it on; older ones keep the levels they had.
+*Words your way* (`shared/spelling.js`): correct a word once, then everywhere and in
+later videos; the names also go to the listener beforehand. *Language spoken*
+(`shared/captionLanguages.js`). *Subtitle files* (`shared/subtitles.js`): SRT, VTT and
+plain text, following the cuts. *Cover picture* (`POST /api/upload/cover`): one frame of
+the background render, so it is the export's own. `test_join_videos.js`,
+`test_essentials.js` and `tests/e2e/essentials.spec.js` cover them.
+
 ---
 
 ## What it can do

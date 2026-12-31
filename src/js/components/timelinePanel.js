@@ -1122,7 +1122,7 @@ function buildDom(container, options) {
   // The video row gets the same gutter-mounted "+" as every other lane, so
   // "add content to this track" is one consistent gesture — and, like the
   // others, stays put while the strip pans beneath it.
-  const addVideoBtn = buildAddButton('timeline-add-video-btn', 'Upload a video');
+  const addVideoBtn = buildAddButton('timeline-add-video-btn', 'Add another video');
   filmstripGutter.appendChild(addVideoBtn);
   filmstripRow.dataset.lane = 'video';
   addCollapseToggle(filmstripRow, filmstripGutter, 'video', 'Video');
@@ -4821,12 +4821,10 @@ export function initTimelinePanel(container, options = {}) {
     );
   });
 
-  // The video strip's "+" reuses App.jsx's own hidden file input rather than
-  // opening a second one of its own, so uploading from here goes through the
-  // exact same transcription/processing pipeline as the upload dropzone —
-  // one upload path, not two that can drift.
+  // The video strip's "+" adds another video to this one (V2.9.139). App.jsx
+  // answers with its own hidden file input, the one every video comes through.
   els.addVideoBtn.addEventListener('click', () => {
-    document.getElementById('video-file-input')?.click();
+    window.dispatchEvent(new CustomEvent('bhynd:add-video'));
   });
 
   // Same dismiss-on-outside-tap behavior as every other transient surface in

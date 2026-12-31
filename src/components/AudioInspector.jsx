@@ -35,6 +35,8 @@ import { RhythmCard } from './RhythmCard.jsx';
 import { BeatToolsCard } from './BeatToolsCard.jsx';
 import { seekSource } from '../js/timelineClock.js';
 import { usePlayheadTime } from '../lib/usePlayheadTime.js';
+import { startRecording, useRecordStore } from '../js/components/recordVoice.js';
+import { isVoiceTrack, setAutoDuck } from '../js/components/autoDuck.js';
 import { hasVolumeKeyframes, volumeAt } from '../../shared/audioKeyframes.js';
 import { Icon } from './Icon.jsx';
 import * as videoSound from '../js/components/videoSound.js';
@@ -555,6 +557,43 @@ function ExportLoudnessCard() {
   );
 }
 
+/** Talk over the video, from the playhead (V2.9.139, src/js/components/recordVoice.js). */
+function RecordCard() {
+  const busy = useRecordStore((s) => !['idle', 'done', 'error'].includes(s.status));
+  return (
+    <div className={CARD} id="record-voice-card">
+      <span className={SECTION_TITLE}>Record your voice</span>
+      <p className={HINT}>Your video plays, silent, from where the playhead is while you talk. It lands on the Audio lane in the same place.</p>
+      <button type="button" id="record-voice" disabled={busy} className={`${PRIMARY_BTN} w-full inline-flex items-center justify-center gap-2`} onClick={() => startRecording()}>
+        <Icon name="mic" size={16} />Record
+      </button>
+    </div>
+  );
+}
+
+/** Music under talk (V2.9.139, shared/ducking.js): one switch, and how much. */
+function DuckCard({ hasMusic, hasTalk }) {
+  const amount = useAudioStore((s) => s.autoDuck);
+  return (
+    <div className={CARD} id="auto-duck-card">
+      <div className="flex items-center justify-between">
+        <span className={SECTION_TITLE}>Lower the music when someone talks</span>
+        <ToggleSwitch id="auto-duck" defaultChecked={!!amount} title="Lower the music when someone talks" onChange={(e) => setAutoDuck(e.target.checked ? 'normal' : null)} />
+      </div>
+      {amount && (
+        <Choice idPrefix="auto-duck" label="How much" columns={3} value={amount} onChoose={setAutoDuck}
+          options={[{ value: 'little', label: 'A little' }, { value: 'normal', label: 'Normal' }, { value: 'lots', label: 'A lot' }]} />
+      )}
+      <p className={HINT}>
+        {!amount ? 'The music stays at the level you set.'
+          : !hasMusic ? 'Add music and it drops under the talking by itself, then comes back up.'
+            : !hasTalk ? 'It listens for the words in your captions, or a voice on the Audio lane. Make your captions and the music will follow them.'
+              : 'It drops under every word and comes back up in the pauses. Cut or move anything and it follows.'}
+      </p>
+    </div>
+  );
+}
+
 export function AudioInspector({ onNotify }) {
   const soundEvents = useAudioStore((s) => s.soundEvents);
   const audioTracks = useAudioStore((s) => s.audioTracks);
@@ -637,6 +676,8 @@ export function AudioInspector({ onNotify }) {
     <div className="flex flex-col gap-4">
       {/* The video's own voice made better, and a separate mic recording (V2.9.128). */}
       <VoiceCard onNotify={onNotify} />
+      <RecordCard />
+      <DuckCard hasMusic={audioTracks.some((t) => !isVoiceTrack(t))} hasTalk={!!words?.length || audioTracks.some(isVoiceTrack)} />
       {/* A voice, a sound or music from plain words (V2.9.88). */}
       <ElevenLabsCard />
       {/* The rhythm the beats on the timeline come from (V1.6). */}

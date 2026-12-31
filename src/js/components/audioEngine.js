@@ -29,6 +29,8 @@
  */
 import { trackPlayUrl } from './voice.js';
 import { useVoiceStore } from '../../store/voiceStore.js';
+import { currentDuck, DUCK_KEYS } from './autoDuck.js';
+import { duckPoints, isDucked } from '../../../shared/ducking.js';
 import { hasVolumeKeyframes, volumeEnvelope } from '../../../shared/audioKeyframes.js';
 import { appState, subscribe } from '../state.js';
 import { resolveSoundUrl } from '../../../shared/soundRegistry.js';
@@ -279,9 +281,12 @@ function scheduleBuffer(buffer, when, offset, playDuration, opts) {
   const into = tone ? tone.input : gain;
   if (tone) tone.output.connect(gain);
 
-  if (opts.envelope?.length) {
+  // Its own keyframed level, then the lowering under talk: each a gain that
+  // follows its line from wherever playback starts.
+  let from = source;
+  [opts.envelope, opts.under].forEach((pts) => {
+    if (!pts?.length) return;
     const level = context.createGain();
-    const pts = opts.envelope;
     // The level at the moment playback starts (part way along the curve after a seek)…
     const i = pts.findIndex((p) => p.at > startAt);
     const startLevel = i === -1 ? pts[pts.length - 1].v
@@ -290,11 +295,10 @@ function scheduleBuffer(buffer, when, offset, playDuration, opts) {
     level.gain.setValueAtTime(startLevel, startAt);
     // …then along the rest of it.
     pts.forEach((p) => { if (p.at > startAt) level.gain.linearRampToValueAtTime(p.v, p.at); });
-    source.connect(level);
-    level.connect(into);
-  } else {
-    source.connect(into);
-  }
+    from.connect(level);
+    from = level;
+  });
+  from.connect(into);
   gain.connect(context.destination);
 
   const remaining = playDuration == null ? null : playDuration - elapsed;
@@ -325,7 +329,7 @@ function reschedule() {
   const generation = ++scheduleGeneration;
 
   const video = getVideo();
-  if (!video || video.paused || video.ended) return;
+  if (quiet || !video || video.paused || video.ended) return;
 
   const context = getContext();
   if (!context) return;
@@ -409,6 +413,7 @@ function reschedule() {
     });
   });
 
+  const duck = currentDuck();
   (appState.audioTracks || []).forEach((track) => {
     if (!track.enabled || !track.url) return;
     loadBuffer(trackPlayUrl(track)).then((buffer) => {
@@ -434,6 +439,8 @@ function reschedule() {
       scheduleBuffer(buffer, when, track.trimStart + elapsed, playDuration, {
         tone: (ctx, startAt) => scheduleTone(ctx, track, clipDuration, when, startAt, rate),
         envelope,
+        // Down while someone talks (V2.9.139).
+        under: isDucked(duck, track.id) ? duckPoints(duck, track.startTime, clipDuration).map((pt) => ({ at: when + pt.t / rate, v: pt.v })) : null,
         volume: envelope ? 1 : track.volume,
         fadeIn: track.fadeIn,
         fadeOut: track.fadeOut,
@@ -547,6 +554,7 @@ const videoSoundClips = getVideoSound;
  * and the level (0–2) its part and the volume give.
  */
 export function videoSoundLevel() {
+  if (quiet) return { muted: true, volume: 0 };
   const t = getTimelineTime();
   const sound = videoSoundClips();
   // Its part on the Video sound lane: that part's level, fades, mute.
@@ -555,6 +563,15 @@ export function videoSoundLevel() {
     muted: appState.videoMuted === true || isBlankAt(t) || part <= 0,
     volume: Math.min(2, Math.max(0, (appState.videoVolume ?? 1) * part))
   };
+}
+
+// Everything silent while the mic is on (V2.9.139, ./recordVoice.js): the
+// video plays for the person to talk over, and must not be recorded with them.
+let quiet = false;
+export function setQuiet(on) {
+  quiet = !!on;
+  applyVideoAudio();
+  queueReschedule();
 }
 
 // How far a transition's sound crossfade has brought the incoming shot in
@@ -792,6 +809,7 @@ export function initAudioEngine() {
   const unsubscribers = [
     // A track's finished voice arriving (V2.9.128).
     useVoiceStore.subscribe((s, was) => { if (s.tracks !== was.tracks) { prefetchTimeline(); queueReschedule(); } }),
+    ...DUCK_KEYS.filter((k) => k !== 'audioTracks').map((key) => subscribe(key, () => { if ((appState.audioTracks || []).length) queueReschedule(); })),
     ...['soundEvents', 'audioTracks'].map((key) => subscribe(key, () => { prefetchTimeline(); queueReschedule(); })),
     // The video's own level is applied to the element directly rather than
     // scheduled, so it takes effect instantly — including mid-playback.

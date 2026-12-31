@@ -26,6 +26,7 @@
  * TIME IS ALWAYS IN SECONDS on the same axis as #preview-video.currentTime
  * and the keyframe engine's `t`. There is deliberately no second clock.
  */
+import { normalizeDuck } from './ducking.js';
 import { getSoundDefinition, isKnownSoundId, FALLBACK_SOUND_ID, isUserSoundId, userSoundAssetId, registerUserSound } from './soundRegistry.js';
 import { normalizeVideoSoundClip, isDefaultVideoSound } from './videoSound.js';
 import { normalizeVideoVoice, voiceField } from './voicePolish.js';
@@ -256,6 +257,8 @@ export function normalizeAudioTrack(raw) {
     fadeIn: Math.max(0, finiteOr(raw.fadeIn, 0)),
     fadeOut: Math.max(0, finiteOr(raw.fadeOut, 0)),
     loop: raw.loop === true,
+    // Talked into the app (V2.9.139): a voice, so music goes down under it.
+    ...(raw.recorded === true ? { recorded: true } : {}),
     enabled: raw.enabled !== false
   };
 }
@@ -343,7 +346,7 @@ export function normalizeAudioTimeline(raw) {
     .map(normalizeAudioTrack)
     .filter(Boolean)
     .sort((a, b) => a.startTime - b.startTime);
-  return { soundEvents, audioTracks, video: normalizeVideoAudio(value?.video), listSpans: normalizeListSpans(value?.listSpans) };
+  return { soundEvents, audioTracks, video: normalizeVideoAudio(value?.video), listSpans: normalizeListSpans(value?.listSpans), duck: normalizeDuck(value?.duck) };
 }
 
 /** The lists that make their own sounds, as { start, end } on the timeline (see silencedSoundIds). */
@@ -414,6 +417,7 @@ export function getActiveAudio(timeline) {
   return {
     soundEvents: audibleSoundEvents(normalized.soundEvents, normalized.listSpans || []),
     audioTracks: normalized.audioTracks.filter((t) => t.enabled && (t.assetId || t.url)),
-    video: normalizeVideoAudio(normalized.video)
+    video: normalizeVideoAudio(normalized.video),
+    duck: normalizeDuck(normalized.duck)
   };
 }

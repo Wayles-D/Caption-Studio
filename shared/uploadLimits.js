@@ -15,6 +15,8 @@
  */
 export const MAX_VIDEO_UPLOAD_BYTES = 4 * 1024 * 1024 * 1024;
 export const MAX_VIDEO_UPLOAD_LABEL = '4GB';
+/** How many videos can be put together at once (V2.9.139, backend/utils/joinVideos.js). */
+export const MAX_JOINED_VIDEOS = 20;
 
 /**
  * Why this file cannot be uploaded, in words meant for the person who chose

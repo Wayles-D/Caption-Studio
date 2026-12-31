@@ -184,6 +184,16 @@ export function captureCaptionEventsFromPhrases(phrases, { force = false } = {})
 }
 
 /**
+ * Captions for a video added at the end (V2.9.139), after the ones there are.
+ * `words` are already on the end of the transcript; `phrases` name them by
+ * their place in it. An edited caption is left exactly as it is.
+ */
+export function appendCaptionEvents(words, phrases) {
+  updateState({ words }, { recordHistory: false });
+  writeCaptionEvents([...getCaptionEvents(), ...captionEventsFromPhrases(appState.animationMode === BUILD_UP ? regrouped(phrases, 'sentence', appState.buildUpLines) : phrases)], { recordHistory: false });
+}
+
+/**
  * Seeds the list from whatever phrases the session already has, if it has
  * none of its own yet.
  *

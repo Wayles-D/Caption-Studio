@@ -15,8 +15,10 @@
 import { useSyncExternalStore } from 'react';
 import { Icon } from './Icon.jsx';
 import { appState, subscribe } from '../js/state.js';
+import { CAPTION_LANGUAGES } from '../../shared/captionLanguages.js';
+import { useWorkspaceStore } from '../store/workspaceStore.js';
 import { useCaptionGenerationStore, canGenerateCaptions } from '../store/captionGenerationStore.js';
-import { CARD, SECTION_TITLE, HINT, PRIMARY_BTN, SECONDARY_BTN } from './LayerInspectorControls.jsx';
+import { CARD, SECTION_TITLE, HINT, PRIMARY_BTN, SECONDARY_BTN, SELECT_INLINE } from './LayerInspectorControls.jsx';
 
 const subscribeProject = (onChange) => {
   const offWords = subscribe('words', onChange);
@@ -27,6 +29,21 @@ const subscribeProject = (onChange) => {
 /** Whether the project is waiting for its captions (a real video with none yet). */
 export function useNeedsCaptions() {
   return useSyncExternalStore(subscribeProject, () => canGenerateCaptions(appState));
+}
+
+/** The language spoken (V2.9.139): remembered, so someone who always speaks one says it once. */
+function LanguageChoice({ id }) {
+  const code = useWorkspaceStore((s) => s.captionLanguage);
+  const choose = useWorkspaceStore((s) => s.setCaptionLanguage);
+  return (
+    <label className="flex items-center justify-between gap-3 text-[12px] font-medium text-[var(--text-secondary)]">
+      Language spoken
+      <select id={id} className={`${SELECT_INLINE} min-w-0 max-w-[60%]`} value={code || ''} onChange={(e) => choose(e.target.value)}>
+        <option value="">Find it for me</option>
+        {CAPTION_LANGUAGES.map((l) => <option key={l.code} value={l.code}>{l.label}</option>)}
+      </select>
+    </label>
+  );
 }
 
 export function GenerateCaptionsCard({ inTemplates = false, framed = false }) {
@@ -56,6 +73,7 @@ export function GenerateCaptionsCard({ inTemplates = false, framed = false }) {
         </p>
       ) : (
         <div className="flex flex-col gap-2">
+          <LanguageChoice id={inTemplates ? 'caption-language-t' : 'caption-language'} />
           {chosen && (
             <button type="button" className={`${PRIMARY_BTN} w-full`} id={inTemplates ? 'generate-captions-chosen-t' : 'generate-captions-chosen'} onClick={() => makeChosen()}>
               Make captions in {chosen.label}
