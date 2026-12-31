@@ -1,11 +1,11 @@
 /**
- * One drawing helper (drawHelpers.js starts these): told a run of layers, then
+ * One drawing helper (drawHelpers.js starts these): told a run of layers or a caption track, then
  * frame after frame of it to draw and save, with the exporter's own painter.
  * Ends with the server.
  */
 import { loadImageSources } from './imageAssets.js';
 import { createFrameWriter } from './frameCanvas.js';
-import { createRunPainter } from './graphicsFrameGenerator.js';
+import { createRunPainter, createCaptionPainter } from './graphicsFrameGenerator.js';
 
 const frames = createFrameWriter({ concurrency: 2 });
 const pictures = new Map();
@@ -13,6 +13,7 @@ let painter = null;
 let work = Promise.resolve();
 
 async function open(task) {
+  if (task.captions) { painter = createCaptionPainter(task); return; }
   const missing = task.pictureIds.filter((id) => !pictures.has(id));
   (await loadImageSources(missing.map((assetId) => ({ assetId })))).forEach((img, id) => pictures.set(id, img));
   if (!task.pictureIds.every((id) => pictures.has(id))) throw new Error('a picture could not be read');

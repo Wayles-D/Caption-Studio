@@ -25,6 +25,28 @@ function toFlac(wavPath) {
 }
 
 /**
+ * WHAT THE LISTENER HEARS (V2.9.136). A phone at arm's length records quietly,
+ * and words said low or fast at the end of a sentence sink below the rest: the
+ * words most often misheard. So it listens to a copy with the rumble out and
+ * the soft parts brought up beside the loud ones (at most 12 times, so silence
+ * stays quiet). Nothing is moved, so word times stand. The recording itself is
+ * not touched, and "Only my voice" is NOT used here: taking the background out
+ * takes traces of soft consonants with it, and more words were misheard.
+ */
+export const LISTENING_FILTER = 'highpass=f=70,dynaudnorm=f=250:g=15:p=0.8:m=12';
+
+/** Writes that copy beside the WAV; null when it could not be made (the recording is then sent as it is). */
+export function evenOut(wavPath) {
+  const out = `${wavPath.replace(/\.wav$/i, '')}.listen.wav`;
+  return new Promise((resolve) => {
+    const proc = spawn(ffmpegPath, ['-hide_banner', '-loglevel', 'error', '-y', '-i', wavPath, '-af', LISTENING_FILTER, '-ar', '16000', '-ac', '1', '-c:a', 'pcm_s16le', out]);
+    const failed = () => { try { fs.unlinkSync(out); } catch { /* never made */ } resolve(null); };
+    proc.on('error', failed);
+    proc.on('close', (code) => (code === 0 && fs.existsSync(out) ? resolve(out) : failed()));
+  });
+}
+
+/**
  * One word heard as two pieces ("hand" "-drawn", "don" "'t") put back together:
  * shown apart they read "hand -drawn", and highlight in two goes.
  */
@@ -86,9 +108,16 @@ export async function transcribeAudio(audioPath) {
   // past ~13 minutes would be refused outright. FLAC is LOSSLESS — the model
   // hears exactly the same samples, so word timings cannot move — at about
   // half the size. Only used when needed: short videos send the WAV as before.
-  const { sendPath, sendName, sendType } = stats.size > SEND_AS_IS_MAX_BYTES
-    ? await toFlac(audioPath)
-    : { sendPath: audioPath, sendName: filename, sendType: 'audio/wav' };
+  const evened = await evenOut(audioPath);
+  const heard = evened || audioPath;
+  let sending;
+  try {
+    sending = stats.size > SEND_AS_IS_MAX_BYTES ? await toFlac(heard) : { sendPath: heard, sendName: filename, sendType: 'audio/wav' };
+  } catch (err) {
+    if (evened) { try { fs.unlinkSync(evened); } catch { /* already gone */ } }
+    throw err;
+  }
+  const { sendPath, sendName, sendType } = sending;
 
   // Helper function to perform a single fetch attempt
   async function performRequest(requestOptions = { requestWordTimestamps: true }) {
@@ -179,10 +208,10 @@ export async function transcribeAudio(audioPath) {
   try {
     responseData = await executeWithRetry();
   } finally {
-    // The FLAC copy (long audio only) is ours to remove; the WAV belongs to the pipeline.
-    if (sendPath !== audioPath) {
-      try { fs.unlinkSync(sendPath); } catch { /* already gone */ }
-    }
+    // The copies are ours to remove; the WAV belongs to the pipeline.
+    new Set([sendPath, evened].filter((f) => f && f !== audioPath)).forEach((f) => {
+      try { fs.unlinkSync(f); } catch { /* already gone */ }
+    });
   }
 
   // Validate response integrity

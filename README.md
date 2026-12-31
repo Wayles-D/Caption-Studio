@@ -76,6 +76,13 @@ many as the machine's processors and free memory allow: about one per core and
 export draws as it always did. `BHYND_DRAW_HELPERS` sets the number by hand
 (0 turns them off).
 
+Caption tracks are shared out too, and a letter or word that comes in softly
+blurs only the box it can reach (`shared/blurClip.js`), not the whole frame:
+the same picture, much sooner. Speech is read from an evened-out copy of the
+sound (`evenOut` in `services/whisperService.js`), so quiet words are heard as
+well as loud ones; the recording itself is not changed.
+`test_faster_captions.js` covers all three.
+
 ---
 
 ## What it can do

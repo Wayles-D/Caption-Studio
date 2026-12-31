@@ -19,6 +19,7 @@
 import { handmadeTime } from './handmade.js';
 import { solidLayout, solidPose, solidBox } from './solid.js';
 import { setCanvasFont } from '../canvasFont.js';
+import { clipForBlur, shadowReach } from '../blurClip.js';
 import { gradientFor } from './gradient.js';
 import { evaluateScene, pathLength, pointAlong, glassSeesVideo, EFFECT_DEFAULTS, multiply, invert, IDENTITY } from './scene.js';
 import { copyTransform } from './repeat.js';
@@ -1053,6 +1054,8 @@ function drawSet(ctx, set, text) {
     const g = mv?.color ? null : run.style.gradient;
     if (g) { const b = run.box; ctx.fillStyle = gradientFor(ctx, { ...g, colors: g.colors.map(paint) }, { x: b.x - run.x + x, y: b.y - run.y + y, w: b.w, h: b.h }); }
     else ctx.fillStyle = paint(mv?.color || run.style.color);
+    // Its blur reaches only so far (not with an effect of the whole part on top, which may reach further).
+    if (st && st.blur > 0.001 && !filter) softClip(ctx, x, y, run.w, Math.max(size, set.size), st.blur * set.size * onScreen, outline ? text.strokeWidth : 0);
     if (outline) { ctx.lineWidth = text.strokeWidth; ctx.strokeStyle = text.stroke; ctx.lineJoin = 'round'; ctx.strokeText(run.str, x, y); }
     ctx.fillText(run.str, x, y);
     ctx.restore();
@@ -1069,6 +1072,11 @@ function drawSet(ctx, set, text) {
     ctx.beginPath(); pts.forEach((q, i) => (i ? ctx.lineTo(q.x, q.y) : ctx.moveTo(q.x, q.y)));
     ctx.lineWidth = Math.max(1, c.size * 0.055); ctx.strokeStyle = c.color || c.letters[0].style.color; ctx.lineCap = 'round'; ctx.stroke();
   });
+}
+
+/** A soft piece of text blurs only what it can reach (shared/blurClip.js). */
+function softClip(ctx, x, baseline, w, size, blurPx, line) {
+  clipForBlur(ctx, { x, y: baseline - size, w, h: size }, blurPx, { room: size + line, shadowPx: shadowReach(ctx.shadowBlur, ctx.shadowOffsetX, ctx.shadowOffsetY) });
 }
 
 /** Where the character at `index` of the content starts: { x, y, line }. */
@@ -1121,6 +1129,7 @@ function drawPieces(ctx, layout, units, states, size, outline) {
     ctx.translate(x + w / 2 + s.dx * size, y + middleY + s.dy * size);
     if (s.rotation) ctx.rotate((s.rotation * Math.PI) / 180);
     if (s.scale !== 1) ctx.scale(s.scale, s.scale);
+    if (s.blur > 0.001 && !filter) softClip(ctx, -w / 2, -middleY, w, size, s.blur * size * onScreen, outline ? ctx.lineWidth : 0);
     drawRun(ctx, u.text, -w / 2, -middleY, layout.track, outline);
     ctx.restore();
   });

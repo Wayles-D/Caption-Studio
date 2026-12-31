@@ -43,6 +43,7 @@
  * for sentence/word, renderRollingStackResolvedFrame for Rolling Stack) — see
  * canDrawCaptionFrame — so callers must supply createOffscreenCanvas.
  */
+import { clipForBlur, shadowReach } from './blurClip.js';
 import {
   applyCaseTransform,
   resolveWordTextCase,
@@ -1226,7 +1227,10 @@ function paintSentenceComposite(targetCtx, { lines, centerX, centerY, computed, 
         targetCtx.save();
         applyMotionTransform(targetCtx, textMotion, word.centerX, word.centerY, fontSizePx);
         targetCtx.globalAlpha *= Math.min(1, textMotion.opacity);
-        if (textMotion.blur > 0) targetCtx.filter = `blur(${(textMotion.blur * fontSizePx).toFixed(2)}px)`;
+        if (textMotion.blur > 0) {
+          targetCtx.filter = `blur(${(textMotion.blur * fontSizePx).toFixed(2)}px)`;
+          if (!curve) softWordClip(targetCtx, word, textMotion.blur * fontSizePx, Math.max(fontSizePx, word.ownFontSizePx || 0), { shadowBlurPx: word.shadowBlurPx ?? shadowBlurPx, shadowOffsetXPx: word.shadowOffsetXPx ?? shadowOffsetXPx, shadowOffsetYPx: word.shadowOffsetYPx ?? shadowOffsetYPx });
+        }
       }
 
       // A keyword growing onto its own line (Emphasis layout) is drawn at its
@@ -1335,6 +1339,25 @@ function paintSentenceComposite(targetCtx, { lines, centerX, centerY, computed, 
   targetCtx.restore();
 }
 
+/**
+ * A soft word, or one soft letter, blurs only the part of the frame it can
+ * reach (shared/blurClip.js): the word with room for its marks and icon.
+ */
+function softWordClip(ctx, word, blurPx, sizePx, shadow) {
+  const grow = Math.max(1, word.scale || 1);
+  const w = word.width * grow;
+  const h = word.height * grow;
+  clipForBlur(ctx, { x: word.centerX - w / 2, y: word.y + word.height / 2 - h / 2, w, h }, blurPx, {
+    room: sizePx * 3, shadowPx: shadowReach(shadow.shadowBlurPx, shadow.shadowOffsetXPx, shadow.shadowOffsetYPx)
+  });
+}
+function softLetterClip(ctx, x, baselineY, width, blurPx, style) {
+  const size = style.fontSizePx * Math.max(1, style.scale || 1);
+  clipForBlur(ctx, { x, y: baselineY - size, w: width, h: size }, blurPx, {
+    room: size + (style.outlineWidthPx || 0), shadowPx: style.hasShadow ? shadowReach(style.shadowBlurPx, style.shadowOffsetXPx, style.shadowOffsetYPx) : 0
+  });
+}
+
 /** Where on the curve a flat x of this word's line lies (shared/textCurve.js). */
 function curveAt(curve, word, x, opts) {
   return curvePoint(curve, {
@@ -1389,7 +1412,10 @@ function paintCurvedWord(ctx, word, curve, letters, textStyle, opts, unitPx) {
     if (delta) {
       applyMotionTransform(ctx, delta, 0, -unitPx * 0.35, unitPx);
       ctx.globalAlpha *= Math.min(1, delta.opacity);
-      if (delta.blur > 0) ctx.filter = `blur(${(delta.blur * unitPx).toFixed(2)}px)`;
+      if (delta.blur > 0) {
+        ctx.filter = `blur(${(delta.blur * unitPx).toFixed(2)}px)`;
+        softLetterClip(ctx, -(right - lefts[i]) / 2, 0, right - lefts[i], delta.blur * unitPx, textStyle);
+      }
     }
     paintText(ctx, glyph ?? char, 0, 0, { ...textStyle, underline: false });
     ctx.restore();
@@ -1419,7 +1445,10 @@ function paintLetters(ctx, word, letters, textStyle, unitPx) {
     ctx.save();
     applyMotionTransform(ctx, delta, pivotX, word.centerY, unitPx);
     ctx.globalAlpha *= Math.min(1, delta.opacity);
-    if (delta.blur > 0) ctx.filter = `blur(${(delta.blur * unitPx).toFixed(2)}px)`;
+    if (delta.blur > 0) {
+      ctx.filter = `blur(${(delta.blur * unitPx).toFixed(2)}px)`;
+      softLetterClip(ctx, left, word.baselineY, right - left, delta.blur * unitPx, textStyle);
+    }
     paintText(ctx, glyph ?? char, left, word.baselineY, { ...textStyle, textAlign: 'left', underline: false });
     ctx.restore();
   });
@@ -2253,7 +2282,11 @@ function paintRollingStackLines(ctx, positionedLines, params, currentTime, canva
         ctx.save();
         applyMotionTransform(ctx, textMotion, pivotX, pivotY, fontSizePx);
         ctx.globalAlpha *= Math.min(1, textMotion.opacity);
-        if (textMotion.blur > 0) ctx.filter = `blur(${(textMotion.blur * fontSizePx).toFixed(2)}px)`;
+        if (textMotion.blur > 0) {
+          ctx.filter = `blur(${(textMotion.blur * fontSizePx).toFixed(2)}px)`;
+          const look = word.styleUnit ? word.styleUnit.style : line;
+          if (!curve) softWordClip(ctx, word, textMotion.blur * fontSizePx, Math.max(fontSizePx, look.ownFontSizePx || 0, look.fontSizePx || 0), look);
+        }
       }
 
       // Same baseline y (line.y) every word in the line shared before this

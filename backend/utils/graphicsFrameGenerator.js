@@ -306,6 +306,71 @@ function wordTextMotionSpans(params, phrase) {
 }
 
 /**
+ * Draws a caption track's frames (V2.9.136): `paint(canvas, shot)` puts the
+ * caption on screen at shot.start on a clean canvas. All it needs is plain
+ * data, so a drawing helper (drawHelper.js) opens the same painter.
+ */
+export function createCaptionPainter({ params, canvasWidth, canvasHeight }) {
+  registerBackendCanvasFonts();
+  const baseConfig = getCSSPreviewFromConfig(params);
+  const paint = async (canvas, { start, phrase, key, chunks }) => {
+    const ctx = canvas.getContext('2d');
+    // Per-slice phrase-params resolution — the one place a phrase-level
+    // keyframe actually gets its correct, time-varying value baked into the
+    // frame (see resolvePhraseParams's optional currentTime argument).
+    // Recomputing cssConfig too matters because position keyframes are
+    // expressed as customPosX/customPosY, which getCSSPreviewFromConfig
+    // bakes into fixed overlay anchors — the same pattern the live preview
+    // already uses every render tick (see src/js/components/preview.js).
+    const sliceParams = resolvePhraseParams(params, key, start);
+    const frame = {
+      canvasWidth,
+      canvasHeight,
+      currentTime: start,
+      cssConfig: sliceParams === params ? baseConfig : getCSSPreviewFromConfig(sliceParams),
+      params: sliceParams,
+      createOffscreenCanvas: (w, h) => createCanvas(w, h)
+    };
+    // In 3D (V2.9.18): drawn flat, then projected — the preview's exact steps.
+    if (chunks) drawCaptionWith3d(ctx, { ...frame, windowChunks: chunks, alignment: sliceParams.rollingStackAlignment }, drawRollingStackFrameForExport, measureRollingStackFrameForExport);
+    else drawCaptionWith3d(ctx, { ...frame, activePhrase: phrase }, drawCaptionFrameForExport, measureSentenceFrameForExport);
+  };
+  return { paint, canvasWidth, canvasHeight };
+}
+
+// The frames of the track being built, gathered caption by caption and then
+// drawn together (drawCaptionTrack), so the whole track can be shared out.
+let gathering = null;
+
+async function captionShots(shots, task) {
+  if (gathering) gathering.push(...shots);
+  else await drawShots(shots, task, createCaptionPainter(task));
+  return shots.map(({ start, end, file }) => ({ start, end, file }));
+}
+
+/**
+ * Draws a run of frames here, and hands the rest to the helpers once it is
+ * clear there is enough left to be worth it. `onShot(shot)` as each is drawn.
+ */
+async function drawShots(shots, task, painter, helperTask = () => task, onShot = null) {
+  const drawHere = async (shot) => {
+    const canvas = await frames.canvas(task.canvasWidth, task.canvasHeight);
+    await painter.paint(canvas, shot);
+    frames.write(canvas, shot.file);
+    onShot?.(shot);
+  };
+  const began = Date.now();
+  for (let i = 0; i < shots.length; i += 1) {
+    const spent = Date.now() - began;
+    if (i && helpers && spent > SHARE_AFTER_MS && (spent / i) * (shots.length - i) > SHARE_WHEN_LEFT_MS) {
+      for (const shot of await helpers.draw(helperTask(), shots.slice(i), onShot)) await drawHere(shot);
+      break;
+    }
+    await drawHere(shots[i]);
+  }
+}
+
+/**
  * Renders one transparent PNG per timing slice of `phrase` and writes them
  * into `outDir`. Each slice's frame is drawn at that slice's start time
  * (equivalent to any instant within [start, end) since, by construction, no
@@ -362,40 +427,14 @@ export async function generatePhraseCaptionFrames(phrase, params, canvasWidth, c
   slices = subdivideForKeyframes(slices, phraseOverride);
   slices = subdivideForWordAnimations(slices, phrase.words, staticPhraseParams, phrase);
 
-  const out = [];
-  for (const slice of slices) {
-    const canvas = await frames.canvas(canvasWidth, canvasHeight);
-    const ctx = canvas.getContext('2d');
-    // Per-slice phrase-params resolution — the one place a phrase-level
-    // keyframe actually gets its correct, time-varying value baked into the
-    // frame (see resolvePhraseParams's optional currentTime argument).
-    // Recomputing cssConfig too matters because position keyframes are
-    // expressed as customPosX/customPosY, which getCSSPreviewFromConfig
-    // bakes into fixed overlay anchors — the same pattern the live preview
-    // already uses every render tick (see src/js/components/preview.js).
-    const sliceParams = resolvePhraseParams(params, transformKeyPhrase, slice.start);
-    const sliceCssConfig = sliceParams === params ? cssConfig : getCSSPreviewFromConfig(sliceParams);
-    // In 3D (V2.9.18): drawn flat, then projected — the preview's exact steps.
-    drawCaptionWith3d(ctx, {
-      canvasWidth,
-      canvasHeight,
-      activePhrase: phrase,
-      currentTime: slice.start,
-      cssConfig: sliceCssConfig,
-      params: sliceParams,
-      createOffscreenCanvas: (w, h) => createCanvas(w, h)
-    }, drawCaptionFrameForExport, measureSentenceFrameForExport);
-
-    // Named by its own start time (milliseconds), not a per-call index — this
-    // function is called once per phrase into a SHARED outDir when building a
-    // whole video's caption track (see buildFullTimelineSegments), and every
-    // phrase's start time is unique across that video, so this can't collide
-    // the way a phrase-local index would.
-    const file = path.join(outDir, `slice-${Math.round(slice.start * 1000)}.png`);
-    frames.write(canvas, file);
-    out.push({ start: slice.start, end: slice.end, file });
-  }
-  return out;
+  // Named by its own start time (milliseconds), not a per-call index — this
+  // function is called once per phrase into a SHARED outDir when building a
+  // whole video's caption track (see buildFullTimelineSegments), and every
+  // phrase's start time is unique across that video, so this can't collide
+  // the way a phrase-local index would.
+  return captionShots(slices.map((slice) => ({
+    start: slice.start, end: slice.end, phrase, key: transformKeyPhrase, file: path.join(outDir, `slice-${Math.round(slice.start * 1000)}.png`)
+  })), { params, canvasWidth, canvasHeight });
 }
 
 /**
@@ -484,31 +523,9 @@ export async function generateRollingStackPhraseFrames(phrase, params, canvasWid
     return subSlices.map((sub) => ({ ...sub, chunks: slice.chunks }));
   });
 
-  const out = [];
-  for (const slice of slices) {
-    const canvas = await frames.canvas(canvasWidth, canvasHeight);
-    const ctx = canvas.getContext('2d');
-    // Per-slice phrase-params resolution — see the matching comment in
-    // generatePhraseCaptionFrames for why this must happen per slice rather
-    // than once for the whole phrase.
-    const sliceParams = resolvePhraseParams(params, phrase, slice.start);
-    const sliceCssConfig = sliceParams === params ? cssConfig : getCSSPreviewFromConfig(sliceParams);
-    drawCaptionWith3d(ctx, {
-      canvasWidth,
-      canvasHeight,
-      windowChunks: slice.chunks,
-      currentTime: slice.start,
-      cssConfig: sliceCssConfig,
-      params: sliceParams,
-      alignment: sliceParams.rollingStackAlignment,
-      createOffscreenCanvas: (w, h) => createCanvas(w, h)
-    }, drawRollingStackFrameForExport, measureRollingStackFrameForExport);
-
-    const file = path.join(outDir, `slice-${Math.round(slice.start * 1000)}.png`);
-    frames.write(canvas, file);
-    out.push({ start: slice.start, end: slice.end, file });
-  }
-  return out;
+  return captionShots(slices.map((slice) => ({
+    start: slice.start, end: slice.end, key: phrase, chunks: slice.chunks, file: path.join(outDir, `slice-${Math.round(slice.start * 1000)}.png`)
+  })), { params, canvasWidth, canvasHeight });
 }
 
 /**
@@ -867,20 +884,7 @@ async function buildRunSegments(entries, params, canvasWidth, canvasHeight, vide
 
   const task = { drawable, params, canvasWidth, canvasHeight, sceneState: sceneFrames?.state || null, outgoing: outgoingPlacementAt?.state || null };
   const painter = await createRunPainter({ ...task, imageSources, sceneFrames });
-  const drawHere = async (shot) => {
-    const canvas = await frames.canvas(canvasWidth, canvasHeight);
-    await painter.paint(canvas, shot);
-    frames.write(canvas, shot.file);
-  };
-  const began = Date.now();
-  for (let i = 0; i < shots.length; i += 1) {
-    const spent = Date.now() - began;
-    if (i && spent > SHARE_AFTER_MS && (spent / i) * (shots.length - i) > SHARE_WHEN_LEFT_MS) {
-      for (const shot of await helpers.draw({ ...task, pictureIds: [...(imageSources?.keys() || [])] }, shots.slice(i))) await drawHere(shot);
-      break;
-    }
-    await drawHere(shots[i]);
-  }
+  await drawShots(shots, task, painter, () => ({ ...task, pictureIds: [...(imageSources?.keys() || [])] }));
 
   return segments;
 }
@@ -1300,6 +1304,7 @@ async function buildOnce(phrases, params, canvasWidth, canvasHeight, videoDurati
   sampleFps = parseFrameRate(frameRate);
   frames = createFrameWriter();
   helpers = createDrawHelpers({ width: canvasWidth, height: canvasHeight, isBackground });
+  gathering = null;
   let result;
   let failed = null;
   try {
@@ -1369,6 +1374,9 @@ async function buildFullTimelineSegmentsOnGrid(phrases, params, canvasWidth, can
 
   const buildCaptionTrack = async (trackParams, dir, blank) => {
     const track = [];
+    const shots = [];
+    gathering = shots;
+    const lastOf = new Map(); // a caption's last frame: how many captions it finishes
     const gap = (start, end) => { if (end - start >= 0.001) track.push({ start, end, file: blank }); };
     let at = 0;
     for (const phrase of [...phrases].sort((a, b) => a.start - b.start)) {
@@ -1379,8 +1387,12 @@ async function buildFullTimelineSegmentsOnGrid(phrases, params, canvasWidth, can
       // generatePhraseCaptionFrames's doc comment for the full rationale.
       track.push(...await generatePhraseFrames(phrase, trackParams, canvasWidth, canvasHeight, dir));
       at = phrase.end;
-      partDone();
+      const last = shots.length - 1;
+      if (last < 0) partDone(); else lastOf.set(shots[last].file, (lastOf.get(shots[last].file) || 0) + 1);
     }
+    gathering = null;
+    const task = { captions: true, params: trackParams, canvasWidth, canvasHeight, pictureIds: [] };
+    if (shots.length) await drawShots(shots, task, createCaptionPainter(task), () => task, ({ file }) => { for (let n = lastOf.get(file) || 0; n > 0; n -= 1) partDone(); });
     // An edited video (V2.5.0): the captions are drawn in SOURCE time, over
     // the original's whole length — their words, timings and keyframes all
     // live there — and the finished slices are then laid onto the timeline

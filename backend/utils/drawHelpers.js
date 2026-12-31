@@ -96,9 +96,9 @@ export function createDrawHelpers({ width, height, isBackground = () => false })
     /**
      * Draws `shots` ({ start, file, ... }) of the run `task` describes, and
      * resolves with those that were NOT drawn, in order. Rejects only when the
-     * export is cancelled.
+     * export is cancelled. `onShot(shot)` is told each one drawn.
      */
-    draw(task, shots) {
+    draw(task, shots, onShot = null) {
       staff();
       if (!live.size) return Promise.resolve(shots);
       const job = currentProgressJob();
@@ -132,7 +132,7 @@ export function createDrawHelpers({ width, height, isBackground = () => false })
         const onDrawn = (helper, index) => {
           helper.holding.delete(index);
           drawn.add(index);
-          try { countFrame(job); } catch (err) { finish(err); return; }
+          try { countFrame(job); onShot?.(shots[index]); } catch (err) { finish(err); return; }
           if (isBackground() !== lowered) { staff(); live.forEach(hire); }
           feed(helper);
           if (next >= shots.length && idle()) finish();
