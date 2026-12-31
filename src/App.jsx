@@ -107,6 +107,9 @@ import { useVoiceStore } from './store/voiceStore.js';
 import { followProxy, swapVideoSourceKeepingPlace, cancelProxyWait } from './js/proxyPlayback.js';
 import { TimelinePanel, readStoredTimelineHeight } from './components/TimelinePanel.jsx';
 import { PasteEditsSheet } from './components/PasteEditsSheet.jsx';
+import { RecordingBar } from './components/RecordingBar.jsx';
+import { JoinSheet } from './components/JoinSheet.jsx';
+import { openJoin, setJoinHooks } from './js/components/joinVideos.js';
 import { CutoutSheet } from './components/CutoutSheet.jsx';
 import { StorySheet, BlankStart } from './components/StorySheet.jsx';
 import { openStory, blankCanvasFile } from './js/components/story.js';
@@ -941,6 +944,7 @@ export function App() {
   const startNewProject = useCallback((intent = null) => {
     if (intent?.blank) { setBlankOpen(true); return; }
     startIntent.current = intent;
+    addingVideo.current = false;
     videoFileInputRef.current?.click();
   }, []);
   const applyStartIntent = useCallback(() => {
@@ -1207,6 +1211,38 @@ export function App() {
   const [renderIssue, setRenderIssue] = useState(null);
   const [renderIssueCopied, setRenderIssueCopied] = useState(false);
 
+  // The video is on the server: it opens as a new project. `pieces`: several
+  // videos put together (V2.9.139), one piece of the strip each.
+  const openUploaded = useCallback(async (data, file, pieces = null) => {
+    updateState({
+      baseName: data.baseName,
+      // An import never shows captions (V2.9.82), whatever the server sent.
+      words: [],
+      phrases: [],
+      renderedVideoPath: data.renderedVideoPath,
+      isProcessing: false,
+      isLoaded: true
+    }, { recordHistory: false });
+
+    // The handoff from "grouped automatically" to "owned by the user" —
+    // see shared/captionEvent.js. `force` because this is a brand new
+    // transcript: whatever caption list a previous video left behind
+    // addresses word indices that no longer mean anything.
+    captionEventsApi.captureCaptionEventsFromPhrases([], { force: true });
+    if (pieces) updateState({ videoEdits: { segments: pieces }, pictureEdits: null }, { recordHistory: false });
+
+    // A new project in the library, keeping THIS video for reopening later.
+    // Awaited: the proxy saved shortly after must land in this project.
+    projectCreated(await startProjectWithVideo(data.baseName, file));
+    setVideoSrc(URL.createObjectURL(file));
+    setViewState('video');
+    applyStartIntent();
+    // The browser-safe editing proxy, when this video needs one (an
+    // iPhone's HEVC, 4K): playing the original until it arrives, then
+    // switching to it in place.
+    if (data.proxy && data.proxy.status !== 'not-needed') followProxyFor(data.baseName);
+  }, [followProxyFor, projectCreated, applyStartIntent]);
+
   const handleFileSelected = useCallback(async (file) => {
     // Checked here, before a byte leaves the machine: the old flow uploaded
     // the whole file and then relayed the server's 413 — with a big video,
@@ -1250,32 +1286,7 @@ export function App() {
       });
       console.log('Upload success response:', data);
 
-      updateState({
-        baseName: data.baseName,
-        // An import never shows captions (V2.9.82), whatever the server sent.
-        words: [],
-        phrases: [],
-        renderedVideoPath: data.renderedVideoPath,
-        isProcessing: false,
-        isLoaded: true
-      }, { recordHistory: false });
-
-      // The handoff from "grouped automatically" to "owned by the user" —
-      // see shared/captionEvent.js. `force` because this is a brand new
-      // transcript: whatever caption list a previous video left behind
-      // addresses word indices that no longer mean anything.
-      captionEventsApi.captureCaptionEventsFromPhrases([], { force: true });
-
-      // A new project in the library, keeping THIS video for reopening later.
-      // Awaited: the proxy saved shortly after must land in this project.
-      projectCreated(await startProjectWithVideo(data.baseName, file));
-      setVideoSrc(URL.createObjectURL(file));
-      setViewState('video');
-      applyStartIntent();
-      // The browser-safe editing proxy, when this video needs one (an
-      // iPhone's HEVC, 4K): playing the original until it arrives, then
-      // switching to it in place.
-      if (data.proxy && data.proxy.status !== 'not-needed') followProxyFor(data.baseName);
+      await openUploaded(data, file);
 
       // Captions are not made on import (V2.9.36): watch, cut, then add them
       // from Captions. A server that transcribed anyway (one still running an
@@ -1293,7 +1304,37 @@ export function App() {
       updateState({ isProcessing: false }, { recordHistory: false });
       showToast(`Upload failed: ${describeFetchError(err)}`);
     }
-  }, [showToast, followProxyFor, projectCreated, applyStartIntent]);
+  }, [showToast, openUploaded]);
+
+  // SEVERAL VIDEOS (V2.9.139, src/js/components/joinVideos.js): chosen or
+  // dropped together, they are put in order first. "Add another video" picks
+  // through the same input, for the project that is open.
+  const addingVideo = useRef(false);
+  const handleVideoFiles = useCallback((list) => {
+    const files = [...list]; const adding = addingVideo.current; addingVideo.current = false;
+    if (!files.length) return;
+    if (adding) openJoin('add', files);
+    else if (files.length > 1) openJoin('new', files);
+    else handleFileSelected(files[0]);
+  }, [handleFileSelected]);
+  useEffect(() => {
+    const add = () => {
+      // The demo has no video of its own to add to: it starts a project instead.
+      addingVideo.current = !!appState.baseName && !appState.uploadedFile?.demo && appState.baseName !== 'demo';
+      videoFileInputRef.current?.click();
+    };
+    window.addEventListener('bhynd:add-video', add);
+    return () => window.removeEventListener('bhynd:add-video', add);
+  }, []);
+  useEffect(() => setJoinHooks({
+    openNew: async (made, pieces) => {
+      cancelProxyWait(); startNewProjectSounds(); useCaptionGenerationStore.getState().clear(); setPreviewNotice(null); setHomeOpen(false);
+      updateState({ uploadedFile: made.file }, { recordHistory: false });
+      await openUploaded({ baseName: made.baseName, renderedVideoPath: null }, made.file, pieces);
+      showToast(`${pieces.length} videos put together. Each one is a piece on the timeline: move, trim or delete it.`);
+    },
+    play: (file) => { cancelProxyWait(); setPreviewNotice(null); setVideoSrc(URL.createObjectURL(file)); }
+  }), [openUploaded, showToast]);
 
   const startBlank = useCallback(async (shape, { story }) => {
     const file = await blankCanvasFile(shape, story ? MAX_STORY_SECONDS : 30);
@@ -1589,7 +1630,7 @@ export function App() {
         <AppHome
           ready={!splashing}
           onNewProject={startNewProject}
-          onFileDropped={(file) => { startIntent.current = null; handleFileSelected(file); }}
+          onFilesDropped={(files) => { startIntent.current = null; addingVideo.current = false; handleVideoFiles(files); }}
           onOpen={(id) => openProject(id, { fromHome: true })}
           onDemo={() => handleDemoVideo()}
         />
@@ -1601,9 +1642,8 @@ export function App() {
         ref={videoFileInputRef}
         accept="video/mp4,video/x-m4v,video/quicktime,video/webm"
         style={{ display: 'none' }}
-        onChange={(e) => {
-          if (e.target.files.length > 0) handleFileSelected(e.target.files[0]);
-        }}
+        multiple
+        onChange={(e) => { const files = [...e.target.files]; e.target.value = ''; handleVideoFiles(files); }}
       />
 
       <header ref={headerRef} className="editor-header h-14 w-full bg-[var(--bg-toolbar)] backdrop-blur-xl border-b border-[var(--border-color)] flex items-center justify-between gap-3 px-3 sm:px-4 z-[100] relative">
@@ -1649,7 +1689,7 @@ export function App() {
             previewNotice={previewNotice}
             onSelectFileClick={() => videoFileInputRef.current?.click()}
             onUseDemo={() => handleDemoVideo()}
-            onFilesDropped={(file) => handleFileSelected(file)}
+            onFilesDropped={(files) => { addingVideo.current = false; handleVideoFiles(files); }}
           />
           {!isDesktop && selectionOptionsActive && !mobileOptionsOpen && (
             <button type="button" id="mobile-selection-options-btn" onClick={() => { closeMobilePanel(); setMobileOptionsOpen(true); }}
@@ -1909,6 +1949,8 @@ export function App() {
       />
 
       <PasteEditsSheet />
+      <JoinSheet />
+      <RecordingBar onStart={closeMobilePanel} />
       <StorySheet />
       <BlankStart open={blankOpen} onClose={() => setBlankOpen(false)} onStart={startBlank} />
       <CutoutSheet />

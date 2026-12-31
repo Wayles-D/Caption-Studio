@@ -10,6 +10,8 @@ import { analyzeTranscript } from '../services/keywordAnalysisService.js';
 import { groupWordsToPhrases } from '../utils/phraseGrouper.js';
 import { cleanupJobAssets } from '../utils/cleanup.js';
 import { tryRenderCaptionsWithGraphics, graphicsFramesDirFor, getLastGraphicsFailure, compositeTextElementsOnto } from '../utils/graphicsExport.js';
+import { cleanLanguage } from '../../shared/captionLanguages.js';
+import { spellingHint } from '../../shared/spelling.js';
 import { startProxyJob, getProxyJob, probeVideo, PROXY_LONG_SIDE } from '../utils/proxyVideo.js';
 import { requestPrerender, renderFromChunks, prerenderStatus, renderCacheDirFor } from '../utils/renderCache.js';
 import { prepareEditedFallback } from '../utils/editedFallback.js';
@@ -136,6 +138,13 @@ if (!fs.existsSync(subtitlesDir)) {
   fs.mkdirSync(subtitlesDir, { recursive: true });
 }
 
+/** What was heard in a recording that began `from` seconds into the video, at the video's own times. */
+function laterBy(heard, from) {
+  if (!(from > 0)) return heard;
+  const move = (x) => ({ ...x, start: x.start + from, end: x.end + from, ...(Array.isArray(x.words) ? { words: x.words.map(move) } : {}) });
+  return { ...heard, ...(Array.isArray(heard.words) ? { words: heard.words.map(move) } : {}), ...(Array.isArray(heard.segments) ? { segments: heard.segments.map(move) } : {}) };
+}
+
 /**
  * THE TRANSCRIPTION STEP, on its own (V2.9.36). Extracts the audio, sends it
  * to Whisper, runs the one content-analysis pass, saves the transcript JSON
@@ -147,7 +156,7 @@ if (!fs.existsSync(subtitlesDir)) {
  * The WAV is always removed afterwards (unless KEEP_TEMP_FILES). Throws on
  * failure; the caller decides what else to clean.
  */
-async function transcribeJob(baseName, videoPath, styles, { onSpawn } = {}) {
+async function transcribeJob(baseName, videoPath, styles, { onSpawn, from = 0, language = null, hint = '' } = {}) {
   const audioPath = path.join(outputDir, `${baseName}.wav`);
   const transcriptPath = path.join(transcriptsDir, `${baseName}.json`);
   const subtitlePath = path.join(subtitlesDir, `${baseName}.ass`);
@@ -155,13 +164,13 @@ async function transcribeJob(baseName, videoPath, styles, { onSpawn } = {}) {
     // 1. Extract audio from video file using local FFmpeg
     console.log(`[Pipeline] [${baseName}] Stage: Audio Extraction Started`);
     const audioExtractStart = Date.now();
-    await extractAudio(videoPath, audioPath, { onSpawn });
+    await extractAudio(videoPath, audioPath, { onSpawn, from });
     console.log(`[Pipeline] [${baseName}] Stage: Audio Extraction Completed (Duration: ${Date.now() - audioExtractStart}ms)`);
 
     // 2. Send audio file to Whisper-compatible transcription service
     console.log(`[Pipeline] [${baseName}] Stage: Whisper Request Started`);
     const whisperStart = Date.now();
-    const transcriptionJSON = await transcribeAudio(audioPath);
+    const transcriptionJSON = laterBy(await transcribeAudio(audioPath, { language, hint }), from);
     console.log(`[Pipeline] [${baseName}] Stage: Whisper Request Completed (Duration: ${Date.now() - whisperStart}ms)`);
 
     // 3. Flat word-level data, then the ONE analysis pass: emphasis keywords,
@@ -363,7 +372,13 @@ export async function transcribeVideo(req, res, next) {
   });
 
   try {
-    const transcript = await transcribeJob(baseName, videoPath, styles || {}, { onSpawn: (proc) => { activeProc = proc; } });
+    const transcript = await transcribeJob(baseName, videoPath, styles || {}, {
+      onSpawn: (proc) => { activeProc = proc; },
+      // Only what was added at the end, the language, and names to know (V2.9.139).
+      from: Number(req.body.from) > 0 ? Number(req.body.from) : 0,
+      language: cleanLanguage(req.body.language),
+      hint: spellingHint(req.body.spellings)
+    });
     finished = true;
     console.log(`[Transcribe] [${baseName}] ${transcript.words.length} words.`);
     return res.status(200).json({ success: true, baseName, ...transcript });
@@ -997,6 +1012,38 @@ export async function prerender(req, res) {
   try { const now = new Date(); fs.utimesSync(videoPath, now, now); } catch { /* best effort */ }
   requestPrerender(baseName, { videoPath, words, styles, exportSize: size, dir: renderCacheDirFor(outputDir, baseName) });
   return res.status(202).json({ success: true, status: prerenderStatus(baseName) });
+}
+
+/**
+ * POST /api/upload/cover (V2.9.139) — { baseName, words, styles, exportSize, at }:
+ * the finished video's frame at `at` seconds, as a JPG -> { url }. Taken from the
+ * background render, so it is the export's own frame, and an export afterwards
+ * has that much less to do.
+ */
+export async function coverPicture(req, res, next) {
+  const { baseName, words, styles } = req.body || {};
+  const at = Math.max(0, Number(req.body?.at) || 0);
+  if (!isValidJobId(baseName)) return res.status(400).json({ success: false, message: 'Not a valid job ID.' });
+  if (!Array.isArray(words) || !styles || typeof styles !== 'object') return res.status(400).json({ success: false, message: 'words and styles are required.' });
+  const videoPath = findUploadedVideo(baseName);
+  if (!videoPath) return res.status(404).json({ success: false, message: 'The original video is not on the server right now.' });
+  if (activeJobIds.has(baseName)) return res.status(409).json({ success: false, message: 'This video is busy. Try again when the export has finished.' });
+  activeJobIds.add(baseName);
+  const answer = keepAnswering(res, next);
+  try {
+    try { const now = new Date(); fs.utimesSync(videoPath, now, now); } catch { /* best effort */ }
+    const name = `${baseName}_cover.jpg`;
+    const made = await renderFromChunks(baseName, {
+      videoPath, words, styles, exportSize: await effectiveExportSize(videoPath, req.body.exportSize === 'hd' ? 'hd' : 'original'),
+      dir: renderCacheDirFor(outputDir, baseName), outputPath: path.join(outputDir, name), stillAt: at
+    });
+    if (!made) return res.status(500).json({ success: false, message: 'The picture could not be made. Please try again.' });
+    return res.status(200).json({ success: true, url: `/output/${name}` });
+  } catch (err) {
+    return answer.next(err);
+  } finally {
+    activeJobIds.delete(baseName);
+  }
 }
 
 /** GET /api/upload/proxy/:baseName — polled by the editor until the proxy is ready. */

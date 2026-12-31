@@ -25,6 +25,7 @@ import { useAudioStore } from '../store/audioStore.js';
 import { buildWordChip, refreshWordSoundMarks, markTranscriptSearch, hideWordActions, reanchorWordActions } from '../js/components/transcriptEditorState.js';
 import { toggleShortcutsDialog } from '../js/components/keyboardShortcuts.js';
 import { Icon } from './Icon.jsx';
+import { AddVideoCard, CoverCard, SubtitleFileCard, SpellingOffer, SpellingList } from './ProjectFilesCards.jsx';
 import { subscribe } from '../js/state.js';
 import { getComposition } from '../js/components/compositionView.js';
 
@@ -179,6 +180,9 @@ export function RightInspector({ sectionFilter, active = true }) {
             </dl>
           </section>
 
+          <AddVideoCard />
+          <CoverCard demo={!uploadedFile || !!uploadedFile.demo} />
+
           <section className="flex flex-col gap-2">
             <span className="text-[12px] font-medium text-[var(--text-muted)]">Caption look</span>
             <div className="flex flex-wrap gap-1.5">
@@ -245,7 +249,10 @@ export function RightInspector({ sectionFilter, active = true }) {
             <p className="text-[12px] leading-snug text-[var(--text-secondary)] m-0">Click a word to edit it or see its options.</p>
             <span className="shrink-0 text-[11px] font-medium text-[var(--text-muted)] font-[family-name:var(--font-mono)] tabular-nums">{words.length} words</span>
           </div>
+          <SpellingOffer />
           <div className="transcript-words" id="transcript-words-container" ref={chipsContainerRef} />
+          <SubtitleFileCard />
+          <SpellingList />
         </div>
       )}
     </>

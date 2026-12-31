@@ -95,7 +95,8 @@ export function extractAudio(inputPath, outputPath, options = {}) {
       '-y',
       '-i', inputPath,
       '-vn',
-      '-af', ON_FILE_CLOCK,
+      // From a moment on (V2.9.139): the clock first, then the cut, so the file starts exactly there.
+      '-af', options.from > 0 ? `${ON_FILE_CLOCK},atrim=start=${options.from.toFixed(4)},asetpts=PTS-STARTPTS` : ON_FILE_CLOCK,
       '-acodec', 'pcm_s16le',
       '-ar', '16000',
       '-ac', '1',

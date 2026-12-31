@@ -195,10 +195,10 @@ test('every way to start asks for a video: New project, the feature tiles, a tem
   await expect(page.locator('#projects-empty')).toBeVisible();
   for (const target of ['#btn-home-new', '[data-start-tile="captions"]', '[data-start-tile="behind"]', '[data-start-tile="pauses"]']) {
     const [chooser] = await Promise.all([page.waitForEvent('filechooser'), page.locator(target).click()]);
-    expect(chooser.isMultiple()).toBe(false);
+    expect(chooser.isMultiple()).toBe(true);
   }
   await page.locator('#home-nav-templates').click();
-  await expect(page.locator('[data-home-template]')).toHaveCount(6);
+  await expect(page.locator('[data-home-template]')).toHaveCount(7);
   await Promise.all([page.waitForEvent('filechooser'), page.locator('[data-home-template="spotlight"]').click()]);
 
   await page.locator('#home-nav-home').click();

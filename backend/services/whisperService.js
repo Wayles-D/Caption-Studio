@@ -65,9 +65,11 @@ export function joinSplitWords(words) {
  * and calls the retry utility.
  * 
  * @param {string} audioPath - Absolute file path to the mono 16kHz WAV file.
+ * @param {{ language?: string|null, hint?: string }} [heard] - The language spoken (null: it works it out),
+ *   and names it should know how to spell (V2.9.139).
  * @returns {Promise<object>} Returns the verified JSON transcription payload.
  */
-export async function transcribeAudio(audioPath) {
+export async function transcribeAudio(audioPath, { language = null, hint = '' } = {}) {
   const apiUrl = process.env.WHISPER_API_URL;
   const apiKey = process.env.WHISPER_API_KEY;
   const modelName = process.env.WHISPER_MODEL || 'whisper-large-v3';
@@ -130,6 +132,8 @@ export async function transcribeAudio(audioPath) {
     formData.append('file', audioBlob, sendName);
     formData.append('model', modelName);
     formData.append('response_format', 'verbose_json');
+    if (language) formData.append('language', language);
+    if (hint) formData.append('prompt', hint);
 
     if (requestOptions.requestWordTimestamps) {
       // Some API endpoints require 'timestamp_granularities[]' for word level

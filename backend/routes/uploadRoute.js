@@ -2,11 +2,13 @@ import express, { Router } from 'express';
 import path from 'path';
 import { uploadVideo, uploadAudio, uploadImage, uploadClip } from '../utils/multerConfig.js';
 import { analyzeLists } from '../services/listAnalysisService.js';
-import { uploadAndExtractAudio, transcribeVideo, workspaceCleanup, regenerateCaptions, uploadAudioAsset, analyzeContent, sessionStatus, restoreVideo, restoreAudio, uploadImageAsset, serveImageAsset, restoreImage, uploadClipAsset, serveClipAsset, restoreClip, proxyStatus, videoInfo, prerender, audioEnergy, cutJoins, analysisSound } from '../controllers/uploadController.js';
+import { uploadAndExtractAudio, transcribeVideo, workspaceCleanup, regenerateCaptions, uploadAudioAsset, analyzeContent, sessionStatus, restoreVideo, restoreAudio, uploadImageAsset, serveImageAsset, restoreImage, uploadClipAsset, serveClipAsset, restoreClip, proxyStatus, videoInfo, prerender, coverPicture, audioEnergy, cutJoins, analysisSound } from '../controllers/uploadController.js';
 import { storeSolid, hasSolid } from '../utils/solidFrames.js';
 import { blankCanvas } from '../utils/blankCanvas.js';
 import { streamProgress, cancelExport } from '../utils/exportProgress.js';
 
+import { startJoin, joinStatus, stopJoin, joinedFile } from '../controllers/joinController.js';
+import { MAX_JOINED_VIDEOS } from '../../shared/uploadLimits.js';
 import { videoVoice, trackVoice, syncMic, voiceSound } from '../controllers/voiceController.js';
 
 const router = Router();
@@ -17,6 +19,12 @@ router.post('/voice', videoVoice);
 router.post('/voice/track', trackVoice);
 router.post('/voice/sync', syncMic);
 router.get('/voice/sound/:name', voiceSound);
+
+// Several videos into one (V2.9.139, controllers/joinController.js).
+router.post('/join', uploadVideo.array('videos', MAX_JOINED_VIDEOS), startJoin);
+router.get('/join/:baseName', joinStatus);
+router.post('/join/:baseName/stop', stopJoin);
+router.get('/join/:baseName/file', joinedFile);
 
 /**
  * @route   POST /api/upload
@@ -88,6 +96,8 @@ router.post('/joins/:baseName', cutJoins);
 router.get('/sound/:baseName', analysisSound);
 // The project as it stands, rendered in the background so Export only joins.
 router.post('/prerender', prerender);
+// One frame of the finished video, as a cover picture (V2.9.139).
+router.post('/cover', coverPicture);
 
 /**
  * @route   POST /api/upload/regenerate

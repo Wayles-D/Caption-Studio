@@ -6,6 +6,7 @@
 import { create } from 'zustand';
 import { persist } from 'zustand/middleware';
 import { safeStorage } from './safeStorage.js';
+import { cleanLanguage } from '../../shared/captionLanguages.js';
 
 
 export const useWorkspaceStore = create(persist(
@@ -19,6 +20,9 @@ export const useWorkspaceStore = create(persist(
     // The export's sound (V2.9.73): 'off' = as mixed, 'social' = levelled to social media loudness.
     exportLoudness: 'off',
     setExportLoudness: (exportLoudness) => set({ exportLoudness: exportLoudness === 'social' ? 'social' : 'off' }),
+    // The language spoken in the videos (V2.9.139, shared/captionLanguages.js); null = worked out from the sound.
+    captionLanguage: null,
+    setCaptionLanguage: (code) => set({ captionLanguage: cleanLanguage(code) }),
     // The projects home's order (V2.8.0): 'recent' | 'name' | 'created'.
     homeSort: 'recent',
     setHomeSort: (homeSort) => set({ homeSort }),
@@ -26,5 +30,5 @@ export const useWorkspaceStore = create(persist(
     homeLayout: 'grid',
     setHomeLayout: (homeLayout) => set({ homeLayout: homeLayout === 'list' ? 'list' : 'grid' })
   }),
-  { name: 'bhynd-workspace', storage: safeStorage, partialize: (s) => ({ dockSection: s.dockSection, exportSize: s.exportSize, exportLoudness: s.exportLoudness, homeSort: s.homeSort, homeLayout: s.homeLayout }) }
+  { name: 'bhynd-workspace', storage: safeStorage, partialize: (s) => ({ dockSection: s.dockSection, exportSize: s.exportSize, exportLoudness: s.exportLoudness, captionLanguage: s.captionLanguage, homeSort: s.homeSort, homeLayout: s.homeLayout }) }
 ));

@@ -22,11 +22,13 @@ import { create } from 'zustand';
 import { appState, updateState, getStyleParams } from '../js/state.js';
 import { fetchJson } from '../js/utils/apiRequest.js';
 import { applySemanticEvents } from '../js/components/audioTimeline.js';
-import { captureCaptionEventsFromPhrases } from '../js/components/captionEvents.js';
+import { captureCaptionEventsFromPhrases, appendCaptionEvents } from '../js/components/captionEvents.js';
 import { applyCaptionTemplate, applyEditStyle } from '../js/components/captionTemplates.js';
 import { getCaptionTemplate } from '../../shared/captionTemplates.js';
 import { getEditStyle } from '../../shared/editStyles.js';
 import { ensureServerHasProjectFiles } from '../js/projectPersistence.js';
+import { rememberedSpellings, spellNew } from '../js/components/spellings.js';
+import { useWorkspaceStore } from './workspaceStore.js';
 import { applyUserStyle } from '../js/components/userStyles.js';
 
 const API_BASE_URL = import.meta.env.VITE_API_URL || 'http://localhost:5000';
@@ -39,6 +41,21 @@ function friendlyError(err) {
   if (err?.status === 404) return "The video is no longer on the server. Open it again from your projects, then try again.";
   if (err?.status === 409) return "The video is busy while it exports. Try again when the export has finished.";
   return "Something went wrong while listening to the video. Please try again.";
+}
+
+/**
+ * What is said in the video, in the language chosen and spelled the person's
+ * way (V2.9.139, ../js/components/spellings.js). `from`: only from that second on.
+ */
+async function listen(baseName, { held = null, from = 0 } = {}) {
+  const rules = await rememberedSpellings();
+  const language = useWorkspaceStore.getState().captionLanguage;
+  const data = held || await fetchJson(`${API_BASE_URL}/api/upload/transcribe`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ baseName, styles: getStyleParams(), ...(language ? { language } : {}), ...(rules.length ? { spellings: rules } : {}), ...(from ? { from } : {}) })
+  });
+  return { ...data, ...spellNew(data.words || [], data.phrases || [], rules) };
 }
 
 /** Whether this project can have captions made for it (a real upload, no captions yet). */
@@ -95,11 +112,7 @@ export const useCaptionGenerationStore = create((set, get) => ({
       // A reopened project: the server may have cleared its copy of the
       // video meanwhile. Puts it back first (projectPersistence.js).
       if (!held) await ensureServerHasProjectFiles(API_BASE_URL);
-      const data = held || await fetchJson(`${API_BASE_URL}/api/upload/transcribe`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ baseName, styles: getStyleParams() })
-      });
+      const data = await listen(baseName, { held });
       // Another video was opened while this one was being transcribed.
       if (appState.baseName !== baseName) { set({ status: 'idle', lookLabel: null }); return false; }
       const words = data.words || [];
@@ -137,6 +150,34 @@ export const useCaptionGenerationStore = create((set, get) => ({
     } catch (err) {
       console.error('Caption generation failed:', err);
       set({ status: 'error', lookLabel: null, error: friendlyError(err) });
+      return false;
+    }
+  },
+
+  /**
+   * Captions for a video added at the end of one that has them (V2.9.139,
+   * ../js/components/joinVideos.js): only the new part is listened to, and
+   * nothing already there changes.
+   */
+  async continueFrom(from) {
+    const baseName = appState.baseName;
+    if (get().status === 'working') return false;
+    set({ status: 'working', lookLabel: null, error: null });
+    try {
+      const data = await listen(baseName, { from });
+      if (appState.baseName !== baseName) { set({ status: 'idle' }); return false; }
+      set({ status: 'idle' });
+      if (!data.words.length) return false;
+      const before = appState.words || []; const n = before.length;
+      const phrases = data.phrases.map((p) => ({ ...p, words: (p.words || []).map((w) => ({ ...w, wordIndex: w.wordIndex + n })) }));
+      appendCaptionEvents([...before, ...data.words.map((w) => (Number.isInteger(w.wordIndex) ? { ...w, wordIndex: w.wordIndex + n } : w))], phrases);
+      applySemanticEvents([...(appState.semanticEvents || []), ...(data.contentEvents || [])], { recordHistory: false });
+      toast('The part you added has captions too.');
+      return true;
+    } catch (err) {
+      console.error('Captions for the added part failed:', err);
+      set({ status: 'idle' });
+      toast(`The part you added has no captions yet. ${friendlyError(err)}`);
       return false;
     }
   },

@@ -27,6 +27,7 @@
  * ducking everything.
  */
 import { volumeExpression } from '../../shared/audioKeyframes.js';
+import { duckExpression, isDucked } from '../../shared/ducking.js';
 import { clipHasTone, clipToneSamples, sampleTone, toneAt, toneStages, NEUTRAL_TONE } from '../../shared/soundTone.js';
 import { videoSoundClipAt } from '../../shared/videoSound.js';
 import { ON_FILE_CLOCK } from './soundClock.js';
@@ -155,7 +156,7 @@ export function resolveAudioAssetPath(assetId) {
  */
 export function buildAudioMixGraph(audioTimeline, { duration, hasSourceAudio, firstInputIndex, sourceLabel = '[0:a]' }) {
   const normalized = normalizeAudioTimeline(audioTimeline);
-  const { soundEvents, audioTracks, video } = getActiveAudio(normalized);
+  const { soundEvents, audioTracks, video, duck } = getActiveAudio(normalized);
 
   // A changed video level with no clips still needs the mix: it is the only
   // place that level can be applied, so returning null here would export the
@@ -280,6 +281,9 @@ export function buildAudioMixGraph(audioTimeline, { duration, hasSourceAudio, fi
       chain.push(`afade=t=out:st=${Math.max(0, clipDuration - track.fadeOut).toFixed(3)}:d=${track.fadeOut.toFixed(3)}`);
     }
     chain.push(...volumeStage(track));
+    // Down while someone talks (V2.9.139, shared/ducking.js).
+    const lowered = isDucked(duck, track.id) ? duckExpression(duck, track.startTime, track.loop || clipDuration == null ? Infinity : clipDuration) : null;
+    if (lowered) chain.push(...curveStages(lowered));
     chain.push(...clipToneStage(track, track.loop ? Math.max(0, duration - track.startTime) : clipDuration, `ta${i}`));
     chain.push(AFORMAT);
     const delay = delayStage(track.startTime);

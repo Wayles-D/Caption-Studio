@@ -10,6 +10,7 @@
  * above it. See buildWordChip and showWordActions.
  */
 
+import { wordCorrected } from './spellings.js';
 import { appState, updateState, subscribe } from '../state.js';
 import { getWordTransformKey } from '../../../shared/captionTransform.js';
 import { getSourceTime, seekTimeline, timelineSpanAt } from '../timelineClock.js';
@@ -547,6 +548,8 @@ function commitWordEdit(flatWordIndex, newText) {
     return { ...phrase, words: phrase.words.map((w) => (w.wordIndex === idx ? { ...w, word: newText, text: newText } : w)) };
   });
   updateState({ words: nextWords, phrases: nextPhrases }, { recordHistory: true });
+  // Said elsewhere, or bound to be misheard again: fix it everywhere (V2.9.139).
+  wordCorrected(current.word, newText);
 }
 
 /**

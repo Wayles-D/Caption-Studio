@@ -39,6 +39,10 @@ export const AUDIO_DEFAULTS = {
   // What is done to the video's voice (V2.9.128, shared/voicePolish.js):
   // { look, mic } or null, as recorded.
   videoVoice: null,
+  // Music goes down while someone talks (V2.9.139, shared/ducking.js):
+  // 'little' | 'normal' | 'lots', or null = never. A new project starts with
+  // it; one from before keeps the levels it was made with (state.js).
+  autoDuck: 'normal',
 
   // Which sound profile maps semantic events to sounds, plus the user's own
   // per-event-type overrides on top of it (see shared/soundProfiles.js's
@@ -100,6 +104,7 @@ export const AUDIO_DOCUMENT_KEYS = [
   'videoMuted',
   'videoSoundClips',
   'videoVoice',
+  'autoDuck',
   'soundProfileId',
   'soundEventMapping',
   'autoSoundEffects',
