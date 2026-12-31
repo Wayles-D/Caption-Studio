@@ -23,6 +23,7 @@
  * the frame ffmpeg pulled for that instant (backend/utils/sceneFrames.js).
  *   transition  { in: { type, duration }, out: { type, duration }, color }
  */
+import { drawJoinWarp, joinLook, normalizeWarp } from './smoothJoin.js';
 import { applyEasing } from './motion/easing.js';
 import { traceVideoQuad, videoTransformFor } from './objects/subject.js';
 import { videoToComposition } from './objects/coordinates.js';
@@ -62,7 +63,8 @@ export const SCENE_TRANSITIONS = [
   { id: 'peel', label: 'Page peel', description: 'The scene unrolls over the video like a page laid down, and peels off the same way.' }
 ];
 
-const TRANSITION_IDS = new Set(SCENE_TRANSITIONS.map((t) => t.id));
+// 'smooth' is a cut's own (shared/smoothJoin.js), never offered for a scene.
+const TRANSITION_IDS = new Set([...SCENE_TRANSITIONS.map((t) => t.id), 'smooth']);
 const MOVE_IDS = new Set(SCENE_PICTURE_MOVES.map((m) => m.id));
 const HEX_COLOR = /^#[0-9a-fA-F]{6}$/;
 const DEFAULT_COLOR = '#FFFFFF';
@@ -193,7 +195,7 @@ export function sceneTransitionAt(element, time) {
   }
   if (outDur > 0 && time > end - outDur && time <= end) {
     const raw = (end - time) / outDur;
-    return { phase: 'out', type: tr.out.type, raw, shown: applyEasing(raw, 'ease-out'), color: tr.color };
+    return { phase: 'out', type: tr.out.type, raw, shown: applyEasing(raw, 'ease-out'), color: tr.color, ...(element.warp ? { warp: element.warp } : {}) };
   }
   return null;
 }
@@ -440,7 +442,7 @@ function noise(i, step) {
  * Lays a whole scene (already drawn onto `source`, a full-frame canvas) over
  * the frame part-way through its transition `state` (sceneTransitionAt).
  */
-export function drawSceneTransition(ctx, source, state, canvasWidth, canvasHeight) {
+export function drawSceneTransition(ctx, source, state, canvasWidth, canvasHeight, createOffscreenCanvas = null) {
   const w = canvasWidth;
   const h = canvasHeight;
   const { type, shown } = state;
@@ -454,6 +456,17 @@ export function drawSceneTransition(ctx, source, state, canvasWidth, canvasHeigh
     case 'slide-left': case 'push-left': ctx.drawImage(source, gone * w, 0); break;
     case 'slide-right': case 'push-right': ctx.drawImage(source, -gone * w, 0); break;
     case 'fade': ctx.globalAlpha = shown; ctx.drawImage(source, 0, 0); break;
+    // A cut made not to show: the last picture bent onto the next as it goes.
+    case 'smooth': {
+      const look = joinLook(1 - state.raw);
+      const warp = normalizeWarp(state.warp);
+      ctx.globalAlpha = look.shown;
+      if (!warp || !createOffscreenCanvas || look.bend < 0.002) { ctx.drawImage(source, 0, 0); break; }
+      const bent = createOffscreenCanvas(w, h);
+      drawJoinWarp(bent.getContext('2d'), source, warp, look.bend, w, h);
+      ctx.drawImage(bent, 0, 0);
+      break;
+    }
     case 'zoom': {
       const s = 0.75 + 0.25 * shown;
       ctx.globalAlpha = shown;
@@ -702,11 +715,11 @@ export function paintScene(ctx, element, time, { canvasWidth, canvasHeight, getP
     traceVideoQuad(ctx, videoPlacement, canvasWidth, canvasHeight, videoCornerRadius);
     ctx.clip();
     ctx.translate(box.x, box.y);
-    drawSceneTransition(ctx, crop, state, box.w, box.h);
+    drawSceneTransition(ctx, crop, state, box.w, box.h, createOffscreenCanvas);
     ctx.restore();
     return result;
   }
-  drawSceneTransition(ctx, off, state, canvasWidth, canvasHeight);
+  drawSceneTransition(ctx, off, state, canvasWidth, canvasHeight, createOffscreenCanvas);
   return result;
 }
 

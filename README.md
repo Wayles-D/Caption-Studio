@@ -83,6 +83,16 @@ sound (`evenOut` in `services/whisperService.js`), so quiet words are heard as
 well as loud ones; the recording itself is not changed.
 `test_faster_captions.js` covers all three.
 
+**Cleaning up the talking** (V2.9.137, the Pauses tool). Long pauses and things
+said twice are found from the captions' words by plain rules, no model
+(`shared/repeats.js`, `shared/cleanUp.js`): the last try is kept, and lists or
+emphasis are left alone. Each cut is placed where the picture before and after
+is most alike (`backend/utils/joinFrames.js`, `POST /api/upload/joins/:baseName`),
+then the last picture is bent onto the next for a quarter of a second
+(`shared/smoothJoin.js`, the Smooth transition), so it looks like one take. A
+cut that would still be seen is said to be, and small ones are left unticked.
+`test_clean_up.js` and `tests/e2e/silence.spec.js` cover it.
+
 ---
 
 ## What it can do

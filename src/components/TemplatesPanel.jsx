@@ -21,6 +21,7 @@ import { getSourceTime, getTimelineTime, seekTimeline, timelineSpanAt } from '..
 import { registerThumb, prepareThumbCanvas, makeOffscreenCanvas, drawStandInVideo, SAMPLE_SPAN } from './thumbLoop.js';
 import { CARD, SECTION_TITLE, HINT } from './LayerInspectorControls.jsx';
 import { MotionSounds } from './MotionSounds.jsx';
+import { CleanUpHint } from './CleanUpPanel.jsx';
 import { GenerateCaptionsCard, useNeedsCaptions } from './GenerateCaptionsCard.jsx';
 import { useCaptionGenerationStore } from '../store/captionGenerationStore.js';
 import { YourStyles, UserStyleCard, useUserStyles, useMyStyle } from './YourStyles.jsx';
@@ -176,6 +177,7 @@ export function TemplatesPanel() {
   return (
     <div className="flex flex-col gap-3">
       <GenerateCaptionsCard inTemplates />
+      <CleanUpHint />
       {starred.length > 0 && (
         <div className={CARD} id="templates-favourites">
           <FavouritesRow count={starred.length}>{starred}</FavouritesRow>

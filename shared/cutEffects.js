@@ -27,6 +27,7 @@
  * A cut's own choice wins over `all`; type 'none' there switches it off.
  */
 import { applyEasing } from './motion/easing.js';
+import { normalizeWarp, JOIN_LEAD } from './smoothJoin.js';
 
 export const CUT_EFFECTS = [
   { id: 'none', label: 'None', description: 'A plain cut.' },
@@ -112,6 +113,8 @@ export function cutDurationRange(type) {
 // The transitions: each one the scene transition of the same name, played as
 // the outgoing shot leaves (shared/scene.js drawSceneTransition).
 export const CUT_TRANSITIONS = [
+  // V2.9.137: for a pause or a repeat taken out of someone talking (shared/smoothJoin.js).
+  { id: 'tr-smooth', scene: 'smooth', label: 'Smooth', description: 'The last picture melts into the next, so a cut in talking is hard to see.' },
   { id: 'tr-peel', scene: 'peel', label: 'Page peel', description: 'The last shot peels off like a page and the next is underneath.' },
   { id: 'tr-fade', scene: 'fade', label: 'Crossfade', description: 'The last shot fades into the next.' },
   { id: 'tr-slide-left', scene: 'slide-right', label: 'Slide left', description: 'The last shot slides away to the left over the next.' },
@@ -152,6 +155,9 @@ export function normalizeCutEffect(raw) {
   if (type === 'subject-flash' || e.flash) out.flash = normalizeSubjectFlash(e.flash);
   // A transition's sound (V2.9.40): a plain cut, or a crossfade over its length.
   if (e.sound === 'crossfade') out.sound = 'crossfade';
+  // A smooth cut's bend, and the cut it was worked out for (source seconds).
+  const warp = type === 'tr-smooth' ? normalizeWarp(e.warp) : null;
+  if (warp) out.warp = { ...warp, out: finite(e.warp.out, 0), in: finite(e.warp.in, 0) };
   return out;
 }
 
@@ -200,6 +206,15 @@ export function cutsWithEffects(segments, cutEffects, sourceDuration = Infinity)
     const duration = Math.min(fx.duration, room);
     if (duration <= 0.02) continue;
     if (!isCutTransition(fx.type)) { out.push({ segmentId: seg.id, at: seg.timelineStart, type: fx.type, duration, ...(fx.type === 'subject-flash' ? { flash: fx.flash || normalizeSubjectFlash(null) } : {}) }); continue; }
+    if (fx.type === 'tr-smooth') {
+      // Its last picture, held and bent: no more of what was cut out is seen.
+      const from = Math.max(segments[i - 1].sourceIn, segments[i - 1].sourceOut - HOLD_INSIDE);
+      // Trimmed since: the bend was for another pair of pictures, so it only fades.
+      const same = fx.warp && Math.abs(fx.warp.out - segments[i - 1].sourceOut) < 0.06 && Math.abs(fx.warp.in - seg.sourceIn) < 0.06;
+      const lead = Math.min(JOIN_LEAD, (segments[i - 1].timelineEnd - segments[i - 1].timelineStart) / 2);
+      out.push({ segmentId: seg.id, at: seg.timelineStart - lead, type: fx.type, duration: duration + lead, outgoing: { from, speed: 0, end: from }, ...(same ? { warp: fx.warp } : {}) });
+      continue;
+    }
     const outgoing = outgoingShot(segments[i - 1], seg, sourceDuration);
     // A crossfade needs sound after the cut point: none for a held last frame.
     const sound = fx.sound === 'crossfade' && outgoing.speed > 0 ? { sound: 'crossfade' } : {};
@@ -264,7 +279,7 @@ export function cutEffectScenes(cuts) {
     }
     if (isCutTransition(cut.type) && cut.outgoing) {
       // The outgoing shot, over the incoming one, leaving by the transition picked.
-      return [{ ...base, background: { type: 'speaker', blur: 0, dim: 0, source: cut.outgoing }, transition: { in: { type: 'cut' }, out: { type: TRANSITION_SCENE.get(cut.type), duration: cut.duration } } }];
+      return [{ ...base, ...(cut.warp ? { warp: cut.warp } : {}), background: { type: 'speaker', blur: 0, dim: 0, source: cut.outgoing }, transition: { in: { type: 'cut' }, out: { type: TRANSITION_SCENE.get(cut.type), duration: cut.duration } } }];
     }
     if (cut.type === 'glitch') {
       return [{ ...base, background: { type: 'speaker', blur: 0, dim: 0 }, transition: { in: { type: 'glitch', duration: cut.duration }, out: { type: 'cut' } } }];

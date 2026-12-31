@@ -46,7 +46,7 @@ import NudgePad from './components/NudgePad.jsx';
 import { GuidesMenu } from './components/GuidesMenu.jsx';
 import { RightInspector } from './components/RightInspector.jsx';
 import { AudioInspector } from './components/AudioInspector.jsx';
-import { SilencePanel } from './components/SilencePanel.jsx';
+import { CleanUpPanel, CleanUpHint } from './components/CleanUpPanel.jsx';
 import { SpeedPanel } from './components/SpeedPanel.jsx';
 import { CutEffectsCard } from './components/CutEffectsCard.jsx';
 import { TransitionsPanel } from './components/TransitionsPanel.jsx';
@@ -1541,7 +1541,7 @@ export function App() {
     // to make them first (Templates shows its own, with its template grid).
     if (!CAPTION_TOOL_SECTIONS.has(tool.section) && tool.key !== 'transcript') return body;
     if (tool.key === 'caption-templates') return body;
-    return <><GenerateCaptionsCard framed />{body}</>;
+    return <><GenerateCaptionsCard framed /><CleanUpHint framed />{body}</>;
   };
   const toolBody = (tool) => {
     switch (tool.group) {
@@ -1559,7 +1559,7 @@ export function App() {
       case 'objects': return <div className="p-4"><ObjectsInspector /></div>;
       case 'word': return <div className="p-4"><WordToolPanel /></div>;
       // Removing pauses makes the cuts, so what happens at them is chosen here too.
-      case 'silence': return <div className="p-4 flex flex-col gap-3"><SilencePanel onNotify={showToast} /><CutEffectsCard /></div>;
+      case 'silence': return <div className="p-4 flex flex-col gap-3"><CleanUpPanel onNotify={showToast} /><CutEffectsCard /></div>;
       case 'speed': return <div className="p-4"><SpeedPanel /></div>;
       case 'transitions': return <div className="p-4"><TransitionsPanel /></div>;
       case 'motion': return <div className="p-4"><MotionPanel /></div>;

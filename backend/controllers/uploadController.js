@@ -14,6 +14,7 @@ import { startProxyJob, getProxyJob, probeVideo, PROXY_LONG_SIDE } from '../util
 import { requestPrerender, renderFromChunks, prerenderStatus, renderCacheDirFor } from '../utils/renderCache.js';
 import { prepareEditedFallback } from '../utils/editedFallback.js';
 import { cachedEnergy, cachedAnalysisSound } from '../utils/audioEnergy.js';
+import { matchJoins, MAX_JOINS } from '../utils/joinFrames.js';
 
 /**
  * After an ASS fallback burn: puts the project's text elements (overlays,
@@ -910,6 +911,27 @@ export async function audioEnergy(req, res) {
   } catch (err) {
     console.error(`[Energy] [${baseName}] ${err.message}`);
     return res.status(500).json({ success: false, message: 'The sound of this video could not be read.' });
+  }
+}
+
+/**
+ * POST /api/upload/joins/:baseName — body { joins } (shared/cleanUp.js
+ * planJoins): for each, the pair of pictures the cut shows least between, the
+ * bend that hides it, and how much of it will still be seen
+ * (backend/utils/joinFrames.js). Reads the original; changes nothing.
+ */
+export async function cutJoins(req, res) {
+  const { baseName } = req.params;
+  if (!isValidJobId(baseName)) return res.status(400).json({ success: false, message: 'Not a valid job ID.' });
+  const joins = Array.isArray(req.body?.joins) ? req.body.joins.slice(0, MAX_JOINS) : [];
+  const uploadsDir = path.join(__dirname, '../uploads');
+  const original = ['.mp4', '.mov', '.webm'].map((ext) => path.join(uploadsDir, baseName + ext)).find((f) => fs.existsSync(f));
+  if (!original) return res.status(404).json({ success: false, message: 'The original video is not on the server right now.' });
+  try {
+    return res.status(200).json({ success: true, joins: await matchJoins(original, joins) });
+  } catch (err) {
+    console.error(`[Joins] [${baseName}] ${err.message}`);
+    return res.status(500).json({ success: false, message: 'The picture of this video could not be read.' });
   }
 }
 

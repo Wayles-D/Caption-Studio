@@ -55,7 +55,7 @@ test('a flash at every cut: picked from live cards in the Pauses tool, white at 
   await expect(card).toBeVisible();
   await expect(card).toContainText('1 cut now');
   // Every choice is a card playing it: 6 effects (Subject flash, V2.9.37) and 15 transitions.
-  await expect(card.locator('[data-cut-thumb]')).toHaveCount(21);
+  await expect(card.locator('[data-cut-thumb]')).toHaveCount(22);
   await card.locator('[data-cut-effect="every:flash"]').click();
   expect((await cutEffects(page)).all.type).toBe('flash');
   await expect(page.locator('#cut-effect-every-duration')).toBeVisible();

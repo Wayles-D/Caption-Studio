@@ -47,6 +47,13 @@ async function open(page) {
   }, { id: ID, speech: SPEECH });
 }
 
+/** The captions' own findings come first (V2.9.137); pauses by sound are one tap further. */
+async function openBySound(page) {
+  await page.locator('#clean-up-by-sound').click();
+  // The loudness was already asked for when the tool opened.
+  await expect(page.locator('#silence-list')).toBeVisible({ timeout: 20000 });
+}
+
 const length = (page) => page.evaluate(() => +window.__timelineClock.getTimelineDuration().toFixed(2));
 const rows = (page) => page.locator('#silence-list li');
 
@@ -55,8 +62,8 @@ test('pauses are found and listed for review; untick, nudge, preview, remove in 
   page.on('pageerror', (e) => errors.push(e.message));
   await open(page);
   await showTool(page, 'Pauses');
-  await expect(page.locator('#silence-panel')).toBeVisible();
-  await page.locator('#silence-find').click();
+  await expect(page.locator('#clean-up')).toBeVisible();
+  await openBySound(page);
   await expect(rows(page)).toHaveCount(2, { timeout: 20000 });
   await expect(rows(page).nth(0)).toContainText('Pause');
   await expect(rows(page).nth(1)).toContainText('Dead air');
@@ -108,7 +115,7 @@ test('pauses are found and listed for review; untick, nudge, preview, remove in 
 test('Start over forgets the decisions and the settings', async ({ page }) => {
   await open(page);
   await showTool(page, 'Pauses');
-  await page.locator('#silence-find').click();
+  await openBySound(page);
   await expect(rows(page)).toHaveCount(2, { timeout: 20000 });
   await rows(page).nth(0).getByRole('checkbox').uncheck();
   await page.locator('#silence-min').fill('2');
@@ -116,4 +123,64 @@ test('Start over forgets the decisions and the settings', async ({ page }) => {
   await page.locator('#silence-reset').click();
   await expect(rows(page)).toHaveCount(2);
   await expect(page.locator('#silence-summary')).toContainText('2 ticked');
+});
+
+// V2.9.137 — pauses AND things said twice, found from the captions on their own.
+test('clean up: found without asking, one tap from Captions, blended cuts, one Undo', async ({ page }) => {
+  const errors = [];
+  page.on('pageerror', (e) => errors.push(e.message));
+  await open(page);
+  // "We had a very good day. / We had a very long day." is one thing said twice; then two pauses.
+  await page.evaluate(() => {
+    const words = [];
+    const say = (text, from, to) => { const list = text.split(' '); const step = (to - from) / list.length; list.forEach((word, i) => words.push({ word, start: from + i * step, end: from + (i + 1) * step - 0.03 })); };
+    say('We had a very good day.', 0.05, 1.9);
+    say('We had a very long day.', 2.25, 3.95);
+    say('Then we went home', 4.55, 5.95);
+    say('and slept for hours.', 7.05, 8.45);
+    say('Good night.', 11.05, 11.95);
+    window.__updateState({ words }, { recordHistory: false });
+  });
+  await showTool(page, 'Text');
+  await expect(page.locator('#clean-up-hint')).toContainText('repeat');
+  await page.locator('#clean-up-hint').getByRole('button', { name: 'Clean up' }).click();
+  const list = page.locator('#clean-up-list li');
+  await expect(page.locator('#clean-up-list')).toContainText('We had a very good day.');
+  await expect(page.locator('[data-clean-up="repeat"]')).toHaveCount(1);
+  await expect(page.locator('#clean-up-summary')).toContainText('1 repeat found');
+
+  // Kept: a pause unticked stays.
+  const n = await list.count();
+  await list.nth(n - 1).getByRole('checkbox').uncheck();
+  await expect(page.locator('#clean-up-summary')).toContainText(`${n - 1} ticked`);
+  await list.nth(n - 1).getByRole('checkbox').check();
+
+  await page.locator('#clean-up-preview').click();
+  await expect(page.locator('#clean-up-preview')).toHaveText('Stop preview');
+  expect(await length(page)).toBeLessThan(9.5);
+  await page.locator('#clean-up-preview').click();
+  await expect.poll(() => length(page)).toBe(12);
+
+  await page.locator('#clean-up-apply').click();
+  await expect(page.getByText(/^Took out .*1 repeat/)).toBeVisible({ timeout: 20000 });
+  expect(await length(page)).toBeLessThan(9.5);
+  // Only what was left alone (a cut that would be seen) is still listed.
+  await expect(page.locator('[data-clean-up="repeat"]')).toHaveCount(0);
+  const joins = await page.evaluate(() => Object.values(window.__appState.cutEffects?.bySegment || {}).map((f) => [f.type, !!f.warp]));
+  expect(joins.length).toBeGreaterThanOrEqual(1);
+  expect(joins.every(([type, bend]) => type === 'tr-smooth' && bend)).toBe(true);
+  await page.keyboard.press('Control+z');
+  await expect.poll(() => length(page)).toBe(12);
+  expect(await page.evaluate(() => window.__appState.cutEffects)).toBeFalsy();
+  expect(errors).toEqual([]);
+});
+
+test('clean up still works when the server cannot match the pictures, and says so', async ({ page }) => {
+  await page.route('**/api/upload/joins/**', (r) => r.fulfill({ status: 404, contentType: 'text/html', body: 'Cannot POST' }));
+  await open(page);
+  await showTool(page, 'Pauses');
+  await expect(page.locator('#clean-up-list')).toBeVisible();
+  await page.locator('#clean-up-apply').click();
+  await expect(page.getByText(/could not be smoothed right now/)).toBeVisible();
+  expect(await length(page)).toBeLessThan(10);
 });

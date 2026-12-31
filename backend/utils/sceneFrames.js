@@ -39,7 +39,10 @@ function contiguousRuns(wanted, fps) {
   const runs = [];
   let run = null;
   wanted.forEach((w) => {
-    const follows = run && w.source != null && Math.abs(w.source - (run.from + run.frames.length / fps)) < 0.5 / fps;
+    // A held picture (a smooth cut's last one): the same frame again, pulled once.
+    if (run?.held && w.source != null && Math.abs(w.source - run.from) < 1e-6) { run.frames.push(w); return; }
+    if (run && run.frames.length === 1 && w.source != null && Math.abs(w.source - run.from) < 1e-6) { run.held = true; run.frames.push(w); return; }
+    const follows = run && !run.held && w.source != null && Math.abs(w.source - (run.from + run.frames.length / fps)) < 0.5 / fps;
     if (follows) { run.frames.push(w); return; }
     if (w.source == null) { run = null; return; }
     run = { from: w.source, frames: [w] };
@@ -101,7 +104,7 @@ export async function prepareSceneFrames({ elements, motionLayers = [], sourcePa
         await runFfmpeg([
           '-y', '-hide_banner', '-loglevel', 'error',
           '-ss', run.from.toFixed(4), '-i', file,
-          '-frames:v', String(run.frames.length),
+          '-frames:v', String(run.held ? 1 : run.frames.length),
           '-vf', `fps=${rate},scale=${w}:${h}:force_original_aspect_ratio=increase`,
           '-q:v', '3',
           pattern
@@ -112,7 +115,7 @@ export async function prepareSceneFrames({ elements, motionLayers = [], sourcePa
       }
       run.frames.forEach((f, i) => {
         // ffmpeg may stop short at a clip's end: the last frame it gave is held.
-        let j = i;
+        let j = run.held ? 0 : i;
         let jpg = path.join(dir, `s${n}-r${r}-${String(j + 1).padStart(5, '0')}.jpg`);
         while (j > 0 && !fs.existsSync(jpg)) { j--; jpg = path.join(dir, `s${n}-r${r}-${String(j + 1).padStart(5, '0')}.jpg`); }
         if (fs.existsSync(jpg)) byFrame.set(f.k, jpg);

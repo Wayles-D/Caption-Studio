@@ -18,6 +18,7 @@ import { findSilences, SILENCE_RANGES } from '../../shared/silence.js';
 import { sourceSpanToTimeline } from '../../shared/timelineMap.js';
 import { getSegments, seekSource, seekTimeline, getTimelineTime } from '../js/timelineClock.js';
 import * as videoEditing from '../js/components/videoEditing.js';
+import { matchCuts, applyJoins } from '../js/components/cleanUpVideo.js';
 import { CARD, SECTION_TITLE, HINT, GROUP_LABEL, SLIDER, VALUE_BADGE, PRIMARY_BTN, SECONDARY_BTN } from './LayerInspectorControls.jsx';
 
 /** Re-renders when the project's words, job or edits change. */
@@ -107,9 +108,16 @@ export function SilencePanel({ onNotify }) {
     v?.play().catch(() => {});
   };
 
-  const apply = () => {
+  const [removing, setRemoving] = useState(false);
+  const apply = async () => {
     if (preview) stopPreview();
-    const n = videoEditing.removeSourceRanges(ticked.map((p) => [p.start, p.end]));
+    setRemoving(true);
+    // Cut exactly where chosen, each cut blended so it is hard to see (V2.9.137).
+    const cuts = ticked.map((p) => ({ id: p.id, kind: 'join', out: [p.start, p.start], in: [p.end, p.end], endsAt: p.start, startsAt: p.end, target: 0 }));
+    const { joins } = await matchCuts(baseName, cuts, { exact: true });
+    setRemoving(false);
+    if (appState.baseName !== baseName) return;
+    const n = applyJoins(joins);
     if (n) onNotify?.(`Removed ${ticked.length} ${ticked.length === 1 ? 'pause' : 'pauses'} (${savedSeconds.toFixed(1)}s). Undo brings them back.`);
   };
 
@@ -135,7 +143,7 @@ export function SilencePanel({ onNotify }) {
 
   return (
     <div className={CARD} id="silence-panel">
-      <span className={SECTION_TITLE}>Remove pauses</span>
+      <span className={SECTION_TITLE}>Find pauses by sound</span>
       <p className={HINT}>BHYND finds the pauses in your recording and suggests which to remove. Nothing is cut until you choose.</p>
 
       <div className="flex flex-col gap-1.5">
@@ -198,8 +206,8 @@ export function SilencePanel({ onNotify }) {
             <button type="button" id="silence-preview" className={`${SECONDARY_BTN} flex-1`} disabled={!preview && !ticked.length} onClick={() => (preview ? stopPreview() : startPreview())}>
               {preview ? 'Stop preview' : 'Preview result'}
             </button>
-            <button type="button" id="silence-apply" className={`${PRIMARY_BTN} flex-1 disabled:opacity-40 disabled:cursor-default`} disabled={!ticked.length} onClick={apply}>
-              {ticked.length ? `Remove ${ticked.length} ${ticked.length === 1 ? 'pause' : 'pauses'}` : 'Remove pauses'}
+            <button type="button" id="silence-apply" className={`${PRIMARY_BTN} flex-1 disabled:opacity-40 disabled:cursor-default`} disabled={!ticked.length || removing} onClick={apply}>
+              {removing ? 'Removing…' : ticked.length ? `Remove ${ticked.length} ${ticked.length === 1 ? 'pause' : 'pauses'}` : 'Remove pauses'}
             </button>
           </div>
           <button type="button" id="silence-reset" className={SECONDARY_BTN} disabled={!!preview} onClick={() => resetReview(baseName)}>Start over</button>

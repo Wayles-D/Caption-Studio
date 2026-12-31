@@ -39,6 +39,7 @@ import { resolveTransform3d, pivotFor, transform3dField, textProjectionBounds } 
 import { pinField, pinHomographyAt, pinSpans } from './objects/pin.js';
 import { evaluateMotions, motionsFromParams } from './motion/motion.js';
 import { normalizeSceneBackground, normalizeSceneTransition } from './scene.js';
+import { normalizeWarp } from './smoothJoin.js';
 import { normalizeLayout } from './layout.js';
 import { fadeFactor, fadeSpans, normalizeFade } from './adjust.js';
 
@@ -210,6 +211,8 @@ export function normalizeTextElement(raw) {
     // ...and its way in and out over the video (Scenes, shared/scene.js) —
     // kept only once one is set, so older cards keep their exact shape.
     ...(kind === 'interlude' && raw.transition ? { transition: normalizeSceneTransition(raw.transition) } : {}),
+    // A smooth cut's bend (V2.9.137, shared/smoothJoin.js).
+    ...(kind === 'interlude' && normalizeWarp(raw.warp) ? { warp: normalizeWarp(raw.warp) } : {}),
     // The place it puts the video in (V2.9.52, shared/layout.js), when it is a layout.
     ...(kind === 'interlude' && normalizeLayout(raw.layout) ? { layout: normalizeLayout(raw.layout) } : {}),
     // Only an element made FROM a caption has these (see
