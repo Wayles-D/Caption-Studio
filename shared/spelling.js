@@ -29,7 +29,7 @@ export function respell(text, to) {
 /** What changing `before` into `after` by hand says about the word: { from, to }, or null (only punctuation changed, nothing left, or a sentence typed). */
 export function spellingFrom(before, after) {
   const from = wordCore(before); let to = wordCore(after);
-  // "Wayles" typed over "Wales's": the possessive was on the old word only.
+  // "Siobhan" typed over "Shivon's": the possessive was on the old word only.
   if (!to && String(after ?? '').trim()) to = String(after).trim();
   if (!from || !to || from === to || to.length > 60) return null;
   return { from, to };
