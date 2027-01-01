@@ -324,7 +324,7 @@ export function RecipeSettingsCard({ layer }) {
       )}
       {def.fields.filter((field) => !field.when || field.when(layer.params)).map((field) => {
         const fieldId = `motion-${field.key}`;
-        if (field.type === 'stops') return <StopsField key={field.key} id={fieldId} label={field.label} value={layer.params[field.key]} follows={!!layer.follow} onChange={(v, o) => setParams({ [field.key]: v }, o)} />;
+        if (field.type === 'stops') return <StopsField key={field.key} id={fieldId} label={field.label} value={layer.params[field.key]} follows={!!layer.follow} canStand={layer.params.look === 'plain'} onChange={(v, o) => setParams({ [field.key]: v }, o)} />;
         if (field.type === 'text') {
           return <TextField key={field.key} id={fieldId} label={field.label} value={layer.params[field.key]} max={field.max || def.maxText || MAX_TEXT} optional={!!field.optional} note={field.check?.(layer.params[field.key])} hint={field.hint} onCommit={(v, o) => setParams({ [field.key]: v }, o)} />;
         }
@@ -395,8 +395,11 @@ export function RecipeSettingsCard({ layer }) {
  * for adding another quickly.
  */
 function MotionEditor({ layer }) {
+  // A flight is its photos first: the order is what people come to change.
+  const first = !!MOTION_RECIPES[layer.recipe]?.flying && !layer.scene;
   return (
     <>
+      {first && <RecipeSettingsCard layer={layer} />}
       <MotionTimingCard layer={layer}>
         <button type="button" id="motion-open-studio" className={`${PRIMARY_BTN} px-3.5 inline-flex items-center gap-1.5`}
           onClick={() => openMotionStudio(layer.id)}>
@@ -406,7 +409,7 @@ function MotionEditor({ layer }) {
       <p className={`${HINT} -mt-1 px-1`}>Build its parts, animate them on a full timeline, write code or ask AI, all on its own page. Double-click the motion on the timeline to open it too.</p>
       {/* A ready-made motion's quick settings stay here, for a fast change without opening the Studio (which opens it as its parts). */}
       {layer.plan && <DescribeBox key={`describe-${layer.id}`} layer={layer} />}
-      <RecipeSettingsCard layer={layer} />
+      {!first && <RecipeSettingsCard layer={layer} />}
       <LayerOrderControls id={layer.id} idPrefix="motion" />
     </>
   );

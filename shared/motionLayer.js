@@ -373,7 +373,7 @@ export function motionLayerPictureAssets(layers) {
   (layers || []).forEach((layer) => {
     if (!layer || layer.enabled === false) return;
     // A ready-made motion's own pictures (its settings; its scene is built when drawn).
-    (MOTION_RECIPES[layer.recipe]?.fields || []).forEach((f) => { const id = f.type === 'picture' && motionPictureId(layer.params?.[f.key]); if (id) ids.add(id); if (f.type === 'pictures') (layer.params?.[f.key] || []).forEach((v) => ids.add(motionPictureId(v))); if (f.type === 'stops') (layer.params?.[f.key] || []).forEach((s) => { const at = motionPictureId(s.source); if (at) ids.add(at); }); });
+    (MOTION_RECIPES[layer.recipe]?.fields || []).forEach((f) => { const id = f.type === 'picture' && motionPictureId(layer.params?.[f.key]); if (id) ids.add(id); if (f.type === 'pictures') (layer.params?.[f.key] || []).forEach((v) => ids.add(motionPictureId(v))); if (f.type === 'stops') (layer.params?.[f.key] || []).forEach((s) => { [s.source, s.front].map(motionPictureId).filter(Boolean).forEach((at) => ids.add(at)); }); });
     [...sourcesOf(layer.scene?.background?.picture)].forEach((src) => { const id = motionPictureId(src); if (id) ids.add(id); });
     (layer.scene?.nodes || []).forEach((nd) => {
       [...sourcesOf(nd.media?.source), ...sourcesOf(nd.fill?.media), ...sourcesOf(nd.solid?.source)].forEach((src) => {

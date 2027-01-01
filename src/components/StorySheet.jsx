@@ -16,6 +16,9 @@ import { AUDIO_ACCEPT } from '../js/components/audioImport.js';
 import { useElevenLabsStore } from '../store/elevenLabsStore.js';
 import { STORY_STYLES, kindsOf, MAX_SCRIPT, scriptWords } from '../../shared/story.js';
 import { scriptCheck, sayTime } from '../../shared/scriptCheck.js';
+import { MAX_STOPS } from '../../shared/motionStudio/flightScenes.js';
+import { IMAGE_ACCEPT } from '../../shared/imageFormats.js';
+import { photosToFly } from '../js/components/flyPhotos.js';
 import { ROOMS } from '../../shared/motionStudio/spaceScenes.js';
 import { COLLAGE_COLOURS, ARRIVALS } from '../../shared/motionStudio/collageScenes.js';
 
@@ -218,20 +221,23 @@ function Sheet() {
 }
 export function StorySheet() { return useStory((s) => s.open) ? <Sheet /> : null; }
 
-/** Starting with no video: which shape, and whether to begin from a script. */
-export function BlankStart({ open, onClose, onStart }) {
-  const [shape, setShape] = useState('wide'); const [busy, setBusy] = useState(false); const [problem, setProblem] = useState(null);
+/** Starting with no video: which shape, and whether to begin from a script. `fly`: the photos for a flying camera instead. */
+export function BlankStart({ open, fly = false, onClose, onStart }) {
+  const [shape, setShape] = useState(fly ? 'tall' : 'wide'); const fileRef = useRef(null); const [busy, setBusy] = useState(false); const [problem, setProblem] = useState(null);
   if (!open) return null;
-  const go = async (story) => {
+  const go = async (story, photos = null) => {
     setBusy(true); setProblem(null);
-    try { await onStart(SHAPES.find((s) => s.id === shape), { story }); } catch (err) { setProblem(err?.message || 'That did not work. Please try again.'); }
+    try { await onStart(SHAPES.find((s) => s.id === shape), { story, photos }); } catch (err) { setProblem(err?.message || 'That did not work. Please try again.'); }
     setBusy(false);
   };
   const close = () => { if (!busy) onClose(); };
   return (
     <Dialog id="blank-start" labelledBy="blank-title" width={460} onClose={close}>
       <div className="p-5 flex flex-col gap-4">
-        <h2 id="blank-title" className={TITLE}>What shape is your video?</h2>
+        <div className="flex flex-col gap-1">
+          <h2 id="blank-title" className={TITLE}>{fly ? 'Flying camera' : 'What shape is your video?'}</h2>
+          {fly && <p className="m-0 text-[13px] text-[var(--text-secondary)]">Pick a shape and up to {MAX_STOPS} photos. The camera does the rest.</p>}
+        </div>
         <div role="radiogroup" aria-label="Shape" className="grid grid-cols-3 gap-2">
           {SHAPES.map((s) => (
             <button key={s.id} type="button" role="radio" aria-checked={shape === s.id} id={`blank-${s.id}`} disabled={busy} onClick={() => setShape(s.id)}
@@ -243,8 +249,15 @@ export function BlankStart({ open, onClose, onStart }) {
         </div>
         <Says problem={problem} />
         <div className="flex justify-end gap-2 flex-wrap">
+          {fly ? (
+            <>
+              <input ref={fileRef} type="file" accept={IMAGE_ACCEPT} multiple className="sr-only" tabIndex={-1} aria-hidden="true" id="fly-files" onChange={(e) => { const photos = photosToFly(e.target.files || []); e.target.value = ''; if (photos.length) go(false, photos); }} />
+              <button type="button" id="fly-pick" className={`${DIALOG_PRIMARY} w-full`} disabled={busy} onClick={() => fileRef.current?.click()}>{busy ? 'Getting it ready…' : 'Choose photos'}</button>
+            </>
+          ) : (<>
           <button type="button" id="blank-empty" className={DIALOG_SECONDARY} disabled={busy} onClick={() => go(false)}>Empty canvas</button>
           <button type="button" id="blank-story" className={DIALOG_PRIMARY} disabled={busy} onClick={() => go(true)}>{busy ? 'Getting it ready…' : 'Paste a script'}</button>
+          </>)}
         </div>
       </div>
     </Dialog>

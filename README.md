@@ -108,6 +108,19 @@ the first real one signed in there. With `SUPABASE_URL` and `SUPABASE_KEY` on th
 too, making anything there needs an account (`backend/utils/requireAccount.js`).
 `test_accounts.js` and `tests/e2e/accounts-real.spec.js` cover both, against a stand-in.
 
+**What the editor says** (V2.9.145, `src/components/Notices.jsx`, `src/store/noticeStore.js`). One
+message at a time comes down over the header, never over the video, and stays as long as it takes to
+read; a press closes it. The smoother copy of an import is a small ring with its real percentage
+(`share` from `/api/upload/proxy/:baseName`), in the header on a computer and under Guides on a phone.
+Only when the browser has no picture to show yet does the same ring stand in the video's place.
+
+**Photos that fly** (V2.9.144, `src/js/components/flyPhotos.js`). On Home, "Flying camera" asks
+for photos and the flight is made: no video needed, no settings. Each photo stands in front of
+its own colour (`shared/motionStudio/mainColour.js`), which melts into the next one's as the
+camera travels, and what is in a photo can stand out of it. The photos open beside the video,
+ready to be dragged into another order. The three small photos on the Home tile are public
+domain (CC0), from the PD12M collection.
+
 **My sounds** (V2.9.143, `src/js/components/mySounds.js`). Sound effects kept on the
 device for every project, under Media's SFX: the ones made with your own ElevenLabs
 account by themselves, any other with its star. A project file brings its made sounds

@@ -130,7 +130,7 @@ function proxyOnGpu(input, output, info, onSpawn) {
   const transpose = qsvTranspose(info.rotation);
   const vpp = `vpp_qsv=${transpose ? `transpose=${transpose}:` : ''}w=${w}:h=${h}`;
   return run([
-    '-hide_banner', '-loglevel', 'error', '-y',
+    '-hide_banner', '-loglevel', 'error', '-stats', '-y',
     // Rotation is applied by hand (the transpose above), so the automatic one
     // is switched off AND the source's tag is zeroed — otherwise players
     // rotate a second time.
@@ -148,7 +148,7 @@ function proxyOnGpu(input, output, info, onSpawn) {
 function proxyOnCpu(input, output, info, onSpawn) {
   const long = PROXY_LONG_SIDE;
   return run([
-    '-hide_banner', '-loglevel', 'error', '-y',
+    '-hide_banner', '-loglevel', 'error', '-stats', '-y',
     '-i', input,
     '-vf', `scale='if(gt(iw,ih),min(${long},iw),-2)':'if(gt(iw,ih),-2,min(${long},ih))'`,
     '-c:v', 'libx264', '-preset', 'veryfast', '-crf', '23', '-pix_fmt', 'yuv420p', ...SHORT_GOP,
@@ -172,7 +172,7 @@ export async function makeExportSource(input, output, info) {
     try {
       const transpose = qsvTranspose(info.rotation);
       await run([
-        '-hide_banner', '-loglevel', 'error', '-y',
+        '-hide_banner', '-loglevel', 'error', '-stats', '-y',
         '-noautorotate', '-display_rotation:v:0', '0',
         '-hwaccel', 'qsv', '-hwaccel_output_format', 'qsv',
         '-i', input,
@@ -189,7 +189,7 @@ export async function makeExportSource(input, output, info) {
   }
   const long = PROXY_LONG_SIDE;
   await run([
-    '-hide_banner', '-loglevel', 'error', '-y',
+    '-hide_banner', '-loglevel', 'error', '-stats', '-y',
     '-i', input,
     '-vf', `scale='if(gt(iw,ih),min(${long},iw),-2)':'if(gt(iw,ih),-2,min(${long},ih))'`,
     '-c:v', 'libx264', '-preset', 'veryfast', '-crf', '16', '-pix_fmt', 'yuv420p',
@@ -217,7 +217,7 @@ const gpuWorthTrying = () => !gpuDisabled && Date.now() - gpuFailedAt > GPU_RETR
  */
 export async function makeSoundOnClockCopy(input, output, { onSpawn } = {}) {
   const t0 = Date.now();
-  await run(['-hide_banner', '-loglevel', 'error', '-y', '-i', input, '-map', '0:v:0', '-map', '0:a:0', '-c:v', 'copy', ...AUDIO, ...CONTAINER, output], onSpawn);
+  await run(['-hide_banner', '-loglevel', 'error', '-stats', '-y', '-i', input, '-map', '0:v:0', '-map', '0:a:0', '-c:v', 'copy', ...AUDIO, ...CONTAINER, output], onSpawn);
   return { engine: 'copy', seconds: +((Date.now() - t0) / 1000).toFixed(1) };
 }
 
@@ -246,10 +246,17 @@ export async function makeProxy(input, output, info, { onSpawn } = {}) {
 // not wait for it (transcription and the proxy run side by side), and the
 // editor asks for its status until it is ready.
 
-const jobs = new Map(); // baseName -> { status, file, engine, seconds, error }
+const jobs = new Map(); // baseName -> { status, file, engine, seconds, error, share }
+
+/** How far ffmpeg is through a video `duration` seconds long, 0 to 0.99; null when what it printed does not say. */
+export function shareDone(printed, duration) {
+  const at = [...String(printed).matchAll(/time=(\d+):(\d+):(\d+(?:\.\d+)?)/g)].pop();
+  if (!at || !(duration > 0)) return null;
+  return Math.round(Math.max(0, Math.min(0.99, ((+at[1]) * 3600 + (+at[2]) * 60 + parseFloat(at[3])) / duration)) * 100) / 100;
+}
 
 export function startProxyJob(baseName, input, output) {
-  const job = { status: 'pending', file: output, engine: null, seconds: null, error: null };
+  const job = { status: 'pending', file: output, engine: null, seconds: null, error: null, share: null };
   jobs.set(baseName, job);
   (async () => {
     try {
@@ -261,7 +268,8 @@ export function startProxyJob(baseName, input, output) {
         return;
       }
       if (soundOff) console.log(`[Proxy] [${baseName}] The sound strays ${stray}s from the file's clock: played on it.`);
-      const result = needsProxy(info) ? await makeProxy(input, output, info) : await makeSoundOnClockCopy(input, output);
+      const onSpawn = (proc) => proc.stderr.on('data', (d) => { const share = shareDone(d, info.duration); if (share != null) job.share = share; });
+      const result = needsProxy(info) ? await makeProxy(input, output, info, { onSpawn }) : await makeSoundOnClockCopy(input, output, { onSpawn });
       Object.assign(job, { status: 'ready', ...result });
       console.log(`[Proxy] [${baseName}] Ready in ${result.seconds}s on the ${result.engine.toUpperCase()}.`);
     } catch (err) {

@@ -34,7 +34,8 @@ export const SHAPES = [{ id: 'wide', label: 'Wide', ratio: '16:9', width: 1920, 
 export async function blankCanvasFile({ width, height }, seconds) {
   const response = await fetch(`${API_BASE_URL}/api/upload/blank`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ width, height, seconds }) }).catch(() => null);
   if (!response?.ok) throw new Error((await response?.json().catch(() => null))?.error || 'The empty canvas could not be made. Check your connection and try again.');
-  return new File([await response.blob()], 'Empty canvas.mp4', { type: 'video/mp4' });
+  // `blank`: ours, and light enough to play as it is, so no smoother copy is made.
+  return Object.assign(new File([await response.blob()], 'Empty canvas.mp4', { type: 'video/mp4' }), { blank: true });
 }
 
 /** Opens the window. A new project starts clean; otherwise what was typed is still there. */
