@@ -33,6 +33,17 @@ try {
   const made = await joinVideos(['a.mp4', 'b.mov', 'c.mp4', 'd.mov'].map(at), at('out.mp4'), { dir: at('work'), onProgress: (p) => seen.push(p) });
   const info = await probeVideo(at('out.mp4'));
   ok(info.codec === 'h264' && info.width === 180 && info.height === 320 && info.rotation === 0 && info.fps === 30 && info.hasAudio, 'one ordinary video, in the first one\'s shape');
+  { // Cameras that disagree about colour (V2.9.142): one set for the whole file, and the same picture as before.
+    ff('-i', at('a.mp4'), '-vf', 'scale=out_range=pc,format=yuvj420p', '-color_range', 'pc', '-colorspace', 'bt709', '-color_primaries', 'bt709', '-color_trc', 'bt709', '-c:v', 'libx264', '-c:a', 'copy', at('full.mp4'));
+    await joinVideos(['full.mp4', 'd.mov', 'a.mp4'].map(at), at('colours.mp4'), { dir: at('work3') });
+    const info = spawnSync(ffmpeg, ['-i', at('colours.mp4'), '-vf', 'showinfo', '-an', '-f', 'null', '-'], { maxBuffer: 1 << 28 }).stderr.toString();
+    const ranges = new Set([...info.matchAll(/color_range:(\S+) color_space:(\S+)/g)].map((m) => `${m[1]} ${m[2]}`));
+    ok(ranges.size === 1 && ranges.has('tv bt709'), `one set of colours: ${[...ranges]}`);
+    ok(like(colour(at('colours.mp4'), 0.5), colour(at('full.mp4'), 0.5)), 'and the same red');
+    // An export with a cut after the change: it used to wait for ever here.
+    const cut = spawnSync(ffmpeg, ['-v', 'error', '-y', ...[0.2, 1.1, 2.9].flatMap((t) => ['-ss', String(t), '-i', at('colours.mp4')]), '-filter_complex', '[0:v]trim=duration=0.5,setpts=PTS-STARTPTS[a];[1:v]trim=duration=0.3,setpts=PTS-STARTPTS[b];[2:v]trim=duration=0.5,setpts=PTS-STARTPTS[c];[a][b][c]concat=n=3:v=1:a=0[o]', '-map', '[o]', at('cut.mp4')], { timeout: 15000 });
+    ok(cut.status === 0, 'cut across the videos, it exports');
+  }
   { // A shape asked for (V2.9.142), and videos that fill it: no blurred sides.
     const sq = joinShape({ width: 1280, height: 960, rotation: 90, fps: 30 }, '9:16'); ok(sq.width === 720 && sq.height === 1280, '3:4 to 9:16 keeps its height');
     ok(joinShape({ width: 180, height: 320, rotation: 0, fps: 30 }, 'nonsense').width === 180, 'an unknown shape is the first video\'s');

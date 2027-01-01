@@ -56,20 +56,37 @@ export function joinShape(first, asked = null) {
 /** A phone's HDR brought to the colours every screen shows. */
 export const TO_SDR = 'zscale=t=linear:npl=203,format=gbrpf32le,zscale=p=bt709,tonemap=mobius:desat=0,zscale=t=bt709:m=bt709:r=tv';
 
-/** Whether the picture is in a phone's HDR, read from the same banner as the rest. */
-function isHdr(file) {
+/** The colours a video says it is in, read from the same banner as the rest: { hdr, tagged }. */
+function coloursOf(file) {
   return new Promise((resolve) => {
     const proc = spawn(ffmpegPath, ['-hide_banner', '-i', file]); let s = '';
     proc.stderr.on('data', (d) => { s += d; });
-    proc.on('error', () => resolve(false));
-    proc.on('close', () => resolve(/Video:[^\n]*(arib-std-b67|smpte2084)/.test(s)));
+    proc.on('error', () => resolve({ hdr: false, tagged: false }));
+    proc.on('close', () => {
+      const line = s.match(/Video:[^\n]*/)?.[0] || '';
+      resolve({ hdr: /(arib-std-b67|smpte2084)/.test(line), tagged: /bt709|bt601|smpte170m|bt470|bt2020|smpte240m|fcc/.test(line) });
+    });
   });
+}
+
+/**
+ * ONE SET OF COLOURS FOR THE WHOLE FILE (V2.9.142). Two cameras of one phone can
+ * disagree (the front one full range, the back one not). Left as they were, the
+ * file changed its colours part way: the picture shifted there, and an export
+ * with a cut after that point never finished (ffmpeg waits for ever when an
+ * input changes its colours inside a join). A video that says nothing is
+ * read as players read it: by its size.
+ */
+function oneColour({ hdr, tagged, width, height }, toSdr) {
+  if (hdr && !toSdr) return 'scale=out_range=tv,format=yuv420p,setparams=range=tv';
+  const is = tagged ? '' : `setparams=colorspace=${Math.min(width, height) < 720 ? 'smpte170m' : 'bt709'},`;
+  return `${is}scale=out_color_matrix=bt709:out_range=tv,format=yuv420p,setparams=range=tv:color_primaries=bt709:color_trc=bt709:colorspace=bt709`;
 }
 
 /** The picture's filters: one steady rate, the right colours, fitted to the shape. */
 function pictureFilter(info, shape, frames, { toSdr, fill }) {
   const { w, h } = shown(info); const { width: W, height: H, rate } = shape;
-  const start = `[0:v:0]fps=${rate.text}:start_time=0,${toSdr ? `${TO_SDR},` : ''}format=yuv420p`;
+  const start = `[0:v:0]fps=${rate.text}:start_time=0,${toSdr ? `${TO_SDR},` : ''}${oneColour(info, toSdr)}`;
   const end = `setsar=1,tpad=stop=${frames}:stop_mode=clone,trim=end_frame=${frames}[v]`;
   if (Math.abs(w / h - W / H) / (W / H) < 0.02) return `${start},scale=${W}:${H},${end}`;
   if (fill) return `${start},scale=${W}:${H}:force_original_aspect_ratio=increase:force_divisible_by=2,crop=${W}:${H},${end}`;
@@ -102,7 +119,7 @@ export async function joinVideos(files, output, { dir, shape: asked = null, fill
   for (const [index, file] of files.entries()) {
     const info = await probeVideo(file).catch(() => null);
     if (!info || !(info.duration > 0)) throw Object.assign(new Error('One of the videos could not be read.'), { index });
-    infos.push({ ...info, hdr: await isHdr(file) });
+    infos.push({ ...info, ...(await coloursOf(file)) });
   }
   stop();
   const shape = joinShape(infos[0], asked); const { rate } = shape;

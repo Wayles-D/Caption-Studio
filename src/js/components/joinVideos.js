@@ -198,7 +198,7 @@ export async function startJoin() {
 
 /** The joined video as pieces, one for each video from `from` on. */
 function piecesOf({ starts, duration }, from = 0) {
-  return starts.slice(from).map((at, i) => ({ id: createSegmentId(), sourceIn: at, sourceOut: starts[from + i + 1] ?? duration, speed: 1 }));
+  return starts.slice(from).map((at, i) => { const end = starts[from + i + 1] ?? duration; return { id: createSegmentId(), sourceIn: at, sourceOut: end, speed: 1, clipIn: at, clipOut: end }; });
 }
 
 const playerReady = () => new Promise((done) => {
@@ -215,7 +215,8 @@ async function putIntoProject(made, count) {
   if (appState.baseName !== was) return;
   const ready = playerReady();
   // The project's own video first, exactly as it was cut; then the player has the longer file.
-  const edits = explicitEdits(appState.videoEdits, old); const picture = appState.pictureEdits;
+  const own = (list) => ({ segments: list.segments.map((s) => (Number.isFinite(s.clipOut) ? s : { ...s, clipIn: 0, clipOut: old })) });
+  const edits = own(explicitEdits(appState.videoEdits, old)); const picture = appState.pictureEdits && own(appState.pictureEdits);
   updateState({ videoEdits: edits, baseName: made.baseName, uploadedFile: made.file, renderedVideoPath: null }, { recordHistory: false });
   hooks.play(made.file, made.baseName);
   await ready;
