@@ -11,7 +11,7 @@
  * room again. The library itself is src/js/components/mediaLibrary.js; the
  * dragging, src/js/components/mediaDrag.js.
  */
-import { useEffect, useRef, useSyncExternalStore } from 'react';
+import { useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { subscribe } from '../js/state.js';
 import { Icon } from './Icon.jsx';
 import { useMediaPanelStore, MEDIA_PANEL_WIDTH, MEDIA_RAIL_WIDTH } from '../store/mediaPanelStore.js';
@@ -19,6 +19,7 @@ import {
   getMediaItems, usedAssetIds, removeMediaItem, promptForMedia, placeMediaItem, ensureMediaThumb, audioUrlFor, roleOf, setMediaRole,
   useMediaImports, useMediaThumbs
 } from '../js/components/mediaLibrary.js';
+import { mySounds, subscribeMySounds, keptId, keepSound, dropSound, useMySound as putMySound } from '../js/components/mySounds.js';
 import { pressMediaTile, listenForFileDrops } from '../js/components/mediaDrag.js';
 import { openCutout, canCutOut } from '../js/components/pictureCutout.js';
 import { drawWaveform } from '../js/components/audioWaveform.js';
@@ -81,6 +82,14 @@ function Tile({ item, used }) {
   const add = (e) => { e.stopPropagation(); placeMediaItem(item); };
   const canRemove = !used && !item.id.startsWith('asset:');
   const role = roleOf(item);
+  useSyncExternalStore(subscribeMySounds, mySounds);
+  const kept = role === 'sfx' ? keptId(item.assetId) : null;
+  const keep = async (e) => {
+    e.stopPropagation();
+    if (kept) return dropSound(kept);
+    const ok = await keepSound(item);
+    window.dispatchEvent(new CustomEvent('bhynd:toast', { detail: ok ? `"${item.name}" is in My sounds, for every project.` : `"${item.name}" could not be kept on this device.` }));
+  };
   const name = `${item.kind === 'audio' ? (role === 'sfx' ? 'Sound effect' : 'Music') : KIND_NAME[item.kind]}: ${item.name}`;
   return (
     <div
@@ -88,7 +97,7 @@ function Tile({ item, used }) {
       aria-label={`${name}. Drag it onto the video or the timeline, or press Enter to add it at the playhead.`}
       ref={(el) => { if (el) ensureMediaThumb(item); }}
       // A press on the play button can still become a drag (it is most of a sound's tile); + and the bin cannot.
-      onPointerDown={(e) => { if (!e.target.closest('.media-add, .media-remove, .media-cut, .media-role')) pressMediaTile(item, e, thumbRef.current); }}
+      onPointerDown={(e) => { if (!e.target.closest('.media-add, .media-remove, .media-cut, .media-keep, .media-role')) pressMediaTile(item, e, thumbRef.current); }}
       onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); placeMediaItem(item); } }}
     >
       <div className="media-thumb" ref={thumbRef} onPointerMove={item.kind === 'video' ? scrub : undefined} onPointerLeave={item.kind === 'video' ? unscrub : undefined}>
@@ -114,6 +123,12 @@ function Tile({ item, used }) {
             <Icon name="cutout" size={14} />
           </button>
         )}
+        {role === 'sfx' && (
+          <button type="button" className={`media-keep ${canRemove ? 'is-third' : ''}`} aria-pressed={!!kept} aria-label={kept ? `Take ${item.name} out of My sounds` : `Keep ${item.name} in My sounds`}
+            title={kept ? 'In My sounds. Press to take it out' : 'Keep in My sounds, for every project'} onClick={keep} onKeyDown={(e) => e.stopPropagation()}>
+            <Icon name="keyword" size={13} />
+          </button>
+        )}
         {canRemove && (
           <button type="button" className="media-remove" aria-label={`Take ${item.name} out of Media`} title="Take out of Media" onClick={(e) => { e.stopPropagation(); removeMediaItem(item.id); }}>
             <Icon name="trash" size={12} />
@@ -130,6 +145,37 @@ function Tile({ item, used }) {
         </div>
       )}
     </div>
+  );
+}
+
+/** The sound effects kept for every project (mySounds.js), under the project's own. */
+function MySounds() {
+  const sounds = useSyncExternalStore(subscribeMySounds, mySounds);
+  const playing = usePreview((s) => s.playing);
+  const [busy, setBusy] = useState(null);
+  const urls = useRef(new Map());
+  useEffect(() => { const made = urls.current; return () => made.forEach((u) => URL.revokeObjectURL(u)); }, []);
+  const hear = (sound) => {
+    if (!urls.current.has(sound.id)) urls.current.set(sound.id, URL.createObjectURL(sound.blob));
+    togglePreview({ assetId: `mine:${sound.id}`, url: urls.current.get(sound.id) });
+  };
+  const add = async (sound) => { setBusy(sound.id); await putMySound(sound).catch(() => null); setBusy(null); };
+  return (
+    <section className="my-sounds" id="my-sounds" aria-label="My sounds">
+      <h3>My sounds</h3>
+      <p>{sounds.length ? 'Kept on this device, for every project.' : 'Sound effects you make with ElevenLabs are kept here, for every project. To keep another one, press its star.'}</p>
+      {sounds.map((sound) => {
+        const on = playing === `mine:${sound.id}`;
+        return (
+          <div className="my-sound" key={sound.id}>
+            <button type="button" aria-label={on ? `Stop ${sound.name}` : `Listen to ${sound.name}`} aria-pressed={on} onClick={() => hear(sound)}><Icon name={on ? 'pause' : 'play'} size={13} /></button>
+            <span title={sound.name}>{sound.name}</span>
+            <button type="button" aria-label={`Take ${sound.name} out of My sounds`} title="Take out of My sounds" onClick={() => dropSound(sound.id)}><Icon name="trash" size={13} /></button>
+            <button type="button" className="is-add" disabled={busy === sound.id} aria-label={`Add ${sound.name} at the playhead`} title="Add at the playhead" onClick={() => add(sound)}><Icon name={busy === sound.id ? 'loading' : 'plus'} size={14} className={busy === sound.id ? 'media-spin' : ''} /></button>
+          </div>
+        );
+      })}
+    </section>
   );
 }
 
@@ -238,6 +284,7 @@ export function MediaPanel({ style }) {
             {shown.map((item) => <Tile key={item.id} item={item} used={used.has(item.assetId)} />)}
           </div>
         )}
+        {activeFilter === 'sfx' && <MySounds />}
       </div>
       <p className="media-hint">Drag onto the video or the timeline, or tap + to add at the playhead.</p>
     </aside>

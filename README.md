@@ -92,6 +92,12 @@ the first real one signed in there. With `SUPABASE_URL` and `SUPABASE_KEY` on th
 too, making anything there needs an account (`backend/utils/requireAccount.js`).
 `test_accounts.js` and `tests/e2e/accounts-real.spec.js` cover both, against a stand-in.
 
+**My sounds** (V2.9.143, `src/js/components/mySounds.js`). Sound effects kept on the
+device for every project, under Media's SFX: the ones made with your own ElevenLabs
+account by themselves, any other with its star. A project file brings its made sounds
+to another computer. They are private: ElevenLabs does not allow its sounds to be
+handed out as a library, so none is ever part of the sounds the app comes with.
+
 **The next video, in plain sight** (V2.9.142). A white "+" stays at the right of the
 video strip however far it is scrolled. A video picked in Media is asked about first:
 *After your video* (the next part, with a transition between them) or *Over your

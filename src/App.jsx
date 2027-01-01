@@ -26,6 +26,7 @@ import * as audioTimelineApi from './js/components/audioTimeline.js';
 import './js/components/autoFreeSounds.js';
 import * as textElementsApi from './js/components/textElements.js';
 import { isTextElementRenderable } from '../shared/textElement.js';
+import { watchMadeSounds } from './js/components/mySounds.js';
 import { startProjectAutosave, openSavedProject, startProjectWithVideo, ensureServerHasProjectFiles, requestPersistentStorage } from './js/projectPersistence.js';
 import { projectIdFromUrl, showProjectInUrl, clearProjectFromUrl, reloadOnBackForward } from './js/projectRoute.js';
 import { useProjectsStore } from './store/projectsStore.js';
@@ -915,6 +916,7 @@ export function App() {
 
   useEffect(() => {
     startProjectAutosave();
+    watchMadeSounds();
     reloadOnBackForward();
     initMotionStudioRoute();
     // The export renders in the background as the edits settle (V2.3.2).
