@@ -14,7 +14,7 @@
  *
  * The camera is ordinary keys: one when it arrives, one when it leaves. So
  * turned into parts, a flight can be changed on the timeline like anything
- * else. Things the camera has gone past are faded out before they reach it.
+ * else (the one 'like a gimbal' is a curve: ./gimbalScene.js). Things the camera has gone past are faded out before they reach it.
  * Pure: settings in, scene out.
  */
 import { keys, evaluateProp } from './props.js';
@@ -22,6 +22,7 @@ import { mixColours } from '../keyframes.js';
 import { perspectiveDistance } from '../transform3d.js';
 import { cue } from './voice.js';
 import { torn } from './storyScenes.js';
+import { gimbal } from './gimbalScene.js';
 import { fit, shape, rect, circle, frame, inkOn, col, OUT } from './fullScenes.js';
 
 const HEAD = { font: 'Instrument Sans Narrow', weight: 700, track: -0.022 };
@@ -92,7 +93,7 @@ const FLIGHTS = {
   trail: { place: (i, n, m) => { const side = i % 2 ? 1 : -1; const along = (i - (n - 1) / 2); if (m.tall && n > 6) return { x: [-1, 0, 1, 0][i % 4] * m.boxW * 1.02, y: along * m.boxH * 0.52, z: 0, ry: 0 }; return m.tall ? { x: side * m.boxW * 0.62, y: along * m.boxH * 0.64, z: 0, ry: 0 } : { x: along * m.boxW * 0.66, y: side * m.boxH * 0.56, z: 0, ry: 0 }; } },
   tower: { gathers: true, place: (i, n, m) => { const a = i * 62; const R = m.boxW * 1.02; return { x: R * Math.sin(a * RAD), y: (i - (n - 1) / 2) * m.boxH * 0.62, z: -R * Math.cos(a * RAD), ry: a, orbit: a, axis: R }; } }
 };
-export const FLIGHT_STYLES = [['past', 'Fly past them'], ['circle', 'Round a circle'], ['trail', 'Along a trail'], ['tower', 'Up a spiral']];
+export const FLIGHT_STYLES = [['past', 'Fly past them'], ['circle', 'Round a circle'], ['trail', 'Along a trail'], ['tower', 'Up a spiral'], ['gimbal', 'Like a gimbal']];
 
 /** Side by side on a wall that suits the frame, for the ones that come together at the end. */
 function wall(n, m) {
@@ -169,7 +170,7 @@ export function flight({ width, height, glyphs, seconds = 9, heard = null, stops
   const D = Math.max(0.1, seconds); const kept = (given || []).filter((s) => s.source || s.text.trim()); const stops = kept.length ? kept : EXAMPLE_STOPS; const n = stops.length;
   const f0 = frame(width, height); const m = { ...f0, width, height, glyphs, f: perspectiveDistance(80, width), boxW: f0.tall ? width * 0.8 : Math.min(width * 0.46, height * 0.8), boxH: f0.tall ? Math.min(height * 0.5, width * 0.98) : height * 0.7 };
   m.reach = Math.max(m.boxW, m.boxH);
-  const way = FLIGHTS[style] || FLIGHTS.past; const at = stops.map((_, i) => Object.fromEntries(Object.entries(way.place(i, n, m)).map(([k, v]) => [k, r3(v)]))); const all = ending === 'all' && n > 1;
+  const low = style === 'gimbal'; const way = FLIGHTS[style] || FLIGHTS.past; const at = stops.map((_, i) => Object.fromEntries(Object.entries(way.place(i, n, m)).map(([k, v]) => [k, r3(v)]))); const all = ending === 'all' && n > 1;
   const when = flightTimes(stops, D, { all, heard, title }); const T = when.stops; const show = when.show; const there = all ? r3(Math.min(D, show + Math.min(1.7, (D - show) * 0.72))) : null;
   const name = title.trim(); const orbit = style === 'tower'; const round = style === 'circle';
 
@@ -179,9 +180,20 @@ export function flight({ width, height, glyphs, seconds = 9, heard = null, stops
   const inks = own ? tones.map((c) => { const on = inkOn(c); return all ? keys([[show, on], [there, dark, GLIDE]]) : on; }) : stops.map(() => ink);
 
   // How far back the camera goes to have them all in, and where they are then.
-  const last = way.gathers ? wall(n, m) : at; const made = stops.map((s, i) => stand(`stop-${i + 1}`, s, i + 3, m, { look, grey: colours === 'grey', ink: inks[i], float: own }));
+  const last = way.gathers || low ? wall(n, m) : at; const made = stops.map((s, i) => stand(`stop-${i + 1}`, s, i + 3, m, { look, grey: colours === 'grey', ink: inks[i], float: own }));
   const reachX = Math.max(...last.map((p, i) => Math.abs(p.x) + made[i].w / 2)); const reachY = Math.max(...last.map((p, i) => Math.abs(p.y) + made[i].h / 2));
   const above = name && !round ? 0.15 : 0; const far = Math.max(1, (reachX * 2 * 1.1) / width, (reachY * 2 * 1.1) / (height * (0.86 - above)));
+
+  const sky = behind === 'video' ? {} : own ? { background: { color: melt(tones.map((c) => mixColours(c, '#FFFFFF', 0.12)), mixColours(pale, '#FFFFFF', 0.4)), color2: melt(tones.map((c) => mixColours(c, '#000000', 0.07)), pale), angle: 180, opacity: 1 } } : { background: { color: mixColours(back, inkOn(back), 0.09), color2: mixColours(back, '#000000', 0.25), angle: 180, opacity: 1 } };
+  const titled = (parent, y, w, size, maxH, count, flatZ = -4) => { const start = r3(clamp(cue(name, heard, show + (there - show) * 0.6), show, Math.max(show, D - 0.4))); const set = fit(glyphs, name, w, size, { ...HEAD, lines: count, maxH });
+    return words('title', 'Title', HEAD, set, 0, y(set), own ? dark : ink, { parent, in: start, transform: { z: flatZ, opacity: keys([[start, 0], [r3(start + 0.25), 1, OUT]]), scale: keys([[start, 1.14], [r3(start + 0.5), 1, OUT]]) } }); };
+  const overAll = (set) => -reachY - (set.size * set.lines) / 2 - height * 0.025 * far;
+  if (low) {
+    const backs = stops.map((s, i) => (look === 'plain' ? mixColours(s.tone || tones[i] || '#C9CCD6', '#FFFFFF', 0.25) : look === 'print' ? '#E4E6EC' : mixColours(PAPER, '#7A5A30', 0.2)));
+    const nodes = gimbal({ D, n, m, T, show, there, all, made, stops, last, far, middle: (-above / 2) * height * far, backs, look, lean: [-3.2, 2.6, -1.8, 3.4, -2.4] });
+    if (name && all) nodes.push(titled('floor', overAll, width * 0.86 * far, m.u * 0.15 * far, height * 0.13 * far, 2));
+    return { width, height, ...sky, nodes };
+  }
 
   // The camera, as keys. It is never quite still while it is somewhere, and swings a little wide on the way.
   const K = { x: [], y: [], z: [], push: [], ry: [], rx: [], roll: [], turn: [], radius: [] }; const put = (k, t, v, e) => K[k].push([t, r3(v), ...(e ? [e] : [])]);
@@ -253,11 +265,9 @@ export function flight({ width, height, glyphs, seconds = 9, heard = null, stops
     nodes.push({ id: `stop-${i + 1}`, name: stops[i].text.trim() || `Stop ${i + 1}`, kind: 'group', parent: 'middle', transform: { x: p.x, y: p.y, z: p.z, rotateY: p.ry, rotation: lean, opacity: seen(p, bare) } }, ...made[i].parts);
   });
   if (name && all) {
-    const start = r3(clamp(cue(name, heard, show + (there - show) * 0.6), show, Math.max(show, D - 0.4)));
-    const w = round ? Math.max(m.u * 0.3 * far, (at[0].radius - m.boxW / 2) * 1.4) : width * 0.86 * far; const set = fit(glyphs, name, w, m.u * (round ? 0.13 : 0.15) * far, { ...HEAD, lines: round ? 3 : 2, maxH: round ? at[0].radius : height * 0.13 * far });
-    nodes.push(words('title', 'Title', HEAD, set, 0, round ? 0 : -reachY - (set.size * set.lines) / 2 - height * 0.025 * far, own ? dark : ink, { parent: 'middle', in: start, transform: { z: -4, opacity: keys([[start, 0], [r3(start + 0.25), 1, OUT]]), scale: keys([[start, 1.14], [r3(start + 0.5), 1, OUT]]) } }));
+    nodes.push(round ? titled('middle', () => 0, Math.max(m.u * 0.3 * far, (at[0].radius - m.boxW / 2) * 1.4), m.u * 0.13 * far, at[0].radius, 3) : titled('middle', overAll, width * 0.86 * far, m.u * 0.15 * far, height * 0.13 * far, 2));
   }
-  return { width, height, ...(behind === 'video' ? {} : own ? { background: { color: melt(tones.map((c) => mixColours(c, '#FFFFFF', 0.12)), mixColours(pale, '#FFFFFF', 0.4)), color2: melt(tones.map((c) => mixColours(c, '#000000', 0.07)), pale), angle: 180, opacity: 1 } } : { background: { color: mixColours(back, inkOn(back), 0.09), color2: mixColours(back, '#000000', 0.25), angle: 180, opacity: 1 } }), nodes };
+  return { width, height, ...sky, nodes };
 }
 
 const choice = (key, label, value, options, more = {}) => ({ key, label, type: 'choice', value, options, columns: 2, ...more });

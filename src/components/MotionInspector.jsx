@@ -121,7 +121,7 @@ function RecipeCard({ recipe, params, name, label, title }) {
 const WAVES = WAVE_STYLES.map(([style, label, title]) => ({ style, label, title, params: { style } }));
 
 /** The flying camera, a card for each way it flies, each in a look of its own. */
-const FLIGHTS = FLIGHT_STYLES.map(([style, label]) => ({ style, label, params: { style, look: { past: 'plain', circle: 'card', trail: 'news', tower: 'print' }[style] } }));
+const FLIGHTS = FLIGHT_STYLES.map(([style, label]) => ({ style, label, params: { style, look: { past: 'plain', circle: 'card', trail: 'news', tower: 'print', gimbal: 'plain' }[style] } }));
 
 /** A new motion that is built rather than picked opens straight on its page. */
 function openStudioOn(id, tab) {

@@ -1,7 +1,7 @@
 /**
  * PHOTOS THAT FLY (V2.9.144): from Home, pick your photos and the flying
  * camera is built: every photo a stop, behind each its own colour, as long as
- * it needs. The flight itself: shared/motionStudio/flightScenes.js.
+ * it needs, flown like a gimbal (V2.9.146). The flight itself: shared/motionStudio/flightScenes.js.
  */
 import { appState, updateState } from '../state.js';
 import { importMediaFiles } from './mediaLibrary.js';
@@ -22,7 +22,7 @@ export async function flyPhotos(photos) {
   const items = (await importMediaFiles(photos)).filter((i) => i.kind === 'image');
   if (!items.length) return null;
   const stops = await Promise.all(items.map(async (i) => ({ source: motionPictureSource(i.assetId), ratio: i.width > 0 && i.height > 0 ? i.width / i.height : 1, text: '', word: '', stay: 'normal', tone: await toneOfPicture(i.assetId), front: '', lift: 0 })));
-  const layer = createMotionLayer({ recipe: 'flight', params: { stops, behind: 'own' }, start: 0, duration: flightSeconds(photos.length) });
+  const layer = createMotionLayer({ recipe: 'flight', params: { stops, style: 'gimbal', behind: 'own' }, start: 0, duration: flightSeconds(photos.length) });
   await prepareMotionLayer(layer, motionGlyphs);
   updateState({ motionLayers: [...(appState.motionLayers || []), layer] }, { recordHistory: false });
   seekTimeline(0); selectMotionLayer(layer.id);

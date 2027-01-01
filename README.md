@@ -108,6 +108,13 @@ the first real one signed in there. With `SUPABASE_URL` and `SUPABASE_KEY` on th
 too, making anything there needs an account (`backend/utils/requireAccount.js`).
 `test_accounts.js` and `tests/e2e/accounts-real.spec.js` cover both, against a stand-in.
 
+**Like a gimbal** (V2.9.146, `shared/motionStudio/gimbalScene.js`). The fifth way the flying camera
+flies, and the one photos picked on Home get. The pictures lie on a floor in a ring; the camera looks
+straight down on them, comes low as each one stands up, goes round it without stopping, rises, and ends
+straight above them lying side by side. The floor is the scene's own flat plane: a `floor` group slides and
+turns while `middle` tips it, so every part stays flat and editable. Backs, soft shadows and small marks on
+the floor make the movement readable. Needs the same version in the browser and on the server.
+
 **What the editor says** (V2.9.145, `src/components/Notices.jsx`, `src/store/noticeStore.js`). One
 message at a time comes down over the header, never over the video, and stays as long as it takes to
 read; a press closes it. The smoother copy of an import is a small ring with its real percentage
