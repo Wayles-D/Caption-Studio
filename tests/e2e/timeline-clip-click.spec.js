@@ -21,8 +21,8 @@ async function open(page, theme = 'dark') {
     const phrases = [{ start: 0, end: 2.9, words: words.map((w, i) => ({ ...w, wordIndex: i })), breakAfterIndices: [] }];
     window.__updateState({ words, phrases }, { recordHistory: false });
     window.__captionEvents.captureCaptionEventsFromPhrases(phrases, { force: true });
-    window.__audioTimeline.addAudioTrack({ name: 'music.mp3', assetId: 'stand-in.mp3', url: '/sounds/whoosh.mp3', duration: 6 }, { startTime: 3 });
-    window.__audioTimeline.addSoundEvent('tick', 9.5);
+    window.__audioTimeline.addAudioTrack({ name: 'music.mp3', assetId: 'stand-in.mp3', url: '/sounds/bh-whoosh-short.wav', duration: 6 }, { startTime: 3 });
+    window.__audioTimeline.addSoundEvent('micro-tick-bright', 9.5);
     window.__audioTimeline.selectClip(null);
     document.getElementById('preview-video').currentTime = 0.2;
   });

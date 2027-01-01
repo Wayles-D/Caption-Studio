@@ -111,10 +111,10 @@ test('list beats keep their profile sound; the intro uses its category — diffe
 
   // List beats are structure: the profile decides them, exactly as it did
   // before runs existed — the Default profile's list_item is `tick`.
-  expect(new Set(list.map((c) => c.s))).toEqual(new Set(['tick']));
+  expect(new Set(list.map((c) => c.s))).toEqual(new Set(['micro-tick-bright']));
   // The intro is expressive: the model's "ui" category decides it.
   expect(intro[0].s).toBe(UI_RUN_SOUND);
-  expect(UI_RUN_SOUND).not.toBe('tick');
+  expect(UI_RUN_SOUND).not.toBe('micro-tick-bright');
 
   // And the profile switcher still changes the list — it did not survive the
   // first version of this change.
@@ -123,7 +123,7 @@ test('list beats keep their profile sound; the intro uses its category — diffe
     window.__audioTimeline.setSoundProfile('punchy');
     return window.__appState.soundEvents.filter((e) => e.eventType === 'list_item').map((e) => e.soundId);
   });
-  expect(new Set(punchy)).toEqual(new Set(['pop']));
+  expect(new Set(punchy)).toEqual(new Set(['pop-bright']));
 });
 
 test('sounds in a run follow each other rather than piling up', async ({ page }) => {
@@ -145,7 +145,7 @@ test('replacing one word of a run changes only that clip', async ({ page }) => {
   await capsule.hover();
   await capsule.locator('.timeline-sfx-clip-replace').click();
   await expect(page.locator('#sound-library-panel')).toContainText('Replace Sound');
-  await page.locator('[data-sound-add="ding"]').click();
+  await page.locator('[data-sound-add="chime-bell"]').click();
   await page.waitForTimeout(300);
 
   const after = await clips(page);
@@ -156,7 +156,7 @@ test('replacing one word of a run changes only that clip', async ({ page }) => {
   console.log('changed:', changed.map((c) => `${wordAt(c.t)}->${c.s}`).join(', '));
   // Exactly the one word, still at its own time, and nothing added or lost.
   expect(changed.map((c) => wordAt(c.t))).toEqual(['home']);
-  expect(changed[0].s).toBe('ding');
+  expect(changed[0].s).toBe('chime-bell');
   expect(changed[0].t).toBe(home.t);
   expect(after.length).toBe(before.length);
   // Its neighbours in the run keep their sound.
@@ -199,13 +199,13 @@ test('re-analysis never duplicates a run', async ({ page }) => {
 
 test('manual sounds survive; volume edits stick', async ({ page }) => {
   await load(page);
-  const manual = await page.evaluate(() => window.__audioTimeline.addSoundEvent('cash', 8.0).id);
+  const manual = await page.evaluate(() => window.__audioTimeline.addSoundEvent('object-coin', 8.0).id);
   const hacks = (await clips(page)).find((c) => wordAt(c.t) === 'hacks');
   await page.evaluate((id) => window.__audioTimeline.updateSoundEvent(id, { volume: 1.3 }), hacks.id);
   await page.evaluate((a) => window.__audioTimeline.applySemanticEvents(a), ANALYSIS);
 
   const after = await clips(page);
-  expect(after.find((c) => c.id === manual)).toMatchObject({ s: 'cash', t: 8, source: 'manual' });
+  expect(after.find((c) => c.id === manual)).toMatchObject({ s: 'object-coin', t: 8, source: 'manual' });
   expect(after.find((c) => c.id === hacks.id).v).toBeCloseTo(1.3, 4);
 });
 

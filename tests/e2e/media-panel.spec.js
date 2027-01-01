@@ -10,7 +10,7 @@ import { test, expect } from '@playwright/test';
 
 const APP_URL = 'http://localhost:5173/?splash=0';
 const PICTURE = 'public/icon-192.png';
-const SOUND = 'public/sounds/a-few-moments-later-sponge-bob-meme.mp3';
+const SOUND = 'public/sounds/flicker v2.mp3';
 
 async function setup(page, viewport = { width: 1400, height: 900 }) {
   await page.setViewportSize(viewport);

@@ -1,6 +1,7 @@
 /**
  * Left Sidebar Inspector UI Component for BHYND
  */
+import { currentFontName } from '../../../shared/fontRegistry.js';
 import { appState, updateState, subscribe, getStyleParams } from '../state.js';
 import { getCSSPreviewFromConfig, resolveUnifiedShadowParams } from '../../../shared/captionConfig.js';
 import { initNumericControl } from './numericControl.js';
@@ -424,8 +425,8 @@ function syncSidebarUI() {
 
   // Font Family
   const fontFamilySelect = document.getElementById('font-family-select');
-  if (fontFamilySelect && fontFamilySelect.value !== appState.fontFamily) {
-    fontFamilySelect.value = appState.fontFamily;
+  if (fontFamilySelect && fontFamilySelect.value !== currentFontName(appState.fontFamily)) {
+    fontFamilySelect.value = currentFontName(appState.fontFamily);
   }
 
   numeric.fontSize?.sync(appState.fontSize);
@@ -504,7 +505,7 @@ function syncSidebarUI() {
   }
 
   const selectKeywordFont = document.getElementById('select-keyword-font');
-  if (selectKeywordFont) selectKeywordFont.value = appState.keywordFont || '';
+  if (selectKeywordFont) selectKeywordFont.value = currentFontName(appState.keywordFont || '');
 
   const selectKeywordWeight = document.getElementById('select-keyword-weight');
   if (selectKeywordWeight) selectKeywordWeight.value = appState.keywordWeight || '';

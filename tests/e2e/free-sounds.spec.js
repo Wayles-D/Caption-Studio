@@ -96,7 +96,7 @@ test('an automatic sound with nothing like it in BHYND: one press searches for i
 
 test('replacing keeps the place; a search BHYND has little for offers the free library', async ({ page }) => {
   await open(page);
-  const id = await page.evaluate(() => window.__audioTimeline.addSoundEvent('tick', 1.5).id);
+  const id = await page.evaluate(() => window.__audioTimeline.addSoundEvent('micro-tick-bright', 1.5).id);
   await page.evaluate(() => window.__audioTimeline.setSoundEventSound(window.__appState.soundEvents[0].id, 'pop-soft'));
   await page.locator('#timeline-add-sfx-btn').click();
   await page.locator('#sound-library-search').fill('zzz camera');

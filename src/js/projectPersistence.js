@@ -33,7 +33,7 @@
  * the editor works exactly as it did before, it just doesn't remember.
  */
 import { getSessionUser, isSimulatedId, REAL_ACCOUNTS } from './auth.js';
-import { withoutAutomaticPops } from '../../shared/soundProfiles.js';
+import { withCurrentSounds, withoutAutomaticPops } from '../../shared/soundProfiles.js';
 import { appState, subscribe, getProjectSnapshot, restoreProjectSnapshot } from './state.js';
 import { userSoundAssetId } from '../../shared/soundRegistry.js';
 import { scenePictureAssets, sceneClipAssets } from '../../shared/scene.js';
@@ -552,7 +552,7 @@ export async function openSavedProject(id, { demoVideoUrl }) {
     return blob ? { ...track, url: URL.createObjectURL(blob) } : track;
   }));
 
-  restoreProjectSnapshot(withoutAutomaticPops({ ...doc, audioTracks: tracks }));
+  restoreProjectSnapshot(withCurrentSounds(withoutAutomaticPops({ ...doc, audioTracks: tracks })));
   return { videoUrl, name: card.name, savedAt: doc.savedAt || null, baseName: doc.baseName, awaitingProxy };
 }
 

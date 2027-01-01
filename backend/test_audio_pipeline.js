@@ -41,11 +41,11 @@ console.log('--- Starting Caption Studio Audio Timeline Verification ---');
 // 1. Every registered sound has a real asset on disk.
 console.log('\n[Test 1] Sound Registry Resolves To Real, Bundled Assets');
 const missing = Object.values(SOUND_REGISTRY).filter((s) => !fs.existsSync(path.join(SOUNDS_DIR, s.file)));
-assert.strictEqual(missing.length, 0, `Missing sound assets: ${missing.map((s) => s.file).join(', ')} — run: node backend/scripts/generate-sounds.js`);
+assert.strictEqual(missing.length, 0, `Missing sound assets: ${missing.map((s) => s.file).join(', ')} — run: node backend/scripts/generate-sound-pack.js`);
 // The registry is the only place a path is constructed, on either side.
-assert.strictEqual(resolveSoundUrl('tick'), '/sounds/tick.mp3', 'Browser URLs resolve through the registry');
-assert.strictEqual(resolveSoundUrl('tick', 'https://cdn.example.com/fx'), 'https://cdn.example.com/fx/tick.mp3', 'A CDN base is the whole migration — no code change');
-assert.strictEqual(getSoundDefinition('not-a-real-sound').id, 'tick', 'An unknown sound id falls back rather than rendering silence');
+assert.strictEqual(resolveSoundUrl('micro-tick-bright'), '/sounds/bh-micro-tick-bright.wav', 'Browser URLs resolve through the registry');
+assert.strictEqual(resolveSoundUrl('micro-tick-bright', 'https://cdn.example.com/fx'), 'https://cdn.example.com/fx/bh-micro-tick-bright.wav', 'A CDN base is the whole migration — no code change');
+assert.strictEqual(getSoundDefinition('not-a-real-sound').id, 'micro-tick-bright', 'An unknown sound id falls back rather than rendering silence');
 console.log(`✓ All ${Object.keys(SOUND_REGISTRY).length} registered sounds present; paths only ever resolve through the registry`);
 
 // 2. The AI never supplies a time — the transcript does.
@@ -114,7 +114,7 @@ assert.deepStrictEqual(undescribed.map((s) => s.id), [], 'Every registered sound
 // A named sound survives validation and rides along with the event.
 const named = resolveEventTimestamps(
   [
-    { type: 'reveal', wordIndex: 9, soundId: 'netflix-intro' },
+    { type: 'reveal', wordIndex: 9, soundId: 'cinematic-title' },
     { type: 'transition', wordIndex: 13, soundId: 'not-a-real-sound' },
     { type: 'emphasis', wordIndex: 17 }
   ],
@@ -122,13 +122,13 @@ const named = resolveEventTimestamps(
   { allowSoundId: true }
 );
 assert.strictEqual(named.length, 3, 'A bad sound id costs the moment its SOUND, never the moment itself');
-assert.strictEqual(named[0].soundId, 'netflix-intro', 'A real id from the library is carried through');
+assert.strictEqual(named[0].soundId, 'cinematic-title', 'A real id from the library is carried through');
 assert.strictEqual(named[1].soundId, undefined, 'An invented id is dropped rather than placed, mapped or repaired');
 assert.strictEqual(named[2].soundId, undefined, 'An event with no suggestion simply has none');
 
 // Visual suggestions are pictures. They never carry a sound, even if the
 // model volunteers one.
-const visual = resolveEventTimestamps([{ type: 'reveal', wordIndex: 9, soundId: 'netflix-intro' }], words);
+const visual = resolveEventTimestamps([{ type: 'reveal', wordIndex: 9, soundId: 'cinematic-title' }], words);
 assert.strictEqual(visual[0].soundId, undefined, 'Visual suggestions never carry a sound id');
 // Intensity, reason and the phrase range. Each is validated INDEPENDENTLY: a
 // malformed one costs its own field, never the moment, because a moment the
@@ -418,30 +418,30 @@ console.log(`✓ "5 home office hacks" -> ${run[0].words.length} per-word sounds
 // 3. The editor — not the model — decides what a moment sounds like.
 console.log('\n[Test 3] Semantic Event -> Sound Mapping Is Owned By The Editor');
 const defaultMapping = resolveSoundMapping('default', {});
-assert.strictEqual(defaultMapping.list_item, 'tick', 'A list item currently means a tick');
+assert.strictEqual(defaultMapping.list_item, 'micro-tick-bright', 'A list item currently means a tick');
 // The model's own vocabulary contains no sound names at all, by construction.
 SEMANTIC_EVENT_TYPES.forEach((type) => {
   assert.ok(!Object.keys(SOUND_REGISTRY).includes(type), `Semantic type "${type}" must not also be a sound id — the two vocabularies stay separate`);
 });
 // Switching profile re-points every event type without touching the analysis.
-assert.strictEqual(resolveSoundMapping('punchy', {}).list_item, 'pop', 'A different profile changes the sound, not the analysis');
+assert.strictEqual(resolveSoundMapping('punchy', {}).list_item, 'pop-bright', 'A different profile changes the sound, not the analysis');
 // A user override wins over the profile, INCLUDING an explicit "no sound".
-assert.strictEqual(resolveSoundMapping('default', { list_item: 'whoosh' }).list_item, 'whoosh', 'A user override wins over the profile');
+assert.strictEqual(resolveSoundMapping('default', { list_item: 'whoosh-short' }).list_item, 'whoosh-short', 'A user override wins over the profile');
 assert.strictEqual(resolveSoundMapping('default', { list_item: null }).list_item, null, 'null is a real override meaning "silence this event type"');
-assert.strictEqual(resolveSoundMapping('default', { list_item: 'not-a-sound' }).list_item, 'tick', 'An unknown sound id falls back to the profile rather than going silent');
+assert.strictEqual(resolveSoundMapping('default', { list_item: 'not-a-sound' }).list_item, 'micro-tick-bright', 'An unknown sound id falls back to the profile rather than going silent');
 console.log('✓ Mapping lives in the editor; profiles and per-type overrides both apply without re-running the analysis');
 
 // 4. The data model is normalized and bounded.
 console.log('\n[Test 4] Clip Normalization Bounds Every Field');
-const event = createSoundEvent('tick', 3.42);
+const event = createSoundEvent('micro-tick-bright', 3.42);
 assert.strictEqual(event.type, 'sound');
 assert.strictEqual(event.startTime, 3.42);
-assert.strictEqual(event.volume, SOUND_REGISTRY.tick.defaultVolume, 'A new effect takes its own sound\'s default level');
+assert.strictEqual(event.volume, SOUND_REGISTRY['micro-tick-bright'].defaultVolume, 'A new effect takes its own sound\'s default level');
 
 const wild = normalizeAudioTimeline({
   soundEvents: [
-    { soundId: 'tick', startTime: -5, volume: 99, playbackRate: 50 },
-    { soundId: 'pop', startTime: 8 },
+    { soundId: 'micro-tick-bright', startTime: -5, volume: 99, playbackRate: 50 },
+    { soundId: 'pop-bright', startTime: 8 },
     'not an object'
   ],
   audioTracks: [
@@ -460,7 +460,7 @@ assert.strictEqual(getAudioTrackDuration(wild.audioTracks[0]), 15, 'Duration fal
 
 // The wire format has to survive multipart form transport, where every field
 // arrives as a string.
-const fromString = normalizeAudioTimeline(JSON.stringify({ soundEvents: [{ soundId: 'tick', startTime: 2 }], audioTracks: [] }));
+const fromString = normalizeAudioTimeline(JSON.stringify({ soundEvents: [{ soundId: 'micro-tick-bright', startTime: 2 }], audioTracks: [] }));
 assert.strictEqual(fromString.soundEvents.length, 1, 'A JSON string payload normalizes identically to an object');
 assert.strictEqual(hasAnyAudio(normalizeAudioTimeline({})), false, 'An empty timeline reports nothing to mix');
 console.log('✓ Out-of-range, malformed and string-transported input all normalize safely');
@@ -483,9 +483,9 @@ assert.strictEqual(
 const graph = buildAudioMixGraph(
   normalizeAudioTimeline({
     soundEvents: [
-      { soundId: 'tick', startTime: 3, volume: 1 },
-      { soundId: 'tick', startTime: 7, volume: 1 },
-      { soundId: 'whoosh', startTime: 10, volume: 0.4 }
+      { soundId: 'micro-tick-bright', startTime: 3, volume: 1 },
+      { soundId: 'micro-tick-bright', startTime: 7, volume: 1 },
+      { soundId: 'whoosh-short', startTime: 10, volume: 0.4 }
     ],
     audioTracks: []
   }),
@@ -515,7 +515,7 @@ assert.ok(joined.includes('[0:a]'), 'The source audio is mixed in when it exists
 // A silent source must not produce a [0:a] reference — that is a hard ffmpeg
 // error, not a no-op, so it cannot be left to optional mapping.
 const silentSource = buildAudioMixGraph(
-  normalizeAudioTimeline({ soundEvents: [{ soundId: 'tick', startTime: 1 }], audioTracks: [] }),
+  normalizeAudioTimeline({ soundEvents: [{ soundId: 'micro-tick-bright', startTime: 1 }], audioTracks: [] }),
   { duration: 5, hasSourceAudio: false, firstInputIndex: 2 }
 );
 assert.ok(!silentSource.filterStages.join('\n').includes('[0:a]'), 'A video with no audio stream is never referenced as [0:a]');
@@ -572,7 +572,7 @@ assert.ok(quieter.filterStages.join('\n').includes('[0:a]' + ON_FILE_CLOCK + ',v
 
 // Muting drops the input entirely rather than mixing a stream scaled to zero.
 const mutedGraph = buildAudioMixGraph(
-  { soundEvents: [{ soundId: 'tick', startTime: 1 }], audioTracks: [], video: { muted: true } },
+  { soundEvents: [{ soundId: 'micro-tick-bright', startTime: 1 }], audioTracks: [], video: { muted: true } },
   { duration: 10, hasSourceAudio: true, firstInputIndex: 2 }
 );
 const mutedStages = mutedGraph.filterStages.join('\n');
@@ -623,7 +623,7 @@ assert.deepStrictEqual(longWordSounds.map((s) => s.id), [], 'Word-level sounds a
 assert.ok(PACK_SOUNDS.filter((s) => SOUND_REGISTRY[s.id].usage === USAGE_WORD).length >= 60, 'There is a deep word-level subset');
 // Every section the picker shows is populated, and the classic library is kept.
 assert.deepStrictEqual(listSoundSections().map((s) => s.id), SOUND_SECTIONS.map((s) => s.id), 'Every section has sounds');
-assert.ok(['tick', 'pop', 'whoosh', 'hit', 'dexter'].every((id) => SOUND_REGISTRY[id] && !SOUND_REGISTRY[id].pack), 'The classic sounds are all still registered');
+assert.ok(['flicker-1', 'flicker-2'].every((id) => SOUND_REGISTRY[id] && !SOUND_REGISTRY[id].pack), 'The flickers are still registered');
 // A run of words gets the category's dry sound; a single word its weighty one.
 for (const c of SFX_SOUND_CATEGORIES) {
   const one = resolveCategorySound(c.id), run = resolveCategorySound(c.id, { run: true });

@@ -15,7 +15,7 @@ import { keys } from './props.js';
 import { mixColours } from '../keyframes.js';
 import { fit, widthOf, shape, rect, circle, linear, light, cover, sceneOf, frame, inkOn, say_, col, OUT } from './fullScenes.js';
 
-const SERIF = { font: 'PP Editorial New', weight: 700, track: -0.02 };
+const SERIF = { font: 'Newsreader', weight: 700, track: -0.02 };
 const TALL = { font: 'Anton', weight: 400, track: 0 };
 /** Every face these scenes are set in: loaded before they are laid out or drawn. */
 const FONTS = [{ font: SERIF.font, weight: SERIF.weight, face: 'italic' }, { font: SERIF.font, weight: SERIF.weight, face: 'bold' }, { font: TALL.font, weight: TALL.weight, face: 'regular' }];

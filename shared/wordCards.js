@@ -57,7 +57,7 @@ export const WORD_CARD_LOOKS = [
     id: 'editorial', label: 'Editorial', description: 'A magazine serif on cream, coming into focus.',
     background: { type: 'color', color: '#F4EFE6' },
     transition: { in: { type: 'fade', duration: 0.3 }, out: { type: 'fade', duration: 0.3 } },
-    style: { ...COMMON, ...ink('#1C1A17', '#B23A22'), ...face('PP Editorial New', '400'), textMotion: 'focus' }
+    style: { ...COMMON, ...ink('#1C1A17', '#B23A22'), ...face('Newsreader', '400'), textMotion: 'focus' }
   },
   {
     id: 'you', label: 'You, blurred', description: 'White words over your own shot, out of focus.',

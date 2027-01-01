@@ -76,7 +76,7 @@ test('cutting the video takes a word\'s sound with the word; regenerating places
     window.__updateState({ words, soundEvents: [], dismissedEventKeys: [], soundEventMapping: {}, soundProfileId: 'default' }, { recordHistory: false });
     window.__audioTimeline.setSfxSensitivity(0.5);
     window.__audioTimeline.applySemanticEvents(analysis);
-    window.__audioTimeline.addSoundEvent('tick', 4.35, { duration: 0.2 }); // placed by hand
+    window.__audioTimeline.addSoundEvent('micro-tick-bright', 4.35, { duration: 0.2 }); // placed by hand
   }, { words: WORDS, analysis: ANALYSIS });
   const sounds = () => page.evaluate(() => window.__appState.soundEvents
     .map((e) => [e.source, +e.startTime.toFixed(2)]).sort((a, b) => a[1] - b[1]));

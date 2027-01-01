@@ -17,7 +17,7 @@ test('the playhead reaches the bottom lane when the lanes outgrow the panel', as
 
   // Enough near-simultaneous effects to stack into many rows.
   await page.evaluate(() => {
-    for (let i = 0; i < 12; i++) window.__audioTimeline.addSoundEvent('tick', 2 + i * 0.02);
+    for (let i = 0; i < 12; i++) window.__audioTimeline.addSoundEvent('micro-tick-bright', 2 + i * 0.02);
     document.getElementById('preview-video').currentTime = 2.1;
   });
   await page.waitForTimeout(600);

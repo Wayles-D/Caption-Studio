@@ -16,7 +16,7 @@ import { cutRound } from './explainerScenes.js';
 import { fit, widthOf, shape, rect, circle, cover, light, frame, inkOn, say_, col, OUT } from './fullScenes.js';
 
 const HEAD = { font: 'Instrument Sans Narrow', weight: 700, track: -0.02 };
-const BIG = { font: 'PP Editorial New', weight: 800, track: -0.03 };
+const BIG = { font: 'Newsreader', weight: 800, track: -0.03 };
 const FONTS = [{ font: HEAD.font, weight: HEAD.weight, face: 'bold' }, { font: BIG.font, weight: BIG.weight, face: 'bold' }];
 const SETTLE = 'cubic-bezier(0.2, 1.25, 0.35, 1)';
 const r1 = (v) => Math.round(v * 10) / 10;
@@ -120,7 +120,7 @@ export function ideaWeb({ width, height, glyphs, seconds = 6, heard, middle, ite
       const start = Math.max(times[from] + 0.05, t - 0.28); const [ax, ay] = at[from];
       nodes.push({ ...shape(`line-${i}`, `Line ${i}`, svg(`M${r1(ax)},${r1(ay)}L${r1(x)},${r1(y)}`), 0, 0, null, { parent: 'web', in: r3(start) }), stroke: { color: line, width: Math.max(2, r1(u * 0.0045)), trimStart: 0, trimEnd: keys([[r3(start), 0], [r3(start + 0.4), 1, OUT]]) } });
     }
-    const s = main ? fit(glyphs, label, width * (tall ? 0.36 : 0.24), u * 0.09, { ...BIG, lines: 2 }) : fit(glyphs, label, maxW * 0.8, size, { ...HEAD, lines: 2 }); const face = main ? BIG : HEAD; const rows = s.lines || 1;
+    const s = main ? fit(glyphs, label, width * (tall ? 0.36 : 0.24), u * 0.09, { ...BIG, lines: 2, ...(tall ? {} : { maxH: u * 0.125 }) }) : fit(glyphs, label, maxW * 0.8, size, { ...HEAD, lines: 2 }); const face = main ? BIG : HEAD; const rows = s.lines || 1;
     const w = Math.max(...s.content.split('\n').map((q) => wide(glyphs, q, face))) * s.size; const pad = s.size * (main ? 0.9 : 0.75); const bw = w + pad * 2; const bh = s.size * (rows * 1.04 + (main ? 1.1 : 0.95)); const id = `label-${i + 1}`; const on = i ? r3(t + 0.08) : t;
     labels.push({ id, name: label, kind: 'group', parent: 'web', in: on, transform: { x: r1(x), y: r1(y), scaleX: keys([[on, 0.2], [r3(on + 0.4), 1, OUT]]), scaleY: keys([[on, 0.7], [r3(on + 0.35), 1, OUT]]) } },
       shape(`${id}-box`, 'Its box', rect(bw, bh, main ? bh / 2 : 0), 0, 0, main ? inkOn(back) : pop, { parent: id }), words(`${id}-words`, 'Its words', face, { ...s, size: s.size }, 0, 0, main ? inkOn(inkOn(back)) : ink, { parent: id, transform: { opacity: keys([[on, 0], [r3(on + 0.18), 1, 'linear']]) } }));

@@ -4,9 +4,9 @@
  * something better for one particular moment.
  *
  * The layers, weakest to strongest:
- *   profile -> list_item generally means `tick`               (this file)
- *   model   -> "...but THIS moment wants `netflix-intro`"     (per moment)
- *   user    -> "...no, list items are `pop` to me"            (soundEventMapping)
+ *   profile -> list_item generally means `micro-tick-bright`               (this file)
+ *   model   -> "...but THIS moment wants `cinematic-title`"     (per moment)
+ *   user    -> "...no, list items are `pop-bright` to me"            (soundEventMapping)
  *   mute    -> "...list items make no sound at all"           (null, either source)
  *
  * applySemanticEvents resolves that order. Note the direction: a per-moment
@@ -22,7 +22,7 @@
  * what a profile is, what a user override acts on, and what every moment the
  * model declines to name falls back to.
  */
-import { isKnownSoundId } from './soundRegistry.js';
+import { currentSoundId, isKnownSoundId, withCurrentSound } from './soundRegistry.js';
 
 /**
  * The closed set of semantic event types the analysis is allowed to emit.
@@ -92,7 +92,7 @@ export function isKnownSemanticEventType(type) {
 /**
  * THE SOUND CATEGORIES the analysis chooses between — a style of accent, not a
  * file. The model says "this word wants a `ui` sound"; BHYND decides that
- * means `click`.
+ * means `micro-click-soft`.
  *
  * Why a category rather than a sound id as the contract: the model is good at
  * telling a punchline from a product name and bad at remembering which of
@@ -109,7 +109,7 @@ export function isKnownSemanticEventType(type) {
  * are the fallback if an earlier id is ever removed from the registry.
  *
  * The first choices are BHYND pack sounds (shared/soundPack.js), which are
- * mastered to sit under speech; the classic assets follow as fallbacks.
+ * mastered to sit under speech.
  *
  * `wordSounds` is the same idea for a RUN — a moment covering several words.
  * A sound with weight or a tail (an impact, a whoosh, a riser) placed on four
@@ -121,7 +121,7 @@ export const SFX_SOUND_CATEGORIES = [
     id: 'ui',
     label: 'UI',
     use: 'clean digital click/tick — list markers, names, and rhythmic word-by-word runs',
-    sounds: ['micro-click-soft', 'click', 'tick']
+    sounds: ['micro-click-soft', 'micro-tick-bright']
   },
   {
     id: 'emphasis',
@@ -129,62 +129,62 @@ export const SFX_SOUND_CATEGORIES = [
     use: 'dry sharp tick — a single word landing with weight',
     // Ticks, not pops (V2.9.56): this is the most used category, and a pop
     // repeated through a video is heard as a tune of its own.
-    sounds: ['micro-tick-sharp', 'tick', 'click']
+    sounds: ['micro-tick-sharp', 'micro-tick-bright', 'micro-click-soft']
   },
   {
     id: 'impact',
     label: 'Impact',
     use: 'blunt hit — a hard statement, a claim that should land heavy',
-    sounds: ['impact-punch', 'hit', 'core-hit'],
-    wordSounds: ['micro-tick-sharp', 'tick']
+    sounds: ['impact-punch', 'cinematic-hit-soft'],
+    wordSounds: ['micro-tick-sharp', 'micro-tick-bright']
   },
   {
     id: 'transition',
     label: 'Transition',
     use: 'short whoosh — a change of topic or a cut in thought',
-    sounds: ['whoosh-short', 'whoosh', 'swipe'],
-    wordSounds: ['whoosh-tiny', 'motion-swipe-fast', 'swipe']
+    sounds: ['whoosh-short', 'motion-swipe-soft'],
+    wordSounds: ['whoosh-tiny', 'motion-swipe-fast', 'motion-swipe-soft']
   },
   {
     id: 'reveal',
     label: 'Reveal',
     use: 'shimmer or sting — something being revealed or a satisfying payoff',
-    sounds: ['caption-reveal', 'sparkle', 'ding']
+    sounds: ['caption-reveal', 'shimmer-sparkle', 'chime-bell']
   },
   {
     id: 'tension',
     label: 'Tension',
     use: 'low drone or ticking — suspense, a warning, stakes, a mistake',
-    sounds: ['tension-pulse', 'tension', 'riser-metallic', 'clock-ticking'],
-    wordSounds: ['micro-tick-sharp', 'tick']
+    sounds: ['tension-pulse', 'tension-drone', 'rise-tension', 'tension-tick'],
+    wordSounds: ['micro-tick-sharp', 'micro-tick-bright']
   },
   {
     id: 'comedy',
     label: 'Comedy',
     use: 'meme sting — a punchline or an absurd beat',
-    sounds: ['dexter', 'faaah', 'awww'],
-    wordSounds: ['comedy-bonk-tiny', 'tick']
+    sounds: ['comedy-rimshot', 'comedy-boing', 'comedy-awkward'],
+    wordSounds: ['comedy-bonk-tiny', 'micro-tick-bright']
   },
   {
     id: 'tech',
     label: 'Tech',
     use: 'digital blip — software, apps, AI, gadgets, anything happening on a screen',
-    sounds: ['digital-blip', 'scifi-click', 'click'],
-    wordSounds: ['digital-click', 'digital-blip', 'click']
+    sounds: ['digital-blip', 'scifi-click', 'micro-click-soft'],
+    wordSounds: ['digital-click', 'digital-blip', 'micro-click-soft']
   },
   {
     id: 'cinematic',
     label: 'Cinematic',
     use: 'soft cinematic hit — a big line that should feel weighty without a hard punch',
-    sounds: ['cinematic-hit-soft', 'cinematic-accent', 'core-hit'],
-    wordSounds: ['micro-tick-soft', 'tick']
+    sounds: ['cinematic-hit-soft', 'cinematic-accent'],
+    wordSounds: ['micro-tick-soft', 'micro-tick-bright']
   },
   {
     id: 'success',
     label: 'Success',
     use: 'reward chime — a win, a result, a goal reached, a satisfying finish',
-    sounds: ['success-chime', 'ding', 'sparkle'],
-    wordSounds: ['chime-soft', 'ding']
+    sounds: ['success-chime', 'chime-bell', 'shimmer-sparkle'],
+    wordSounds: ['chime-soft', 'chime-bell']
   }
 ];
 
@@ -282,25 +282,25 @@ export const SOUND_PROFILES = {
     label: 'Default',
     description: 'Clean UI-style effects — ticks for list beats and keywords, a soft shimmer for reveals.',
     mapping: {
-      list_start: 'whoosh',
-      list_item: 'tick',
-      hook: 'hit',
+      list_start: 'whoosh-short',
+      list_item: 'micro-tick-bright',
+      hook: 'impact-punch',
       emphasis: 'micro-tick-sharp',
       reveal: 'caption-reveal',
-      transition: 'whoosh',
+      transition: 'whoosh-short',
       question: null,
-      answer: 'click',
-      important_statement: 'hit',
-      dramatic: 'tension',
+      answer: 'micro-click-soft',
+      important_statement: 'impact-punch',
+      dramatic: 'tension-drone',
       // Comedy is the one category where the RIGHT sound is usually a specific
       // reference rather than a generic accent, and this profile is the clean
       // UI one — so the default is a neutral beat and the analysis is left to
       // name a meme by id when the content actually earns one.
       punchline: 'micro-tick-sharp',
-      conclusion: 'sparkle',
-      topic: 'click',
-      entity: 'click',
-      number: 'tick',
+      conclusion: 'shimmer-sparkle',
+      topic: 'micro-click-soft',
+      entity: 'micro-click-soft',
+      number: 'micro-tick-bright',
       keyword: 'micro-tick-sharp'
     }
   },
@@ -310,7 +310,7 @@ export const SOUND_PROFILES = {
     description: 'Only the list beats — nothing else makes a sound.',
     mapping: {
       list_start: null,
-      list_item: 'tick',
+      list_item: 'micro-tick-bright',
       hook: null,
       emphasis: null,
       reveal: null,
@@ -332,22 +332,22 @@ export const SOUND_PROFILES = {
     label: 'Punchy',
     description: 'Heavier impacts and motion — for fast, high-energy edits.',
     mapping: {
-      list_start: 'whoosh',
-      list_item: 'pop',
-      hook: 'core-hit',
-      emphasis: 'hit',
-      reveal: 'pop',
-      transition: 'swipe',
-      question: 'click',
-      answer: 'notification',
-      important_statement: 'hit',
-      dramatic: 'tension',
-      punchline: 'pop',
-      conclusion: 'cash',
-      topic: 'pop',
-      entity: 'click',
-      number: 'hit',
-      keyword: 'pop'
+      list_start: 'whoosh-short',
+      list_item: 'pop-bright',
+      hook: 'cinematic-hit-soft',
+      emphasis: 'impact-punch',
+      reveal: 'pop-bright',
+      transition: 'motion-swipe-soft',
+      question: 'micro-click-soft',
+      answer: 'ui-notification',
+      important_statement: 'impact-punch',
+      dramatic: 'tension-drone',
+      punchline: 'pop-bright',
+      conclusion: 'object-coin',
+      topic: 'pop-bright',
+      entity: 'micro-click-soft',
+      number: 'impact-punch',
+      keyword: 'pop-bright'
     }
   },
   // The BHYND pack as a profile: the same shape as the others, pointing at the
@@ -378,6 +378,15 @@ export const SOUND_PROFILES = {
     }
   }
 };
+
+/** A saved project's sounds in today's library (see RETIRED_SOUNDS in soundRegistry.js). */
+export function withCurrentSounds(doc) {
+  if (!doc || typeof doc !== 'object') return doc;
+  const next = { ...doc };
+  if (Array.isArray(doc.soundEvents)) next.soundEvents = doc.soundEvents.map(withCurrentSound);
+  if (doc.soundEventMapping && typeof doc.soundEventMapping === 'object') next.soundEventMapping = Object.fromEntries(Object.entries(doc.soundEventMapping).map(([type, id]) => [type, currentSoundId(id)]));
+  return next;
+}
 
 export const DEFAULT_SOUND_PROFILE_ID = 'default';
 

@@ -27,7 +27,7 @@
  * and the keyframe engine's `t`. There is deliberately no second clock.
  */
 import { normalizeDuck } from './ducking.js';
-import { getSoundDefinition, isKnownSoundId, FALLBACK_SOUND_ID, isUserSoundId, userSoundAssetId, registerUserSound } from './soundRegistry.js';
+import { getSoundDefinition, isKnownSoundId, withCurrentSound, FALLBACK_SOUND_ID, isUserSoundId, userSoundAssetId, registerUserSound } from './soundRegistry.js';
 import { normalizeVideoSoundClip, isDefaultVideoSound } from './videoSound.js';
 import { normalizeVideoVoice, voiceField } from './voicePolish.js';
 import { normalizeKeyframeList } from './keyframes.js';
@@ -126,8 +126,9 @@ export function createSoundEvent(soundId, startTime, overrides = {}) {
   });
 }
 
-export function normalizeSoundEvent(raw) {
-  if (!raw || typeof raw !== 'object') return null;
+export function normalizeSoundEvent(saved) {
+  if (!saved || typeof saved !== 'object') return null;
+  const raw = withCurrentSound(saved);
   const soundId = isKnownSoundId(raw.soundId) ? raw.soundId : FALLBACK_SOUND_ID;
   // One of your own sounds (V2.9.28): its name and length travel with it, and
   // put it in the sound registry wherever the project opens (browser or export).

@@ -233,15 +233,15 @@ export const CREATOR_PROFILES = {
     }
   },
   // WAYLES PEN: same keyword-driven model as WAYLES Poppins, using the
-  // bundled PP Editorial New family instead. Its keyword tier requests the
-  // 'bold' face; PP Editorial New has no true Bold weight bundled, so the
+  // bundled Newsreader family instead. Its keyword tier requests the
+  // 'bold' face; Newsreader has no true Bold weight bundled, so the
   // registry resolves that face to the Ultrabold file/family instead (see
   // shared/fontRegistry.js) — the closest available heavier weight, not a
   // silent fallback to Poppins.
   'wayles-pen': {
     id: 'wayles-pen',
     name: 'WAYLES PEN',
-    fontFamily: 'PP Editorial New',
+    fontFamily: 'Newsreader',
     fontWeight: '700',
     fontSize: 20,
     defaultAnimationMode: 'karaoke',
@@ -270,9 +270,9 @@ export const CREATOR_PROFILES = {
     cssInactiveColor: '#FFFFFF',
     keywordDriven: true,
     disableActiveHighlightByDefault: true,
-    autoFontFamilyOnSelect: 'PP Editorial New',
+    autoFontFamilyOnSelect: 'Newsreader',
     keywordStyle: {
-      fontFamily: 'PP Editorial New',
+      fontFamily: 'Newsreader',
       face: 'bold',
       fontWeight: '700',
       fontScale: 1,
@@ -284,7 +284,7 @@ export const CREATOR_PROFILES = {
     }
   },
   // Poppins + Editorial: normal words render in genuine Poppins Bold; any
-  // keyword switches to PP Editorial New's Ultra Bold Italic face — a single
+  // keyword switches to Newsreader's Ultra Bold Italic face — a single
   // keyword treatment, not a two-tier split. Unlike the WAYLES-family presets
   // above, disableActiveHighlightByDefault is NOT set: the base active/
   // inactive highlight system stays ON, so the currently-spoken word (not
@@ -335,7 +335,7 @@ export const CREATOR_PROFILES = {
     // never drift between the two.
     keywordTextCase: 'lowercase',
     keywordStyle: {
-      fontFamily: 'PP Editorial New',
+      fontFamily: 'Newsreader',
       face: 'ultraboldItalic',
       fontWeight: '800',
       fontScale: 1.22,
@@ -346,7 +346,7 @@ export const CREATOR_PROFILES = {
       outlineByDefault: false
     }
   },
-  // Chrome Blend: bold italic display text (PP Editorial New's own bundled
+  // Chrome Blend: bold italic display text (Newsreader's own bundled
   // Ultrabold Italic face, requested as the BASE font via baseFontFace —
   // not just a keyword tier) that visually merges with whatever's playing
   // behind it via textBlendMode, with a typewriter-style reveal and a
@@ -357,8 +357,8 @@ export const CREATOR_PROFILES = {
   'blend-chrome': {
     id: 'blend-chrome',
     name: 'Chrome Blend',
-    fontFamily: 'PP Editorial New',
-    // Requests the 'italic' face of PP Editorial New as this preset's BASE
+    fontFamily: 'Newsreader',
+    // Requests the 'italic' face of Newsreader as this preset's BASE
     // text (not just its keyword tier, unlike poppins-editorial above) — see
     // getASSStyleFromConfig/getCSSPreviewFromConfig's profile.baseFontFace
     // read and shared/captionGraphics.js's cssConfig.text.fontStyle check.
@@ -396,7 +396,7 @@ export const CREATOR_PROFILES = {
     // default position would never get a chance to apply on their own; these
     // two fields explicitly push this preset's intended reveal + placement
     // into state once, still fully overridable afterward like any control.
-    autoFontFamilyOnSelect: 'PP Editorial New',
+    autoFontFamilyOnSelect: 'Newsreader',
     autoAnimationModeOnSelect: 'typewriter',
     autoPositionOnSelect: 'center',
     // Applies live via resolveTextBlendMode — textBlendMode's store default

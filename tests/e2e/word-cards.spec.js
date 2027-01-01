@@ -80,7 +80,7 @@ test('a look dresses the whole card in one step, and the next card wears it too'
   await fromMenu(page, 3);
   const [card] = await cards(page);
   expect(card.text).toBe('so keep going');
-  expect(card.style.fontFamily).toBe('PP Editorial New');
+  expect(card.style.fontFamily).toBe('Newsreader');
 });
 
 test('on a cut video the card is where the words play now, without the ones cut away', async ({ page }) => {

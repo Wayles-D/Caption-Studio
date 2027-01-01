@@ -216,13 +216,13 @@ console.log('  morph, parenting, follow-path, trim, mask, springs, safe data');
 // Fonts on text parts: chosen by name (with italic) or, in older scenes, by the family as written.
 {
   console.log('  a text part\'s font resolves to the same face everywhere');
-  ok(motionTextFont({ font: 'Druk Bold Trial' }).family === 'Druk Bold Trial' && motionTextFont({ font: 'Druk Bold Trial' }).displayName === 'Druk Wide', 'an older scene keeps its family as written');
-  const it = motionTextFont({ font: 'PP Editorial New', italic: true, weight: 700 });
-  ok(it.family === 'PP Editorial New' && it.italic && it.face === 'italic', 'chosen italic: the italic face');
-  ok(motionTextFont({ font: 'PP Editorial New', italic: false, weight: 700 }).family === 'PP Editorial New Ultrabold', 'chosen upright: its bold face');
+  ok(motionTextFont({ font: 'Druk Bold Trial' }).family === 'Anton' && motionTextFont({ font: 'Druk Bold Trial' }).displayName === 'Anton', 'an older scene keeps its family as written');
+  const it = motionTextFont({ font: 'Newsreader', italic: true, weight: 700 });
+  ok(it.family === 'Newsreader Heavy' && it.italic && it.face === 'italic', 'chosen italic: the italic face');
+  ok(motionTextFont({ font: 'Newsreader', italic: false, weight: 700 }).family === 'Newsreader Heavy', 'chosen upright: its bold face');
   ok(motionTextFont({ font: 'Anton', italic: false, weight: 700 }).family === 'Anton', 'a one-face font: its regular face');
-  ok(motionCanvasFont({ font: 'PP Editorial New', italic: true, weight: 700 }, 50).startsWith('italic 700 50px "PP Editorial New"'), 'the canvas font asks for italic');
-  ok(fontHasItalic('PP Editorial New') && !fontHasItalic('Anton'), 'italic offered only where there is one');
+  ok(motionCanvasFont({ font: 'Newsreader', italic: true, weight: 700 }, 50).startsWith('italic 700 50px "Newsreader Heavy"'), 'the canvas font asks for italic');
+  ok(fontHasItalic('Newsreader') && !fontHasItalic('Anton'), 'italic offered only where there is one');
 }
 
 {

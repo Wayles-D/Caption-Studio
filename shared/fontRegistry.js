@@ -12,7 +12,7 @@
  * libass's `fontsdir` loader does not recurse into subdirectories — it
  * calls fopen() directly on each directory entry, so a font placed in a
  * subfolder is silently never loaded. Per-family license/provenance docs can
- * still live in their own subfolder (see backend/fonts/PP-Editorial-New/);
+ * still live in their own subfolder (backend/fonts/licences/);
  * only the font binaries themselves must be flat.
  *
  * `familyName` is the exact name that must resolve via the font's own
@@ -56,30 +56,17 @@ export const FONT_REGISTRY = {
       semibold: { file: 'Poppins-SemiBold.ttf', familyName: 'Poppins SemiBold' }
     }
   },
-  ppEditorialNew: {
-    displayName: 'PP Editorial New',
+  // Newsreader at its heaviest display cut (V2.9.141, OFL): the serif of the
+  // Pen, Editorial and Chrome looks. One still cut of each, made from its
+  // variable files, under a name of its own.
+  newsreader: {
+    displayName: 'Newsreader',
     category: FONT_CATEGORY.SERIF,
     faces: {
-      regular: { file: 'PPEditorialNew-Ultrabold-BF644b21500840c.otf', familyName: 'PP Editorial New Ultrabold' },
-      italic: { file: 'PPEditorialNew-UltraboldItalic-BF644b214faef01.otf', familyName: 'PP Editorial New', italic: true },
-      // No true Bold face is bundled for this family (only Ultrabold/Ultralight
-      // weights exist) — Ultrabold is the closest heavier weight and, per its
-      // own metadata, is a DISTINCT family ("PP Editorial New Ultrabold"), not
-      // a Bold sub-style of "PP Editorial New", so it needs its own familyName
-      // rather than a bold:true flag on the base family.
-      bold: { file: 'PPEditorialNew-Ultrabold-BF644b21500840c.otf', familyName: 'PP Editorial New Ultrabold' },
-      // Verified via the file's own 'name' table (nameID 1/2, not the
-      // typographic nameID 16/17): this file's Family is "PP Editorial New
-      // Ultrabold" with Subfamily "Italic" — the SAME Family the plain
-      // Ultrabold file above registers (Subfamily "Regular"), just a
-      // different style within it. Registering it that way (rather than
-      // reusing the unrelated 'italic' face's family above, which is a
-      // different family altogether and already used by WAYLES PEN's medium
-      // keyword tier — left untouched) lets libass/fontconfig resolve
-      // `\fn PP Editorial New Ultrabold \i1` to this exact file via normal
-      // family+style matching, for presets that need a genuine "Ultra Bold
-      // Italic" face distinct from the existing 'italic' face.
-      ultraboldItalic: { file: 'PPEditorialNew-UltraboldItalic-BF644b214faef01.otf', familyName: 'PP Editorial New Ultrabold', italic: true }
+      regular: { file: 'NewsreaderHeavy-Regular.ttf', familyName: 'Newsreader Heavy' },
+      italic: { file: 'NewsreaderHeavy-Italic.ttf', familyName: 'Newsreader Heavy', italic: true },
+      bold: { file: 'NewsreaderHeavy-Regular.ttf', familyName: 'Newsreader Heavy' },
+      ultraboldItalic: { file: 'NewsreaderHeavy-Italic.ttf', familyName: 'Newsreader Heavy', italic: true }
     }
   },
   montserrat: {
@@ -175,75 +162,62 @@ export const FONT_REGISTRY = {
     faces: { regular: { file: 'GreatVibes-Regular.ttf', familyName: 'Great Vibes' } }
   },
 
-  // Word Mode font curation: bold/tall single-word caption fonts. familyName
-  // below is each file's OWN name-table Family record (verified per-file via
-  // a binary 'name' table read — never assumed from the filename), per this
-  // module's rule that the resolved family must be what the file itself
-  // actually registers as.
-  goldnic: {
-    displayName: 'Goldnic',
-    category: FONT_CATEGORY.DISPLAY,
-    faces: { regular: { file: 'Goldnic-Regular.otf', familyName: 'Goldnic' } }
-  },
-  dominates: {
-    displayName: 'Dominates',
-    category: FONT_CATEGORY.DISPLAY,
-    faces: { regular: { file: 'Dominates-Regular.otf', familyName: 'Dominates' } }
-  },
-  pocity: {
-    displayName: 'Pocity',
-    category: FONT_CATEGORY.DISPLAY,
-    faces: { regular: { file: 'Pocity-Regular.otf', familyName: 'Pocity' } }
-  },
-  // NOTE: the only file added for this one is explicitly a TRIAL cut
-  // ("DrukWide-Bold-Trial.otf") — its own name-table Family record is "Druk
-  // Bold Trial" (Typographic Family "Druk Trial"), not "Druk Wide"; that's
-  // the actual family baked into the file, so it's what familyName must be
-  // (see the module-level rule above) even though the UI displayName below
-  // reads "Druk Wide" per the original request. Trial cuts from foundries
-  // are commonly restricted (limited weights/characters, evaluation-only
-  // licensing) — swap in the licensed Druk Wide Bold file when available by
-  // replacing the file and updating familyName/file below; no other code
-  // needs to change.
-  drukWide: {
-    displayName: 'Druk Wide',
-    category: FONT_CATEGORY.DISPLAY,
-    licence: 'trial cut — licence before shipping',
-    faces: { regular: { file: 'DrukWide-Bold-Trial.otf', familyName: 'Druk Bold Trial' } }
-  },
-  // All three Avant Garde cuts register under ONE legacy family name,
-  // "AvantGarde Bk BT", and are told apart only by their subfamily (Book /
-  // Demi / Demi Oblique) — verified from each file's own name table, which is
-  // exactly the case the rule at the top of this file warns about. So the
-  // faces share a familyName and differ by the bold/italic flags, which is
-  // what both CSS and ASS select on.
-  avantGarde: {
-    displayName: 'Avant Garde',
-    category: FONT_CATEGORY.SANS,
-    licence: 'commercial face — licence before shipping',
-    faces: {
-      regular: { file: 'AvantGardeBkBT-Book.ttf', familyName: 'AvantGarde Bk BT' },
-      bold: { file: 'AvantGardeBkBT-Demi.ttf', familyName: 'AvantGarde Bk BT', bold: true },
-      italic: { file: 'AvantGardeBkBT-DemiOblique.ttf', familyName: 'AvantGarde Bk BT', bold: true, italic: true }
-    }
-  },
-  // LICENCE: a DEMO cut. Fine to design with; check the full licence before
-  // shipping work that uses it commercially.
-  ketchupManis: {
-    displayName: 'Ketchup Manis',
-    category: FONT_CATEGORY.DISPLAY,
-    licence: 'demo — personal use; no digits or punctuation',
-    faces: { regular: { file: 'KetchupManisDemo-Regular.ttf', familyName: 'Ketchup Manis Demo' } }
-  },
-  // LICENCE: the downloaded file is marked PERSONAL USE ONLY. Same caveat,
-  // more strongly — a commercial licence is needed before shipping with it.
-  tempting: {
-    displayName: 'Tempting',
-    category: FONT_CATEGORY.SCRIPT,
-    licence: 'personal use only',
-    faces: { regular: { file: 'Tempting-Regular.ttf', familyName: 'Tempting' } }
-  }
+  // V2.9.141: free to use in a paid app (SIL Open Font or Apache licence; the
+  // licence texts are in backend/fonts/licences/, which must travel with them).
+  leagueGothic: { displayName: 'League Gothic', category: FONT_CATEGORY.DISPLAY, faces: { regular: { file: 'LeagueGothic.ttf', familyName: 'League Gothic' } } },
+  barlowCondensed: { displayName: 'Barlow Condensed', heavy: true, category: FONT_CATEGORY.DISPLAY, faces: { regular: { file: 'BarlowCondensed-ExtraBold.ttf', familyName: 'Barlow Condensed ExtraBold' }, italic: { file: 'BarlowCondensed-ExtraBoldItalic.ttf', familyName: 'Barlow Condensed ExtraBold', italic: true } } },
+  bigShoulders: { displayName: 'Big Shoulders', heavy: true, category: FONT_CATEGORY.DISPLAY, faces: { regular: { file: 'BigShoulders-Black.ttf', familyName: 'Big Shoulders Black' } } },
+  oswald: { displayName: 'Oswald', category: FONT_CATEGORY.DISPLAY, faces: { regular: { file: 'Oswald.ttf', familyName: 'Oswald' } } },
+  archivoWide: { displayName: 'Archivo Wide', heavy: true, category: FONT_CATEGORY.DISPLAY, faces: { regular: { file: 'ArchivoWide-Black.ttf', familyName: 'Archivo Wide' } } },
+  unbounded: { displayName: 'Unbounded', category: FONT_CATEGORY.DISPLAY, faces: { regular: { file: 'Unbounded.ttf', familyName: 'Unbounded' } } },
+  syne: { displayName: 'Syne', category: FONT_CATEGORY.DISPLAY, faces: { regular: { file: 'Syne.ttf', familyName: 'Syne' } } },
+  urbanist: { displayName: 'Urbanist', category: FONT_CATEGORY.SANS, faces: { regular: { file: 'Urbanist.ttf', familyName: 'Urbanist' }, italic: { file: 'Urbanist-Italic.ttf', familyName: 'Urbanist', italic: true } } },
+  sora: { displayName: 'Sora', category: FONT_CATEGORY.SANS, faces: { regular: { file: 'Sora.ttf', familyName: 'Sora' } } },
+  hankenGrotesk: { displayName: 'Hanken Grotesk', category: FONT_CATEGORY.SANS, faces: { regular: { file: 'HankenGrotesk.ttf', familyName: 'Hanken Grotesk' } } },
+  bricolage: { displayName: 'Bricolage Grotesque', heavy: true, category: FONT_CATEGORY.SANS, faces: { regular: { file: 'BricolageGrotesque-ExtraBold.ttf', familyName: 'Bricolage Grotesque Heavy' } } },
+  instrumentSerif: { displayName: 'Instrument Serif', category: FONT_CATEGORY.SERIF, faces: { regular: { file: 'InstrumentSerif-Regular.ttf', familyName: 'Instrument Serif' }, italic: { file: 'InstrumentSerif-Italic.ttf', familyName: 'Instrument Serif', italic: true } } },
+  gloock: { displayName: 'Gloock', category: FONT_CATEGORY.SERIF, faces: { regular: { file: 'Gloock-Regular.ttf', familyName: 'Gloock' } } },
+  frauncesSoft: { displayName: 'Fraunces Soft', heavy: true, category: FONT_CATEGORY.SERIF, faces: { regular: { file: 'FrauncesSoft-Black.ttf', familyName: 'Fraunces Soft' } } },
+  luckiestGuy: { displayName: 'Luckiest Guy', heavy: true, category: FONT_CATEGORY.DISPLAY, faces: { regular: { file: 'LuckiestGuy-Regular.ttf', familyName: 'Luckiest Guy' } } },
+  bangers: { displayName: 'Bangers', heavy: true, category: FONT_CATEGORY.DISPLAY, faces: { regular: { file: 'Bangers-Regular.ttf', familyName: 'Bangers' } } },
+  titanOne: { displayName: 'Titan One', heavy: true, category: FONT_CATEGORY.DISPLAY, faces: { regular: { file: 'TitanOne-Regular.ttf', familyName: 'Titan One' } } },
+  shrikhand: { displayName: 'Shrikhand', heavy: true, category: FONT_CATEGORY.DISPLAY, faces: { regular: { file: 'Shrikhand-Regular.ttf', familyName: 'Shrikhand' } } },
+  permanentMarker: { displayName: 'Permanent Marker', heavy: true, category: FONT_CATEGORY.SCRIPT, faces: { regular: { file: 'PermanentMarker-Regular.ttf', familyName: 'Permanent Marker' } } },
+  satisfy: { displayName: 'Satisfy', category: FONT_CATEGORY.SCRIPT, faces: { regular: { file: 'Satisfy-Regular.ttf', familyName: 'Satisfy' } } },
+  homemadeApple: { displayName: 'Homemade Apple', category: FONT_CATEGORY.SCRIPT, faces: { regular: { file: 'HomemadeApple-Regular.ttf', familyName: 'Homemade Apple' } } },
+  reenieBeanie: { displayName: 'Reenie Beanie', category: FONT_CATEGORY.SCRIPT, faces: { regular: { file: 'ReenieBeanie.ttf', familyName: 'Reenie Beanie' } } },
+  specialElite: { displayName: 'Special Elite', category: FONT_CATEGORY.DISPLAY, faces: { regular: { file: 'SpecialElite-Regular.ttf', familyName: 'Special Elite' } } },
+  spaceMono: { displayName: 'Space Mono', category: FONT_CATEGORY.DISPLAY, faces: { regular: { file: 'SpaceMono-Regular.ttf', familyName: 'Space Mono' }, bold: { file: 'SpaceMono-Bold.ttf', familyName: 'Space Mono', bold: true } } }
 };
+
+/**
+ * The picker's groups, and which fonts are in each, best first. A font that is
+ * in none is under "More".
+ */
+const FONT_GROUPS = [
+  ['Clean', ['montserrat', 'poppins', 'inter', 'outfit', 'plusJakartaSans', 'urbanist', 'sora', 'hankenGrotesk', 'lexend', 'rubik', 'spaceGrotesk', 'instrumentSansNarrow']],
+  ['Bold', ['archivoBlack', 'bricolage', 'leagueSpartan', 'archivoWide', 'unbounded', 'syne']],
+  ['Tall', ['anton', 'bebasNeue', 'oswald', 'barlowCondensed', 'bigShoulders', 'leagueGothic']],
+  ['Serif', ['newsreader', 'instrumentSerif', 'gloock', 'frauncesSoft']],
+  ['Handwritten', ['caveat', 'permanentMarker', 'satisfy', 'homemadeApple', 'reenieBeanie', 'kalam', 'pacifico', 'greatVibes']],
+  ['Fun and retro', ['lilitaOne', 'luckiestGuy', 'titanOne', 'bangers', 'shrikhand', 'specialElite', 'spaceMono']]
+];
+
+/**
+ * FONTS TAKEN OUT (V2.9.141): trial, demo, personal-use and unlicensed files,
+ * which an app people pay for cannot give out. A project that used one is
+ * drawn in the closest free font: its name here, as chosen or as the file
+ * called itself.
+ */
+const RETIRED_FONTS = {
+  'pp editorial new': 'Newsreader', 'pp editorial new ultrabold': 'Newsreader', 'druk wide': 'Anton', 'druk bold trial': 'Anton',
+  'avant garde': 'Urbanist', 'avantgarde bk bt': 'Urbanist', 'ketchup manis': 'Fraunces Soft', 'ketchup manis demo': 'Fraunces Soft',
+  tempting: 'Great Vibes', dominates: 'League Gothic', goldnic: 'League Gothic', pocity: 'Barlow Condensed'
+};
+/** A font's name today: itself, or what a retired one became. */
+export function currentFontName(name) {
+  return RETIRED_FONTS[normalizeDisplayName(name)] || name;
+}
 
 // Fallback order when a requested font isn't registered: Poppins is the true
 // always-bundled terminal fallback. Export never fails and never silently
@@ -261,7 +235,7 @@ function normalizeDisplayName(name) {
  * a single bare name, never a list). Returns null if not registered.
  */
 export function findFontByDisplayName(name) {
-  const clean = normalizeDisplayName(name);
+  const clean = normalizeDisplayName(currentFontName(name));
   if (!clean) return null;
   const key = Object.keys(FONT_REGISTRY).find((k) => FONT_REGISTRY[k].displayName.toLowerCase() === clean);
   return key ? { key, ...FONT_REGISTRY[key] } : null;
@@ -334,20 +308,18 @@ export function resolveCssFontFamily(requestedName, face = 'regular') {
 }
 
 /**
- * Every registered font as {value, label} pairs, in display order — the
- * single source the UI's font-family `<select>`s should be built from
- * instead of hardcoding `<option>` lists.
+ * Every registered font as {value, label} pairs, in the picker's order — the
+ * single source the UI's font `<select>`s are built from.
  */
 export function listFontOptions(category) {
-  return Object.entries(FONT_REGISTRY)
-    .filter(([, entry]) => !category || entry.category === category)
-    .map(([key, entry]) => ({
-      value: entry.displayName,
-      // A restricted font says so where it is CHOSEN, not in a file nobody
-      // reads: a demo or personal-use face is fine to design with and a
-      // problem to ship, and that is worth knowing at the moment of picking.
-      label: entry.licence ? `${entry.displayName} · ${entry.licence}` : entry.displayName,
-      licence: entry.licence || null,
-      key
-    }));
+  return listFontGroups(category).flatMap((g) => g.fonts);
+}
+
+/** The same, in groups: [{ label, fonts: [{ value, label, key }] }]. */
+export function listFontGroups(category) {
+  const placed = new Set(FONT_GROUPS.flatMap(([, keys]) => keys));
+  const rest = Object.keys(FONT_REGISTRY).filter((key) => !placed.has(key));
+  return [...FONT_GROUPS, ['More', rest]]
+    .map(([label, keys]) => ({ label, fonts: keys.filter((key) => !category || FONT_REGISTRY[key].category === category).map((key) => ({ value: FONT_REGISTRY[key].displayName, label: FONT_REGISTRY[key].displayName, key })) }))
+    .filter((g) => g.fonts.length);
 }

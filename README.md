@@ -53,7 +53,7 @@ tests/e2e/     Playwright specs that drive the real UI and read canvas pixels
 | `shapeLayer.js`, `annotationStrokes.js` | Shapes, and hand-drawn circles/underlines/arrows that draw themselves on. |
 | `audioTimeline.js`, `soundRegistry.js`, `syllables.js` | Music, SFX, and per-syllable sound placement. |
 | `objects/` | Object tracking, segmentation masks, subject isolation, occlusion. |
-| `fontRegistry.js` | Font families and their real internal names, with licence notes. |
+| `fontRegistry.js` | Font families and their real internal names, the picker's groups, and what replaced the fonts taken out. |
 
 ### `src/` — the app
 
@@ -178,4 +178,5 @@ screen.
 
 - Anything that affects what is drawn belongs in `shared/`, never in one renderer.
 - A new visual feature is not done until it exports correctly, not just previews.
+- Only fonts and sounds we may give out go in the app: open licence (its text in `backend/fonts/licences/`) or our own. `backend/test_licences.js` checks every file.
 - Milestones are tagged `vX.Y.Z`.
