@@ -7,7 +7,7 @@ import { useEffect, useRef, useState } from 'react';
 import { Icon } from './Icon.jsx';
 import { DIALOG_PRIMARY, DIALOG_SECONDARY } from './ui/dialogButtons.js';
 import { ICON_BTN, SECONDARY_BTN, HINT } from './LayerInspectorControls.jsx';
-import { useJoinStore, addToJoin, moveJoinItem, removeJoinItem, closeJoin, startJoin } from '../js/components/joinVideos.js';
+import { useJoinStore, addToJoin, moveJoinItem, removeJoinItem, closeJoin, startJoin, answerWhere, setJoinShape, setJoinFill, JOIN_SHAPES } from '../js/components/joinVideos.js';
 
 const clock = (s) => (s > 0 && Number.isFinite(s) ? `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, '0')}` : '');
 const WORKING = { sending: 'Sending your videos…', making: 'Putting them together…', fetching: 'Almost ready…' };
@@ -31,8 +31,23 @@ function Row({ item, index, count }) {
   );
 }
 
+function Choice({ label, id, value, options, onPick }) {
+  return (
+    <div className="flex flex-col gap-1.5" id={id} role="group" aria-label={label}>
+      <span className="text-[12px] font-medium text-[var(--text-secondary)]">{label}</span>
+      <div className="flex flex-wrap gap-1.5">
+        {options.map(([v, name]) => (
+          <button key={v} type="button" data-value={v} aria-pressed={value === v} onClick={() => onPick(v)}
+            className={`h-9 flex-1 whitespace-nowrap rounded-lg border px-2.5 text-[12px] font-medium cursor-pointer ${value === v
+              ? 'border-[var(--accent-color)] text-[var(--text-primary)] bg-[var(--bg-card)]' : 'border-[var(--border-color)] text-[var(--text-secondary)] bg-transparent'}`}>{name}</button>
+        ))}
+      </div>
+    </div>
+  );
+}
+
 function Sheet() {
-  const { mode, items, phase, progress, error } = useJoinStore();
+  const { mode, items, phase, progress, error, shape, fill } = useJoinStore();
   const goRef = useRef(null); const moreRef = useRef(null);
   const busy = phase !== 'order'; const least = mode === 'add' ? 1 : 2;
   useEffect(() => {
@@ -55,7 +70,7 @@ function Sheet() {
               ? 'Keep this page open. Long videos take a few minutes.'
               : mode === 'add'
                 ? 'They go after what you have. You can drag them anywhere on the timeline afterwards.'
-                : 'The first one sets the shape. You can still move, trim or delete each one on the timeline.'}
+                : 'You can still move, trim or delete each one on the timeline.'}
           </p>
         </div>
         {busy ? (
@@ -73,6 +88,9 @@ function Sheet() {
             <button type="button" id="join-more" className={`${SECONDARY_BTN} w-full inline-flex items-center justify-center gap-2`} onClick={() => moreRef.current?.click()}><Icon name="plus" size={15} />Add another</button>
             <input ref={moreRef} id="join-more-input" type="file" multiple accept="video/mp4,video/x-m4v,video/quicktime,video/webm" hidden
               onChange={(e) => { addToJoin([...e.target.files]); e.target.value = ''; }} />
+            {mode === 'new' && <Choice label="Shape" id="join-shape" value={shape} onPick={setJoinShape} options={JOIN_SHAPES.map((s) => [s, s === 'first' ? 'Like the first' : s])} />}
+            <Choice label="A video of another shape" id="join-fill" value={fill ? 'fill' : 'whole'} onPick={(v) => setJoinFill(v === 'fill')}
+              options={[['whole', 'Show all of it'], ['fill', 'Fill the frame']]} />
             {items.length < least && <p className={HINT}>{mode === 'add' ? 'Choose a video to add.' : 'Choose at least two.'}</p>}
           </>
         )}
@@ -86,7 +104,40 @@ function Sheet() {
   );
 }
 
+/** A video picked in Media: the next part of the video, or shown over it (V2.9.142). */
+function Where({ count }) {
+  const first = useRef(null); const it = count === 1 ? 'this video' : `these ${count} videos`;
+  useEffect(() => {
+    first.current?.focus();
+    const onKey = (e) => { if (e.key === 'Escape') { e.stopPropagation(); answerWhere(null); } };
+    document.addEventListener('keydown', onKey, true);
+    return () => document.removeEventListener('keydown', onKey, true);
+  }, []);
+  const big = 'w-full min-h-[64px] rounded-xl border border-[var(--border-color)] bg-[var(--bg-card)] hover:border-[var(--accent-color)] px-4 py-3 text-left flex items-center gap-3 cursor-pointer';
+  const option = (where, icon, title, text, ref) => (
+    <button type="button" ref={ref} id={`where-${where}`} className={big} onClick={() => answerWhere(where)}>
+      <Icon name={icon} size={20} className="shrink-0 text-[var(--text-primary)]" />
+      <span className="flex flex-col gap-0.5">
+        <span className="text-[14px] font-semibold text-[var(--text-primary)]">{title}</span>
+        <span className="text-[12px] leading-snug text-[var(--text-secondary)]">{text}</span>
+      </span>
+    </button>
+  );
+  return (
+    <div className="fixed inset-0 z-[1100] grid grid-cols-1 place-items-center bg-black/55 backdrop-blur-[2px] p-4">
+      <div role="dialog" aria-modal="true" aria-labelledby="where-title" id="where-sheet"
+        className="bhynd-pop w-full max-w-[420px] rounded-2xl border border-[var(--border-color)] bg-[var(--bg-raised)] shadow-[var(--shadow-lg)] p-5 flex flex-col gap-3">
+        <h2 id="where-title" className="m-0 text-[16px] font-semibold tracking-[-0.01em] text-[var(--text-primary)]">Where should {it} go?</h2>
+        {option('next', 'film', 'After your video', 'It plays next. You can put a transition between them.', first)}
+        {option('over', 'layers', 'Over your video', 'It goes in Media, to cover part of the picture while your voice plays on.')}
+        <div className="flex justify-end"><button type="button" id="where-cancel" className={DIALOG_SECONDARY} onClick={() => answerWhere(null)}>Cancel</button></div>
+      </div>
+    </div>
+  );
+}
+
 export function JoinSheet() {
-  const mode = useJoinStore((s) => s.mode);
+  const mode = useJoinStore((s) => s.mode); const asking = useJoinStore((s) => s.asking);
+  if (asking) return <Where count={asking.files.length} />;
   return mode ? <Sheet /> : null;
 }

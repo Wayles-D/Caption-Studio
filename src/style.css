@@ -1695,6 +1695,41 @@ body.light-theme .phone-frame.is-playing {
   color: #fff;
 }
 
+/* THE NEXT VIDEO (V2.9.142): held at the right edge of what is in view. */
+.timeline-next-video {
+  position: absolute;
+  inset: 0;
+  z-index: 3;
+  display: flex;
+  justify-content: flex-end;
+  align-items: center;
+  pointer-events: none;
+}
+.timeline-next-video-btn {
+  position: sticky;
+  right: 14px;
+  margin-right: 14px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 30px;
+  height: 30px;
+  padding: 0;
+  border: 0;
+  border-radius: 8px;
+  background: #FFFFFF;
+  color: #0A0A0C;
+  box-shadow: 0 2px 10px rgba(0, 0, 0, 0.55);
+  cursor: pointer;
+  pointer-events: auto;
+  transition: transform 150ms;
+}
+.timeline-next-video-btn::before { content: ''; position: absolute; inset: -6px; }
+.timeline-next-video-btn:hover { transform: scale(1.06); }
+.timeline-next-video-btn:focus-visible { outline: 2px solid var(--accent-color); outline-offset: 2px; }
+.timeline-filmstrip-row.is-collapsed .timeline-next-video { display: none; }
+@media (prefers-reduced-motion: reduce) { .timeline-next-video-btn { transition: none; } }
+
 #timeline-add-video-btn:hover {
   background: var(--accent-color);
   border-color: var(--accent-color);

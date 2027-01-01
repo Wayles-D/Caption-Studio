@@ -14,6 +14,7 @@
  * benefit. Mounted once from src/components/TimelinePanel.jsx into a fixed
  * container; rebuilds its own children imperatively.
  */
+import { takeWholeTimeline } from './timelineFit.js';
 import * as keyframeEngine from './keyframeEngine.js';
 import { deselectVideoTarget } from './videoTransform.js';
 import { undo, redo, getHistoryState, appState, updateState, getStyleParams, subscribe, captureDocument, commitAsOneUndo } from '../state.js';
@@ -248,10 +249,11 @@ function zoomLabel(zoom) {
 function applyDefaultZoomOnce(duration) {
   if (!(duration > 0) || !els?.scroll || els.scroll.clientWidth <= 0) return;
   const key = Math.round(duration * 10);
-  if (key === defaultZoomAppliedFor) return;
+  const whole = takeWholeTimeline(duration);
+  if (key === defaultZoomAppliedFor) { if (whole) applyTimelineZoom(TIMELINE_ZOOM_MIN); return; }
   defaultZoomAppliedFor = key;
   defaultZoom = defaultZoomFor(duration);
-  applyTimelineZoom(defaultZoom);
+  applyTimelineZoom(whole ? TIMELINE_ZOOM_MIN : defaultZoom);
   // Start at the start, not wherever the centre anchor put the view.
   setScrollLeft(0);
 }
@@ -1119,6 +1121,15 @@ function buildDom(container, options) {
   filmstripStack.appendChild(piecesLayer);
   filmstripStack.appendChild(sceneLayer);
   filmstripStack.appendChild(keyframeTrack);
+  // THE NEXT VIDEO (V2.9.142): a white "+" that stays at the right of the strip
+  // however far it is scrolled, as in CapCut. The gutter's own "+" was missed.
+  const nextVideo = document.createElement('div');
+  nextVideo.className = 'timeline-next-video';
+  const nextVideoBtn = buildAddButton('timeline-next-video-btn', 'Add the next video');
+  nextVideoBtn.className = 'timeline-next-video-btn';
+  nextVideoBtn.addEventListener('click', () => window.dispatchEvent(new CustomEvent('bhynd:add-video')));
+  nextVideo.appendChild(nextVideoBtn);
+  filmstripStack.appendChild(nextVideo);
   // The video row gets the same gutter-mounted "+" as every other lane, so
   // "add content to this track" is one consistent gesture — and, like the
   // others, stays put while the strip pans beneath it.

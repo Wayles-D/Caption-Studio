@@ -110,6 +110,7 @@ import { PasteEditsSheet } from './components/PasteEditsSheet.jsx';
 import { RecordingBar } from './components/RecordingBar.jsx';
 import { JoinSheet } from './components/JoinSheet.jsx';
 import { openJoin, setJoinHooks } from './js/components/joinVideos.js';
+import { showWholeTimeline } from './js/components/timelineFit.js';
 import { CutoutSheet } from './components/CutoutSheet.jsx';
 import { StorySheet, BlankStart } from './components/StorySheet.jsx';
 import { openStory, blankCanvasFile } from './js/components/story.js';
@@ -1332,7 +1333,8 @@ export function App() {
       cancelProxyWait(); startNewProjectSounds(); useCaptionGenerationStore.getState().clear(); setPreviewNotice(null); setHomeOpen(false);
       updateState({ uploadedFile: made.file }, { recordHistory: false });
       await openUploaded({ baseName: made.baseName, renderedVideoPath: null }, made.file, pieces);
-      showToast(`${pieces.length} videos put together. Each one is a piece on the timeline: move, trim or delete it.`);
+      showWholeTimeline(made.duration);
+      showToast(`${pieces.length} videos put together. Drag one to move it, or press the square between two for a transition.`);
     },
     play: (file) => { cancelProxyWait(); setPreviewNotice(null); setVideoSrc(URL.createObjectURL(file)); }
   }), [openUploaded, showToast]);

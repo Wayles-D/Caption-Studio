@@ -168,6 +168,20 @@ export async function importMediaFiles(files, { place = null, details = null } =
   return done;
 }
 
+/**
+ * Files brought into Media with nowhere named for them: a video is asked about
+ * first (the next part of the video, or shown over it, joinVideos.js), the rest
+ * simply come in.
+ */
+export async function bringIn(files) {
+  const list = [...(files || [])];
+  const { askWhere, canAddVideo } = await import('./joinVideos.js');
+  const videos = canAddVideo() ? list.filter((f) => kindOfFile(f) === 'video') : [];
+  if (videos.length) askWhere(videos, importMediaFiles);
+  const rest = list.filter((f) => !videos.includes(f));
+  if (rest.length) await importMediaFiles(rest);
+}
+
 /** Opens the file picker for Media (several at once). */
 export function promptForMedia() {
   const input = document.createElement('input');
@@ -179,7 +193,7 @@ export function promptForMedia() {
   input.addEventListener('change', () => {
     const files = [...(input.files || [])];
     input.remove();
-    if (files.length) importMediaFiles(files);
+    if (files.length) bringIn(files);
   });
   input.click();
 }

@@ -33,6 +33,13 @@ try {
   const made = await joinVideos(['a.mp4', 'b.mov', 'c.mp4', 'd.mov'].map(at), at('out.mp4'), { dir: at('work'), onProgress: (p) => seen.push(p) });
   const info = await probeVideo(at('out.mp4'));
   ok(info.codec === 'h264' && info.width === 180 && info.height === 320 && info.rotation === 0 && info.fps === 30 && info.hasAudio, 'one ordinary video, in the first one\'s shape');
+  { // A shape asked for (V2.9.142), and videos that fill it: no blurred sides.
+    const sq = joinShape({ width: 1280, height: 960, rotation: 90, fps: 30 }, '9:16'); ok(sq.width === 720 && sq.height === 1280, '3:4 to 9:16 keeps its height');
+    ok(joinShape({ width: 180, height: 320, rotation: 0, fps: 30 }, 'nonsense').width === 180, 'an unknown shape is the first video\'s');
+    await joinVideos(['a.mp4', 'b.mov'].map(at), at('fill.mp4'), { dir: at('work2'), shape: '16:9', fill: true });
+    const f = await probeVideo(at('fill.mp4')); ok(f.width === 320 && f.height === 180, `the shape asked for ${f.width}x${f.height}`);
+    ok(like(colour(at('fill.mp4'), 0.5, '2', '2'), colour(at('fill.mp4'), 0.5)), 'the corner is as bright as the middle');
+  }
   ok(made.starts[0] === 0 && Math.abs(made.starts[1] - 1.5) < 0.05 && Math.abs(made.starts[2] - 3.52) < 0.07 && Math.abs(made.starts[3] - 4.52) < 0.09, `each begins where the last ended ${made.starts}`);
   ok(Math.abs(info.duration - made.duration) < 0.06, 'as long as they are together');
   ok(!fs.existsSync(at('work')) && seen.at(-1) === 1 && seen.every((p, i) => !i || p >= seen[i - 1]), 'tidied up; progress only goes up');
