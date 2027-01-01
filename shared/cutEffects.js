@@ -26,6 +26,7 @@
  *                                                         that piece's start
  * A cut's own choice wins over `all`; type 'none' there switches it off.
  */
+import { currentSoundId } from './soundRegistry.js';
 import { applyEasing } from './motion/easing.js';
 import { normalizeWarp, JOIN_LEAD } from './smoothJoin.js';
 
@@ -64,7 +65,7 @@ export const SUBJECT_FLASH_SOUNDS = [
   { id: 'none', label: 'No sound' },
   { id: 'flicker-1', label: 'Flicker (1)' },
   { id: 'flicker-2', label: 'Flicker (2)' },
-  { id: 'shutter', label: 'Camera shutter' }
+  { id: 'camera-shutter', label: 'Camera shutter' }
 ];
 /**
  * `brightness`: how much of the flash colour fills the object, 0 (the object
@@ -86,7 +87,7 @@ export function normalizeSubjectFlash(raw) {
     backColor: isHex(f.backColor) ? f.backColor : d.backColor,
     opacity: clamp(finite(f.opacity, d.opacity), 0, 1),
     brightness: clamp(finite(f.brightness, d.brightness), 0, 1),
-    sound: SUBJECT_FLASH_SOUNDS.some((o) => o.id === f.sound) ? f.sound : d.sound,
+    sound: SUBJECT_FLASH_SOUNDS.some((o) => o.id === currentSoundId(f.sound)) ? currentSoundId(f.sound) : d.sound,
     objects: Array.isArray(f.objects) ? [...new Set(f.objects.filter((k) => typeof k === 'string' && k).map((k) => k.slice(0, 300)))] : []
   };
 }

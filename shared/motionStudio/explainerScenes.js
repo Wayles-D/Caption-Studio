@@ -19,7 +19,7 @@ import { fit, widthOf, shape, rect, circle, cover, frame, inkOn, say_, col, OUT 
 
 const HEAD = { font: 'Instrument Sans Narrow', weight: 700, track: -0.025 };
 const PEN = { font: 'Caveat', weight: 700, track: 0 };
-const BIG = { font: 'PP Editorial New', weight: 800, track: -0.03 };
+const BIG = { font: 'Newsreader', weight: 800, track: -0.03 };
 const FONTS = [{ font: HEAD.font, weight: HEAD.weight, face: 'bold' }, { font: PEN.font, weight: PEN.weight, face: 'bold' }, { font: BIG.font, weight: BIG.weight, face: 'bold' }];
 const r1 = (v) => Math.round(v * 10) / 10;
 const r3 = (v) => Math.round(v * 1000) / 1000;

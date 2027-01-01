@@ -12,7 +12,7 @@
  *
  * Pure: no network, no DOM.
  */
-import { SOUND_REGISTRY, isKnownSoundId } from './soundRegistry.js';
+import { SOUND_REGISTRY, isKnownSoundId, getSoundDefinition } from './soundRegistry.js';
 import { resolveCategorySound } from './soundProfiles.js';
 
 /** Candidates offered per moment. */
@@ -138,5 +138,5 @@ export function shortlistSounds(event, limit = SHORTLIST_SIZE) {
   const found = searchSounds(event.soundWanted, { spoken, run, limit }).map(({ sound }) => sound.id);
   const ids = found.slice(0, plain ? limit - 1 : limit);
   if (plain && !ids.includes(plain)) ids.push(plain);
-  return ids.filter(isKnownSoundId).map((id) => SOUND_REGISTRY[id]);
+  return ids.filter(isKnownSoundId).map(getSoundDefinition);
 }

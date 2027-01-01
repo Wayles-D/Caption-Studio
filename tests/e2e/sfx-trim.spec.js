@@ -90,22 +90,20 @@ test('a sound clip shows its length, waveform, handles and Replace without being
   await expect(clip.locator('[data-sfx-full]')).toHaveCount(1);
 });
 
-// A CLASSIC sound, not one of the generated pack. These had no measured
-// length in the registry, so their clips had no width, no handles and no
-// waveform — which is what made a 5s riser impossible to place.
-test('a classic sound (the 5s Reverse Riser) is trimmable, waveformed and can be cut in two', async ({ page }) => {
+// One whose whole length matters, trimmed from the start and cut in two.
+test('a long sound is trimmable, waveformed and can be cut in two', async ({ page }) => {
   await openDemo(page);
-  const id = await page.evaluate(() => window.__audioTimeline.addSoundEvent('riser-reverse', 1).id);
+  const id = await page.evaluate(() => window.__audioTimeline.addSoundEvent('tension-ominous', 1).id);
   await page.waitForTimeout(1200);
   const clip = page.locator(`.timeline-sfx-clip[data-clip-id="${id}"]`);
   await expect(clip).toHaveClass(/is-trimming/);
   await expect(clip.locator('[data-sfx-handle="start"]')).toHaveCount(1);
   await expect(clip.locator('.timeline-sfx-clip-wave')).toHaveCount(1);
   const box = await clip.boundingBox();
-  expect(box.width, 'a 5s sound is a wide clip, not a capsule').toBeGreaterThan(200);
+  expect(box.width, 'a long sound is a wide clip, not a capsule').toBeGreaterThan(150);
 
   // Trim the start: the tail stays put.
-  const endBefore = 1 + (await page.evaluate(() => window.__audioTimeline.getSoundEvents()[0].duration ?? 5.06));
+  const endBefore = 1 + (await page.evaluate(() => window.__audioTimeline.getSoundEvents()[0].duration ?? 3.718));
   await page.evaluate((i) => window.__audioTimeline.trimSoundEvent(i, 'start', 2.5), id);
   const after = await sfx(page);
   expect(after.trimStart).toBeCloseTo(1.5, 1);

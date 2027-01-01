@@ -188,12 +188,12 @@ test('a sound effect can be added, retimed by dragging, and deleted', async ({ p
   // Derived from the registry, not a literal: the panel's contract is 'lists
   // every registered sound', so adding one must not fail this test.
   await expect(picker.locator('[data-sound-add]')).toHaveCount(SOUND_IDS.length);
-  await picker.locator('[data-sound-add="tick"]').click();
+  await picker.locator('[data-sound-add="micro-tick-bright"]').click();
   await expect(picker).toHaveCount(0);
 
   await expect(page.locator(SFX_CLIP)).toHaveCount(1);
   let events = await readSoundEvents(page);
-  expect(events[0].soundId).toBe('tick');
+  expect(events[0].soundId).toBe('micro-tick-bright');
   expect(events[0].startTime).toBeCloseTo(1, 1);
   expect(events[0].source).toBe('manual');
 
@@ -235,14 +235,14 @@ test('multiple overlapping sound effects each keep their own time and sound', as
   await loadDemoVideo(page);
 
   await page.evaluate(() => {
-    window.__audioTimeline.addSoundEvent('tick', 3);
-    window.__audioTimeline.addSoundEvent('tick', 7);
-    window.__audioTimeline.addSoundEvent('whoosh', 10);
+    window.__audioTimeline.addSoundEvent('micro-tick-bright', 3);
+    window.__audioTimeline.addSoundEvent('micro-tick-bright', 7);
+    window.__audioTimeline.addSoundEvent('whoosh-short', 10);
   });
 
   await expect(page.locator(SFX_CLIP)).toHaveCount(3);
   const events = await readSoundEvents(page);
-  expect(events.map((e) => [e.soundId, e.startTime])).toEqual([['tick', 3], ['tick', 7], ['whoosh', 10]]);
+  expect(events.map((e) => [e.soundId, e.startTime])).toEqual([['micro-tick-bright', 3], ['micro-tick-bright', 7], ['whoosh-short', 10]]);
 
   // Overlapping effects must be independently addressable, so every clip
   // needs its own distinct position on the lane.
@@ -286,20 +286,20 @@ test('transcript analysis places one effect per list item, at the spoken word', 
   // The editor's own mapping: list items are ticks, the list's opening is a
   // whoosh. The analysis never named either.
   expect(events).toEqual([
-    { soundId: 'whoosh', startTime: 2.60, eventType: 'list_start', source: 'ai' },
-    { soundId: 'tick', startTime: 3.42, eventType: 'list_item', source: 'ai' },
-    { soundId: 'tick', startTime: 7.18, eventType: 'list_item', source: 'ai' },
-    { soundId: 'tick', startTime: 11.64, eventType: 'list_item', source: 'ai' }
+    { soundId: 'whoosh-short', startTime: 2.60, eventType: 'list_start', source: 'ai' },
+    { soundId: 'micro-tick-bright', startTime: 3.42, eventType: 'list_item', source: 'ai' },
+    { soundId: 'micro-tick-bright', startTime: 7.18, eventType: 'list_item', source: 'ai' },
+    { soundId: 'micro-tick-bright', startTime: 11.64, eventType: 'list_item', source: 'ai' }
   ]);
   await expect(page.locator(`${SFX_CLIP}.auto`)).toHaveCount(4);
 
   // Re-pointing an event type re-places the automatic effects immediately,
   // with no second analysis.
   const afterRemap = await page.evaluate(() => {
-    window.__audioTimeline.setEventTypeSound('list_item', 'pop');
+    window.__audioTimeline.setEventTypeSound('list_item', 'pop-bright');
     return window.__appState.soundEvents.filter((e) => e.eventType === 'list_item').map((e) => e.soundId);
   });
-  expect(afterRemap).toEqual(['pop', 'pop', 'pop']);
+  expect(afterRemap).toEqual(['pop-bright', 'pop-bright', 'pop-bright']);
 });
 
 test('automatic placement never overwrites what the user placed or adjusted', async ({ page }) => {
@@ -307,7 +307,7 @@ test('automatic placement never overwrites what the user placed or adjusted', as
 
   const result = await page.evaluate(() => {
     // One hand-placed effect the user owns.
-    window.__audioTimeline.addSoundEvent('hit', 5);
+    window.__audioTimeline.addSoundEvent('impact-punch', 5);
     window.__audioTimeline.applySemanticEvents([
       { type: 'list_item', index: 1, timestamp: 1.0 },
       { type: 'list_item', index: 2, timestamp: 2.0 }
@@ -338,7 +338,7 @@ test('automatic placement never overwrites what the user placed or adjusted', as
   });
 
   expect(result.afterFirstRun).toBe(3); // 1 manual + 2 automatic
-  expect(result.afterDisable).toEqual([{ soundId: 'hit', startTime: 5, source: 'manual' }]);
+  expect(result.afterDisable).toEqual([{ soundId: 'impact-punch', startTime: 5, source: 'manual' }]);
   expect(result.whileDisabled).toBe(1); // nothing placed while the switch is off
   expect(result.storedMoments).toBe(1); // ...but the analysis is still kept
 });
@@ -349,7 +349,7 @@ test('an audio clip draws a real waveform that follows its trim', async ({ page 
   // A bundled sound asset stands in for an imported file, so this needs no
   // backend: the waveform is drawn from the DECODED audio either way.
   await page.evaluate(() => window.__audioTimeline.addAudioTrack({
-    name: 'whoosh.mp3', assetId: 'stand-in.mp3', url: '/sounds/whoosh.mp3', duration: 0.55
+    name: 'whoosh.mp3', assetId: 'stand-in.mp3', url: '/sounds/bh-whoosh-short.wav', duration: 0.55
   }, { startTime: 0 }));
 
   const clip = page.locator('#timeline-audio-track .timeline-audio-clip');
@@ -431,7 +431,7 @@ test('the video\'s own volume is adjustable and reaches the preview element', as
 test('audio edits are undoable through the editor\'s single history stack', async ({ page }) => {
   await loadDemoVideo(page);
 
-  await page.evaluate(() => window.__audioTimeline.addSoundEvent('tick', 2));
+  await page.evaluate(() => window.__audioTimeline.addSoundEvent('micro-tick-bright', 2));
   await expect(page.locator(SFX_CLIP)).toHaveCount(1);
 
   await page.locator('#timeline-undo-btn').click();
@@ -557,7 +557,7 @@ test('the model may name a sound per moment, but the user always outranks it', a
     const created = window.__audioTimeline.applySemanticEvents([
       // A pick from the library: beats the profile's per-type default,
       // because it was chosen knowing what this moment actually is.
-      { type: 'reveal', timestamp: 2.0, soundId: 'netflix-intro' },
+      { type: 'reveal', timestamp: 2.0, soundId: 'cinematic-title' },
       // Not in the registry: the moment still gets its type's default rather
       // than falling silent over a bad id.
       { type: 'reveal', timestamp: 4.0, soundId: 'totally-made-up' },
@@ -568,23 +568,23 @@ test('the model may name a sound per moment, but the user always outranks it', a
   });
   console.log('model-named placement:', JSON.stringify(named));
   expect(named).toEqual([
-    { t: 2.0, soundId: 'netflix-intro' },
+    { t: 2.0, soundId: 'cinematic-title' },
     { t: 4.0, soundId: 'caption-reveal' },
-    { t: 6.0, soundId: 'tick' }
+    { t: 6.0, soundId: 'micro-tick-bright' }
   ]);
 
   // A type the USER has re-pointed is a standing instruction about that kind
   // of moment, and outranks a per-moment guess.
   const afterUserPin = await page.evaluate(() => {
     window.__updateState({ soundEvents: [], dismissedEventKeys: [] }, { recordHistory: false });
-    window.__audioTimeline.setEventTypeSound('reveal', 'sparkle');
+    window.__audioTimeline.setEventTypeSound('reveal', 'shimmer-sparkle');
     const created = window.__audioTimeline.applySemanticEvents([
-      { type: 'reveal', timestamp: 2.0, soundId: 'netflix-intro' }
+      { type: 'reveal', timestamp: 2.0, soundId: 'cinematic-title' }
     ]);
     return created.map((e) => e.soundId);
   });
   console.log('after the user pinned reveal -> sparkle:', JSON.stringify(afterUserPin));
-  expect(afterUserPin).toEqual(['sparkle']);
+  expect(afterUserPin).toEqual(['shimmer-sparkle']);
 
   // And a muted type stays muted. "This kind of moment makes no sound" is a
   // decision; a sound the model liked is not grounds to overrule it.
@@ -592,7 +592,7 @@ test('the model may name a sound per moment, but the user always outranks it', a
     window.__updateState({ soundEvents: [], dismissedEventKeys: [] }, { recordHistory: false });
     window.__audioTimeline.setEventTypeSound('reveal', null);
     const created = window.__audioTimeline.applySemanticEvents([
-      { type: 'reveal', timestamp: 2.0, soundId: 'netflix-intro' }
+      { type: 'reveal', timestamp: 2.0, soundId: 'cinematic-title' }
     ]);
     return { placed: created.length, total: window.__appState.soundEvents.length };
   });
@@ -618,16 +618,16 @@ test('the mapping UI distinguishes "Auto" from a pinned sound', async ({ page })
   expect(await page.evaluate(() => window.__appState.soundEventMapping || {})).toEqual({});
 
   // Pinning writes the override, which is what outranks the model.
-  await reveal.selectOption('sparkle');
+  await reveal.selectOption('shimmer-sparkle');
   await page.waitForTimeout(250);
-  expect(await page.evaluate(() => window.__appState.soundEventMapping)).toEqual({ reveal: 'sparkle' });
+  expect(await page.evaluate(() => window.__appState.soundEventMapping)).toEqual({ reveal: 'shimmer-sparkle' });
   const pinnedWins = await page.evaluate(() => {
     window.__updateState({ soundEvents: [], dismissedEventKeys: [] }, { recordHistory: false });
     return window.__audioTimeline
-      .applySemanticEvents([{ type: 'reveal', timestamp: 2, soundId: 'netflix-intro' }])
+      .applySemanticEvents([{ type: 'reveal', timestamp: 2, soundId: 'cinematic-title' }])
       .map((e) => e.soundId);
   });
-  expect(pinnedWins).toEqual(['sparkle']);
+  expect(pinnedWins).toEqual(['shimmer-sparkle']);
 
   // Back to Auto REMOVES the entry rather than writing the profile's own
   // value back — otherwise "Auto" would silently still be a pin.
@@ -637,8 +637,8 @@ test('the mapping UI distinguishes "Auto" from a pinned sound', async ({ page })
   const autoWins = await page.evaluate(() => {
     window.__updateState({ soundEvents: [], dismissedEventKeys: [] }, { recordHistory: false });
     return window.__audioTimeline
-      .applySemanticEvents([{ type: 'reveal', timestamp: 2, soundId: 'netflix-intro' }])
+      .applySemanticEvents([{ type: 'reveal', timestamp: 2, soundId: 'cinematic-title' }])
       .map((e) => e.soundId);
   });
-  expect(autoWins).toEqual(['netflix-intro']);
+  expect(autoWins).toEqual(['cinematic-title']);
 });

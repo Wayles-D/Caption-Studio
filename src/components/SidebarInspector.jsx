@@ -44,6 +44,7 @@
  * back through the same updateState() this file's other controls already
  * use — no second color-state system.
  */
+import { listFontGroups } from '../../shared/fontRegistry.js';
 import { useEffect, useState } from 'react';
 import { initSidebarInspector } from '../js/components/sidebarInspector.js';
 import { BADGE_BASE_CLASSES } from '../js/components/numericControl.js';
@@ -153,9 +154,9 @@ const PRESET_BUTTONS = [
   { key: 'bg-black', label: 'Boxed', sample: 'Say it loud', labelClassName: 'text-white font-bold bg-black px-1.5 py-0.5 rounded-sm' },
   { key: 'signature-v1', label: 'Wayles', sample: 'Say it loud', labelClassName: "text-[#FFD60A] [font-family:Poppins,sans-serif] [text-shadow:1px_1px_3px_rgba(0,0,0,0.6)]" },
   { key: 'wayles-poppins', label: 'Poppins', sample: 'Say it loud', labelClassName: "text-white [font-family:Poppins,sans-serif] font-bold [text-shadow:1px_1px_3px_rgba(0,0,0,0.6)]" },
-  { key: 'wayles-pen', label: 'Pen', sample: 'Say it loud', labelClassName: "text-white [font-family:'PP_Editorial_New',serif] italic [text-shadow:1px_1px_3px_rgba(0,0,0,0.6)]" },
+  { key: 'wayles-pen', label: 'Pen', sample: 'Say it loud', labelClassName: "text-white [font-family:'Newsreader_Heavy',serif] italic [text-shadow:1px_1px_3px_rgba(0,0,0,0.6)]" },
   { key: 'poppins-editorial', label: 'Editorial', sample: 'Say it loud', labelClassName: "text-white [font-family:Poppins,sans-serif] font-bold [text-shadow:1px_1px_3px_rgba(0,0,0,0.6)]" },
-  { key: 'blend-chrome', label: 'Chrome', sample: 'Say it loud', labelClassName: "text-white [font-family:'PP_Editorial_New',serif] italic [text-shadow:1px_1px_3px_rgba(0,0,0,0.6)]" }
+  { key: 'blend-chrome', label: 'Chrome', sample: 'Say it loud', labelClassName: "text-white [font-family:'Newsreader_Heavy',serif] italic [text-shadow:1px_1px_3px_rgba(0,0,0,0.6)]" }
 ];
 
 /**
@@ -400,42 +401,11 @@ export function SidebarInspector({ sectionFilter } = {}) {
           <div className={SETTINGS_GROUP}>
             <label htmlFor="font-family-select" className={GROUP_LABEL}>Font Family</label>
             <HoverSelect id="font-family-select" className={SELECT} defaultValue="Montserrat" preview={(v) => ({ fontFamily: v })}>
-              <optgroup label="Modern Sans">
-                <option value="Inter">Inter</option>
-                <option value="Outfit">Outfit</option>
-                <option value="Plus Jakarta Sans">Plus Jakarta Sans</option>
-                <option value="Space Grotesk">Space Grotesk</option>
-              </optgroup>
-              <optgroup label="Bold Social">
-                <option value="Anton">Anton</option>
-                <option value="Bebas Neue">Bebas Neue</option>
-                <option value="League Spartan">League Spartan</option>
-                <option value="Archivo Black">Archivo Black</option>
-                <option value="Lilita One">Lilita One</option>
-              </optgroup>
-              <optgroup label="Tall / Word Mode">
-                <option value="Goldnic">Goldnic</option>
-                <option value="Dominates">Dominates</option>
-                <option value="Pocity">Pocity</option>
-                <option value="Druk Wide">Druk Wide</option>
-              </optgroup>
-              <optgroup label="Premium">
-                <option value="Montserrat">Montserrat (Default)</option>
-                <option value="Poppins">Poppins</option>
-                <option value="Lexend">Lexend</option>
-                <option value="Rubik">Rubik</option>
-              </optgroup>
-              <optgroup label="Editorial & Script">
-                <option value="PP Editorial New">PP Editorial New</option>
-                <option value="Tempting">Tempting · personal use only</option>
-              </optgroup>
-              {/* Restricted faces say so here, where they are chosen: fine to
-                  design with, a licensing problem to ship. Ketchup Manis is a
-                  demo cut with no digits or punctuation at all. */}
-              <optgroup label="Retro & Display">
-                <option value="Avant Garde">Avant Garde · licence before shipping</option>
-                <option value="Ketchup Manis">Ketchup Manis · demo, letters only</option>
-              </optgroup>
+              {listFontGroups().map((g) => (
+                <optgroup key={g.label} label={g.label}>
+                  {g.fonts.map((f) => <option key={f.value} value={f.value}>{f.value === 'Montserrat' ? 'Montserrat (Default)' : f.label}</option>)}
+                </optgroup>
+              ))}
             </HoverSelect>
           </div>
 
@@ -1000,13 +970,11 @@ export function SidebarInspector({ sectionFilter } = {}) {
             <label htmlFor="select-keyword-font" className={GROUP_LABEL}>Keyword Font</label>
             <HoverSelect id="select-keyword-font" className={SELECT} defaultValue="" preview={(v) => ({ keywordFont: v || null })}>
               <option value="">Preset Default</option>
-              <option value="Poppins">Poppins</option>
-              <option value="PP Editorial New">PP Editorial New</option>
-              <option value="Montserrat">Montserrat</option>
-              <option value="Bebas Neue">Bebas Neue</option>
-              <option value="Anton">Anton</option>
-              <option value="Inter">Inter</option>
-              <option value="Caveat">Caveat</option>
+              {listFontGroups().map((g) => (
+                <optgroup key={g.label} label={g.label}>
+                  {g.fonts.map((f) => <option key={f.value} value={f.value}>{f.label}</option>)}
+                </optgroup>
+              ))}
             </HoverSelect>
           </div>
 

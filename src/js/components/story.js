@@ -112,7 +112,7 @@ export async function buildTheStory({ trim = false } = {}) {
       tracks.push(createAudioTrack({ name: bed.name, assetId: bed.assetId, url: await audioUrlFor(bed), duration: bed.duration ?? null }, { id: `${MARK}music`, volume: 0.32, trimEnd: long, fadeIn: 0.4, fadeOut: 1.8 }));
     }
     // A whoosh as the camera travels from one scene into the next.
-    const sounds = !whooshes ? [] : layers.slice(1).filter((l, i) => (l.params.arrive ? l.params.arrive !== 'cut' : layers[i].params.flow === 'both' || layers[i].params.flow === 'out')).map((l, i) => createSoundEvent(i % 2 ? 'swipe' : 'whoosh', Math.max(0, l.start - (l.params.arrive ? 0.05 : 0.28)), { volume: 0.22 }));
+    const sounds = !whooshes ? [] : layers.slice(1).filter((l, i) => (l.params.arrive ? l.params.arrive !== 'cut' : layers[i].params.flow === 'both' || layers[i].params.flow === 'out')).map((l, i) => createSoundEvent(i % 2 ? 'motion-swipe-soft' : 'whoosh-short', Math.max(0, l.start - (l.params.arrive ? 0.05 : 0.28)), { volume: 0.22 }));
     sounds.forEach((s, i) => { s.id = `${MARK}sfx_${i}`; });
     await Promise.all(layers.map((l) => prepareMotionLayer(l, motionGlyphs)));
     const before = captureDocument();

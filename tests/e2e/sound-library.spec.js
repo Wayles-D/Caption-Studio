@@ -203,7 +203,7 @@ test('picking a sound adds it at the playhead and closes the panel', async ({ pa
   await page.evaluate(() => { document.getElementById('preview-video').currentTime = 2; });
   await page.waitForTimeout(300);
 
-  await page.locator('[data-sound-add="netflix-intro"]').click();
+  await page.locator('[data-sound-add="cinematic-title"]').click();
   await page.waitForTimeout(400);
 
   const events = await soundEvents(page);
@@ -211,7 +211,7 @@ test('picking a sound adds it at the playhead and closes the panel', async ({ pa
   expect(events.length).toBe(1);
   // One of the newly registered sounds, so this also proves the additions are
   // reachable end to end rather than just present in the registry.
-  expect(events[0].soundId).toBe('netflix-intro');
+  expect(events[0].soundId).toBe('cinematic-title');
   expect(events[0].startTime).toBeCloseTo(2, 1);
   await expect(page.locator(PANEL)).toHaveCount(0);
 });
@@ -219,7 +219,7 @@ test('picking a sound adds it at the playhead and closes the panel', async ({ pa
 test('auditioning a sound does not add it', async ({ page }) => {
   await openLibrary(page);
 
-  await page.locator('[data-sound-preview="whoosh"]').click();
+  await page.locator('[data-sound-preview="whoosh-short"]').click();
   await page.waitForTimeout(400);
 
   // The ▶ is for hearing it before committing — the whole difference between

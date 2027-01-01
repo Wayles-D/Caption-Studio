@@ -202,7 +202,7 @@ export function buildAudioMixGraph(audioTimeline, { duration, hasSourceAudio, fi
   soundEvents.forEach((event, i) => {
     const assetPath = resolveSoundAssetPath(event.soundId);
     if (!assetPath) {
-      console.warn(`[AudioMix] Sound asset for "${event.soundId}" not found in ${SOUNDS_DIR} — skipping this effect. Run: node backend/scripts/generate-sounds.js`);
+      console.warn(`[AudioMix] Sound asset for "${event.soundId}" not found in ${SOUNDS_DIR} — skipping this effect. Run: node backend/scripts/generate-sound-pack.js`);
       return;
     }
 

@@ -23,7 +23,7 @@ import { createContext, useContext, useEffect, useRef, useState } from 'react';
 import { appState, subscribe } from '../js/state.js';
 import * as textElements from '../js/components/textElements.js';
 import { Icon } from './Icon.jsx';
-import { listFontOptions } from '../../shared/fontRegistry.js';
+import { currentFontName, listFontOptions } from '../../shared/fontRegistry.js';
 import { ANIMATION_TYPES } from '../../shared/captionAnimation.js';
 import { ColorPickerField } from './ColorPickerField.jsx';
 import { getSoundDefinition } from '../../shared/soundRegistry.js';
@@ -463,7 +463,7 @@ function TextElementStyle({ element }) {
         <span className={SECTION_TITLE}>Typeface</span>
 
         <StyleSelect
-          id="textel-font" label="Font" value={style.fontFamily}
+          id="textel-font" label="Font" value={currentFontName(style.fontFamily)}
           options={listFontOptions().map((f) => ({ value: f.value, label: f.label }))}
           onChange={(v) => apply({ fontFamily: v })}
         onPreview={(v) => preview({ fontFamily: v })}

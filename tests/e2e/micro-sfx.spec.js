@@ -148,10 +148,10 @@ test('a directed accent is an ordinary clip: replace, re-level, move, delete', a
 
   // REPLACE — the existing per-clip control, not a second workflow for AI
   // clips. It swaps the sound in place: same clip, same id, same time.
-  await page.evaluate((id) => window.__audioTimeline.setSoundEventSound(id, 'sad-violin'), hookId);
+  await page.evaluate((id) => window.__audioTimeline.setSoundEventSound(id, 'comedy-fail'), hookId);
   const replaced = (await soundEvents(page)).find((e) => e.id === hookId);
   console.log('after replace:', JSON.stringify(replaced));
-  expect(replaced.soundId).toBe('sad-violin');
+  expect(replaced.soundId).toBe('comedy-fail');
   expect(replaced.t).toBe(before.t);
   expect(replaced.id).toBe(hookId);
   // Editing a suggestion promotes it, so a re-analysis cannot take it back.
@@ -169,7 +169,7 @@ test('a directed accent is an ordinary clip: replace, re-level, move, delete', a
   await page.evaluate((analysis) => window.__audioTimeline.applySemanticEvents(analysis), ANALYSIS);
   const survivor = (await soundEvents(page)).find((e) => e.id === hookId);
   expect(survivor).toBeTruthy();
-  expect(survivor.soundId).toBe('sad-violin');
+  expect(survivor.soundId).toBe('comedy-fail');
   expect(survivor.t).toBe(5.25);
   expect(survivor.volume).toBeCloseTo(1.4, 3);
 
@@ -199,7 +199,7 @@ test('re-analysis is idempotent — accents do not accumulate', async ({ page })
 test('manual effects survive the director untouched', async ({ page }) => {
   await loadWithAnalysis(page);
   const manual = await page.evaluate(() => {
-    const e = window.__audioTimeline.addSoundEvent('cash', 9.6);
+    const e = window.__audioTimeline.addSoundEvent('object-coin', 9.6);
     window.__audioTimeline.updateSoundEvent(e.id, { volume: 0.8 });
     return e.id;
   });
@@ -210,7 +210,7 @@ test('manual effects survive the director untouched', async ({ page }) => {
   // Placed by hand at a moment the director rejected, and kept anyway — the
   // budget governs what the AI adds, never what the creator placed.
   expect(kept).toBeTruthy();
-  expect(kept.soundId).toBe('cash');
+  expect(kept.soundId).toBe('object-coin');
   expect(kept.t).toBe(9.6);
   expect(kept.volume).toBeCloseTo(0.8, 3);
   expect(kept.source).toBe('manual');
@@ -284,14 +284,14 @@ test('Replace on the capsule swaps the sound in place, keeping everything else',
   // Selecting the clip is part of the gesture, so the inspector follows.
   expect(await page.evaluate(() => window.__appState.selectedAudioClipId)).toBe(hook.id);
 
-  await page.locator('[data-sound-add="cash"]').click();
+  await page.locator('[data-sound-add="object-coin"]').click();
   await page.waitForTimeout(300);
 
   const after = (await soundEvents(page)).find((e) => e.id === hook.id);
   console.log('replaced in place:', JSON.stringify(after));
   // Swapped, not deleted and re-added: same clip, same instant, same level,
   // same capped length, and no second clip left behind.
-  expect(after.soundId).toBe('cash');
+  expect(after.soundId).toBe('object-coin');
   expect(after.t).toBe(hook.t);
   expect(after.volume).toBeCloseTo(hook.volume, 4);
   expect(after.duration).toBe(hook.duration);
@@ -313,7 +313,7 @@ test('the "+" still adds rather than replacing, after a replace has been used', 
   await page.locator('#timeline-add-sfx-btn').click();
   await page.locator('#timeline-add-sfx-btn').click();
   await expect(page.locator('#sound-library-panel')).toContainText('Sound Effects');
-  await page.locator('[data-sound-add="ding"]').click();
+  await page.locator('[data-sound-add="chime-bell"]').click();
   await page.waitForTimeout(300);
 
   const events = await soundEvents(page);

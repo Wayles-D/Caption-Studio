@@ -38,7 +38,7 @@ const INS = [...ids('in').filter((x) => x !== 'draw-on'), 'draw-on'];
 const OUTS = ids('out'); const LOOPS = ids('loop'); const CAMERAS = ids('camera');
 const KINDS = ['words', 'shape', 'icon', 'picture', 'video', 'particles'];
 const SHAPES = { circle: 'ellipse', square: 'rect', star: 'star', hexagon: 'polygon', line: 'line' };
-const FONTS = { bold: ['Poppins', 700], tall: ['Anton', 400], hand: ['Caveat', 400], script: ['Pacifico', 400], elegant: ['PP Editorial New', 400] };
+const FONTS = { bold: ['Poppins', 700], tall: ['Anton', 400], hand: ['Caveat', 400], script: ['Pacifico', 400], elegant: ['Instrument Serif', 400] };
 const SIZES = ['small', 'medium', 'large', 'huge', 'full'];
 const PLACES = {
   center: [0.5, 0.5], top: [0.5, 0.2], bottom: [0.5, 0.8], left: [0.25, 0.5], right: [0.75, 0.5],

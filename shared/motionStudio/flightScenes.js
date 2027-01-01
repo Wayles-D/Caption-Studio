@@ -22,7 +22,7 @@ import { torn } from './storyScenes.js';
 import { fit, shape, rect, circle, frame, inkOn, col, OUT } from './fullScenes.js';
 
 const HEAD = { font: 'Instrument Sans Narrow', weight: 700, track: -0.022 };
-const SERIF = { font: 'PP Editorial New', weight: 800, track: -0.02 };
+const SERIF = { font: 'Newsreader', weight: 800, track: -0.02 };
 export const FLIGHT_FONT = { font: HEAD.font, weight: HEAD.weight, fonts: [{ font: HEAD.font, weight: HEAD.weight, face: 'bold' }, { font: SERIF.font, weight: SERIF.weight, face: 'bold' }] };
 
 export const MAX_STOPS = 12;

@@ -5,10 +5,10 @@ import { chooseSounds, resolveEventTimestamps } from './services/keywordAnalysis
 
 // What an editor would type, and a sound that must be the first answer.
 const first = {
-  'cash register opening': ['cash'], 'camera shutter click': ['camera-shutter', 'camera-shutter-phone', 'shutter'],
-  'keyboard typing': ['typing', 'device-typing'], 'page turning': ['paper-page-turn'], 'sad trombone': ['comedy-fail'],
-  'clock ticking fast': ['clock-fast'], 'coins dropping': ['object-coin'], heartbeat: ['tension-heartbeat'], 'robot voice': ['scifi-robot'],
-  'door unlocking': ['ui-unlock', 'success-unlock'], 'phone notification': ['notification', 'ui-notification'], 'light switch': ['electric-switch-click', 'electric-switch']
+  'cash register opening': ['object-coin', 'success-cash'], 'camera shutter click': ['camera-shutter', 'camera-shutter-phone'],
+  'keyboard typing': ['device-typing'], 'page turning': ['paper-page-turn'], 'sad trombone': ['comedy-fail'],
+  'clock ticking fast': ['tension-tick', 'tension-countdown'], 'coins dropping': ['object-coin'], heartbeat: ['tension-heartbeat'], 'robot voice': ['scifi-robot'],
+  'door unlocking': ['ui-unlock', 'success-unlock'], 'phone notification': ['ui-notification', 'device-phone-vibrate'], 'light switch': ['electric-switch-click', 'electric-switch']
 };
 for (const [asked, right] of Object.entries(first)) {
   const [best] = searchSounds(asked);
@@ -27,20 +27,20 @@ const events = resolveEventTimestamps([
 ], words, { allowSoundId: true });
 assert.strictEqual(events[0].soundWanted, 'cash register b opening b', 'Its words are kept as words, never markup');
 const options = shortlistSounds(events[0]);
-assert.ok(options.length <= SHORTLIST_SIZE && options.some((s) => s.id === 'cash') && options.some((s) => s.id === 'micro-tick-sharp'), 'The literal sound and a plain accent are both offered');
+assert.ok(options.length <= SHORTLIST_SIZE && options.some((s) => /coin|cash/.test(s.id)) && options.some((s) => s.id === 'micro-tick-sharp'), 'The literal sound and a plain accent are both offered');
 
 let sent = '';
 const chosen = await chooseSounds(events, words, async (text) => {
   sent = text;
   return { choices: [
-    { moment: 0, sound: 'cash', fit: 'exact' }, { moment: 1, sound: 'tension-pulse', fit: 'none' },
-    { moment: 2, sound: 'netflix-intro', fit: 'suits' }, { moment: 9, sound: 'cash', fit: 'exact' }, null
+    { moment: 0, sound: 'object-coin', fit: 'exact' }, { moment: 1, sound: 'tension-pulse', fit: 'none' },
+    { moment: 2, sound: 'cinematic-title', fit: 'suits' }, { moment: 9, sound: 'object-coin', fit: 'exact' }, null
   ] };
 });
-assert.ok(sent.includes('So every [dollar] you make') && sent.includes('cash | '), 'It reads the line and what each sound is');
+assert.ok(sent.includes('So every [dollar] you make') && sent.includes('object-coin | '), 'It reads the line and what each sound is');
 assert.ok(!sent.includes('dry tick; beat under each'), 'List beats are not up for choosing');
 assert.ok(sent.length < 9000, `The request stays small (${sent.length} characters)`);
-assert.strictEqual(chosen[0].soundId, 'cash');
+assert.strictEqual(chosen[0].soundId, 'object-coin');
 assert.deepStrictEqual([chosen[1].soundId, chosen[1].nothingFits], [undefined, true], 'Nothing fits: no wrong sound, and it says so');
 assert.strictEqual(chosen[2].soundId, undefined, 'A sound it was not offered is refused');
 assert.strictEqual(chosen[3].soundId, undefined, 'List items keep the profile\'s sound');

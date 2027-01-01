@@ -18,8 +18,8 @@ const laneHeight = (page, lane) => page.locator(`[data-lane="${lane}"]`).first()
 test('every lane — the video strip included — folds and unfolds, and a fold is remembered', async ({ page }) => {
   await setup(page);
   await page.evaluate(() => {
-    window.__audioTimeline.addSoundEvent('tick', 1);
-    window.__audioTimeline.addSoundEvent('tick', 3);
+    window.__audioTimeline.addSoundEvent('micro-tick-bright', 1);
+    window.__audioTimeline.addSoundEvent('micro-tick-bright', 3);
   });
   for (const lane of ['video', 'captions', 'text', 'sfx', 'audio']) {
     const open = await laneHeight(page, lane);

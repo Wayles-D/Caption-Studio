@@ -18,7 +18,7 @@ const __dirname = path.dirname(__filename);
  *
  * Known source URL per bundled file, keyed by exactly the `file` value used
  * in the registry. Files with no entry here aren't Google-Fonts-sourced
- * (e.g. PP Editorial New, a BEFonts-licensed family) and must be manually
+ * as they are (a still cut made from a variable file, e.g. Newsreader Heavy) and must be manually
  * re-placed into backend/fonts/ — this script only warns about those, it
  * cannot fetch them.
  */

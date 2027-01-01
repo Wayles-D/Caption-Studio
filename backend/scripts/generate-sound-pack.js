@@ -7,9 +7,7 @@
  *   node backend/scripts/generate-sound-pack.js --family=paper  # one family
  *   node backend/scripts/generate-sound-pack.js --verify-core   # check the approved 31
  *
- * The companion to generate-sounds.js, which makes the original placeholder
- * set from one-line FFmpeg expressions. That cannot do what an editing pack
- * needs, so this is real DSP in plain JavaScript (sound-pack/dsp.js), played
+ * This is real DSP in plain JavaScript (sound-pack/dsp.js), played
  * through reusable engines (sound-pack/instruments.js, engines.js) by recipes
  * grouped by domain (sound-pack/recipes/). No dependency beyond the
  * ffmpeg-static binary the project already has, used only to MEASURE.

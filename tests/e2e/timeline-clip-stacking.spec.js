@@ -143,8 +143,8 @@ test('sound effects at nearly the same instant are both reachable', async ({ pag
   // renders as a pill far wider than that gap — which is why the packer works
   // on laid-out boxes rather than on time.
   await page.evaluate(() => {
-    window.__audioTimeline.addSoundEvent('tick', 3);
-    window.__audioTimeline.addSoundEvent('whoosh', 3.25);
+    window.__audioTimeline.addSoundEvent('micro-tick-bright', 3);
+    window.__audioTimeline.addSoundEvent('whoosh-short', 3.25);
   });
   await page.waitForTimeout(700);
 

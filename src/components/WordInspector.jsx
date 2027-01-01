@@ -46,7 +46,7 @@ import { KeywordIconGlyph } from './KeywordIconGlyph.jsx';
 import { IconPicker } from './IconPicker.jsx';
 import { useEditorStore } from '../store/editorStore.js';
 import { isTranscriptWordHidden, setTranscriptWordHidden, getWordActionState, runWordActionFor } from '../js/components/transcriptEditorState.js';
-import { listFontOptions } from '../../shared/fontRegistry.js';
+import { currentFontName, listFontOptions } from '../../shared/fontRegistry.js';
 import { ColorPickerField } from './ColorPickerField.jsx';
 import { ToggleSwitch } from './ToggleSwitch.jsx';
 import { HoverSelect } from './HoverSelect.jsx';
@@ -496,7 +496,7 @@ export function WordInspector() {
           <HoverSelect
             id="word-font-select"
             className={SELECT}
-            value={style.fontFamily || ''}
+            value={currentFontName(style.fontFamily || '')}
             options={[{ value: '', label: 'Same as caption' }, ...listFontOptions().map((f) => ({ value: f.value, label: f.label }))]}
             onChange={(v) => set({ fontFamily: v || null })}
             onPreview={(v) => previewWordStyle(wordIndex, { fontFamily: v || null })}

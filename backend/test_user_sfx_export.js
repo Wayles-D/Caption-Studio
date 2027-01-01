@@ -16,7 +16,7 @@ console.log('--- Your own sounds as sound effects in the export ---');
 const assetId = `test-user-sfx-${Date.now()}.mp3`;
 fs.mkdirSync(AUDIO_UPLOADS_DIR, { recursive: true });
 const file = path.join(AUDIO_UPLOADS_DIR, assetId);
-fs.copyFileSync(path.resolve('../public/sounds/a-few-moments-later-sponge-bob-meme.mp3'), file);
+fs.copyFileSync(path.resolve('../public/sounds/flicker v2.mp3'), file);
 
 try {
   const event = normalizeSoundEvent({ soundId: userSoundId(assetId), startTime: 2, userSound: { name: 'My whoosh.mp3', duration: 2.016 } });

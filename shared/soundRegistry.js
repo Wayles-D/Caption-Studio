@@ -11,14 +11,12 @@
  *
  * ASSET LOCATION. Files live in `public/sounds/` at the repo root. That one
  * directory serves BOTH sides with no duplication:
- *   - the browser fetches them from Vite's static root (`/sounds/tick.mp3`),
+ *   - the browser fetches them from Vite's static root (`/sounds/flicker%20v1.mp3`),
  *   - the export pipeline reads the same files off disk (see
  *     resolveSoundFilePath), so preview and export are guaranteed to be
  *     mixing the identical waveform rather than two copies that can drift.
- * The bundled files are synthesized locally by
- * `backend/scripts/generate-sounds.js` (FFmpeg only, no network) so a fresh
- * clone is immediately functional offline; replacing any of them with a real
- * recording of the same name is a drop-in with no code change.
+ * The library is BHYND's own pack, made by `backend/scripts/generate-sound-pack.js`,
+ * and two flickers. Nothing goes in here without the right to give it out.
  *
  * MOVING TO OBJECT STORAGE/CDN LATER. Both resolvers below take an explicit
  * base, defaulting to the local one. Pointing `VITE_SOUNDS_BASE_URL` (client)
@@ -51,19 +49,13 @@ import { PACK_SOUNDS, PACK_FAMILIES, PACK_SECTIONS, PACK_DEFAULT_VOLUME, packFil
 export const packCategoryId = (family) => `bh-${family}`;
 
 const CLASSIC_CATEGORIES = [
-  { id: 'ui', label: 'UI & Alerts' },
-  { id: 'typing', label: 'Typing & Messaging' },
-  { id: 'motion', label: 'Transitions & Risers' },
-  { id: 'impact', label: 'Impacts' },
-  { id: 'tension', label: 'Tension & Drama' },
-  { id: 'meme', label: 'Memes & Voices' },
-  { id: 'sting', label: 'Stings' }
+  { id: 'motion', label: 'Flickers' }
 ];
 
 /**
  * Sections: the level above categories. The pack's own sections first (Text
- * & Captions, Cinematic, UI, Tech, Motion, Mood, Foley), then the original
- * library under Classic. Four hundred sounds in one flat list is "here are
+ * & Captions, Cinematic, UI, Tech, Motion, Mood, Foley), then the flickers
+ * under Classic. Four hundred sounds in one flat list is "here are
  * 400 random sounds"; a section says which KIND of sound you are looking at.
  */
 export const SOUND_SECTIONS = [
@@ -77,69 +69,39 @@ export const SOUND_CATEGORIES = [
 ];
 
 const CLASSIC_SOUNDS = {
-  // --- UI & Alerts ---------------------------------------------------------
-  tick: { id: 'tick', label: 'Tick', file: 'tick.mp3', category: 'ui', defaultVolume: 0.7, use: 'tiny dry tick; beat under each item of a list' , duration: 0.1 },
-  pop: { id: 'pop', label: 'Pop', file: 'pop.mp3', category: 'ui', defaultVolume: 0.7, use: 'small bright pop; a word landing, a quick reveal' , duration: 0.73 },
-  click: { id: 'click', label: 'Click', file: 'click.mp3', category: 'ui', defaultVolume: 0.6, use: 'soft UI click; a choice being made, an answer arriving' , duration: 0.22 },
-  notification: { id: 'notification', label: 'Notification', file: 'notification.mp3', category: 'ui', defaultVolume: 0.55, use: 'phone notification chime; a message or alert being mentioned' , duration: 4.68 },
-  ding: { id: 'ding', label: 'Ding', file: 'ding-sound-effect.mp3', category: 'ui', defaultVolume: 0.55, use: 'single clear bell; a correct answer, a point made' , duration: 2.98 },
-  sparkle: { id: 'sparkle', label: 'Sparkle', file: 'sparkle.mp3', category: 'ui', defaultVolume: 0.5, use: 'light shimmer; something pleasing, a finishing touch' , duration: 7.11 },
-  'whatsapp-send': { id: 'whatsapp-send', label: 'WhatsApp Send', file: 'whatsapp-send.mp3', category: 'ui', defaultVolume: 0.6, use: 'WhatsApp sent blip; a message being sent' , duration: 1.75 },
-
-  // --- Typing & Messaging --------------------------------------------------
-  // These are TEXTURES rather than one-shots — several run for seconds of
-  // continuous keystrokes. An event places the whole file and shortens it
-  // per-use via `event.duration` + `fadeOut` (see
-  // backend/utils/audioMixFilter.js), and their defaults sit low because a
-  // bed under speech has to duck out of the way.
-  typing: { id: 'typing', label: 'Keyboard Typing', file: 'typing.mp3', category: 'typing', defaultVolume: 0.45, use: 'seconds of keyboard typing; someone writing or coding' , duration: 9.79 },
-  'typing-fast': { id: 'typing-fast', label: 'Typing (Fast)', file: 'typingssss.mp3', category: 'typing', defaultVolume: 0.45, use: 'fast frantic keystrokes; rushing, urgency at a keyboard' , duration: 10.01 },
-  'whatsapp-type': { id: 'whatsapp-type', label: 'WhatsApp Typing', file: 'whatsapp-type.mp3', category: 'typing', defaultVolume: 0.45, use: 'WhatsApp typing bubble; a reply being written' , duration: 5.59 },
-  'iphone-typing': { id: 'iphone-typing', label: 'iPhone Typing', file: 'iphone-typing-text.mp3', category: 'typing', defaultVolume: 0.5, use: 'iPhone keyboard taps; texting on a phone' , duration: 0.44 },
-  'iphone-delete': { id: 'iphone-delete', label: 'iPhone Delete', file: 'iphone-typing-text-deleting-letter.mp3', category: 'typing', defaultVolume: 0.5, use: 'iPhone delete key; deleting or correcting a message' , duration: 0.29 },
-
-  // --- Transitions & Risers ------------------------------------------------
-  whoosh: { id: 'whoosh', label: 'Whoosh', file: 'whoosh.mp3', category: 'motion', defaultVolume: 0.5, use: 'short air whoosh; a cut, a scene change, a list opening' , duration: 0.58 },
-  swipe: { id: 'swipe', label: 'Swipe', file: 'swipe.mp3', category: 'motion', defaultVolume: 0.5, use: 'quick swipe; moving between items or screens' , duration: 0.34 },
-  rewind: { id: 'rewind', label: 'Rewind', file: 'rewind.mp3', category: 'motion', defaultVolume: 0.5, use: 'tape rewind; going back, replaying, a callback' , duration: 2.62 },
-  'riser-metallic': { id: 'riser-metallic', label: 'Metallic Riser', file: 'ES_Riser Metallic - SFX Producer.mp3', category: 'motion', defaultVolume: 0.45, use: 'metallic riser building tension; leads INTO a reveal' , duration: 1.75 },
-  'riser-reverse': { id: 'riser-reverse', label: 'Reverse Riser', file: 'Reverse riser 02 - ( Sound Effects Transition )_25032024.m4a', category: 'motion', defaultVolume: 0.45, use: 'reverse riser sucking inwards; leads into a cut or reveal' , duration: 5.06 },
-  // Two takes of the same effect, kept as separate entries rather than one
-  // "Flicker" picking a winner — which take cuts better is a per-edit call,
-  // and an unpicked variant sitting unreachable on disk is the exact problem
-  // this registry exists to prevent.
+  // Two takes of the same effect: which one cuts better is a per-edit call.
   'flicker-1': { id: 'flicker-1', label: 'Flicker (1)', file: 'flicker v1.mp3', category: 'motion', defaultVolume: 0.5, use: 'glitchy flicker; a glitch, a switch, a jarring beat' , duration: 1.04 },
-  'flicker-2': { id: 'flicker-2', label: 'Flicker (2)', file: 'flicker v2.mp3', category: 'motion', defaultVolume: 0.5, use: 'glitchy flicker, second take; alternative to flicker-1' , duration: 2.12 },
-
-  // --- Impacts -------------------------------------------------------------
-  hit: { id: 'hit', label: 'Hit', file: 'hit.mp3', category: 'impact', defaultVolume: 0.6, use: 'blunt impact; a hard statement landing' , duration: 0.38 },
-  shutter: { id: 'shutter', label: 'Camera Shutter', file: 'shutter.mp3', category: 'impact', defaultVolume: 0.6, use: 'camera shutter; a photo, a camera, capturing something' , duration: 0.77 },
-  cash: { id: 'cash', label: 'Cash Register', file: 'cash.mp3', category: 'impact', defaultVolume: 0.6, use: 'cash register ka-ching; money, price, profit, a sale' , duration: 0.94 },
-  'core-hit': { id: 'core-hit', label: 'Core Hit', file: 'core-sound-effect.mp3', category: 'impact', defaultVolume: 0.55, use: 'deep cinematic boom; the heaviest statement in the video' , duration: 0.73 },
-
-  // --- Tension & Drama -----------------------------------------------------
-  tension: { id: 'tension', label: 'Tension', file: 'tension.mp3', category: 'tension', defaultVolume: 0.45, use: 'low tense drone; suspense, stakes, something worrying' , duration: 16.56 },
-  'clock-ticking': { id: 'clock-ticking', label: 'Clock Ticking', file: 'clock_ticking_edited-2.mp3', category: 'tension', defaultVolume: 0.45, use: 'steady clock tick; time passing, a deadline' , duration: 61.63 },
-  'clock-fast': { id: 'clock-fast', label: 'Clock Ticking (Fast)', file: 'clock-ticking-fast.mp3', category: 'tension', defaultVolume: 0.5, use: 'fast ticking clock; running out of time, urgency' , duration: 3.74 },
-  'sad-violin': { id: 'sad-violin', label: 'Sad Violin', file: 'sad-violin.mp3', category: 'tension', defaultVolume: 0.5, use: 'tiny sad violin; mock pity, a small misfortune' , duration: 4.6 },
-  'this-is-the-end': { id: 'this-is-the-end', label: 'This Is The End', file: 'this-is-the-end-adele.mp3', category: 'tension', defaultVolume: 0.5, use: 'Adele "this is the end"; something ending dramatically' , duration: 3.11 },
-
-  // --- Memes & Voices ------------------------------------------------------
-  'a-few-moments-later': { id: 'a-few-moments-later', label: 'A Few Moments Later', file: 'a-few-moments-later-sponge-bob-meme.mp3', category: 'meme', defaultVolume: 0.6, use: 'SpongeBob "a few moments later"; a time skip' , duration: 2.04 },
-  dexter: { id: 'dexter', label: 'Dexter', file: 'dexter-meme.mp3', category: 'meme', defaultVolume: 0.6, use: 'Dexter meme sting; a comedic reveal or smug moment' , duration: 10.71 },
-  spiderman: { id: 'spiderman', label: 'Spider-Man Theme', file: 'spiderman-meme-song.mp3', category: 'meme', defaultVolume: 0.55, use: 'Spider-Man theme; heroic or comedic triumph' , duration: 12.43 },
-  'let-him-cook': { id: 'let-him-cook', label: 'Let Him Cook', file: 'let-him-cook-now.mp3', category: 'meme', defaultVolume: 0.6, use: '"let him cook"; someone doing something impressive' , duration: 8.59 },
-  'who-are-you': { id: 'who-are-you', label: 'Who Are You', file: 'who-r-u-1.mp3', category: 'meme', defaultVolume: 0.6, use: '"who are you?"; a surprising identity or reveal' , duration: 4.52 },
-  'yep-thats-me': { id: 'yep-thats-me', label: "Yep, That's Me", file: 'yep_-that_s-me-you_re-probably-wondering.mp3', category: 'meme', defaultVolume: 0.6, use: '"yep, that’s me, you’re probably wondering"; freeze-frame self-intro' , duration: 7.1 },
-  faaah: { id: 'faaah', label: 'Faaah', file: 'faaah.mp3', category: 'meme', defaultVolume: 0.6, use: 'loud comedic "faaah"; an absurd or shocking beat' , duration: 1.96 },
-  awww: { id: 'awww', label: 'Awww', file: 'awwwww.mp3', category: 'meme', defaultVolume: 0.6, use: 'crowd "awww"; something sweet or disappointing' , duration: 1.88 },
-  romance: { id: 'romance', label: 'Romance', file: 'romanceeeeeeeeeeeeee.mp3', category: 'meme', defaultVolume: 0.55, use: 'swooning romance sting; a romantic or fawning beat' , duration: 5.86 },
-  'indian-song': { id: 'indian-song', label: 'Indian Song', file: 'indian-song.mp3', category: 'meme', defaultVolume: 0.5, use: 'Indian song clip; comedic cultural punchline' , duration: 7.05 },
-
-  // --- Stings --------------------------------------------------------------
-  'netflix-intro': { id: 'netflix-intro', label: 'Netflix Intro', file: 'netflix-intro.mp3', category: 'sting', defaultVolume: 0.55, use: 'Netflix "ta-dum"; a dramatic reveal or title moment' , duration: 4.1 },
-  'netflix-intro-long': { id: 'netflix-intro-long', label: 'Netflix Intro (Long)', file: 'netflix-original-long-intro.mp3', category: 'sting', defaultVolume: 0.55, use: 'full-length Netflix intro; a big title moment, used sparingly' , duration: 18.17 }
+  'flicker-2': { id: 'flicker-2', label: 'Flicker (2)', file: 'flicker v2.mp3', category: 'motion', defaultVolume: 0.5, use: 'glitchy flicker, second take; alternative to flicker-1' , duration: 2.12 }
 };
+
+/**
+ * SOUNDS TAKEN OUT (V2.9.141): downloaded ones with no licence on file, some of
+ * them clips of films, songs and brands, which an app people pay for cannot
+ * give out. A project that used one plays the closest BHYND sound instead.
+ */
+const RETIRED_SOUNDS = {
+  tick: 'micro-tick-bright', pop: 'pop-bright', click: 'micro-click-soft', notification: 'ui-notification', ding: 'chime-bell', sparkle: 'shimmer-sparkle', 'whatsapp-send': 'ui-message',
+  typing: 'device-typing', 'typing-fast': 'device-typing-fast', 'whatsapp-type': 'device-typing', 'iphone-typing': 'device-phone-tap', 'iphone-delete': 'device-backspace',
+  whoosh: 'whoosh-short', swipe: 'motion-swipe-soft', rewind: 'stop-rewind', 'riser-metallic': 'rise-tension', 'riser-reverse': 'rise-reverse-cymbal',
+  hit: 'impact-punch', shutter: 'camera-shutter', cash: 'object-coin', 'core-hit': 'cinematic-hit-soft',
+  tension: 'tension-drone', 'clock-ticking': 'tension-tick', 'clock-fast': 'tension-countdown', 'sad-violin': 'comedy-fail', 'this-is-the-end': 'sting-dark',
+  'a-few-moments-later': 'comedy-awkward', dexter: 'comedy-rimshot', spiderman: 'sting-bright', 'let-him-cook': 'success-achieve', 'who-are-you': 'sting-reveal', 'yep-thats-me': 'stop-record-scratch',
+  faaah: 'comedy-honk', awww: 'comedy-awkward', romance: 'chime-wind', 'indian-song': 'comedy-rimshot',
+  'netflix-intro': 'cinematic-title', 'netflix-intro-long': 'cinematic-title-reveal'
+};
+/** The library's id for a sound: itself, or what a retired one became. */
+export const currentSoundId = (soundId) => (Object.hasOwn(RETIRED_SOUNDS, soundId) ? RETIRED_SOUNDS[soundId] : soundId);
+/**
+ * A saved sound event in today's library. One that played a retired sound plays
+ * its replacement from the start and whole: a trim made for the old recording
+ * could land past the end of the new one, which would be silence.
+ */
+export function withCurrentSound(event) {
+  if (!event || typeof event !== 'object') return event;
+  const basedOn = event.basedOn ? { basedOn: currentSoundId(event.basedOn) } : {};
+  const soundId = currentSoundId(event.soundId);
+  return soundId === event.soundId ? { ...event, ...basedOn } : { ...event, ...basedOn, soundId, trimStart: 0, duration: null };
+}
 
 /**
  * The BHYND pack, registered from its generated manifest
@@ -178,7 +140,7 @@ export const SOUND_REGISTRY = { ...PACK_REGISTRY, ...CLASSIC_SECTION };
 export const SOUND_IDS = Object.keys(SOUND_REGISTRY);
 
 /** Fallback for an unknown/removed sound ID, so a stale project never renders silence with no explanation. */
-export const FALLBACK_SOUND_ID = 'tick';
+export const FALLBACK_SOUND_ID = 'micro-tick-bright';
 
 /** Where the assets live relative to the repo root — shared by both resolvers below. */
 export const SOUNDS_DIR_NAME = 'sounds';
@@ -216,7 +178,7 @@ export function registerUserSound({ assetId, name, duration, url }) {
 }
 
 export function isKnownSoundId(soundId) {
-  return typeof soundId === 'string' && (Object.hasOwn(SOUND_REGISTRY, soundId) || isUserSoundId(soundId));
+  return typeof soundId === 'string' && (Object.hasOwn(SOUND_REGISTRY, currentSoundId(soundId)) || isUserSoundId(soundId));
 }
 
 /**
@@ -226,7 +188,7 @@ export function isKnownSoundId(soundId) {
  */
 export function getSoundDefinition(soundId) {
   if (isUserSoundId(soundId)) return USER_SOUNDS.get(soundId) || registerUserSound({ assetId: userSoundAssetId(soundId) });
-  return SOUND_REGISTRY[soundId] || SOUND_REGISTRY[FALLBACK_SOUND_ID];
+  return SOUND_REGISTRY[currentSoundId(soundId)] || SOUND_REGISTRY[FALLBACK_SOUND_ID];
 }
 
 /** Every registry entry as a flat array — backs the sound picker UI. */
@@ -276,8 +238,7 @@ export function resolveSoundUrl(soundId, baseUrl = `/${SOUNDS_DIR_NAME}`) {
   if (isUserSoundId(soundId)) return getSoundDefinition(soundId).url || null;
   const trimmed = String(baseUrl).replace(/\/+$/, '');
   // Encoded, because asset filenames are whatever the sound came with —
-  // several ship with spaces and parentheses ("ES_Riser Metallic - SFX
-  // Producer.mp3"), which are not legal in a URL path as-is. The server-side
+  // some have spaces ("flicker v1.mp3"), which are not legal in a URL path as-is. The server-side
   // resolver needs no equivalent: it joins a real filesystem path.
   return `${trimmed}/${encodeURIComponent(getSoundDefinition(soundId).file)}`;
 }

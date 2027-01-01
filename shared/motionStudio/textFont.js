@@ -6,13 +6,14 @@
  *
  * Two ways a part names its font:
  *   - chosen in the Text card: `font` is the registry's display name
- *     ("PP Editorial New") and `italic` is true or false. The face follows from
+ *     ("Newsreader") and `italic` is true or false. The face follows from
  *     them: italic, else bold for a weight of 600 and up, else regular (each
  *     falling back to the font's regular face when it has no such face).
  *   - older scenes, AI and code (no `italic`): `font` is used as written, the
- *     family name a face registers ("Druk Bold Trial", "Anton"), as before.
+ *     family name a face registers ("Poppins Medium", "Anton"), as before.
+ *     One taken out of the app is drawn in what replaced it (currentFontName).
  */
-import { FONT_REGISTRY, findFontByDisplayName, resolveFontFace } from '../fontRegistry.js';
+import { FONT_REGISTRY, currentFontName, findFontByDisplayName, resolveFontFace } from '../fontRegistry.js';
 
 /** The registry face a family name belongs to (the first that registers it), or null. */
 function faceByFamily(family) {
@@ -43,6 +44,11 @@ export function motionTextFont(text) {
     const face = motionFaceKey(text);
     const r = resolveFontFace(font, face);
     return { family: r.familyName, italic: r.italic, displayName: r.displayName, face: r.usedFallback ? 'regular' : face };
+  }
+  const now = currentFontName(font);
+  if (now !== font) { // the serif taken out was drawn in its italic when named this way
+    const r = resolveFontFace(now, /^pp editorial new$/i.test(font.trim()) ? 'italic' : 'bold');
+    return { family: r.familyName, italic: r.italic, displayName: r.displayName, face: r.italic ? 'italic' : 'bold' };
   }
   const known = faceByFamily(font);
   return { family: font, italic: false, displayName: known?.displayName || null, face: known?.face || 'regular' };
