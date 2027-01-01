@@ -51,6 +51,15 @@ export function createSegmentId() {
 }
 
 /**
+ * WHICH VIDEO a piece came from, in a project made of several (V2.9.142): the
+ * stretch of the file that video takes, { clipIn, clipOut }. Trimming a piece
+ * outward and a transition out of it both stop there, so neither shows a moment
+ * of the next video. Left out for a video on its own.
+ */
+const clipOf = (s) => (Number.isFinite(s?.clipIn) && Number.isFinite(s?.clipOut) && s.clipOut - s.clipIn >= MIN_SEGMENT_SECONDS
+  ? { clipIn: Math.max(0, s.clipIn), clipOut: s.clipOut } : {});
+
+/**
  * A safe edit list, or null for "no edits". `sourceDuration` (seconds, when
  * known) clamps every segment to the file; unknown, segments are kept as given.
  */
@@ -67,7 +76,8 @@ export function normalizeVideoEdits(raw, sourceDuration = null) {
       return {
         id: typeof s.id === 'string' && s.id ? s.id : createSegmentId(), sourceIn, sourceOut, speed,
         ...(s.keepPitch === false && speed !== 1 ? { keepPitch: false } : {}),
-        ...(s.blank ? { blank: true } : {})
+        ...(s.blank ? { blank: true } : {}),
+        ...clipOf(s)
       };
     })
     .filter(Boolean);
@@ -84,7 +94,7 @@ export function resolveSegments(edits, sourceDuration) {
   return list.map((s) => {
     const speed = s.speed > 0 ? s.speed : 1;
     const length = (s.sourceOut - s.sourceIn) / speed;
-    const seg = { id: s.id, sourceIn: s.sourceIn, sourceOut: s.sourceOut, speed, keepPitch: s.keepPitch !== false, blank: !!s.blank, timelineStart: at, timelineEnd: at + length };
+    const seg = { id: s.id, sourceIn: s.sourceIn, sourceOut: s.sourceOut, speed, keepPitch: s.keepPitch !== false, blank: !!s.blank, ...clipOf(s), timelineStart: at, timelineEnd: at + length };
     at += length;
     return seg;
   });
@@ -259,7 +269,8 @@ export function simplifyEdits(edits, sourceDuration) {
 const stored = (seg) => ({
   id: seg.id, sourceIn: seg.sourceIn, sourceOut: seg.sourceOut, speed: seg.speed,
   ...(seg.keepPitch === false && seg.speed !== 1 ? { keepPitch: false } : {}),
-  ...(seg.blank ? { blank: true } : {})
+  ...(seg.blank ? { blank: true } : {}),
+  ...clipOf(seg)
 });
 
 /**
@@ -294,14 +305,14 @@ export function trimSegmentEdge(edits, sourceDuration, id, edge, sourceTime) {
   const seg = list[index];
   const segments = list.map(stored);
   if (edge === 'in') {
-    const next = Math.max(0, Math.min(seg.sourceOut - MIN_SEGMENT_SECONDS, sourceTime));
+    const next = Math.max(seg.clipIn ?? 0, Math.min(seg.sourceOut - MIN_SEGMENT_SECONDS, sourceTime));
     if (Math.abs(next - seg.sourceIn) < 1e-6) return null;
     segments[index] = { ...segments[index], sourceIn: next };
     const delta = (seg.sourceIn - next) / seg.speed; // > 0: footage brought back
     // Removed or inserted at the segment's start.
     return { edits: { segments }, ripple: { at: seg.timelineStart, delta } };
   }
-  const next = Math.min(sourceDuration, Math.max(seg.sourceIn + MIN_SEGMENT_SECONDS, sourceTime));
+  const next = Math.min(sourceDuration, seg.clipOut ?? Infinity, Math.max(seg.sourceIn + MIN_SEGMENT_SECONDS, sourceTime));
   if (Math.abs(next - seg.sourceOut) < 1e-6) return null;
   segments[index] = { ...segments[index], sourceOut: next };
   const delta = (next - seg.sourceOut) / seg.speed;

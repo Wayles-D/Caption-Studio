@@ -258,7 +258,9 @@ const HOLD_INSIDE = 1 / 30;
  */
 function outgoingShot(prev, next, sourceDuration) {
   const from = prev.sourceOut;
-  const end = Number.isFinite(sourceDuration) && sourceDuration > 0 ? sourceDuration - HOLD_INSIDE : Infinity;
+  // The file's end, or the end of the one video it came from when several were put together.
+  const last = Math.min(Number.isFinite(sourceDuration) && sourceDuration > 0 ? sourceDuration : Infinity, prev.clipOut ?? Infinity);
+  const end = last - HOLD_INSIDE;
   const carriesOn = Math.abs(next.sourceIn - prev.sourceOut) < 0.002;
   if (carriesOn || from >= end) return { from: Math.max(prev.sourceIn, from - HOLD_INSIDE), speed: 0, end: Math.max(prev.sourceIn, from - HOLD_INSIDE) };
   return { from, speed: prev.speed > 0 ? prev.speed : 1, end };

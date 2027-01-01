@@ -15,7 +15,7 @@ import { createCanvas } from '@napi-rs/canvas';
 import {
   CUT_TRANSITIONS, CUT_TRANSITION_DURATION, normalizeCutEffect, cutsWithEffects, cutEffectScenes, withCutZooms, withoutCutPushes, isCutTransition
 } from '../shared/cutEffects.js';
-import { resolveSegments } from '../shared/timelineMap.js';
+import { resolveSegments, normalizeVideoEdits, trimSegmentEdge, splitEditsAt } from '../shared/timelineMap.js';
 import { paintScene, speakerSourceTime, normalizeSceneBackground } from '../shared/scene.js';
 import { resolveVideoTransformAtTime } from '../shared/videoTransform.js';
 import { normalizeTextElementList } from '../shared/textElement.js';
@@ -39,6 +39,17 @@ ok(cuts[1].outgoing.speed === 0 && near(cuts[1].outgoing.from, 4 - 1 / 30), 'a p
 ok(cuts[2].outgoing.from === 5 && cuts[2].outgoing.speed === 2, 'a sped-up shot plays on at its own speed');
 const atEnd = cutsWithEffects(resolveSegments({ segments: [{ id: 'a', sourceIn: 3, sourceOut: 7 }, { id: 'b', sourceIn: 0, sourceOut: 2 }] }, 7), { all: { type: 'tr-fade', duration: 0.5 } }, 7);
 ok(atEnd[0].outgoing.speed === 0, 'a shot that ends with the file holds its last frame');
+{ // Several videos put together (V2.9.142): a shot never plays on into the next video of the file.
+  const list = { segments: [{ id: 'a', sourceIn: 0, sourceOut: 3, clipIn: 0, clipOut: 3.2 }, { id: 'b', sourceIn: 3.6, sourceOut: 6, clipIn: 3.2, clipOut: 7 }] };
+  const [c] = cutsWithEffects(resolveSegments(normalizeVideoEdits(list, 7), 7), { all: { type: 'tr-push-left', duration: 0.6 } }, 7);
+  assert.ok(c.outgoing.speed === 1 && c.outgoing.end < 3.2 && c.outgoing.end > 3.1, 'plays on to the end of its own video, then holds');
+  const whole = { segments: [{ ...list.segments[0], sourceOut: 3.2 }, list.segments[1]] };
+  const [h] = cutsWithEffects(resolveSegments(normalizeVideoEdits(whole, 7), 7), { all: { type: 'tr-push-left', duration: 0.6 } }, 7);
+  assert.ok(h.outgoing.speed === 0 && h.outgoing.from < 3.2, 'nothing left of it: its last frame held');
+  assert.equal(trimSegmentEdge(list, 7, 'a', 'out', 5).edits.segments[0].sourceOut, 3.2, 'trimmed outward, it stops at its own end');
+  assert.equal(trimSegmentEdge(list, 7, 'b', 'in', 1).edits.segments[1].sourceIn, 3.2, 'and at its own start');
+  assert.equal(splitEditsAt(list, 7, 1).edits.segments[1].clipOut, 3.2, 'a split keeps it');
+}
 const effectOnly = cutsWithEffects(segs, { all: { type: 'flash', duration: 0.3 } }, 7);
 ok(!effectOnly[0].outgoing, 'a one-sided effect has no outgoing shot');
 
