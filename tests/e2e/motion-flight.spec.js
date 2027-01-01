@@ -28,7 +28,7 @@ test('pictures take the examples\' place, words are typed, a row is dragged, and
   test.setTimeout(120000);
   const errors = []; page.on('pageerror', (e) => errors.push(e.message));
   await demo(page, { width: 1440, height: 1000 });
-  await expect(page.locator('#motion-flights [data-motion-recipe]')).toHaveCount(4);
+  await expect(page.locator('#motion-flights [data-motion-recipe]')).toHaveCount(5);
   await page.locator('[data-motion-recipe="flight"]').click();
   await expect.poll(async () => (await layer(page))?.recipe).toBe('flight');
   await expect(page.locator('#motion-stops [data-stop]')).toHaveCount(3);

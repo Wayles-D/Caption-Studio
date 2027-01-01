@@ -5,6 +5,7 @@ import { cleanStops, flightTimes, EXAMPLE_STOPS, FLIGHT_STYLES, MAX_STOPS } from
 import { mainColour } from '../shared/motionStudio/mainColour.js';
 import { evaluateProp } from '../shared/motionStudio/props.js';
 import { evaluateScene } from '../shared/motionStudio/scene.js';
+import { perspectiveDistance } from '../shared/transform3d.js';
 import { depthOf } from '../shared/motionStudio/space3d.js';
 import { MOTION_RECIPES, createMotionLayer, normalizeMotionLayer, motionLayerScene, motionLayerPictureAssets, motionPictureId, recipeFonts, drawMotionLayer } from '../shared/motionLayer.js';
 import { SET_BY_HAND } from '../shared/motionStudio/ai/plan.js';
@@ -57,9 +58,18 @@ const landing = (scene, id, t) => {
     } checks += 1;
   }
 }
+{ // Like a gimbal (V2.9.146): straight above, then low, all the way round, and straight above again; they stand up and lie down.
+  const scene = sceneOf(flight({ stops: list(6).map((s) => ({ ...s, source: 'image:p' })), style: 'gimbal' }, 12)); const by = (id) => scene.nodes.find((x) => x.id === id).transform; const at = (id, k, t) => evaluateProp(by(id)[k], t);
+  const { stops: T } = flightTimes(list(6), 12, {}); const mid = (T[2].at + T[2].leave) / 2; ok(at('middle', 'rotateX', 0) < 20 && at('middle', 'rotateX', mid) > 70 && at('middle', 'rotateX', 11.99) < 3, 'above, low, above');
+  ok(at('floor', 'rotation', 0) - at('floor', 'rotation', 11.99) > 360, 'all the way round'); ok(at('stop-3', 'rotateX', mid) < -80 && Math.abs(at('stop-3', 'rotateX', 0)) < 1 && Math.abs(at('stop-3', 'rotateX', 11.99)) < 1, 'stands up, lies down');
+  let still = 0; for (let t = 0.1; t < T[5].leave; t += 0.1) if (Math.abs(at('floor', 'rotation', t) - at('floor', 'rotation', t - 0.1)) < 0.15) still += 1; ok(still < 4, `never stands still ${still}`);
+  // The light on the floor never reaches the lens (it would blink out there).
+  for (let t = 0; t < 12; t += 0.1) { const near = at('camera', 'z', t); const tip = (at('middle', 'rotateX', t) * Math.PI) / 180; const dist = perspectiveDistance(80, 1080) - near; assert.ok(1000 * at('floor-light', 'scale', t) * Math.SQRT2 * Math.sin(tip) < dist * 0.9, `light ${t}`); } checks += 1;
+  ok(scene.nodes.some((x) => x.id === 'stop-1-back') && sceneOf(flight({ stops: list(3), style: 'gimbal', behind: 'video' })).background == null, 'backs, and over the video');
+}
 { // Every look draws, on any shape, blank or full, with and without pictures.
   const photo = createCanvas(60, 40); photo.getContext('2d').fillRect(0, 0, 60, 40); const media = (s) => (motionPictureId(s) ? { image: photo, width: 60, height: 40 } : null);
-  for (const look of ['plain', 'print', 'card', 'news']) for (const [cw, ch] of [[270, 480], [480, 270]]) for (const stops of [list(4), [], [stop(0, { text: '' })], [stop(2, { text: '' }), stop(2, { text: 'A much longer line that has to be broken up to fit in' })]]) for (const style of ['past', 'trail']) {
+  for (const look of ['plain', 'print', 'card', 'news']) for (const [cw, ch] of [[270, 480], [480, 270]]) for (const stops of [list(4), [], [stop(0, { text: '' })], [stop(2, { text: '' }), stop(2, { text: 'A much longer line that has to be broken up to fit in' })]]) for (const style of ['past', 'trail', 'gimbal']) {
     const layer = flight({ stops, look, style, colours: 'grey', behind: 'video' }, 3); for (const time of [0, 1.4, 2.9]) { const c = createCanvas(cw, ch); assert.ok(drawMotionLayer(c.getContext('2d'), layer, { canvasWidth: cw, canvasHeight: ch, time, glyphs: exportGlyphs, createCanvas, media })); } checks += 1;
   }
   // A photo keeps its own shape on every paper: a tall one never loses its head.
