@@ -61,6 +61,7 @@ export const FONT_REGISTRY = {
   // variable files, under a name of its own.
   newsreader: {
     displayName: 'Newsreader',
+    heavy: true,
     category: FONT_CATEGORY.SERIF,
     faces: {
       regular: { file: 'NewsreaderHeavy-Regular.ttf', familyName: 'Newsreader Heavy' },
