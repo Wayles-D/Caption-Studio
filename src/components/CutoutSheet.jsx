@@ -68,7 +68,7 @@ function Sheet() {
         : state === 'failed' ? problem
           : problem || (!mask ? 'Tap what you want to keep, or draw round it.' : fine ? 'Tap anything else to keep it too, or draw round it. Tap part of it to take that away.' : 'Smoothing the edge…');
   return (
-    <div className="fixed inset-0 z-[1100] grid place-items-center bg-black/55 backdrop-blur-[2px] p-4" onMouseDown={(e) => { if (e.target === e.currentTarget) closeCutout(); }}>
+    <div data-panel-floating="" className="fixed inset-0 z-[1100] grid place-items-center bg-black/55 backdrop-blur-[2px] p-4" onMouseDown={(e) => { if (e.target === e.currentTarget) closeCutout(); }}>
       <div role="dialog" aria-modal="true" aria-labelledby="cutout-title" id="cutout-sheet" data-state={state} ref={boxRef} tabIndex={-1}
         className="bhynd-pop w-full max-w-[560px] max-h-[92dvh] overflow-y-auto rounded-2xl border border-[var(--border-color)] bg-[var(--bg-raised)] shadow-[var(--shadow-lg)] p-5 flex flex-col gap-4 outline-none">
         <h2 id="cutout-title" className="m-0 text-[16px] font-semibold tracking-[-0.01em] text-[var(--text-primary)]">Cut out the background</h2>

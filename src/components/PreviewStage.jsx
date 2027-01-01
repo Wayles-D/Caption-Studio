@@ -32,6 +32,7 @@
  * caption-rendering pipeline, so App.jsx now owns it as plain state/props
  * instead of main.js reaching in via getElementById + classList.
  */
+import { PreviewWait } from './Notices.jsx';
 import { useEffect, useState, useSyncExternalStore } from 'react';
 import { initPreviewWorkspace } from '../js/components/preview.js';
 import { subscribeGradeActive, isGradeActive } from '../js/components/gradeRenderer.js';
@@ -57,7 +58,6 @@ export function PreviewStage({
   // While the editing proxy is on its way (src/js/proxyPlayback.js): a plain
   // sentence over the video, so a player that cannot show the original yet
   // reads as "still preparing", never as "broken".
-  previewNotice = null,
   onSelectFileClick,
   onUseDemo,
   onFilesDropped
@@ -142,12 +142,7 @@ export function PreviewStage({
           {/* The video GRADED (V2.9.33, src/js/components/gradeRenderer.js): takes
               the place of whichever player is on screen while a grade is on. */}
           <canvas id="preview-grade-canvas" aria-hidden="true" />
-          {previewNotice && (
-            <div className="preview-notice" id="preview-notice" role="status" aria-live="polite">
-              <span className="preview-notice-spinner" aria-hidden="true" />
-              <span>{previewNotice}</span>
-            </div>
-          )}
+          <PreviewWait />
           {/* Object-aware effects (shared/objects/effects.js): on the video,
               beneath every layer — where the export composites them. */}
           <canvas className="object-effects-canvas" id="object-effects-canvas" />

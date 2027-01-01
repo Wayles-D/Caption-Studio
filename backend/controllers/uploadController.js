@@ -869,6 +869,7 @@ function proxyStatusPayload(baseName) {
   return {
     status: job.status,
     ...(job.status === 'ready' ? { url: `/output/${baseName}_proxy.mp4` } : {}),
+    ...(job.status === 'pending' && job.share != null ? { share: job.share } : {}),
     ...(job.status === 'failed' ? { error: job.error } : {})
   };
 }

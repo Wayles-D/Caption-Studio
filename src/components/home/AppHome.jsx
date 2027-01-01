@@ -126,8 +126,21 @@ function StoryLive() {
   );
 }
 
+/** Three photos at different depths, and a camera that never stops coming towards them. */
+function FlyLive() {
+  return (
+    <span className="absolute inset-0 bg-[#FF6B4A] bhynd-home-sky [perspective:50cqw] overflow-hidden" aria-hidden="true">
+      {['bike', 'flamingo', 'fruit'].map((photo, i) => (
+        <img key={photo} src={`/home/fly-${photo}.webp`} width="360" height="450" alt="" draggable={false} decoding="async" loading="lazy"
+          className="bhynd-home-fly absolute left-1/2 top-[36%] w-[34%] h-auto rounded-[1.6cqw] shadow-[0_2cqw_6cqw_rgba(0,0,0,0.3)]" style={{ '--side': i % 2 ? '62%' : '-62%', animationDelay: `${-2 * i}s` }} />
+      ))}
+    </span>
+  );
+}
+
 const START_TILES = [
-  { key: 'story', title: 'Story from a script', line: 'Paste your words, add pictures. No video needed', blank: true, focus: '50% 50%', Live: StoryLive },
+  { key: 'fly', title: 'Flying camera', line: 'Pick your photos. It flies from one to the next', blank: 'fly', focus: '50% 50%', Live: FlyLive },
+  { key: 'story', title: 'Story from a script', line: 'Paste your words, add pictures. No video needed', blank: 'story', focus: '50% 50%', Live: StoryLive },
   { key: 'captions', title: 'Auto captions', line: 'Captioned word by word, then pick a look', tool: 'caption-templates', photo: 'sound', focus: '70% 45%', Live: CaptionsLive },
   { key: 'behind', title: 'Text behind you', line: 'Click yourself; your title goes behind', tool: 'objects', photo: 'behind', focus: '56% 30%', Live: BehindLive },
   { key: 'pauses', title: 'Remove pauses', line: 'Silences cut out in one pass', tool: 'silence', photo: 'edit', focus: '72% 50%', Live: PausesLive }
@@ -139,7 +152,7 @@ function StartTile({ tile, onStart }) {
   const { Live } = tile;
   return (
     <button
-      type="button" data-start-tile={tile.key} onClick={() => onStart(tile.blank ? { blank: true } : { tool: tile.tool })}
+      type="button" data-start-tile={tile.key} onClick={() => onStart(tile.blank ? { blank: tile.blank } : { tool: tile.tool })}
       onPointerEnter={() => setRound((r) => r + 1)} onFocus={() => setRound((r) => r + 1)}
       aria-label={tile.blank ? `${tile.title}: ${tile.line}` : `${tile.title}: choose a video to start`}
       className="group @container relative h-full min-h-[200px] p-0 border-0 rounded-2xl overflow-hidden cursor-pointer text-left bg-[#0B0B0D]
@@ -415,7 +428,7 @@ export function AppHome({ ready, onNewProject, onFilesDropped, onOpen, onDemo })
     <>
       {!searching && (
         <section aria-label="Start" {...enter(0)} className={`${enter(0).className} mb-10`}>
-          <div className="grid gap-4 md:grid-cols-3 xl:grid-cols-[1.15fr_1fr_1fr_1fr_1fr] max-md:flex max-md:flex-col">
+          <div className="grid gap-4 md:grid-cols-3 2xl:grid-cols-[1.15fr_1fr_1fr_1fr_1fr_1fr] max-md:flex max-md:flex-col">
             <NewProjectCard onNew={onNewProject} />
             <div className="contents max-md:flex max-md:gap-3 max-md:overflow-x-auto max-md:snap-x max-md:snap-mandatory max-md:-mx-4 max-md:px-4 max-md:pb-1 max-md:[scrollbar-width:none]">
               {START_TILES.map((t) => <StartTile key={t.key} tile={t} onStart={onNewProject} />)}

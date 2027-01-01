@@ -17,6 +17,7 @@
  * edits fresh before serving the file, so Export always produces up-to-date
  * output in one click.
  */
+import { PreviewJob } from './Notices.jsx';
 import { useEffect, useState } from 'react';
 import { appState, resetStyles, subscribe, updateState } from '../js/state.js';
 import { currentProjectId, NAME_MAX } from '../js/projectPersistence.js';
@@ -67,11 +68,11 @@ function ProjectNameField() {
   };
   if (saved === null) return null;
   return (
-    <div className="relative min-w-0 w-full max-w-[280px] max-sm:hidden">
+    <div className="relative min-w-0 max-w-[280px] max-sm:hidden">
       <input
         type="text" id="project-title-input" aria-label="Project name" maxLength={NAME_MAX}
         aria-invalid={!!error} aria-describedby={error ? 'project-title-error' : undefined}
-        className={`w-full h-ctl bg-transparent border rounded-lg text-[var(--text-primary)]
+        className={`[field-sizing:content] min-w-[90px] max-w-full h-ctl bg-transparent border rounded-lg text-[var(--text-primary)]
           font-[family-name:var(--font-main)] text-[13px] font-medium px-2 transition-colors duration-[var(--dur-fast)]
           outline-none hover:bg-[var(--bg-hover)] focus:bg-[var(--bg-input)]
           ${error ? 'border-[var(--error)]' : 'border-transparent focus:border-[var(--border-color-hover)]'}`}
@@ -174,7 +175,7 @@ function MotionStudioButton() {
   );
 }
 
-export function Toolbar({ onExportVideo, guides = false }) {
+export function Toolbar({ onExportVideo, guides = false, job = false }) {
   return (
     <>
       <div className="flex items-center gap-3 min-w-0 flex-1">
@@ -190,6 +191,8 @@ export function Toolbar({ onExportVideo, guides = false }) {
         <ProjectsButton />
 
         <ProjectNameField />
+        {/* The smoother copy being made (V2.9.145), on desktop. */}
+        {job && <PreviewJob />}
       </div>
 
       <div className="flex items-center gap-1 shrink-0">

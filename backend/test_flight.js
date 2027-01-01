@@ -2,6 +2,8 @@
 import assert from 'assert';
 import { createCanvas, Path2D } from '@napi-rs/canvas';
 import { cleanStops, flightTimes, EXAMPLE_STOPS, FLIGHT_STYLES, MAX_STOPS } from '../shared/motionStudio/flightScenes.js';
+import { mainColour } from '../shared/motionStudio/mainColour.js';
+import { evaluateProp } from '../shared/motionStudio/props.js';
 import { evaluateScene } from '../shared/motionStudio/scene.js';
 import { depthOf } from '../shared/motionStudio/space3d.js';
 import { MOTION_RECIPES, createMotionLayer, normalizeMotionLayer, motionLayerScene, motionLayerPictureAssets, motionPictureId, recipeFonts, drawMotionLayer } from '../shared/motionLayer.js';
@@ -64,5 +66,18 @@ const landing = (scene, id, t) => {
   for (const look of ['plain', 'print', 'card', 'news']) for (const ratio of [0.62, 0.75, 1, 1.4]) for (const [cw, ch] of [[1080, 1920], [1920, 1080]]) { const { w, h } = sceneOf(flight({ stops: [stop(0, { ratio }), stop(1)], look }), cw, ch).nodes.find((x) => x.id === 'stop-1-picture').shape; assert.ok(Math.abs(w / h / ratio - 1) < 0.03, `${look} ${ratio} ${cw}: ${w}x${h}`); } checks += 1;
   ok(!sceneOf(flight({ behind: 'video' })).background && sceneOf(flight()).background, 'the video, or a colour');
   const has = (p, id) => sceneOf(flight({ stops: list(4), ...p })).nodes.some((x) => x.id.startsWith(id)); ok(has({ style: 'trail' }, 'way-') && !has({ style: 'trail', lines: 'off' }, 'way-') && !has({ style: 'past' }, 'way-'), 'the line'); ok(has({ title: 'Us' }, 'title') && !has({ title: 'Us', ending: 'last' }, 'title'), 'the title');
+}
+{ // Their own colours (V2.9.144): each stop's behind it while the camera is there, words alone keep the last one, pale at the end.
+  const stops = [stop(0, { tone: '#E0C020' }), stop(2, { tone: '#123456' }), stop(1, { tone: '#2060D0' })]; const layer = flight({ stops, behind: 'own', title: 'All' }, 10); ok(layer.params.stops[1].tone === '', 'no picture, no colour of its own');
+  const scene = sceneOf(layer); const { stops: T } = flightTimes(layer.params.stops, 10, {}); const at = (t) => evaluateProp(scene.background.color, t); const near = (a, b) => [1, 3, 5].every((i) => Math.abs(parseInt(a.slice(i, i + 2), 16) - parseInt(b.slice(i, i + 2), 16)) < 45);
+  ok(near(at(T[0].at), '#E0C020') && near(at(T[1].at), '#E0C020') && near(at(T[2].at), '#2060D0') && near(at(9.99), '#FFFFFF'), 'the colours');
+  // Out of its photo: the cut-out is sent along, sits nearer, and the photo's top is lower.
+  const out = flight({ stops: [stop(0, { front: 'image:cut', lift: 0.3 }), stop(1, { front: 'video', lift: 9 })] }); ok(out.params.stops[1].front === '' && out.params.stops[1].lift === 0, 'only a picture stands out');
+  ok(motionLayerPictureAssets([out]).some((a) => a.assetId === 'cut'), 'the export is sent the cut-out'); const nodes = sceneOf(out).nodes; ok(nodes.find((x) => x.id === 'stop-1-front').transform.z < 0 && !nodes.some((x) => x.id === 'stop-2-front'), 'nearer');
+  ok(!sceneOf(flight({ stops: [stop(0, { front: 'image:cut', lift: 0.3 })], look: 'card' })).nodes.some((x) => x.id.endsWith('-front')), 'not on paper');
+}
+{ // The colour a picture is remembered by: the strong one, not the average.
+  const px = (list) => new Uint8ClampedArray(list.flatMap(([c, n]) => Array.from({ length: n }, () => [...c, 255]).flat()));
+  ok(/^#F/.test(mainColour(px([[[240, 200, 30], 50], [[60, 60, 60], 50]]))), 'the yellow'); ok(mainColour(px([[[128, 128, 128], 100]])) === '#807F7C', 'grey stays grey'); ok(mainColour(new Uint8ClampedArray(16)) === '', 'nothing there');
 }
 console.log(`flight: ${checks} checks passed`);

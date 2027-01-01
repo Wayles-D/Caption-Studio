@@ -44,6 +44,8 @@ import { SoundLibraryPanel } from './components/SoundLibraryPanel.jsx';
 import { SplashScreen, shouldShowSplash } from './components/SplashScreen.jsx';
 import { PreviewStage } from './components/PreviewStage.jsx';
 import NudgePad from './components/NudgePad.jsx';
+import { NoticeBar, PreviewJob } from './components/Notices.jsx';
+import { say, setPreviewJob, previewJobDone } from './store/noticeStore.js';
 import { GuidesMenu } from './components/GuidesMenu.jsx';
 import { RightInspector } from './components/RightInspector.jsx';
 import { AudioInspector } from './components/AudioInspector.jsx';
@@ -115,6 +117,7 @@ import { showWholeTimeline } from './js/components/timelineFit.js';
 import { CutoutSheet } from './components/CutoutSheet.jsx';
 import { StorySheet, BlankStart } from './components/StorySheet.jsx';
 import { openStory, blankCanvasFile } from './js/components/story.js';
+import { flyPhotos, flightSeconds } from './js/components/flyPhotos.js';
 import './js/components/loudFollow.js'; // keeps motions that move with the voice in step with it
 import { MediaPanel } from './components/MediaPanel.jsx';
 import { useMediaPanelStore, MEDIA_PANEL_WIDTH, MEDIA_RAIL_WIDTH, PANEL_GAP } from './store/mediaPanelStore.js';
@@ -946,7 +949,7 @@ export function App() {
   // Starting with no video (V2.9.91): the shape is asked first, then the empty canvas comes in like any video.
   const [blankOpen, setBlankOpen] = useState(false);
   const startNewProject = useCallback((intent = null) => {
-    if (intent?.blank) { setBlankOpen(true); return; }
+    if (intent?.blank) { setBlankOpen(intent.blank); return; }
     startIntent.current = intent;
     addingVideo.current = false;
     videoFileInputRef.current?.click();
@@ -956,6 +959,15 @@ export function App() {
     startIntent.current = null;
     if (!intent) return;
     if (intent.story) { openStory({ fresh: true }); return; }
+    if (intent.photos) {
+      flyPhotos(intent.photos).then((layer) => {
+        if (!layer) return;
+        // Its photos open under the video, ready to be put in order.
+        if (!isDesktopRef.current) setMobileActivePanel('motion-layer');
+        showToast('Your photos are flying. Drag them into any order.');
+      });
+      return;
+    }
     if (intent.template) applyCaptionTemplate(intent.template);
     // One of your own styles (V2.9.59): the new video opens dressed in it.
     if (intent.myStyle) applyUserStyle(intent.myStyle);
@@ -985,21 +997,8 @@ export function App() {
     if (useVoiceStore.getState().opening) setVoicedSrc(voiceUrl);
     else swapVideoSourceKeepingPlace(document.getElementById('preview-video'), setVoicedSrc, voiceUrl);
   }, [voiceUrl]);
-  // The sentence over the video while the editing proxy is being prepared.
-  const [previewNotice, setPreviewNotice] = useState(null);
-  const [toastMessage, setToastMessage] = useState('');
-  const [toastVisible, setToastVisible] = useState(false);
-
-  // Matches the original showToast(message) exactly: no debounce/clearTimeout
-  // guard against overlapping calls — a second call within 2.5s of the first
-  // still overwrites the text and re-shows it, but the FIRST call's own timer
-  // still fires on schedule and can hide the toast early. Preserved as-is
-  // rather than "fixed", per the migration plan's zero-behavior-change rule.
-  const showToast = useCallback((message) => {
-    setToastMessage(message);
-    setToastVisible(true);
-    setTimeout(() => setToastVisible(false), 2500);
-  }, []);
+  // One message at a time, for as long as it takes to read (src/store/noticeStore.js).
+  const showToast = say;
 
   /**
    * Waits for this upload's editing proxy (src/js/proxyPlayback.js) and moves
@@ -1009,14 +1008,15 @@ export function App() {
    * transcript and every panel work the whole time.
    */
   const followProxyFor = useCallback((baseName) => {
-    setPreviewNotice('Preparing a smooth preview… you can keep editing meanwhile.');
+    setPreviewJob({ state: 'making', share: null });
     followProxy(API_BASE_URL, baseName, {
-      onStatus: ({ status }) => {
-        if (status === 'downloading') setPreviewNotice('Almost ready — loading the preview…');
-        if (status === 'not-needed' || status === 'unavailable') setPreviewNotice(null);
+      onStatus: ({ status, share = null }) => {
+        if (status === 'waiting') setPreviewJob({ state: 'making', share });
+        if (status === 'downloading') setPreviewJob({ state: 'loading', share: null });
+        if (status === 'not-needed' || status === 'unavailable') setPreviewJob(null);
         if (status === 'failed') {
-          setPreviewNotice(null);
-          showToast("The smooth preview couldn't be prepared — the original keeps playing where your browser can.");
+          setPreviewJob(null);
+          showToast('The smoother copy could not be made. Your original keeps playing where this browser can.');
         }
       }
     }).then((url) => {
@@ -1024,8 +1024,7 @@ export function App() {
       // Its finished voice is playing already, on this very copy: nothing to swap.
       if (shownVoice.current) setVideoSrc(url);
       else swapVideoSourceKeepingPlace(document.getElementById('preview-video'), setVideoSrc, url);
-      setPreviewNotice(null);
-      showToast('Preview ready.');
+      previewJobDone();
     });
   }, [showToast]);
 
@@ -1244,7 +1243,7 @@ export function App() {
     // The browser-safe editing proxy, when this video needs one (an
     // iPhone's HEVC, 4K): playing the original until it arrives, then
     // switching to it in place.
-    if (data.proxy && data.proxy.status !== 'not-needed') followProxyFor(data.baseName);
+    if (data.proxy && data.proxy.status !== 'not-needed' && !file.blank) followProxyFor(data.baseName);
   }, [followProxyFor, projectCreated, applyStartIntent]);
 
   const handleFileSelected = useCallback(async (file) => {
@@ -1261,7 +1260,7 @@ export function App() {
     // Its automatic sounds start from this device's default (V2.9.58).
     startNewProjectSounds();
     useCaptionGenerationStore.getState().clear();
-    setPreviewNotice(null);
+    setPreviewJob(null);
     setHomeOpen(false);
 
     updateState({ uploadedFile: file, isProcessing: true }, { recordHistory: false });
@@ -1298,7 +1297,7 @@ export function App() {
       // captions (V2.9.82); they used to appear on the video by themselves.
       updateState({ visualSuggestions: [] }, { recordHistory: false });
       if ((data.words || []).length) useCaptionGenerationStore.getState().hold(data.baseName, data);
-      showToast('Video imported. Watch it and cut it, then add captions from Captions when you are ready.');
+      if (!file.blank) showToast('Your video is in. Cut it first, then add captions.');
       // Transcript chips rebuild reactively inside RightInspector's own
       // effect (keyed on the `words` field this updateState call just set).
     } catch (err) {
@@ -1332,18 +1331,18 @@ export function App() {
   }, []);
   useEffect(() => setJoinHooks({
     openNew: async (made, pieces) => {
-      cancelProxyWait(); startNewProjectSounds(); useCaptionGenerationStore.getState().clear(); setPreviewNotice(null); setHomeOpen(false);
+      cancelProxyWait(); startNewProjectSounds(); useCaptionGenerationStore.getState().clear(); setPreviewJob(null); setHomeOpen(false);
       updateState({ uploadedFile: made.file }, { recordHistory: false });
       await openUploaded({ baseName: made.baseName, renderedVideoPath: null }, made.file, pieces);
       showWholeTimeline(made.duration);
       showToast(`${pieces.length} videos put together. Drag one to move it, or press the square between two for a transition.`);
     },
-    play: (file) => { cancelProxyWait(); setPreviewNotice(null); setVideoSrc(URL.createObjectURL(file)); }
+    play: (file) => { cancelProxyWait(); setPreviewJob(null); setVideoSrc(URL.createObjectURL(file)); }
   }), [openUploaded, showToast]);
 
-  const startBlank = useCallback(async (shape, { story }) => {
-    const file = await blankCanvasFile(shape, story ? MAX_STORY_SECONDS : 30);
-    startIntent.current = story ? { story: true } : null;
+  const startBlank = useCallback(async (shape, { story, photos }) => {
+    const file = await blankCanvasFile(shape, story ? MAX_STORY_SECONDS : photos ? flightSeconds(photos.length) : 30);
+    startIntent.current = story ? { story: true } : photos ? { photos } : null;
     setBlankOpen(false);
     await handleFileSelected(file);
   }, [handleFileSelected]);
@@ -1364,7 +1363,7 @@ export function App() {
 
     cancelProxyWait();
     startNewProjectSounds();
-    setPreviewNotice(null);
+    setPreviewJob(null);
     startProjectWithVideo('demo', null, { name: 'Demo video', demo: true }).then(projectCreated);
     setVideoSrc(DEFAULT_DEMO_VIDEO_URL);
     setViewState('video');
@@ -1652,7 +1651,7 @@ export function App() {
       />
 
       <header ref={headerRef} className="editor-header h-14 w-full bg-[var(--bg-toolbar)] backdrop-blur-xl border-b border-[var(--border-color)] flex items-center justify-between gap-3 px-3 sm:px-4 z-[100] relative">
-        {studioOpen ? <MotionStudioHeader layer={studioLayer} /> : <Toolbar onExportVideo={requestExport} guides={viewState === 'video' && isDesktop} />}
+        {studioOpen ? <MotionStudioHeader layer={studioLayer} /> : <Toolbar onExportVideo={requestExport} guides={viewState === 'video' && isDesktop} job={viewState === 'video' && isDesktop} />}
       </header>
 
       {/* Preview above, TIMELINE below — the timeline is a first-class
@@ -1691,7 +1690,6 @@ export function App() {
             viewState={viewState}
             processingTitle={processingTitle}
             videoSrc={voicedSrc || videoSrc}
-            previewNotice={previewNotice}
             onSelectFileClick={() => videoFileInputRef.current?.click()}
             onUseDemo={() => handleDemoVideo()}
             onFilesDropped={(files) => { addingVideo.current = false; handleVideoFiles(files); }}
@@ -1708,7 +1706,7 @@ export function App() {
           {/* Arrows that move the selection a pixel at a time — touch screens only (V2.9.9). */}
           {viewState === 'video' && <NudgePad />}
           {/* Composition guides and snapping (V2.9.42). */}
-          {viewState === 'video' && !isDesktop && <div className="absolute top-3 left-3 z-30"><GuidesMenu /></div>}
+          {viewState === 'video' && !isDesktop && <div className="absolute top-3 left-3 z-30 flex flex-col items-start gap-2"><GuidesMenu /><PreviewJob short /></div>}
         </main>
 
         {/* Play/Undo/Redo land here on mobile/tablet — a thin bar sitting
@@ -1957,23 +1955,9 @@ export function App() {
       <JoinSheet />
       <RecordingBar onStart={closeMobilePanel} />
       <StorySheet />
-      <BlankStart open={blankOpen} onClose={() => setBlankOpen(false)} onStart={startBlank} />
+      <BlankStart key={String(blankOpen)} open={!!blankOpen} fly={blankOpen === 'fly'} onClose={() => setBlankOpen(false)} onStart={startBlank} />
       <CutoutSheet />
-      <div
-        id="app-toast"
-        role="status"
-        aria-live="polite"
-        // Above the dock on desktop; at the top on phones, where the bottom
-        // is the sheet being worked in.
-        className={`fixed left-1/2 bottom-[calc(var(--dock-h)+16px)] max-lg:bottom-auto max-lg:top-[68px] -translate-x-1/2 flex items-center gap-2.5 max-w-[min(560px,calc(100vw-32px))]
-          bg-[var(--bg-raised)] border border-[var(--border-color)] text-[var(--text-primary)] pl-3.5 pr-4 py-2.5 rounded-xl
-          text-[13px] font-medium leading-snug shadow-[var(--shadow-lg)] pointer-events-none
-          transition-[opacity,translate] duration-[var(--dur-med)] ease-[var(--ease-out)] z-[1000]
-          ${toastVisible ? 'opacity-100 translate-y-0' : 'opacity-0 translate-y-2'}`}
-      >
-        <span className="w-2 h-2 rounded-full bg-[var(--accent-color)] shadow-[0_0_10px_var(--accent-glow)] shrink-0" aria-hidden="true" />
-        <span>{toastMessage}</span>
-      </div>
+      <NoticeBar />
 
       {renderIssue && (
         <div

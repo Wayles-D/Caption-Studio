@@ -19,7 +19,7 @@
  */
 import { rememberProxyFile } from './projectPersistence.js';
 
-const POLL_MS = 3000;
+const POLL_MS = 2000;
 /** A proxy takes ~1 minute for a 3.5-minute 4K clip on a GPU, ~4 on a CPU; a 10-minute clip ~3x that. */
 const GIVE_UP_AFTER_MS = 45 * 60 * 1000;
 
@@ -39,7 +39,7 @@ export function cancelProxyWait() {
  * @param {string} apiBase
  * @param {string} baseName
  * @param {object} handlers
- * @param {(state:{status:string, detail?:string})=>void} [handlers.onStatus]
+ * @param {(state:{status:string, detail?:string, share?:number})=>void} [handlers.onStatus]
  *   'waiting' | 'downloading' | 'ready' | 'not-needed' | 'unavailable' | 'failed'
  * @returns {Promise<string|null>} a blob URL to play, or null when there is no proxy.
  */
@@ -47,7 +47,7 @@ export async function followProxy(apiBase, baseName, { onStatus } = {}) {
   cancelProxyWait();
   const me = { baseName, cancelled: false };
   current = me;
-  const report = (status, detail) => { if (!me.cancelled) onStatus?.({ status, detail }); };
+  const report = (status, detail, share) => { if (!me.cancelled) onStatus?.({ status, detail, share }); };
   const t0 = Date.now();
 
   try {
@@ -70,6 +70,8 @@ export async function followProxy(apiBase, baseName, { onStatus } = {}) {
         report('failed', 'timed out');
         return null;
       }
+      // How far it is, when the server says (null: not known).
+      report('waiting', undefined, Number.isFinite(state?.share) ? state.share : null);
       await new Promise((r) => setTimeout(r, POLL_MS));
     }
     if (me.cancelled) return null;
