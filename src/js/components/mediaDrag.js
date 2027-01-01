@@ -10,7 +10,7 @@
  * line with the time shows the exact moment.
  */
 import { getTimelineTime, getTimelineDuration } from '../timelineClock.js';
-import { placeMediaItem, importMediaFiles } from './mediaLibrary.js';
+import { placeMediaItem, importMediaFiles, bringIn } from './mediaLibrary.js';
 
 const clamp = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
 const inside = (r, x, y) => r && r.width > 0 && x >= r.left && x <= r.right && y >= r.top && y <= r.bottom;
@@ -152,6 +152,7 @@ export function listenForFileDrops() {
     showTarget(null);
     if (!target) return;
     e.preventDefault();
+    if (target.type === 'media') { bringIn(e.dataTransfer.files); return; }
     importMediaFiles(e.dataTransfer.files, { place: placeFor(target) });
   };
   window.addEventListener('dragover', over);

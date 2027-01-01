@@ -69,6 +69,40 @@ test('several videos chosen at once: put in order, joined, each a piece of its o
   await expect.poll(() => pieces(page)).toEqual([[0, 4], [4, 6], [6, 9]]);
 });
 
+test('the shape can be chosen, and videos can fill it; all of it is in view afterwards', async ({ page }) => {
+  await open(page, [clip('red.mp4'), clip('blue.mp4')]);
+  await page.locator('#join-shape [data-value="1:1"]').click();
+  await page.locator('#join-fill [data-value="fill"]').click();
+  await page.locator('#join-go').click();
+  await ready(page);
+  await expect(page.locator('#join-sheet')).toHaveCount(0, { timeout: 30000 });
+  await expect.poll(() => page.evaluate(() => { const v = document.getElementById('preview-video'); return v.videoWidth / v.videoHeight; })).toBeCloseTo(1, 1);
+  // Both videos and the join between them, and the "+" for the next one.
+  await expect(page.locator('.timeline-cut-join')).toBeInViewport();
+  const room = await page.evaluate(() => { const s = document.querySelector('.timeline-scroll'); return s.scrollWidth - s.clientWidth; });
+  expect(room).toBeLessThan(3);
+  await expect(page.locator('#timeline-next-video-btn')).toBeInViewport();
+});
+
+test('a video brought into Media: asked where it goes, and "after" makes it the next part', async ({ page }) => {
+  await open(page, clip('red.mp4'));
+  const pick = async () => { const [c] = await Promise.all([page.waitForEvent('filechooser'), page.locator('#media-import').click()]); await c.setFiles(clip('green.mp4')); };
+  await pick();
+  await page.locator('#where-cancel').click();
+  await expect(page.locator('.media-tile')).toHaveCount(0);
+  await pick();
+  await page.locator('#where-next').click();
+  await expect.poll(() => pieces(page), { timeout: 60000 }).toEqual([[0, 4], [4, 6]]);
+  // The white "+" stays in view when the timeline is zoomed in and scrolled.
+  for (let i = 0; i < 4; i += 1) await page.locator('.timeline-zoom-btn').last().click();
+  await page.evaluate(() => { document.querySelector('.timeline-scroll').scrollLeft = 300; });
+  const at = await page.evaluate(() => { const b = document.getElementById('timeline-next-video-btn').getBoundingClientRect(); const s = document.querySelector('.timeline-scroll').getBoundingClientRect(); return s.right - b.right; });
+  expect(at).toBeGreaterThan(0); expect(at).toBeLessThan(40);
+  const [again] = await Promise.all([page.waitForEvent('filechooser'), page.locator('#timeline-next-video-btn').click()]);
+  await again.setFiles(clip('blue.mp4'));
+  await expect.poll(() => pieces(page), { timeout: 60000 }).toEqual([[0, 4], [4, 6], [6, 9]]);
+});
+
 test('a video that cannot be read is named, and the rest still works', async ({ page }) => {
   await open(page, [clip('red.mp4'), clip('broken.mp4')]);
   await page.locator('#join-go').click();

@@ -2,7 +2,8 @@
  * SEVERAL VIDEOS INTO ONE (V2.9.139, utils/joinVideos.js). Sent once, made in
  * the background, asked after by the editor, then fetched:
  *   POST /api/upload/join                 `videos` in order (and `after`, a video
- *                                         already here that they follow) -> { baseName }
+ *                                         already here that they follow; and `shape`,
+ *                                         `fill`: utils/joinVideos.js) -> { baseName }
  *   GET  /api/upload/join/:baseName       { status, progress, starts, duration }
  *   POST /api/upload/join/:baseName/stop
  *   GET  /api/upload/join/:baseName/file  the finished video
@@ -12,7 +13,7 @@ import fs from 'fs';
 import path from 'path';
 import { fileURLToPath } from 'url';
 import { v4 as uuidv4 } from 'uuid';
-import { joinVideos } from '../utils/joinVideos.js';
+import { joinVideos, JOIN_SHAPES } from '../utils/joinVideos.js';
 import { startProxyJob } from '../utils/proxyVideo.js';
 import { MAX_JOINED_VIDEOS } from '../../shared/uploadLimits.js';
 
@@ -33,6 +34,9 @@ export function startJoin(req, res) {
   if (after && !ID.test(after)) return refuse(400, 'after must be a valid job ID.');
   const first = after ? original(after) : null;
   if (after && !first) return refuse(404, 'The original video is not on the server right now.', { code: 'video-missing' });
+  // A project already open keeps its own shape.
+  const shape = !first && Object.hasOwn(JOIN_SHAPES, String(req.body?.shape)) ? req.body.shape : null;
+  const fill = req.body?.fill === '1';
   const files = [...(first ? [first] : []), ...sent];
   if (files.length < 2) return refuse(400, 'Choose at least two videos to put together.');
   if (files.length > MAX_JOINED_VIDEOS) return refuse(400, `At most ${MAX_JOINED_VIDEOS} videos can be put together.`);
@@ -44,7 +48,7 @@ export function startJoin(req, res) {
   last = last.then(async () => {
     try {
       const made = await joinVideos(files, path.join(uploads, `${baseName}.mp4`), {
-        dir: path.join(output, `${baseName}_join`), signal: job.abort.signal,
+        dir: path.join(output, `${baseName}_join`), shape, fill, signal: job.abort.signal,
         onProgress: (p) => { job.progress = p; }, onSpawn: (proc) => { job.proc = proc; }
       });
       Object.assign(job, made, { status: 'ready', progress: 1 });

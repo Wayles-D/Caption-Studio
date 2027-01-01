@@ -108,6 +108,14 @@ the first real one signed in there. With `SUPABASE_URL` and `SUPABASE_KEY` on th
 too, making anything there needs an account (`backend/utils/requireAccount.js`).
 `test_accounts.js` and `tests/e2e/accounts-real.spec.js` cover both, against a stand-in.
 
+**The next video, in plain sight** (V2.9.142). A white "+" stays at the right of the
+video strip however far it is scrolled. A video picked in Media is asked about first:
+*After your video* (the next part, with a transition between them) or *Over your
+video* (a cutaway, which is what Import always did without saying so). The joining
+sheet has a *Shape* (like the first, 9:16, 4:5, 1:1, 16:9) and whether videos of another
+shape fill it or are shown whole. A project made of several opens with all of the
+timeline in view. `joinVideos.js` (both sides), `timelineFit.js`, `JoinSheet.jsx`.
+
 **The everyday things** (V2.9.139). *Several videos in one*: choose them together,
 or add one later (`backend/utils/joinVideos.js`, `POST /api/upload/join`); the first
 sets the shape, at most 1080p, each stays a piece of its own, and a project with

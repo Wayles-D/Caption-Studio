@@ -18,6 +18,7 @@ import { videoUploadProblem, MAX_JOINED_VIDEOS, MAX_VIDEO_UPLOAD_BYTES, MAX_VIDE
 import { accountHeader } from '../accountFetch.js';
 import { seekTimeline } from '../timelineClock.js';
 import { selectVideoSegment } from './videoEditing.js';
+import { showWholeTimeline } from './timelineFit.js';
 
 const API = import.meta.env.VITE_API_URL || 'http://localhost:5000';
 const POLL_MS = 700;
@@ -30,10 +31,35 @@ export const useJoinStore = create(() => ({
   /** 'order' | 'sending' | 'making' | 'fetching' */
   phase: 'order',
   progress: 0,
-  error: null
+  error: null,
+  /** The finished video's shape ('first', or one of JOIN_SHAPES), and whether the others fill it. */
+  shape: 'first',
+  fill: false,
+  /** Videos picked in Media, waiting to hear where they go (V2.9.142). */
+  asking: null
 }));
 const set = (patch) => useJoinStore.setState(patch);
 const get = () => useJoinStore.getState();
+
+/** The shapes offered (backend/utils/joinVideos.js). */
+export const JOIN_SHAPES = ['first', '9:16', '4:5', '1:1', '16:9'];
+export const setJoinShape = (shape) => set({ shape });
+export const setJoinFill = (fill) => set({ fill });
+
+/**
+ * A video brought into Media while a project is open (V2.9.142): the next part
+ * of the video, or something shown over it? They are different things, and
+ * Import used to do the second without saying so. `over` is what brings it in
+ * as Media; resolves nothing, the sheet does the rest.
+ */
+export function askWhere(files, over) { set({ asking: { files, over } }); }
+export function answerWhere(where) {
+  const { asking } = get(); set({ asking: null });
+  if (where === 'next' && asking) openJoin('add', asking.files);
+  if (where === 'over' && asking) asking.over(asking.files);
+}
+/** Whether the open project has a video another can follow (the demo has none of its own). */
+export const canAddVideo = () => !!appState.baseName && appState.baseName !== 'demo' && !appState.uploadedFile?.demo;
 
 let seq = 0;
 const itemOf = (file) => ({ id: `j${(seq += 1)}`, file, url: URL.createObjectURL(file) });
@@ -59,7 +85,7 @@ export function openJoin(mode, files) {
   const { good, problem } = usable(files);
   if (!good.length) { window.dispatchEvent(new CustomEvent('bhynd:toast', { detail: problem })); return; }
   letGo(get().items);
-  set({ mode, items: good.map(itemOf), phase: 'order', progress: 0, error: problem });
+  set({ mode, items: good.map(itemOf), phase: 'order', progress: 0, error: problem, shape: 'first', fill: false });
   if (mode === 'add' && good.length === 1 && !problem) startJoin();
 }
 export function addToJoin(files) {
@@ -94,6 +120,9 @@ async function send(me, files, after) {
   return new Promise((resolve, reject) => {
     const form = new FormData();
     if (after) form.append('after', after);
+    const { shape, fill } = get();
+    if (!after && shape !== 'first') form.append('shape', shape);
+    if (fill) form.append('fill', '1');
     files.forEach((f) => form.append('videos', f, f.name));
     const xhr = new XMLHttpRequest(); me.xhr = xhr;
     xhr.open('POST', `${API}/api/upload/join`);
@@ -196,11 +225,12 @@ async function putIntoProject(made, count) {
     videoEdits: { segments: [...edits.segments, ...added] },
     ...(picture ? { pictureEdits: { segments: [...picture.segments, ...added.map((s) => ({ ...s }))] } } : {})
   });
+  showWholeTimeline(timelineDuration(appState.videoEdits, made.duration));
   seekTimeline(at + 0.01);
   selectVideoSegment(added[0].id);
   const objects = (appState.objectEffects || []).length || (appState.occlusions || []).length;
   window.dispatchEvent(new CustomEvent('bhynd:toast', { detail: !saved
     ? 'Added. Your computer is running out of space, so export before you close this page.'
-    : `${count === 1 ? 'Video added' : `${count} videos added`} at the end. Drag ${count === 1 ? 'it' : 'them'} on the timeline to move ${count === 1 ? 'it' : 'them'}.${objects ? ' Your effects on people or objects need to be found again in Objects.' : ''}` }));
+    : `${count === 1 ? 'Video added' : `${count} videos added`} at the end. Drag ${count === 1 ? 'it' : 'them'} to move ${count === 1 ? 'it' : 'them'}, or press the square between two videos for a transition.${objects ? ' Your effects on people or objects need to be found again in Objects.' : ''}` }));
   if ((appState.words || []).length) (await import('../../store/captionGenerationStore.js')).useCaptionGenerationStore.getState().continueFrom(old);
 }

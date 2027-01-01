@@ -5,8 +5,9 @@
  * and the editor marks a cut where each begins: every video is then a piece of
  * its own on the strip, to move, trim or delete.
  *
- * THE FIRST VIDEO DECIDES the shape and the frame rate (at most 1080p). Another
- * shape is shown whole, over a blurred copy of itself. A video with no sound is
+ * THE FIRST VIDEO DECIDES the frame rate and, unless a shape is asked for
+ * (V2.9.142), the shape (at most 1080p). A video of another shape is shown
+ * whole, over a blurred copy of itself, or with `fill` covers the frame. A video with no sound is
  * silent for its length. Each is made exactly its own number of frames long and
  * its sound exactly as long as those frames, so the sound cannot drift from the
  * picture however many there are.
@@ -39,9 +40,14 @@ export function steadyRate(fps) {
 /** How a video is shown, once turned the right way up. */
 const shown = (info) => (info.rotation % 180 ? { w: info.height, h: info.width } : { w: info.width, h: info.height });
 
-/** What the joined file is, from its first video: { width, height, rate }. */
-export function joinShape(first) {
-  const { w, h } = shown(first);
+/** The shapes that can be asked for, width to height. */
+export const JOIN_SHAPES = { '9:16': 9 / 16, '4:5': 4 / 5, '1:1': 1, '16:9': 16 / 9 };
+
+/** What the joined file is, from its first video and the shape asked for: { width, height, rate }. */
+export function joinShape(first, asked = null) {
+  let { w, h } = shown(first);
+  const ratio = JOIN_SHAPES[asked];
+  if (ratio) { const long = Math.max(w, h); w = ratio < 1 ? long * ratio : long; h = ratio < 1 ? long : long / ratio; }
   const k = Math.min(1, PROXY_LONG_SIDE / Math.max(w, h));
   const even = (n) => Math.max(2, Math.round((n * k) / 2) * 2);
   return { width: even(w), height: even(h), rate: steadyRate(first.fps) };
@@ -61,11 +67,12 @@ function isHdr(file) {
 }
 
 /** The picture's filters: one steady rate, the right colours, fitted to the shape. */
-function pictureFilter(info, shape, frames, { toSdr }) {
+function pictureFilter(info, shape, frames, { toSdr, fill }) {
   const { w, h } = shown(info); const { width: W, height: H, rate } = shape;
   const start = `[0:v:0]fps=${rate.text}:start_time=0,${toSdr ? `${TO_SDR},` : ''}format=yuv420p`;
   const end = `setsar=1,tpad=stop=${frames}:stop_mode=clone,trim=end_frame=${frames}[v]`;
   if (Math.abs(w / h - W / H) / (W / H) < 0.02) return `${start},scale=${W}:${H},${end}`;
+  if (fill) return `${start},scale=${W}:${H}:force_original_aspect_ratio=increase:force_divisible_by=2,crop=${W}:${H},${end}`;
   const sw = Math.max(2, Math.round(W / 16) * 2); const sh = Math.max(2, Math.round(H / 16) * 2);
   return `${start},split[a][b];[a]scale=${sw}:${sh}:force_original_aspect_ratio=increase,crop=${sw}:${sh},gblur=sigma=6,eq=brightness=-0.08,scale=${W}:${H}[bg];`
     + `[b]scale=${W}:${H}:force_original_aspect_ratio=decrease:force_divisible_by=2[fg];[bg][fg]overlay=(W-w)/2:(H-h)/2,${end}`;
@@ -88,7 +95,7 @@ function run(args, { onSpawn, onSeconds } = {}) {
  * height }: where each video begins, in seconds. `dir` holds the parts while
  * it works (removed afterwards). An error about ONE video carries `index`.
  */
-export async function joinVideos(files, output, { dir, onProgress, onSpawn, signal } = {}) {
+export async function joinVideos(files, output, { dir, shape: asked = null, fill = false, onProgress, onSpawn, signal } = {}) {
   if (files.length < 2 || files.length > MAX_JOINED_VIDEOS) throw new Error('Between 2 and 20 videos can be joined.');
   const stop = () => { if (signal?.aborted) throw Object.assign(new Error('Stopped.'), { cancelled: true }); };
   const infos = [];
@@ -98,7 +105,7 @@ export async function joinVideos(files, output, { dir, onProgress, onSpawn, sign
     infos.push({ ...info, hdr: await isHdr(file) });
   }
   stop();
-  const shape = joinShape(infos[0]); const { rate } = shape;
+  const shape = joinShape(infos[0], asked); const { rate } = shape;
   const mixed = infos.some((i) => i.hdr) && !infos.every((i) => i.hdr);
   const frames = infos.map((i) => Math.max(1, Math.round(i.duration * rate.value)));
   const total = frames.reduce((a, b) => a + b, 0);
@@ -110,7 +117,7 @@ export async function joinVideos(files, output, { dir, onProgress, onSpawn, sign
       try {
         await run([
           '-i', file, ...(infos[i].hasAudio ? [] : ['-f', 'lavfi', '-i', `anullsrc=r=${RATE}:cl=stereo`]),
-          '-filter_complex', `${pictureFilter(infos[i], shape, frames[i], { toSdr: mixed && infos[i].hdr })};[${infos[i].hasAudio ? 0 : 1}:a:0]${infos[i].hasAudio ? `${ON_FILE_CLOCK},` : ''}aresample=${RATE},aformat=sample_fmts=s16:channel_layouts=stereo,apad=whole_len=${samples},atrim=end_sample=${samples}[a]`,
+          '-filter_complex', `${pictureFilter(infos[i], shape, frames[i], { toSdr: mixed && infos[i].hdr, fill })};[${infos[i].hasAudio ? 0 : 1}:a:0]${infos[i].hasAudio ? `${ON_FILE_CLOCK},` : ''}aresample=${RATE},aformat=sample_fmts=s16:channel_layouts=stereo,apad=whole_len=${samples},atrim=end_sample=${samples}[a]`,
           '-map', '[v]', '-frames:v', String(frames[i]), '-c:v', 'libx264', '-preset', 'veryfast', '-crf', '17', '-pix_fmt', 'yuv420p', '-g', '30', '-video_track_timescale', '90000', '-an', path.join(dir, `${i}.mp4`),
           '-map', '[a]', '-c:a', 'pcm_s16le', path.join(dir, `${i}.wav`)
         ], { onSpawn, onSeconds: (s) => onProgress?.(Math.min(0.96, ((before + Math.min(frames[i], s * rate.value)) / total) * 0.96)) });
