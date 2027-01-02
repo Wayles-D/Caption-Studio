@@ -12,7 +12,7 @@ import { phase } from '../debug/hangWatch.js';
 import { isImageLayerActive, drawImageLayer, imageLayerSourceId } from '../../../shared/imageLayer.js';
 import { isShapeLayerActive, drawShapeLayer } from '../../../shared/shapeLayer.js';
 import { drawGraphicLayer, isGraphicLayerActive } from '../../../shared/graphicLayer.js';
-import { resolveLayerStack, layerRuns } from '../../../shared/visualLayers.js';
+import { resolveLayerStack, layerRuns, withCaptionsBehind } from '../../../shared/visualLayers.js';
 import { getImagePicture, setImagePictureListener } from './imageLayers.js';
 import { getSceneVideoFrame, setSceneClipListener, pauseIdleSceneClips } from './sceneClips.js';
 import { setCutOutgoingListener, tickCutOutgoing } from './cutOutgoing.js';
@@ -43,7 +43,8 @@ import { initPictureLayer } from '../pictureLayer.js';
 import { initVideoSound } from './videoSound.js';
 import { initKeyboardShortcuts } from './keyboardShortcuts.js';
 import { getCanvasContentRect } from '../utils/canvasGeometry.js';
-import { occludedLayersAt, stackWithSubjects } from '../../../shared/objects/occlusion.js';
+import { occludedLayersAt, stackWithSubjects, CAPTIONS_BEHIND_ID } from '../../../shared/objects/occlusion.js';
+import { wordsGoBehind, wordPathAt, lineSpan } from '../../../shared/wordPath.js';
 import { paintSubjectRun, canOcclude, occlusionsNow } from './occlusion.js';
 import { getTimelineTime, getTimelineDuration, seekTimeline, sourceTimeAt, isBlankAt } from '../timelineClock.js';
 import { focusFlashSpans, focusFlashAt, focusFlashCss } from '../../../shared/motion/focusFlash.js';
@@ -534,8 +535,10 @@ function previewRuns(stack, captionBlend) {
     const last = merged[merged.length - 1];
     // A SUBJECT run is never merged into its neighbours: the whole point of it
     // is that it stands between them (shared/objects/occlusion.js).
-    if (last && last.kind !== 'captions' && last.kind !== 'subject' && run.kind !== 'subject') last.entries.push(...run.entries);
-    else merged.push({ ...run, kind: run.kind === 'subject' ? 'subject' : 'plain', entries: run.entries.slice() });
+    // Nor are the caption words behind someone (shared/wordPath.js).
+    const alone = (kind) => kind === 'captions' || kind === 'subject' || kind === CAPTIONS_BEHIND_ID;
+    if (last && !alone(last.kind) && !alone(run.kind)) last.entries.push(...run.entries);
+    else merged.push({ ...run, kind: alone(run.kind) ? run.kind : 'plain', entries: run.entries.slice() });
   });
   return merged.filter((run) => run.kind !== 'captions');
 }
@@ -586,7 +589,9 @@ function syncTextElementsCanvas(currentTime, baseStyleParams) {
   // The SUBJECTS take their places in the stack (V2.2 dynamic occlusion):
   // everything beneath one is behind it. Nothing is inserted when no
   // relationship is on, so every other project's stack is what it was.
-  const withSubjects = stackWithSubjects(stack, occludedLayersAt(
+  // ...and the caption words behind someone take theirs, right over the video (V2.9.147).
+  const behindNow = wordsGoBehind(appState.captionTransforms);
+  const withSubjects = stackWithSubjects(behindNow ? withCaptionsBehind(stack) : stack, occludedLayersAt(
     occlusionsNow(), currentTime, canOcclude
   ));
   const captionBlend = getCSSPreviewFromConfig(baseStyleParams).textBlendMode;
@@ -606,8 +611,17 @@ function syncTextElementsCanvas(currentTime, baseStyleParams) {
       const canvas = runCanvas(beneath ? slots.beneath++ : slots.above++, beneath);
       if (!canvas) return;
       used.add(canvas);
+      canvas.style.mixBlendMode = '';
       if (!paintSubjectRun(canvas, run.entries[0], currentTime)) canvas.classList.remove('active');
       else canvas.classList.add('active');
+      return;
+    }
+    if (run.kind === CAPTIONS_BEHIND_ID) {
+      const canvas = runCanvas(beneath ? slots.beneath++ : slots.above++, beneath);
+      if (!canvas) return;
+      used.add(canvas);
+      canvas.classList.toggle('active', drawWordsBehind(canvas, currentTime, baseStyleParams));
+      canvas.style.mixBlendMode = captionBlend && captionBlend !== 'normal' ? captionBlend : '';
       return;
     }
     const visible = run.entries.filter((entry) => isOnScreen(entry, currentTime));
@@ -667,6 +681,36 @@ function syncTextElementsCanvas(currentTime, baseStyleParams) {
   setGraphicBoxes(graphicBoxes);
   // The picked motion part's handles (Motion Studio, Stage 3) follow this frame.
   syncMotionOverlay(currentTime);
+}
+
+/**
+ * The caption words that are behind someone at this moment (V2.9.147,
+ * shared/wordPath.js), drawn by the captions' own painter onto a canvas the
+ * person is then drawn over. Returns whether there is anything there.
+ */
+function drawWordsBehind(canvas, timelineTime, baseStyleParams) {
+  const time = isBlankAt(timelineTime) ? -1 : sourceTimeAt(timelineTime);
+  const phrase = (appState.phrases || []).find((p) => time >= p.start && time <= p.end);
+  if (!phrase) return false;
+  const params = { ...resolvePhraseParams(baseStyleParams, phrase, time), captionDepth: 'behind' };
+  const cssConfig = getCSSPreviewFromConfig(params);
+  const behind = (words, container) => words.some((w) => wordPathAt(params, w, container, time)?.behind);
+  if (appState.captionMode === 'rolling-stack') {
+    const chunks = resolveRollingStackWindow(buildRollingStackChunks(phrase.words), time, appState.rollingStackLayerCount);
+    if (!chunks.some((c) => behind(c.words, lineSpan(c.words)))) return false;
+    drawGraphicsRollingStackCanvasFrame(canvas, chunks, time, cssConfig, params);
+    return true;
+  }
+  const shown = appState.captionMode === 'word' ? oneWordPhrase(phrase, time) : phrase;
+  if (!shown || !behind(shown.words, shown)) return false;
+  drawGraphicsCanvasFrame(canvas, shown, time, cssConfig, params);
+  return true;
+}
+
+/** Word by word: the word being said, as a caption of its own with its own times, as the export slices it. */
+function oneWordPhrase(phrase, time) {
+  const word = phrase.words.find((w) => time >= w.start && time <= w.end);
+  return word ? { words: [word], breakAfterIndices: [], start: word.start, end: word.end } : null;
 }
 
 /**
@@ -1159,7 +1203,9 @@ export function syncVideoSubtitles() {
   // updates state correctly but the preview keeps drawing from the
   // unmerged global params, making the override invisible on screen even
   // though it's genuinely stored (and would show up correctly in export).
-  const params = resolvePhraseParams(baseStyleParams, activePhrase, currentTime);
+  const resolved = resolvePhraseParams(baseStyleParams, activePhrase, currentTime);
+  // The words behind someone just now are on a canvas of their own (drawWordsBehind).
+  const params = wordsGoBehind(appState.captionTransforms) ? { ...resolved, captionDepth: 'front' } : resolved;
   const cssConfig = params === baseStyleParams ? baseCssConfig : getCSSPreviewFromConfig(params);
   const wordSpacingPx = cssConfig.wordSpacingPx !== undefined ? cssConfig.wordSpacingPx : 4;
 
@@ -1183,9 +1229,8 @@ export function syncVideoSubtitles() {
     // stand-in. The legacy CSS renderer below is now unreachable in practice
     // (canDrawCaptionFrame covers every mode/shadow combo) but stays as a
     // fallback if canDrawCaptionFrame's scope ever narrows again.
-    const activeWord = activePhrase.words.find((w) => currentTime >= w.start && currentTime <= w.end);
-    if (activeWord && canDrawCaptionFrame(cssConfig) && captionsCanvas) {
-      const singleWordPhrase = { words: [activeWord], breakAfterIndices: [], start: activePhrase.start, end: activePhrase.end };
+    const singleWordPhrase = oneWordPhrase(activePhrase, currentTime);
+    if (singleWordPhrase && canDrawCaptionFrame(cssConfig) && captionsCanvas) {
       const box = drawGraphicsCanvasFrame(captionsCanvas, singleWordPhrase, currentTime, cssConfig, params);
       captionsCanvas.classList.add('active');
       captionsText.style.visibility = 'hidden';

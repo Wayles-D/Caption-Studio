@@ -146,6 +146,8 @@ test('from the word’s own panel on a phone: it stays with the word, and asks t
   await page.mouse.click(frame.x + r.centerX, frame.y + r.centerY);
   await page.mouse.click(frame.x + r.centerX, frame.y + r.centerY);
   const button = page.locator('#word-big-behind:visible');
+  // The sheet opens by itself a moment after the tap; pressing Word then would close it again.
+  await button.waitFor({ timeout: 4000 }).catch(() => {});
   if (!(await button.count())) await page.locator('.bhynd-dock-btn', { hasText: 'Word' }).last().click();
   await button.click();
   await expect(page.locator('#word-lifted-behind-picking:visible')).toContainText('more than one person', { timeout: 60000 });

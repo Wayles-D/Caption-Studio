@@ -53,7 +53,7 @@ import {
 import { setLayerBehind, addOcclusion, occlusionForLayer, getOcclusions, updateOcclusion, lastBehindPerson } from './occlusion.js';
 import { getLayerStack } from './layerStack.js';
 import { useFollowStore } from '../../store/followStore.js';
-import { getTimelineTime, sourceTimeAt, pictureSourceAt, isPictureBlankAt, getPictureSegments } from '../timelineClock.js';
+import { getTimelineTime, sourceTimeAt, pictureSourceAt, isPictureBlankAt, getPictureSegments, timelineSpanAt } from '../timelineClock.js';
 import { isModelGpuOff, rememberModelGpuOff } from '../objects/gpuPreference.js';
 import { matteFrame, releaseMattePool } from '../objects/mattePool.js';
 
@@ -635,12 +635,20 @@ export function followableSelection() {
   return { box: sel.box, time: sel.timestamp, label: sel.label || 'Subject', point: sel.point || null, alternatives: sel.alternatives || [] };
 }
 
+/**
+ * One caption word (V2.9.147, wordMove.js) can go behind someone as a layer
+ * can: it says when it is on screen, and keeps who it is behind itself.
+ */
+let wordLayers = null;
+export function setWordLayers(api) { wordLayers = api; }
+
 /** A layer's time on screen, or null. A list of cards (V2.9.4) is on screen from its announcement to its end. */
 function layerSpan(layerId) {
+  if (wordLayers?.owns(layerId)) return wordLayers.span(layerId);
   // The captions are one layer: from the first to the last of them.
   if (layerId === 'captions') {
     const list = appState.phrases || [];
-    return list.length ? { start: Math.min(...list.map((p) => p.start)), end: Math.max(...list.map((p) => p.end)) } : null;
+    return list.length ? timelineSpanAt(Math.min(...list.map((p) => p.start)), Math.max(...list.map((p) => p.end))) : null;
   }
   const item = getLayerStack().find((e) => e.id === layerId)?.item;
   const start = item?.t ? item.t.announce : item?.start;
@@ -714,6 +722,7 @@ async function followBehindLayer(layerId, selection, { fps = FOLLOW_FPS, onProgr
  * layer behind the same person, the two would share one span.
  */
 function linkBehind(layerId, trackKey, span, recordHistory) {
+  if (wordLayers?.owns(layerId)) { wordLayers.link(layerId, trackKey, recordHistory); return null; }
   const before = !!occlusionForLayer(layerId);
   if (before) setLayerBehind(layerId, null, 'behind', { recordHistory });
   const relation = addOcclusion({ trackKey, layerIds: [layerId], start: span.start, end: span.end }, { recordHistory: recordHistory && !before });

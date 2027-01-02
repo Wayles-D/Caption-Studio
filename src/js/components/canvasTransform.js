@@ -106,6 +106,8 @@ import { keyframeLayerAtPlayhead } from './layerKeyframeTarget.js';
 import { adjustingPicture, hasPictureFill, startPictureAdjust, stopPictureAdjust, beginPictureGesture, wheelPictureZoom, usePictureAdjustStore } from './pictureAdjust.js';
 import { cardAtTime } from '../../../shared/listCards.js';
 import { clampStretch } from '../../../shared/captionGraphics.js';
+import { wordPathOf, wordPathAt } from '../../../shared/wordPath.js';
+import { wordsMoved } from './occlusion.js';
 import { normalizeTextCurve, defaultCurveAmount } from '../../../shared/textCurve.js';
 
 /** Current playhead position — the single source of "what time is it" every keyframe read/write in this module uses. */
@@ -607,6 +609,38 @@ function findWordAtPoint(px, py, box) {
  * TOP of the parent block's rotation, since that's how it's actually painted
  * (see shared/captionGraphics.js's per-word ctx.save/rotate).
  */
+/** Where a word moved by hand is at the playhead, from its own place — or null when nobody moved it. */
+function wordMoveNow(wordIndex) {
+  if (!wordPathOf(appState.captionTransforms, wordIndex)) return null;
+  const moved = wordsMoved().find((m) => m.word.wordIndex === wordIndex);
+  return moved ? wordPathAt({ captionTransforms: appState.captionTransforms }, moved.word, moved.container, getPlayheadTime()) : null;
+}
+
+/** The caption word selected on the video, or null (a word of a free text is not one). */
+export function getSelectedCaptionWord() {
+  return selected && !selectedTextElementId && !selectedGraphicId ? selectedWordIndex : null;
+}
+
+/**
+ * A caption word on screen now, where its caption puts it (without the journey
+ * it was given), for moving it by hand: its centre and size, in the 330-wide
+ * box word offsets are kept in, and the block it turns with. Null when it is not showing.
+ */
+export function wordAtHome(wordIndex) {
+  const word = currentBox && getWordCandidates(currentBox).find((w) => w.wordIndex === wordIndex);
+  const canvas = document.getElementById('captions-canvas');
+  if (!word || !canvas?.width || !canvas.height) return null;
+  const unit = (v) => canvasPxToWordOffset(v, canvas.width);
+  return {
+    x: unit(word.x + word.width / 2) + (effectiveWordValue(wordIndex, 'offsetXPx', 0) || 0),
+    y: unit(word.y + word.height / 2) + (effectiveWordValue(wordIndex, 'offsetYPx', 0) || 0),
+    width: unit(word.width), height: unit(word.height),
+    frameHeight: unit(canvas.height),
+    phrase: currentBox.phrase,
+    block: { x: unit(currentBox.centerX), y: unit(currentBox.centerY), rotationDeg: currentBox.rotationDeg || 0 }
+  };
+}
+
 /** Where a word on screen now is: its centre, % of the frame — or null when it is not showing. */
 export function wordCentreOnScreen(wordIndex) {
   const word = currentBox && getWordCandidates(currentBox).find((w) => w.wordIndex === wordIndex);
@@ -634,9 +668,11 @@ function wordBoxFor(word, box, map = null) {
   const offsetX = wordOffsetToCanvasPx(effectiveWordValue(word.wordIndex, 'offsetXPx', 0, map) || 0, canvasW);
   const offsetY = wordOffsetToCanvasPx(effectiveWordValue(word.wordIndex, 'offsetYPx', 0, map) || 0, canvasW);
   const ownRotation = effectiveWordValue(word.wordIndex, 'rotationDeg', 0, map) || 0;
+  // Moved by hand (V2.9.147): the frame goes where the word is on its way.
+  const moved = map ? null : wordMoveNow(word.wordIndex);
 
-  const centerX = word.x + word.width / 2 + offsetX;
-  const centerY = word.y + word.height / 2 + offsetY;
+  const centerX = word.x + word.width / 2 + offsetX + (moved ? wordOffsetToCanvasPx(moved.x, canvasW) : 0);
+  const centerY = word.y + word.height / 2 + offsetY + (moved ? wordOffsetToCanvasPx(moved.y, canvasW) : 0);
   const width = word.width * widthScale;
   const height = word.height * heightScale;
 

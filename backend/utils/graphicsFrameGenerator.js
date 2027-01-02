@@ -38,6 +38,7 @@ import { prepareSceneFrames, sceneFrameReader } from './sceneFrames.js';
 import { layoutsOf, clipToLayout } from '../../shared/layout.js';
 import { cutsWithEffects, cutEffectScenes, withCutZooms, withoutCutPushes } from '../../shared/cutEffects.js';
 import { captionBlendLayers, captionLayerParams } from '../../shared/wordBlend.js';
+import { wordPathOf, wordPathAt, wordPathTimes, wordsGoBehind, lineSpan } from '../../shared/wordPath.js';
 import { keywordIconSpans } from '../../shared/motion/keywordIcons.js';
 import { normalizeListList, listBoundaryTimes, listMotionSpans, drawListLayer } from '../../shared/listCards.js';
 import { emphasisSpans, hierarchySpans } from '../../shared/emphasisLayout.js';
@@ -60,8 +61,8 @@ import { loadMotionCode } from '../../shared/motionStudio/code.js';
 import { exportGlyphs, loadMotionGlyphs } from './motionGlyphs.js';
 import { solidReader } from './solidFrames.js';
 import { glassLayers, glassSigmas, glassMotionSpans, drawGlassMasks, isGlassOnAt, glassItemSigma } from '../../shared/glassLayers.js';
-import { resolveLayerStack, layerRuns } from '../../shared/visualLayers.js';
-import { normalizeOcclusionList, occludedLayersAt, stackWithSubjects, isOcclusionActive } from '../../shared/objects/occlusion.js';
+import { withCaptionsBehind, resolveLayerStack, layerRuns } from '../../shared/visualLayers.js';
+import { normalizeOcclusionList, occludedLayersAt, stackWithSubjects, isOcclusionActive, CAPTIONS_BEHIND_ID } from '../../shared/objects/occlusion.js';
 import {
   normalizeObjectEffectList, resolveObjectEffects, drawObjectEffects, drawObjectEffectMasks, blurSigmas, objectEffectBoundaryTimes, effectUnit, MASK_EFFECT_TYPES, effectMaskTrackKeys
 } from '../../shared/objects/effects.js';
@@ -278,7 +279,7 @@ function wordAnimationSpans(word, container, override) {
  * window untouched, so calling it once per animated word composes safely
  * regardless of how many (if any) words in a phrase have one.
  */
-function subdivideForWordAnimations(slices, words, params, container) {
+function subdivideForWordAnimations(slices, words, params, container, pathContainer = container) {
   let result = slices;
   (words || []).forEach((w) => {
     const override = resolveWordOverride(params, w.wordIndex);
@@ -290,6 +291,14 @@ function subdivideForWordAnimations(slices, words, params, container) {
     // single static frame in the exported video despite animating correctly
     // in live preview.
     result = subdivideForKeyframes(result, override);
+    // Moved by hand (V2.9.147, shared/wordPath.js): every frame of its
+    // journey, and a cut exactly where it goes behind someone or comes out.
+    const path = wordPathOf(params.captionTransforms, w.wordIndex);
+    if (path) {
+      const { span, cuts } = wordPathTimes(path, w, pathContainer);
+      result = subdivideSlicesForAnimation(result, span.start, span.end);
+      cuts.forEach((t) => { result = splitSlicesAt(result, t); });
+    }
   });
   return result;
 }
@@ -513,7 +522,7 @@ export async function generateRollingStackPhraseFrames(phrase, params, canvasWid
     slice.chunks.forEach((c) => {
       const starts = (c.words || []).map((w) => w.start).filter((t) => t != null);
       const container = { start: starts.length ? Math.min(...starts) : undefined, end: windowEnd };
-      subSlices = subdivideForWordAnimations(subSlices, c.words || [], staticPhraseParams, container);
+      subSlices = subdivideForWordAnimations(subSlices, c.words || [], staticPhraseParams, container, lineSpan(c.words || []));
     });
     // Marks, icons, a word's own text motion and the curve's motion (V2.9.20,
     // B1.4) are sampled densely too; a word's while-said colour switches at
@@ -1372,6 +1381,15 @@ async function buildFullTimelineSegmentsOnGrid(phrases, params, canvasWidth, can
   const partDone = () => { partsDone += 1; reportProgress({ stage: 'frames', done: Math.min(partsDone, partsTotal), total: partsTotal, unit: 'parts' }); };
   reportProgress({ stage: 'frames', done: 0, total: partsTotal, unit: 'parts' });
 
+  // MOVED WORDS BEHIND SOMEONE (V2.9.147, shared/wordPath.js) are a track of
+  // their own, right over the video, with the person put back in front of it;
+  // the captions' own tracks leave them out for as long as they are there.
+  const goBehind = wordsGoBehind(params.captionTransforms);
+  const inFront = goBehind ? { ...params, captionDepth: 'front' } : params;
+  const isBehind = ({ start, phrase, chunks }) => (chunks
+    ? chunks.some((c) => (c.words || []).some((w) => wordPathAt(params, w, lineSpan(c.words), start)?.behind))
+    : (phrase.words || []).some((w) => wordPathAt(params, w, phrase, start)?.behind));
+
   const buildCaptionTrack = async (trackParams, dir, blank) => {
     const track = [];
     const shots = [];
@@ -1391,6 +1409,13 @@ async function buildFullTimelineSegmentsOnGrid(phrases, params, canvasWidth, can
       if (last < 0) partDone(); else lastOf.set(shots[last].file, (lastOf.get(shots[last].file) || 0) + 1);
     }
     gathering = null;
+    if (trackParams.captionDepth === 'behind') {
+      // Only the moments a word is back there are drawn; the rest is empty.
+      const drawn = new Set(shots.filter(isBehind).map((s) => s.file));
+      shots.splice(0, shots.length, ...shots.filter((s) => drawn.has(s.file)));
+      track.forEach((piece) => { if (!drawn.has(piece.file)) piece.file = blank; });
+      lastOf.clear();
+    }
     const task = { captions: true, params: trackParams, canvasWidth, canvasHeight, pictureIds: [] };
     if (shots.length) await drawShots(shots, task, createCaptionPainter(task), () => task, ({ file }) => { for (let n = lastOf.get(file) || 0; n > 0; n -= 1) partDone(); });
     // An edited video (V2.5.0): the captions are drawn in SOURCE time, over
@@ -1406,17 +1431,17 @@ async function buildFullTimelineSegmentsOnGrid(phrases, params, canvasWidth, can
   const blendCaptions = [];
   let segments;
   if (blendLayers.length > 1) {
-    segments = await buildCaptionTrack(captionLayerParams(params, blendLayers, blendLayers[0], cssConfig.profile), outDir, blankFile);
+    segments = await buildCaptionTrack(captionLayerParams(inFront, blendLayers, blendLayers[0], cssConfig.profile), outDir, blankFile);
     for (const mode of blendLayers.slice(1)) {
       const dir = path.join(outDir, `blend-${mode}`);
       fs.mkdirSync(dir, { recursive: true });
       blendCaptions.push({
         mode,
-        segments: await buildCaptionTrack(captionLayerParams(params, blendLayers, mode, cssConfig.profile), dir, await generateBlankFrame(canvasWidth, canvasHeight, dir))
+        segments: await buildCaptionTrack(captionLayerParams(inFront, blendLayers, mode, cssConfig.profile), dir, await generateBlankFrame(canvasWidth, canvasHeight, dir))
       });
     }
   } else {
-    segments = await buildCaptionTrack(params, outDir, blankFile);
+    segments = await buildCaptionTrack(inFront, outDir, blankFile);
   }
 
   // Manually placed captions + text overlays are a SECOND layer, composited
@@ -1464,7 +1489,7 @@ async function buildFullTimelineSegmentsOnGrid(phrases, params, canvasWidth, can
   const cuts = picture ? cutsWithEffects(picture.segments, params.cutEffects, picture.sourceDuration ?? Infinity) : [];
   const cutScenes = normalizeTextElementList(cutEffectScenes(cuts));
   if (cutScenes.length) stack.unshift(...cutScenes.map((item) => ({ type: 'text', id: item.id, item })));
-  const stackWithOcclusion = stackWithSubjects(stack, occludedLayersAt(
+  const stackWithOcclusion = stackWithSubjects(goBehind && phrases.length ? withCaptionsBehind(stack) : stack, occludedLayersAt(
     normalizeOcclusionList(params.occlusions), null, (key) => occlusionReaders.has(key) && occlusionTracks.has(key)
   ));
   // Scenes with a moving background (a b-roll clip, the speaker blurred):
@@ -1500,8 +1525,15 @@ async function buildFullTimelineSegmentsOnGrid(phrases, params, canvasWidth, can
     })
     : null;
   const runs = [];
+  const behindTrack = async () => {
+    const dir = path.join(outDir, 'words-behind');
+    fs.mkdirSync(dir, { recursive: true });
+    return buildCaptionTrack({ ...params, captionDepth: 'behind' }, dir, await generateBlankFrame(canvasWidth, canvasHeight, dir));
+  };
   for (const run of layerRuns(stackWithOcclusion).filter((r) => r.kind !== 'captions')) {
-    const segments = run.kind === 'subject'
+    const segments = run.kind === CAPTIONS_BEHIND_ID
+      ? await behindTrack()
+      : run.kind === 'subject'
       ? await buildSubjectMatteSegments(run.entries[0], params, occlusionReaders, occlusionTracks, canvasWidth, canvasHeight, videoDuration, outDir, blankFile, videoBox, picture)
       : await buildRunSegments(run.entries, params, canvasWidth, canvasHeight, videoDuration, outDir, blankFile, { imageSources, filePrefix: `run${run.index}`, sceneFrames, outgoingPlacementAt });
     if (segments.length) runs.push({ kind: run.kind, beneathCaptions: run.beneathCaptions, segments });

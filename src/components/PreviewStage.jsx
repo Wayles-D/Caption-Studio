@@ -40,6 +40,7 @@ import { BhyndIntro } from './BhyndIntro.jsx';
 import { INTRO_MORPH_SECONDS } from '../js/brand/bhyndIntro.js';
 import { Icon } from './Icon.jsx';
 import { CompositionGuides } from './CompositionGuides.jsx';
+import { WordMoveBar } from './WordMoveBar.jsx';
 
 /** The rotate button's icon: a turning arrow, in the button's own ink. */
 function RotateIcon() {
@@ -178,6 +179,8 @@ export function PreviewStage({
           <canvas className="text-elements-canvas" id="text-elements-canvas" />
           {/* Composition guides (V2.9.42): editor-only lines over the frame, never exported. */}
           <CompositionGuides />
+          {/* Move a caption word by hand (V2.9.147): editor-only, never exported. */}
+          <WordMoveBar />
           {/* On-canvas caption transform overlay (editor-only UI — see
               src/js/components/canvasTransform.js). Never rendered into the
               exported video; populated/positioned entirely from JS. */}

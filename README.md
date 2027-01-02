@@ -92,6 +92,14 @@ the first real one signed in there. With `SUPABASE_URL` and `SUPABASE_KEY` on th
 too, making anything there needs an account (`backend/utils/requireAccount.js`).
 `test_accounts.js` and `tests/e2e/accounts-real.spec.js` cover both, against a stand-in.
 
+**Move a word with your finger** (V2.9.147, `shared/wordPath.js`, `src/js/components/wordMove.js`). Pick a
+caption word on the video, press one button and drag it: it makes that journey at that speed as it is
+said, and plays back straight away. Redo, slower, faster, behind, remove; no settings. It passes behind the
+person where the drag crossed them and comes out again; a word is then drawn on a layer of its own under
+them (`captions-behind`, `shared/visualLayers.js`), by the same painter in the preview and the export. On a
+phone the buttons stand in the timeline's tool row or the open sheet, never on the video. `test_word_path.js`
+and `tests/e2e/word-move.spec.js` cover it. Needs the same version in the browser and on the server.
+
 **Like a gimbal** (V2.9.146, `shared/motionStudio/gimbalScene.js`). The fifth way the flying camera
 flies, and the one photos picked on Home get. The pictures lie on a floor in a ring; the camera looks
 straight down on them, comes low as each one stands up, goes round it without stopping, rises, and ends

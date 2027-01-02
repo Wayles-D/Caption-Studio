@@ -31,7 +31,10 @@ import { currentPlacement } from './objectOverlay.js';
 import { drawnVideoTransform } from './compositionView.js';
 import { clipToLayout } from '../../../shared/layout.js';
 import { getPlayheadTime } from './textElements.js';
-import { getTimelineDuration, getPicturePlayer, pictureSourceAt } from '../timelineClock.js';
+import { getTimelineDuration, getPicturePlayer, pictureSourceAt, isUncut, getSegments } from '../timelineClock.js';
+import { sourceSpanToTimeline } from '../../../shared/timelineMap.js';
+import { wordsGoBehind, movedWords, wordContainer, wordPathRelations, wordPathOf } from '../../../shared/wordPath.js';
+import { buildRollingStackChunks } from '../../../shared/rollingStack.js';
 import { drawVideoAdjusted } from './videoAdjustDraw.js';
 
 function videoDuration() {
@@ -46,7 +49,22 @@ export function getOcclusions() {
 
 /** The relationships as they stand now, each knowing when its captions are on screen — what is drawn and exported. */
 export function occlusionsNow() {
-  return withCaptionSpans(getOcclusions(), appState.phrases);
+  const own = getOcclusions();
+  // Captions keep the original's time; what is drawn is on the timeline.
+  const toTimeline = (a, b) => (isUncut() ? [[a, b]] : sourceSpanToTimeline(getSegments(), a, b).map((s) => [s.start, s.end]));
+  const relations = withCaptionSpans(own, appState.phrases, toTimeline);
+  // ...and the words moved behind someone by hand (V2.9.147, shared/wordPath.js).
+  if (!wordsGoBehind(appState.captionTransforms)) return relations;
+  const edges = (trackKey) => { const like = own.find((r) => r.trackKey === trackKey); return like ? { grow: like.grow, feather: like.feather, edgeDefaults: like.edgeDefaults } : {}; };
+  return [...relations, ...wordPathRelations(appState.captionTransforms, wordsMoved(), toTimeline, edges).map(normalizeOcclusion).filter(Boolean)];
+}
+
+/** Every caption word moved by hand, with the stretch it is timed against in the way captions are shown now. */
+export function wordsMoved() {
+  return movedWords(appState.captionTransforms, appState.phrases, (phrase, word) => wordContainer(
+    appState.captionMode, phrase, word,
+    (p, w) => buildRollingStackChunks(p.words).find((c) => c.words.some((x) => x.wordIndex === w.wordIndex))?.words
+  ));
 }
 
 /** Puts one caption behind the person or takes it back out, whatever the rest do (V2.9.132). */
@@ -154,7 +172,10 @@ export function setLayerBehind(layerId, trackKey, mode = 'behind', { recordHisto
 /** The person a layer was last put behind, if they are still in the project. */
 export function lastBehindPerson() {
   const relations = getOcclusions().filter((r) => r.mode === 'behind' && r.trackKey && appState.objectTracks?.[r.trackKey]);
-  return relations.length ? relations[relations.length - 1].trackKey : null;
+  if (relations.length) return relations[relations.length - 1].trackKey;
+  // ...or a caption word was (shared/wordPath.js).
+  const keys = Object.keys(appState.captionTransforms || {}).map((k) => wordPathOf(appState.captionTransforms, k.slice(1))?.trackKey);
+  return keys.findLast((k) => k && appState.objectTracks?.[k]) || null;
 }
 
 export function describeOcclusion(relation) {
@@ -206,7 +227,7 @@ export function paintSubjectRun(canvas, entry, time) {
   const placement = currentPlacement(time);
   // The edge softening this subject's relationships ask for (the strongest
   // of them, so one setting never quietly undoes another's).
-  const mine = getOcclusions().filter((r) => r.trackKey === entry.trackKey && r.enabled !== false);
+  const mine = occlusionsNow().filter((r) => r.trackKey === entry.trackKey && r.enabled !== false);
   const feather = Math.max(0, ...mine.map((r) => r.feather || 0), 0);
   const grow = Math.max(0, ...mine.map((r) => r.grow ?? 0), 0);
   const a = { x: mask.frame.x, y: mask.frame.y };
@@ -256,7 +277,7 @@ registerStyleParamsExtra(occlusionsPayload);
 
 /** Loads the masks an export will need (they live in IndexedDB and may not be in memory). */
 export function prepareOcclusionsForExport() {
-  return awaitSegmentations(occlusionTrackKeys(getOcclusions().filter((r) => r.enabled !== false && isOcclusionLinked(r))));
+  return awaitSegmentations(occlusionTrackKeys(occlusionsNow().filter((r) => r.enabled !== false && isOcclusionLinked(r))));
 }
 
 /** Debug/test aid: which layers are behind which subject at `time`, as the preview sees it. */

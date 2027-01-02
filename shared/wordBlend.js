@@ -72,5 +72,7 @@ export function wordInLayer(params, word) {
 
 /** Whether this pass carries the caption's shared box (the first layer only). */
 export function isBaseLayer(params) {
+  // Words behind someone are painted without it: it belongs to the caption in front.
+  if (params.captionDepth === 'behind') return false;
   return !params.captionWordLayer || params.captionWordLayer === params.captionBaseLayer;
 }

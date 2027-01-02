@@ -414,7 +414,7 @@ function wordEntries(looks, count, keyOf) {
   return Object.fromEntries(Array.from({ length: count }, (_, i) => {
     const look = clone(looks[i % looks.length] || usable[i % usable.length]);
     // Its own place in its own caption; keyframes are the Keyframes group's.
-    delete look.offsetXPx; delete look.offsetYPx; delete look.keyframes;
+    delete look.offsetXPx; delete look.offsetYPx; delete look.keyframes; delete look.path;
     return [keyOf(i), look];
   }));
 }
