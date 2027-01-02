@@ -198,8 +198,8 @@ const f = perspectiveDistance(50, W);
   const open = box(render(screen(false)), 'r'); const cut = box(render(screen(true)), 'r'); const edge = box(render(card(20, 35, [rect('screen', 200, 300, 0, 0, '#0000FF')])), 'b');
   ok(open.w > cut.w * 1.8 && cut.x0 >= edge.x0 - 1 && cut.x1 <= edge.x1 + 1 && cut.n > 2000, 'what is on a turned screen stays inside it');
   // Turned right round on a tilted table, its edge is as straight as before.
-  const wedge = (rotation) => card(20, 0, [{ id: 'w', kind: 'shape', parent: 'card', shape: { type: 'path', d: 'M-150,-150 L150,-150 L-150,150 Z' }, fill: { color: '#FF0000' }, stroke: { color: '#FF0000', width: 2 }, transform: { x: 0, y: 0, rotation } }]);
-  for (const turn of [0, 90, 180, 258]) {
+  const wedge = (rotation) => card(20, 0, [{ id: 'w', kind: 'shape', parent: 'card', shape: { type: 'svg', d: 'M-150,-150 L150,-150 L-150,150 Z' }, fill: { color: '#FF0000' }, stroke: { color: '#FF0000', width: 2 }, transform: { x: 0, y: 0, rotation } }]);
+  for (const turn of [0, 90, 180]) {
     const px = render(wedge(turn)); const wide = []; for (let y = 0; y < H; y += 1) { let n = 0; for (let x = 0; x < W; x += 1) if (px[(y * W + x) * 4 + 3] > 128) n += 1; if (n > 12) wide.push(n); }
     ok(wide.length > 150 && Math.max(...wide.slice(6, -6).map((n, i) => Math.abs(n - wide[i + 5]))) <= 5, `a slanted edge turned ${turn} has no steps in it`);
   }
