@@ -42,6 +42,7 @@
  *     soundBase: { 'transform.scale': 1 }   the value a property moves from when it was
  *                                       made to move with the sound (V2.9.63)
  *     media:  { source, w, h, fit }     media nodes: 'video' (the video, playing) or 'image:<assetId>'
+ *     react:  { target, how, … }        it feels another part come near (./react.js, V2.9.150)
  *     follow: { target, progress, orient }   ride along node `target`'s path (progress 0..1)
  *     code:   { 'transform.y': 'value + sin(time * 4) * 40' }   code run on a property every
  *                                       frame (an expression, ./code.js): its answer is drawn
@@ -61,6 +62,7 @@ import { pathData, morphPath, specSize, boundsOfD, absolutePath } from './paths.
 import { runExpression, MAX_EXPRESSION_LENGTH } from './code.js';
 import { normalizeTextAnim, textUnits, textAnimSpans } from './textAnim.js';
 import { normalizeWordMoves, wordMoveSpans } from './wordMoves.js';
+import { normalizeReact, pullOn, bendOutline, moversOf, reactTail } from './react.js';
 import { normalizeWordStyles, typeset, isRichText, defaultMeasure, ON_PATH_DEFAULTS } from './typeset.js';
 import { GLASS_DEFAULTS, glassAt } from './glass.js';
 import { FLOW_EASE, normalizeFlow, normalizeHug, flowOffsets, unionBox, mapBox } from './fit.js';
@@ -181,6 +183,7 @@ export function normalizeScene(raw) {
       ...(nd.media ? { media: cleanGroup(nd.media, { source: 'video', fit: 'cover' }) } : {}),
       ...(nd.kind === 'camera' ? { camera: cleanGroup(nd.camera, CAMERA_DEFAULTS) } : {}),
       ...(nd.follow?.target ? { follow: cleanGroup(nd.follow, { progress: 0, orient: false }) } : {}),
+      ...(nd.kind !== 'camera' && normalizeReact(nd.react) ? { react: normalizeReact(nd.react) } : {}),
       ...(nd.roll ? { roll: nd.roll === true ? true : { radius: Number(nd.roll.radius) || undefined } } : {}),
       ...(cleanCode(nd.code) ? { code: cleanCode(nd.code) } : {})
     };
@@ -404,6 +407,16 @@ export function evaluateScene(scene, t, sources = {}) {
     // Groups and cameras only hold other parts: moved as well, everything in them would shake twice.
     if (scene.handmade && !nd.still && nd.kind !== 'group' && nd.kind !== 'camera') { const by = handmadeShift(scene.handmade, nd.id, t, Math.min(scene.width, scene.height)); if (by) { tr.x += by.x; tr.y += by.y; tr.rotation += by.rotation; } }
 
+    // What it feels of another part (./react.js): all of it moves, or its letters and its outline do.
+    const pull = nd.react ? pullOn(scene, nd, t, sources, evaluateScene) : null;
+    const inPieces = nd.react?.by === 'pieces' && (nd.kind === 'text' || (nd.kind === 'shape' && !!d));
+    if (pull && !inPieces) {
+      const b = contentBox(nd); const m = multiply(parentWorld, localMatrix(tr));
+      const felt = pull(...apply(m, b ? b.x + b.w / 2 : tr.anchorX, b ? b.y + b.h / 2 : tr.anchorY));
+      const back = invert(parentWorld);
+      tr.x += back[0] * felt.dx + back[2] * felt.dy; tr.y += back[1] * felt.dx + back[3] * felt.dy; tr.rotation += felt.rot;
+    }
+
     const local = localMatrix(tr);
     const world = multiply(parentWorld, local);
     // In 3D, its place in space as well (a camera ignores what it sits in, other than to be placed).
@@ -429,7 +442,7 @@ export function evaluateScene(scene, t, sources = {}) {
       // The fade it received from groups above (what a non-group parent hands on to its children).
       groupFade: inherited,
       spec,
-      d,
+      d: pull && inPieces && nd.kind === 'shape' ? bendOutline(d, world, pull, nd.react.reach) : d,
       fill: groupAt(nd, 'fill'),
       stroke: groupAt(nd, 'stroke'),
       ...(nd.kind === 'shape' && nd.glass ? { glass: glassAt(groupAt(nd, 'glass')) } : {}),
@@ -444,6 +457,7 @@ export function evaluateScene(scene, t, sources = {}) {
       children: []
     };
     if (nd.kind === 'text' && r.text?.content && isRichText(nd, r.text)) r.set = typeset(nd, r.text, t, measureText, guide);
+    if (r.set && pull && inPieces) leanLetters(r.set, world, pull, nd.react.strength);
     resolved.set(nd.id, r);
     return r;
   };
@@ -483,6 +497,24 @@ function guideAlong(d, m, on) {
   };
 }
 
+/** A text's letters, each moved by what it feels where it stands (./react.js). */
+function leanLetters(set, m, pull, strength) {
+  const back = invert(m); const size = Math.hypot(m[0], m[1]) || 1;
+  set.letters.forEach((l) => {
+    if (l.hidden || !l.ch.trim()) return;
+    const mid = l.style.size * 0.35;
+    const [x, y] = set.curve ? [l.rx, l.ry] : [l.x + l.w / 2, l.y - mid];
+    const p = pull(...apply(m, x, y));
+    if (Math.abs(p.dx) + Math.abs(p.dy) < 0.05 && Math.abs(p.rot) < 0.05) return;
+    let dx = back[0] * p.dx + back[2] * p.dy; let dy = back[1] * p.dx + back[3] * p.dy;
+    if (set.curve && l.turn) { const c = Math.cos(-l.turn); const s = Math.sin(-l.turn); [dx, dy] = [dx * c - dy * s, dx * s + dy * c]; }
+    const mv = l.mv || { dx: 0, dy: 0, rot: 0, sx: 1, sy: 1, alpha: 1 };
+    l.mv = { ...mv, dx: mv.dx + dx, dy: mv.dy + dy, rot: mv.rot + p.rot };
+  });
+  const pad = (strength * 1.6) / size; const b = set.bounds;
+  set.bounds = { x: b.x - pad, y: b.y - pad, w: b.w + pad * 2, h: b.h + pad * 2 };
+}
+
 /** Whether a node is on screen at scene time t (its in and out points). */
 const onScreenAt = (nd, t) => (nd.in === undefined || t >= nd.in) && (nd.out === undefined || t < nd.out);
 
@@ -519,6 +551,7 @@ export function sceneMotionSpans(scene) {
     if (isKeyframed(v) && v.k.length > 1) spans.push({ start: v.k[0].t, end: v.k[v.k.length - 1].t });
     else if (v && typeof v === 'object' && !Array.isArray(v)) Object.values(v).forEach(visit);
   };
+  visit(scene.background);
   scene.nodes.forEach((nd) => {
     visit(nd.camera); visit(nd.solid); visit(nd.transform); visit(nd.shape); visit(nd.fill); visit(nd.stroke); visit(nd.glass); visit(nd.text); visit(nd.follow); visit(nd.effects); visit(nd.looks); visit(nd.shatter); visit(nd.onPath); visit(nd.hug); visit(nd.flow);
     (nd.wordStyles || []).forEach((s) => { if (s.marker?.start !== undefined) spans.push({ start: s.marker.start, end: s.marker.start + s.marker.each + 1 / 60 }); });
@@ -531,6 +564,12 @@ export function sceneMotionSpans(scene) {
     if (nd.media?.source === 'video' || glassSeesVideo(scene, nd)) spans.push({ start: nd.in ?? 0, end: nd.out ?? Infinity, video: true });
     if (nd.code) spans.push({ start: nd.in ?? 0, end: nd.out ?? Infinity });
     if (nd.textAnim) spans.push(...textAnimSpans(nd.textAnim, mostUnits(nd)));
+    // What feels another part moves while that one does, comes or goes, and a little after.
+    if (nd.react) {
+      const other = moversOf(scene, nd.react.target); const tail = reactTail(nd.react.bounce) + 1 / 30;
+      sceneMotionSpans({ nodes: other }).forEach((s) => spans.push({ ...s, end: s.end + tail }));
+      other.forEach((o) => ['in', 'out'].forEach((k) => { if (o[k] !== undefined) spans.push({ start: o[k], end: o[k] + tail }); }));
+    }
   });
   // Copies that wait behind the part move on after it stops: sample that long after too.
   const tail = Math.max(0, ...scene.nodes.map((nd) => repeatTail(nd.repeat)));

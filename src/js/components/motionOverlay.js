@@ -470,8 +470,11 @@ function endGesture() {
 // --- Drawing a path ----------------------------------------------------------------------
 
 let playing = 0;
-/** Shows what was just drawn: plays it once from a moment before, and stops a moment after. */
-function playOnce(from, seconds) {
+/**
+ * Shows what was just made: plays it once from a moment before, and stops a
+ * moment after; then goes to `then`, or back to where it was made from.
+ */
+export function playOnce(from, seconds, then = null) {
   const player = document.getElementById('preview-video'); const mine = ++playing;
   if (!player) return;
   const back = getPlayheadTime();
@@ -486,7 +489,7 @@ function playOnce(from, seconds) {
     was = now;
     if (now < from + seconds + 0.4) { requestAnimationFrame(watch); return; }
     // Back where it was drawn from, so drawing again starts at the same moment.
-    player.pause(); seekTimeline(back);
+    player.pause(); seekTimeline(then ?? back);
   };
   requestAnimationFrame(watch);
 }

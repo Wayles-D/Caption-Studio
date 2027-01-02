@@ -83,7 +83,7 @@ export function findWords(content, style) {
 
 /** Whether a text needs this layout to be drawn (anything else keeps the plain drawing). */
 export function isRichText(node, text) {
-  return !!(node.wordStyles || node.wordMoves || node.onPath || node.textAnim?.in?.color || node.textAnim?.in?.grow
+  return !!(node.wordStyles || node.wordMoves || (node.react && node.react.by !== 'whole') || node.onPath || node.textAnim?.in?.color || node.textAnim?.in?.grow
     || isTextGradient(text?.gradient) || Math.abs(Number(text?.bend) || 0) > 0.01);
 }
 

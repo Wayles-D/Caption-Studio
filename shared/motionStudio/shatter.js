@@ -4,6 +4,7 @@
  *
  *   node.shatter = { amount 0..1 (whole → gone, animatable), style, pieces, power, gravity, spin, seed }
  *   style: 'shards' (broken glass) | 'squares' | 'dust' (blown away from one side)
+ *          | 'little' (many small ones of it, each whole: a ball into balls, a logo into logos)
  *
  * The part is drawn once as it is and the pieces are cut from that drawing.
  * Where each goes depends on its number and the amount alone, so running the
@@ -14,7 +15,9 @@ import { random01 } from '../motion/noise.js';
 export const SHATTER_STYLES = [
   { id: 'shards', label: 'Shards' },
   { id: 'squares', label: 'Squares' },
-  { id: 'dust', label: 'Dust' }
+  { id: 'dust', label: 'Dust' },
+  // V2.9.150: many small ones of the thing itself, that hang in the air until they gather again.
+  { id: 'little', label: 'Little ones' }
 ];
 export const SHATTER_DEFAULTS = { amount: 0, style: 'shards', pieces: 120, power: 600, gravity: 500, spin: 240, seed: 1 };
 export const SHATTER_LIMITS = { pieces: [4, 1500], power: [0, 5000], gravity: [-5000, 5000], spin: [0, 1440] };
@@ -22,7 +25,8 @@ export const SHATTER_LIMITS = { pieces: [4, 1500], power: [0, 5000], gravity: [-
 export const SHATTER_LOOKS = {
   shards: { style: 'shards', pieces: 120, power: 600, gravity: 500, spin: 240 },
   squares: { style: 'squares', pieces: 200, power: 520, gravity: 0, spin: 120 },
-  dust: { style: 'dust', pieces: 1100, power: 420, gravity: -160, spin: 90 }
+  dust: { style: 'dust', pieces: 1100, power: 420, gravity: -160, spin: 90 },
+  little: { style: 'little', pieces: 90, power: 900, gravity: 0, spin: 0 }
 };
 
 const clamp = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
@@ -44,8 +48,9 @@ export function shatterAt(raw) {
  * Draws `img` (its w × h px, which sits at x0, y0 on the frame) in pieces.
  * `k`: frame pixels per scene pixel; `q`: the picture's pixels per frame pixel.
  */
-export function drawPieces(ctx, img, w, h, { x0 = 0, y0 = 0, k = 1, q = 1, shatter: s }) {
+export function drawPieces(ctx, img, w, h, { x0 = 0, y0 = 0, k = 1, q = 1, shatter: s, before = null }) {
   if (s.amount >= 1) return;
+  if (s.style === 'little') { drawLittle(ctx, img, w, h, { x0, y0, k, q, s, before }); return; }
   const cols = Math.max(1, Math.round(Math.sqrt((s.pieces * w) / Math.max(1, h)))); const rows = Math.max(1, Math.round(s.pieces / cols));
   const cw = w / cols; const ch = h / rows;
   const alpha = ctx.globalAlpha;
@@ -106,4 +111,38 @@ export function drawPieces(ctx, img, w, h, { x0 = 0, y0 = 0, k = 1, q = 1, shatt
       });
     }
   }
+}
+
+/** Where little one `i` is when the burst is at `amount`, from the middle, in scene pixels. */
+function littleAt(i, s, amount) {
+  const rnd = (j) => random01(i, s.seed + j);
+  const a = i * 2.39996 + (rnd(41) - 0.5) * 0.9; const far = s.power * (0.22 + 0.78 * Math.sqrt(rnd(42)));
+  return [Math.cos(a) * far * amount, Math.sin(a) * far * amount + s.gravity * amount * amount];
+}
+
+/**
+ * The thing burst into many of itself. It shrinks away as they come out, they
+ * stay as long as the amount does, and come back into it as the amount falls.
+ * `before`: the amount a moment ago, for the streak a fast one leaves.
+ */
+function drawLittle(ctx, img, w, h, { x0, y0, k, q, s, before }) {
+  const cx = x0 + w / q / 2; const cy = y0 + h / q / 2; const a = s.amount; const alpha = ctx.globalAlpha;
+  const fade = a > 0.94 ? (1 - a) / 0.06 : 1;
+  const whole = 1 - clamp(a / 0.1, 0, 1);
+  const put = (x, y, size, turn, along, stretch, show) => {
+    ctx.save(); ctx.globalAlpha = alpha * show; ctx.translate(x, y);
+    if (stretch > 1.01) { ctx.rotate(along); ctx.scale(stretch, 1); ctx.rotate(-along); }
+    if (turn) ctx.rotate((turn * Math.PI) / 180);
+    ctx.scale(size / q, size / q); ctx.drawImage(img, 0, 0, w, h, -w / 2, -h / 2, w, h); ctx.restore();
+  };
+  const out = clamp(a / 0.07, 0, 1);
+  const px = Math.max(w, h) / q;
+  for (let i = 0; i < s.pieces; i += 1) {
+    const r = random01(i, s.seed + 43); const size = (0.05 + 0.33 * r * r * r) * (0.3 + 0.7 * out);
+    const [x, y] = littleAt(i, s, a);
+    let along = 0; let stretch = 1;
+    if (before !== null) { const [bx, by] = littleAt(i, s, before); const gone = Math.hypot(x - bx, y - by) * k; along = Math.atan2(y - by, x - bx); stretch = 1 + Math.min(6, gone / Math.max(1, px * size)); }
+    put(cx + x * k, cy + y * k, size, s.spin * a * (random01(i, s.seed + 44) - 0.5) * 2, along, stretch, fade * out / Math.sqrt(stretch));
+  }
+  if (whole > 0) put(cx, cy, whole, 0, 0, 1, fade);
 }

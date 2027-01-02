@@ -92,6 +92,8 @@ the first real one signed in there. With `SUPABASE_URL` and `SUPABASE_KEY` on th
 too, making anything there needs an account (`backend/utils/requireAccount.js`).
 `test_accounts.js` and `tests/e2e/accounts-real.spec.js` cover both, against a stand-in.
 
+**Parts that deal with each other** (V2.9.150, in Motion Studio): pick two parts and say what happens. One can jump onto the other, into it, or to the end of its words to be their full stop; one can feel the other come near, so letters get out of a ball's way, a floor sinks under it, a photo leans toward it, and all of it springs back with no keyframes. A part that has moved can be dragged again and goes on from where it is, leaving a line behind it if you like. Anything can burst into many little ones of itself, hang, and come back as one, or grow until it fills the screen and is the next background. Rules in `shared/motionStudio/react.js` and `edit.js` (`jumpTo`, `floodWith`, `leaveLine`); tests in `backend/test_parts_together.js` and `tests/e2e/motion-together.spec.js`.
+
 **Words already said** (V2.9.148, `shared/motionStudio/spoken.js`, `src/components/motionStudio/MotionSpoken.jsx`).
 With a video or a voiceover in the project, Motion Studio lists what is said: press a word, or drag across a
 few, and they are on the picture, each landing as it is heard. A voiceover with no words yet is listened to

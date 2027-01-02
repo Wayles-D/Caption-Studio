@@ -70,7 +70,7 @@ export function SeveralCard({ layer, ids, playhead }) {
       <div className={CARD} id="motion-several-animate">
         <span className={SECTION_TITLE}>Animate them together</span>
         <SelectRow id="motion-several-move" label="Animation" value={move} onChange={(v) => animate(v)}
-          options={[{ value: '', label: 'Pick one…' }, ...PRESET_GROUPS.flatMap((g) => ANIMATION_PRESETS.filter((p) => p.group === g.id && !p.needs).map((p) => ({ value: p.id, label: `${g.label}: ${p.label}` })))]} />
+          options={[{ value: '', label: 'Pick one…' }, ...PRESET_GROUPS.flatMap((g) => ANIMATION_PRESETS.filter((p) => p.group === g.id && !p.needs && !p.byHand).map((p) => ({ value: p.id, label: `${g.label}: ${p.label}` })))]} />
         <NumberField id="motion-several-apart" label="Each one later by" unit="s" min={0} max={5} digits={2} value={apart} onCommit={(v) => { setApart(v); if (move) animate(move, v); }} />
         <Toggle id="motion-several-backwards" label="Last one first" on={backwards} onChange={(on) => { setBackwards(on); if (move) animate(move, apart, on); }} />
         <p className={HINT}>It starts at the playhead and goes across, or down when they stand under each other.</p>

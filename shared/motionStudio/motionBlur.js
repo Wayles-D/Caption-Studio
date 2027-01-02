@@ -77,6 +77,7 @@ function partSpans(scene, id) {
     keep.add(nid);
     if (n.parent) addUp(n.parent, hops + 1);
     if (n.follow?.target) addUp(n.follow.target, hops + 1);
+    if (n.react?.target) addUp(n.react.target, hops + 1);
     if (n.matte) addUp(n.matte, hops + 1);
   };
   addUp(id);

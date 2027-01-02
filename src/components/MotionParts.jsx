@@ -21,13 +21,13 @@
  */
 import { useState } from 'react';
 import * as motionLayers from '../js/components/motionLayers.js';
-import { startDrawingPath, stopDrawingPath, startDrawingShape } from '../js/components/motionOverlay.js';
+import { startDrawingPath, stopDrawingPath, startDrawingShape, playOnce } from '../js/components/motionOverlay.js';
 import { seekTimeline } from '../js/timelineClock.js';
 import { appState } from '../js/state.js';
 import {
   findNode, valueAt, fillKind, setFillKind, isAnimated, hasKeyAt, toggleKey, setValue, animatedProps, neighbourKey,
   addNode, removeNode, duplicateNode, moveNodeOrder, setParent, setNodeFields, subtreeIds, defaultSpec, stopFollowing,
-  ANIMATION_PRESETS, PRESET_GROUPS, CAMERA_PRESET_GROUP, applyAnimationPreset, TURN_INTO_OPTIONS, turnNodeInto, morphNodeInto, setShapeType, setTextAnim, textAnimLength, setRepeat, removeSoundMotion, setVoiceMotion, setCode, codeOf, setMotionBlur,
+  ANIMATION_PRESETS, PRESET_GROUPS, CAMERA_PRESET_GROUP, applyAnimationPreset, setReact, jumpTo, leaveLine, JUMP_PLACES, TURN_INTO_OPTIONS, turnNodeInto, morphNodeInto, setShapeType, setTextAnim, textAnimLength, setRepeat, removeSoundMotion, setVoiceMotion, setCode, codeOf, setMotionBlur,
   setGlass, setLineGradient, setWordStyle, setOnPath, setHug, setFlow,
   setLook, looksOn, setShatter, setParticles, setParticleLook, canBeSolid, makeSolid
 } from '../../shared/motionStudio/edit.js';
@@ -41,6 +41,7 @@ import { REPEAT_DEFAULTS } from '../../shared/motionStudio/repeat.js';
 import { BLUR_AMOUNTS, BLUR_QUALITIES, MOTION_BLUR_DEFAULTS } from '../../shared/motionStudio/motionBlur.js';
 import { LOOKS } from '../../shared/motionStudio/looks.js';
 import { SHATTER_STYLES, SHATTER_LIMITS } from '../../shared/motionStudio/shatter.js';
+import { REACT_HOWS, REACT_AMOUNTS } from '../../shared/motionStudio/react.js';
 import { PARTICLE_LOOKS, PARTICLE_LIMITS } from '../../shared/motionStudio/particles.js';
 import { getPlayheadTime } from '../js/components/textElements.js';
 import { SOUND_TARGETS, isVoiceCode } from '../../shared/motionStudio/soundMotion.js';
@@ -354,6 +355,9 @@ export function PartsCard({ layer }) {
   const pickedNode = findNode(scene, picked);
   const rows = rowsFrontFirst(scene);
   const edit = (fn) => motionLayers.editMotionScene(layer.id, fn);
+  // The picked part, moved without going anywhere else (V2.9.150).
+  const mover = layer.scene.nodes.find((nd) => nd.id === appState.selectedMotionNodeId && nd.visible !== false && nd.kind !== 'camera');
+  const moving = !!mover && appState.motionPathDrawing?.nodeId === mover.id;
   return (
     <div className={CARD} id="motion-parts">
       <div className="flex items-center justify-between gap-2">
@@ -413,6 +417,13 @@ export function PartsCard({ layer }) {
             );
           })}
         </ul>
+      )}
+      {mover && !many && (
+        <button type="button" id="motion-parts-move" aria-pressed={moving}
+          className={`${SECONDARY_BTN} inline-flex items-center justify-center gap-1.5 ${moving ? 'border-[var(--accent-color)] text-[var(--accent-color)]' : ''}`}
+          onClick={() => (moving ? stopDrawingPath() : startDrawingPath(layer.id, mover.id))}>
+          <Icon name="draw-path" size={14} /> {moving ? 'Drag it on the video (Esc stops)' : `Move ${mover.name || 'it'} with your finger`}
+        </button>
       )}
       <p className={HINT}>{many ? 'Press each part you want. Press Select several again when you are done.' : 'Press a part here or on the video to pick it. Shift picks several. A hidden part, like a path, is never drawn.'}</p>
     </div>
@@ -538,6 +549,9 @@ export function PartCard({ layer, playhead }) {
       </div>
 
       {node.kind === 'particles' && <ParticlesCard key={`particles-${id}`} node={node} t={t} edit={edit} />}
+
+      {node.kind !== 'camera' && node.visible !== false && <TogetherCard node={node} t={t} edit={edit} num={num} layer={layer}
+        others={others.filter((nd) => !inside.has(nd.id) && nd.kind !== 'camera' && nd.visible !== false && !nd.drawnFor)} nameOf={nameOf} />}
 
       {/* One click, and the part moves: keyframes from the playhead, yours to change on the timeline. */}
       <div className={CARD} id="motion-part-animate">
@@ -780,6 +794,7 @@ export function PartCard({ layer, playhead }) {
               </button>
               <button type="button" id="motion-part-unfollow" className={`${SECONDARY_BTN} flex-1`} onClick={() => edit((s) => stopFollowing(s, id, t, { glyph: motionLayers.motionGlyphs.glyph }))}>Stop following</button>
             </div>
+            <button type="button" id="motion-part-leave-line" className={SECONDARY_BTN} onClick={() => edit((s) => leaveLine(s, id, t).scene)}>Leave a line from here on</button>
           </>
         ) : (
           <>
@@ -917,6 +932,69 @@ function ParticlesCard({ node, t, edit }) {
         </>
       )}
       <p className={HINT}>Drag its box on the video to say where they come from. Turn on Leave them behind and make it move, and it draws a trail.</p>
+    </div>
+  );
+}
+
+/**
+ * WITH ANOTHER PART (V2.9.150): this one jumps to it, or feels it come near
+ * (shared/motionStudio/react.js). Pick the other, press what should happen.
+ */
+function TogetherCard({ node, t, edit, num, layer, others, nameOf }) {
+  const [picked, setPicked] = useState(null);
+  const react = node.react;
+  const first = others.find((nd) => nd.kind === 'text' || nd.kind === 'shape') || others[0];
+  const other = others.find((nd) => nd.id === (picked ?? react?.target)) || first;
+  if (!other) return null;
+  const felt = react?.target === other.id ? react : null;
+  const k = Math.min(layer.scene.width, layer.scene.height) / 1080;
+  const room = layer.end - layer.start - t;
+  const pieces = node.kind === 'text' || node.kind === 'shape';
+  const jump = (place) => {
+    const duration = Math.max(0.2, Math.min(0.55, room));
+    edit((s) => jumpTo(s, node.id, other.id, { t, duration, place, sources: { glyph: motionLayers.motionGlyphs.glyph, advance: motionLayers.motionGlyphs.advance } }));
+    // On to where it landed: what it does next starts there.
+    playOnce(layer.start + t, duration + 0.5, Math.min(layer.end - 0.05, layer.start + t + duration));
+  };
+  return (
+    <div className={CARD} id="motion-part-together">
+      <span className={SECTION_TITLE}>With another part</span>
+      <SelectRow id="motion-together-with" label="Which" value={other.id} options={others.map((nd) => ({ value: nd.id, label: nd.name || nd.id }))} onChange={setPicked} />
+      <span className={GROUP_LABEL}>Jump to it</span>
+      <div className="flex flex-wrap gap-1.5" role="group" aria-label="Jump to it">
+        {JUMP_PLACES.filter((p) => p.id !== 'end' || other.kind === 'text').map((p) => (
+          <PickButton key={p.id} id={`motion-jump-${p.id}`} className="px-3" disabled={room < 0.2} onClick={() => jump(p.id)}>{p.label}</PickButton>
+        ))}
+      </div>
+      <span className={GROUP_LABEL}>When it comes near</span>
+      <div className="grid grid-cols-2 gap-1.5" role="group" aria-label="When it comes near">
+        {REACT_HOWS.map((h) => (
+          <PickButton key={h.id} id={`motion-react-${h.id}`} on={felt?.how === h.id}
+            onClick={() => edit((s) => setReact(s, node.id, felt?.how === h.id ? null : { target: other.id, how: h.id }))}>{h.label}</PickButton>
+        ))}
+      </div>
+      {felt && (
+        <>
+          <div className="grid grid-cols-3 gap-1.5" role="group" aria-label="How much">
+            {REACT_AMOUNTS.map(({ id: amount, label, ...v }) => (
+              <PickButton key={amount} id={`motion-react-${amount}`} on={felt.strength === Math.round(v.strength * k)}
+                onClick={() => edit((s) => setReact(s, node.id, { strength: Math.round(v.strength * k), reach: Math.round(v.reach * k), tilt: v.tilt }))}>{label}</PickButton>
+            ))}
+          </div>
+          <details>
+            <summary className="text-[12px] text-[var(--text-secondary)] cursor-pointer min-h-8 inline-flex items-center">More</summary>
+            <div className="flex flex-col gap-2 pt-1">
+              {num('react.strength', 'How far it moves', { unit: 'px', noKey: true, min: 0, max: 2000, digits: 0 })}
+              {num('react.reach', 'From how near', { unit: 'px', noKey: true, min: 1, max: 4000, digits: 0 })}
+              {num('react.bounce', 'Bounces back', { unit: '%', noKey: true, scale: 100, min: 0, max: 100, digits: 0 })}
+              {num('react.tilt', 'Leans', { unit: '°', noKey: true, min: 0, max: 180, digits: 0 })}
+              <Toggle id="motion-react-rest" label="Also while it sits still" on={felt.rest} onChange={(on) => edit((s) => setReact(s, node.id, { rest: on }))} />
+              {pieces && <Toggle id="motion-react-pieces" label={node.kind === 'text' ? 'Letter by letter' : 'Bend, not move'} on={felt.by === 'pieces'} onChange={(on) => edit((s) => setReact(s, node.id, { by: on ? 'pieces' : 'whole' }))} />}
+            </div>
+          </details>
+        </>
+      )}
+      <p className={HINT}>{felt ? `Move "${nameOf(other.id)}" and this one answers, all by itself.` : 'Jump starts at the playhead. Near: this part answers whenever the other one passes.'}</p>
     </div>
   );
 }

@@ -21,7 +21,7 @@
 import { SOLID_DEFAULTS } from './solid.js';
 import { gradientFromColour } from './gradient.js';
 import { evaluateProp, isKeyframed, DEFAULT_KEY_EASING } from './props.js';
-import { evaluateScene, invert, apply, EFFECT_DEFAULTS } from './scene.js';
+import { evaluateScene, invert, apply, pathLength, EFFECT_DEFAULTS } from './scene.js';
 import { boundsOfD, absolutePath, pathData, isClosedSpec } from './paths.js';
 import { normalizeTextAnim, entryLength, textUnits, TEXT_ANIM_DEFAULTS, TEXT_ANIM_GAPS } from './textAnim.js';
 import { normalizeRepeat, REPEAT_DEFAULTS } from './repeat.js';
@@ -32,6 +32,7 @@ import { SHATTER_DEFAULTS, SHATTER_LOOKS } from './shatter.js';
 import { normalizeWordStyles, typeset, findWords, defaultMeasure, MARKER_DEFAULTS, ON_PATH_DEFAULTS } from './typeset.js';
 import { normalizeWordMoves, stretchLetter, WORD_MOVES, STRETCH_TIMES } from './wordMoves.js';
 import { GLASS_DEFAULTS } from './glass.js';
+import { normalizeReact, REACT_DEFAULTS } from './react.js';
 import { TAPER_DEFAULTS } from './line.js';
 import { FLOW_DEFAULTS, HUG_DEFAULTS, normalizeFlow, normalizeHug } from './fit.js';
 import { particlesFromLook, normalizeParticles } from './particles.js';
@@ -767,6 +768,7 @@ export function removeNode(scene, id) {
     if (nd.matte && gone.has(nd.matte)) { next = { ...next }; delete next.matte; }
     if (nd.follow?.target && gone.has(nd.follow.target)) { next = { ...next }; delete next.follow; }
     if (nd.onPath?.target && gone.has(nd.onPath.target)) { next = { ...next }; delete next.onPath; }
+    if (nd.react?.target && gone.has(nd.react.target)) { next = { ...next }; delete next.react; }
     if (nd.hug?.target && gone.has(nd.hug.target)) { next = { ...next }; delete next.hug; }
     return next;
   });
@@ -923,7 +925,9 @@ function simplify(points, tolerance) {
   let far = 0; let at = 0;
   for (let i = 1; i < points.length - 1; i++) {
     const [px, py] = points[i];
-    const dist = Math.abs((by - ay) * px - (bx - ax) * py + bx * ay - by * ax) / len;
+    // From the piece between them, not the endless line: a drag back and forth along one line stays (V2.9.150).
+    const on = Math.max(0, Math.min(1, ((px - ax) * (bx - ax) + (py - ay) * (by - ay)) / (len * len)));
+    const dist = Math.hypot(px - ax - (bx - ax) * on, py - ay - (by - ay) * on);
     if (dist > far) { far = dist; at = i; }
   }
   if (far <= tolerance) return [points[0], points[points.length - 1]];
@@ -977,7 +981,8 @@ export function rideOf(samples, tolerance = 0.015) {
  * becomes a hidden helper part of its own (editable, shown while the part is
  * picked), and the part rides it from time t for `duration` seconds. Its own
  * position becomes an offset from the path, so it is set to zero. Returns
- * { scene, pathId }.
+ * { scene, pathId }. One that has already moved by t goes on from there
+ * (V2.9.150): what it did before stays, and the new path joins the end.
  */
 export function followDrawnPath(scene, id, d, t, duration = 2, { orient = false, ride = null } = {}) {
   const node = findNode(scene, id);
@@ -986,6 +991,17 @@ export function followDrawnPath(scene, id, d, t, duration = 2, { orient = false,
   let working = scene;
   const old = node.follow?.target && findNode(scene, node.follow.target);
   if (old && old.drawnFor === id) working = removeNode(working, old.id);
+  const mine = old?.drawnFor === id ? node.follow : null;
+  const before = joinedTo(node, mine && evaluateProp(old.shape, t)?.d, t);
+  const keys = ride ? ride.keys.map((k, i, all) => ({ t: Math.round((t + (k.t * duration) / ride.duration) * 1000) / 1000, v: k.v, ...(i ? { e: i === all.length - 1 && k.t - all[i - 1].t < 0.35 ? 'cubic-out' : 'linear' } : {}) })) : [{ t, v: 0 }, { t: t + Math.max(0.1, duration), v: 1, e: DEFAULT_KEY_EASING }];
+  if (before) {
+    const was = pathLength(before.d); const more = pathLength(d); const all = was + more;
+    const share = (v) => Math.round((v / all) * 1e6) / 1e6;
+    const joined = `${before.d} ${absolutePath(d, 1, -before.x, -before.y)}`;
+    // Up to now as it was, then, in no time, onto the new line.
+    const progress = [...before.keys.map((k) => ({ ...k, v: share(k.v * was) })), ...keys.map((k, i) => ({ ...k, t: i ? k.t : t + 0.002, v: share(was + 0.01 + k.v * (more - 0.01)), ...(i ? {} : { e: 'linear' }) }))];
+    d = joined; keys.splice(0, keys.length, ...progress);
+  }
   const pathId = uniqueId(working, `${node.name || id} path`);
   const helper = {
     id: pathId, name: uniqueName(working, `${node.name || 'Part'} path`), kind: 'shape', parent: null, visible: false, drawnFor: id,
@@ -996,14 +1012,32 @@ export function followDrawnPath(scene, id, d, t, duration = 2, { orient = false,
   working = { ...working, nodes: flatten([helper, ...working.nodes]) };
   working = updateNode(working, id, (nd) => ({
     ...nd,
-    transform: { ...nd.transform, x: 0, y: 0 },
+    transform: { ...nd.transform, ...(before ? {} : { x: 0, y: 0 }) },
     follow: {
       target: pathId, orient: !!orient,
       // As the hand went, a flick settling at the end; else evenly there in `duration`.
-      progress: { k: ride ? ride.keys.map((k, i, all) => ({ t: Math.round((t + (k.t * duration) / ride.duration) * 1000) / 1000, v: k.v, ...(i ? { e: i === all.length - 1 && k.t - all[i - 1].t < 0.35 ? 'cubic-out' : 'linear' } : {}) })) : [{ t, v: 0 }, { t: t + Math.max(0.1, duration), v: 1, e: DEFAULT_KEY_EASING }] }
+      progress: { k: keys }
     }
   }));
   return { scene: working, pathId };
+}
+
+/**
+ * What a part has already done by t, for a new path to be joined to: { d, keys,
+ * x, y } (its offset from the path then), or null when it has not moved yet.
+ */
+function joinedTo(node, ridden, t) {
+  const xy = ['x', 'y'].map((k) => node.transform?.[k]);
+  const at = { x: Number(evaluateProp(xy[0], t)) || 0, y: Number(evaluateProp(xy[1], t)) || 0 };
+  const began = (p) => isKeyframed(p) && p.k[0].t < t - KEY_TOLERANCE;
+  const progress = node.follow?.progress;
+  if (ridden) {
+    if (!began(progress) && !xy.some(began)) return null;
+    const keys = isKeyframed(progress) ? progress.k.filter((k) => k.t < t - KEY_TOLERANCE) : [];
+    return { d: ridden, ...at, keys: [...keys, { t, v: Number(evaluateProp(progress, t)) || 0, e: 'linear' }] };
+  }
+  // Only its own position so far: it stays at the start of a path of no length to speak of.
+  return !node.follow && xy.some(began) ? { d: 'M0,0L0.02,0', ...at, keys: [{ t: Math.max(0, t - 0.002), v: 0 }, { t, v: 0 }] } : null;
 }
 
 /** Stops following: the part stays where it is on screen at t; a path drawn for it goes too. */
@@ -1159,6 +1193,7 @@ export const ANIMATION_PRESETS = [
   { id: 'draw-on', label: 'Draw on', group: 'in', needs: 'stroke' },
   { id: 'shards-in', label: 'Come together', group: 'in', needs: 'look' },
   { id: 'dust-in', label: 'Form from dust', group: 'in', needs: 'look' },
+  { id: 'little-in', label: 'Gather into one', group: 'in', needs: 'look', byHand: true },
   { id: 'burn-in', label: 'Burn in', group: 'in', needs: 'look' },
   { id: 'glitch-in', label: 'Glitch in', group: 'in', needs: 'look' },
   { id: 'fade-out', label: 'Fade out', group: 'out' },
@@ -1169,6 +1204,9 @@ export const ANIMATION_PRESETS = [
   { id: 'flip-out', label: 'Flip out', group: 'out' },
   { id: 'fly-out', label: 'Fly away', group: 'out' },
   { id: 'shards-out', label: 'Burst apart', group: 'out', needs: 'look' },
+  { id: 'little-out', label: 'Burst into little ones', group: 'out', needs: 'look', byHand: true },
+  { id: 'little-back', label: 'Burst, hang, come back', group: 'out', needs: 'look', byHand: true },
+  { id: 'flood', label: 'Fill the screen', group: 'out', byHand: true },
   { id: 'dust-out', label: 'Blow away', group: 'out', needs: 'look' },
   { id: 'burn-out', label: 'Burn away', group: 'out', needs: 'look' },
   { id: 'glitch-out', label: 'Glitch out', group: 'out', needs: 'look' },
@@ -1244,6 +1282,15 @@ export function applyAnimationPreset(scene, id, presetId, { t = 0, length = 5, d
         two('shatter.amount', into ? 1 : 0, into ? 0 : 1, into ? 'cubic-out' : 'cubic-in');
         break;
       }
+      case 'little-in': case 'little-out': case 'little-back': {
+        if (node.shatter?.style !== 'little') next = setShatter(next, id, 'little');
+        if (presetId !== 'little-back') { two('shatter.amount', into ? 0.9 : 0, into ? 0 : 1, into ? 'cubic-in-out' : 'quint-out'); break; }
+        // Out fast, drifting while it hangs, and back in all at once.
+        const long = Math.min(length, start + 2.6); const out = start + (long - start) * 0.3; const far = start + (long - start) * 0.72;
+        next = writeKeys(next, id, 'shatter.amount', [{ t: start, v: 0 }, { t: out, v: 0.72, e: 'quart-out' }, { t: far, v: 0.84, e: 'sine-out' }, { t: long, v: 0, e: 'quart-in' }], start, long);
+        break;
+      }
+      case 'flood': next = floodWith(next, id, { t: start, duration: Math.min(duration, length - start) }); break;
       case 'burn-in': case 'burn-out': two('looks.dissolve', into ? 1 : 0, into ? 0 : 1, 'linear'); break;
       case 'glitch-in': case 'glitch-out': two('looks.glitch', into ? 1 : 0, into ? 0 : 1, 'linear'); pair('transform.opacity', 0, into ? 'expo-out' : 'expo-in'); break;
       case 'flip-in': pair('transform.rotateY', now('transform.rotateY') - 90, 'back-out'); pair('transform.opacity', 0, 'expo-out'); break;
@@ -1479,4 +1526,146 @@ export function morphNodeInto(scene, id, shapeType, t = 0, { duration = 0.6, len
   const end = Math.min(t + duration, length);
   if (end - t < 0.05) return setValue(scene, id, 'shape', to, t);
   return writeKeys(scene, id, 'shape', [{ t, v: from }, { t: end, v: to, e: 'cubic-in-out' }], t, end);
+}
+
+// --- Parts that deal with each other (V2.9.150) ---------------------------------------------
+
+/** What a part feels of another (./react.js): a patch, or null to stop. Sizes start from the scene's. */
+export function setReact(scene, id, patch) {
+  return updateNode(scene, id, (nd) => {
+    const out = { ...nd };
+    if (!patch) { delete out.react; return out; }
+    const k = Math.min(scene.width, scene.height) / 1080;
+    const react = normalizeReact({ ...REACT_DEFAULTS, strength: Math.round(REACT_DEFAULTS.strength * k), reach: Math.round(REACT_DEFAULTS.reach * k), ...nd.react, ...patch });
+    if (react) out.react = react; else delete out.react;
+    return out;
+  });
+}
+
+/** Where a text's full stop goes at t, in the scene: { x, y, size }, or null when it is no text. */
+export function fullStopOf(scene, id, t, sources = {}) {
+  const { resolved } = evaluateScene(scene, t, sources); const r = resolved.get(id);
+  if (r?.node.kind !== 'text' || !r.text?.content) return null;
+  const set = typeset({ ...r.node, react: undefined, textAnim: undefined }, r.text, t, sources.measure || defaultMeasure());
+  const line = set.lines[set.lines.length - 1]; const size = set.size * 0.23;
+  const [x, y] = apply(r.world, line.left + line.width + size * 0.8, line.y - size / 2);
+  return { x, y, size: size * Math.hypot(r.world[0], r.world[1]) };
+}
+
+export const JUMP_PLACES = [
+  { id: 'end', label: 'Be its full stop' },
+  { id: 'top', label: 'Land on it' },
+  { id: 'middle', label: 'Into the middle' },
+  { id: 'gone', label: 'Go into it and be gone' }
+];
+
+/**
+ * Part `id` jumps to part `to`, in an arc, landing `duration` after t: on it,
+ * into it, or as the full stop of its words (then it takes that size too).
+ * 'gone': drawn straight in, smaller and smaller, until it is part of it.
+ * What it did before, a path it rode included, stays as it was.
+ */
+export function jumpTo(scene, id, to, { t = 0, duration = 0.5, place = 'end', sources = {} } = {}) {
+  const me = findNode(scene, id); const target = findNode(scene, to);
+  if (!me || !target || id === to) return scene;
+  const end = r3(t + duration);
+  // Where it will land is measured on a target that is not being pushed about by it.
+  const calm = { ...scene, nodes: scene.nodes.map((nd) => { if (!nd.react) return nd; const n = { ...nd }; delete n.react; return n; }) };
+  const from = nodeFrame(calm, id, t, sources); const there = nodeFrame(calm, id, end, sources); const frame = nodeFrame(calm, to, end, sources);
+  if (!from || !there || !frame) return scene;
+  const size = partSize(me, t); const grown = (Number(valueAt(me, 'transform.scale', t)) || 1);
+  const stop = place === 'end' ? fullStopOf(calm, to, end, sources) : null;
+  if (place === 'gone') {
+    const mid = [(frame.corners[0][0] + frame.corners[2][0]) / 2, (frame.corners[0][1] + frame.corners[2][1]) / 2];
+    const inv = invert(there.parentWorld); const [mx, my] = [mid[0] - there.origin[0], mid[1] - there.origin[1]];
+    const go = (s, k, by) => writeKeys(s, id, `transform.${k}`, [{ t, v: r1(Number(valueAt(me, `transform.${k}`, t)) || 0) }, { t: end, v: r1((Number(valueAt(me, `transform.${k}`, end)) || 0) + by), e: 'cubic-in' }], t, end);
+    const moved = go(go(scene, 'x', inv[0] * mx + inv[2] * my), 'y', inv[1] * mx + inv[3] * my);
+    return writeKeys(moved, id, 'transform.scale', [{ t, v: grown }, { t: end, v: 0, e: 'cubic-in' }], t, end);
+  }
+  const scale = stop ? stop.size / Math.max(1, size.w) : grown;
+  // One that sinks under it is landed on where it will have sunk to.
+  const sink = target.react?.target === id && target.react.how === 'down' ? target.react.strength : 0;
+  const [p0, p1, p2] = frame.corners;
+  const goal = stop ? [stop.x, stop.y] : place === 'middle' ? [(p0[0] + p2[0]) / 2, (p0[1] + p2[1]) / 2] : [(p0[0] + p1[0]) / 2, (p0[1] + p1[1]) / 2 - (size.h * scale) / 2 + sink];
+  const back = invert(there.parentWorld); const at = (k, when) => Number(valueAt(me, `transform.${k}`, when)) || 0;
+  const step = (a, b) => [back[0] * (b[0] - a[0]) + back[2] * (b[1] - a[1]), back[1] * (b[0] - a[0]) + back[3] * (b[1] - a[1])];
+  const [dx, dy] = step(there.origin, goal);
+  const x1 = at('x', end) + dx; const y1 = at('y', end) + dy; const x0 = at('x', t); const y0 = at('y', t);
+  const high = Math.min(y0, y1) - Math.max(scene.height * 0.07, Math.abs(x1 - x0) * 0.22);
+  // A ball thrown up slows as it rises and quickens as it falls: the top comes when the two agree.
+  const up = Math.sqrt(y0 - high); const down = Math.sqrt(y1 - high); const top = r3(t + (duration * up) / (up + down));
+  let next = writeKeys(scene, id, 'transform.x', [{ t, v: r1(x0) }, { t: end, v: r1(x1), e: 'linear' }], t, end);
+  next = writeKeys(next, id, 'transform.y', [{ t, v: r1(y0) }, { t: top, v: r1(high), e: RISE }, { t: end, v: r1(y1), e: FALL }], t, end);
+  if (Math.abs(scale - grown) > 0.005) next = writeKeys(next, id, 'transform.scale', [{ t, v: grown }, { t: end, v: Math.round(scale * 1000) / 1000, e: 'sine-in-out' }], t, end);
+  return next;
+}
+const RISE = 'cubic-bezier(0.333, 0.667, 0.667, 1)';
+const FALL = 'cubic-bezier(0.333, 0, 0.667, 0.333)';
+
+const light = (hex) => { const v = parseInt(String(hex).slice(1, 7), 16); return (((v >> 16) & 255) * 299 + ((v >> 8) & 255) * 587 + (v & 255) * 114) / 255000; };
+
+/**
+ * Part `id` grows until it covers the whole screen, and is then the
+ * background of what comes next: its colour stays behind everything, what was
+ * on screen is gone under it, and it is itself again, small, in a colour that
+ * shows. Parts already waiting to come in later are left alone.
+ */
+export function floodWith(scene, id, { t = 0, duration = 0.6, sources = {} } = {}) {
+  const node = findNode(scene, id); const frame = nodeFrame(scene, id, t, sources); const end = r3(t + Math.max(0.1, duration));
+  const there = nodeFrame(scene, id, end, sources);
+  if (!node || !frame || !there) return scene;
+  const own = Number(valueAt(node, 'transform.scale', t)) || 1; const after = Number(valueAt(node, 'transform.scale', end)) || own;
+  const [cx, cy] = there.origin; const size = partSize(node, t);
+  const far = Math.max(...[[0, 0], [scene.width, 0], [0, scene.height], [scene.width, scene.height]].map(([x, y]) => Math.hypot(x - cx, y - cy)));
+  const outer = Math.hypot(there.parentWorld[0], there.parentWorld[1]) || 1;
+  // A circle has to reach the corners; anything else, its narrow side does.
+  const big = Math.ceil(((far * 2.15) / (Math.max(1, Math.min(size.w, size.h || size.w)) * outer)) * 10) / 10;
+  // It covers everything a moment before the swap, and the background changes under it, so no frame (a blurred one reaches either side) sees between them.
+  const full = Math.max(t + 0.02, end - 0.08); const swap = r3((full + end) / 2);
+  const root = node.kind === 'text' ? 'text.color' : 'fill.color';
+  const paint = node.kind === 'shape' || node.kind === 'text' ? valueAt(node, root, t) : null;
+  const colour = typeof paint === 'string' && /^#[0-9a-f]{6}/i.test(paint) ? paint.slice(0, 7) : '#FFFFFF';
+  let next = writeKeys(scene, id, 'transform.scale', [{ t, v: own }, { t: full, v: big, e: 'quart-in' }, { t: end, v: big }, { t: end + 0.001, v: after, e: 'linear' }], t, end + 0.001);
+  const bg = scene.background; const was = bg ? evaluateProp(bg.color, t) : null;
+  const shows = typeof was === 'string' && Math.abs(light(was) - light(colour)) > 0.3 ? was.slice(0, 7) : light(colour) > 0.5 ? '#0A0A0C' : '#F3F4F7';
+  if (paint !== null) next = writeKeys(next, id, root, [{ t, v: colour }, { t: end, v: colour }, { t: end + 0.001, v: shows, e: 'linear' }], t, end + 0.001);
+  const hold = (prop, a, b) => { const k = isKeyframed(prop) ? prop.k.filter((x) => x.t < swap - KEY_TOLERANCE) : []; return { k: [...(k.length ? k : [{ t: 0, v: a }]), { t: swap, v: isKeyframed(prop) ? evaluateProp(prop, swap) : a }, { t: r3(swap + 0.001), v: b, e: 'linear' }] }; };
+  next = { ...next, background: { ...(bg || { color: colour }), color: hold(bg?.color, typeof was === 'string' ? was : colour, colour), opacity: hold(bg?.opacity, bg ? Number(evaluateProp(bg.opacity, 0) ?? 1) : 0, 1) } };
+  delete next.background.color2; delete next.background.picture;
+  // Under it now: gone. Not itself, what carries it, a path, a camera, or what comes in later.
+  const keep = new Set(subtreeIds(next, id));
+  for (let n = findNode(next, id); n?.parent; n = findNode(next, n.parent)) keep.add(n.parent);
+  const starts = (nd) => { const first = Math.min(...[nd.textAnim?.in?.start, ...(nd.textAnim?.in?.at || [])].filter(Number.isFinite), Infinity); return Math.max(nd.in ?? 0, first === Infinity ? 0 : first); };
+  return { ...next, nodes: next.nodes.map((nd) => (keep.has(nd.id) || nd.visible === false || nd.kind === 'camera' || (nd.parent && !keep.has(nd.parent)) || starts(nd) >= end - 0.05 || (nd.out !== undefined && nd.out <= end) ? nd : { ...nd, out: end })) };
+}
+
+/**
+ * A line left where part `id` goes from t on, drawn as it goes: a part of its
+ * own, under it, that can be made thicker, coloured or animated. Null id when
+ * it rides no path. What it does to the path later is not followed.
+ */
+export function leaveLine(scene, id, t = 0) {
+  const node = findNode(scene, id); const path = node?.follow?.target && findNode(scene, node.follow.target);
+  const shape = path && evaluateProp(path.shape, t); const progress = node?.follow?.progress;
+  if (!shape || !isKeyframed(progress)) return { scene, id: null };
+  // Of a path drawn in several goes, the go it is on: a line is trimmed piece by piece.
+  const now = Number(evaluateProp(progress, t + 0.003)) || 0;
+  const goes = pathData(shape).split(/(?=M)/).filter((d) => d.trim()); const long = goes.map((d) => pathLength(d)); const all = long.reduce((a, b) => a + b, 0) || 1;
+  let before = 0; let go = 0;
+  while (go < goes.length - 1 && before + long[go] <= now * all + 0.02) { before += long[go]; go += 1; }
+  const within = (v) => Math.max(0, Math.min(1, Math.round(((v * all - before) / (long[go] || 1)) * 1e5) / 1e5));
+  const share = within(now); const k = [{ t, v: share }];
+  for (const x of progress.k) { if (x.t <= t + 0.003) continue; if (x.v * all > before + long[go] + 0.05) break; k.push({ ...x, v: within(x.v) }); }
+  if (k.length < 2) return { scene, id: null };
+  const colour = node.kind === 'text' ? valueAt(node, 'text.color', t) : valueAt(node, 'fill.color', t);
+  const size = partSize(node, t); const wide = Math.max(2, Math.min(size.w, size.h || size.w) * (Number(valueAt(node, 'transform.scale', t)) || 1));
+  const lineId = uniqueId(scene, `${node.name || id} line`);
+  const line = {
+    id: lineId, name: uniqueName(scene, `${node.name || 'Part'} line`), kind: 'shape', parent: node.parent || null, in: r3(t),
+    transform: { ...TRANSFORM_DEFAULTS, x: Number(valueAt(node, 'transform.x', t)) || 0, y: Number(valueAt(node, 'transform.y', t)) || 0 },
+    shape: { type: 'svg', d: goes[go].trim() },
+    stroke: { ...GROUP_DEFAULTS.stroke, color: typeof colour === 'string' ? colour : '#FFFFFF', width: Math.round(wide * 0.6), trimStart: share, trimEnd: { k } }
+  };
+  const at = scene.nodes.findIndex((nd) => nd.id === id);
+  return { scene: { ...scene, nodes: flatten([...scene.nodes.slice(0, at), line, ...scene.nodes.slice(at)]) }, id: lineId };
 }

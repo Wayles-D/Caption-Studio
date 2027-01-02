@@ -213,7 +213,7 @@ function __add(kind, spec) {
   var transform = Object.assign({}, spec.transform || {});
   TRANSFORM_KEYS.forEach(function (k) { if (spec[k] !== undefined) transform[k] = spec[k]; });
   node.transform = transform;
-  ['in', 'out', 'visible', 'shape', 'fill', 'stroke', 'glass', 'mask', 'matte', 'media', 'follow', 'roll', 'code', 'effects', 'blend', 'looks', 'shatter', 'repeat', 'textAnim', 'motionBlur', 'hug', 'flow', 'onPath'].forEach(function (k) { if (spec[k] !== undefined) node[k] = spec[k]; });
+  ['in', 'out', 'visible', 'shape', 'fill', 'stroke', 'glass', 'mask', 'matte', 'media', 'follow', 'roll', 'code', 'effects', 'blend', 'looks', 'shatter', 'react', 'repeat', 'textAnim', 'motionBlur', 'hug', 'flow', 'onPath'].forEach(function (k) { if (spec[k] !== undefined) node[k] = spec[k]; });
   if (kind === 'text') {
     var t = Object.assign({}, typeof spec.text === 'object' ? spec.text : {});
     if (typeof spec.text === 'string') t.content = spec.text;

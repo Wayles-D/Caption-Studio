@@ -8,7 +8,6 @@
 import { useRef, useState, useSyncExternalStore } from 'react';
 import { appState, subscribe } from '../../js/state.js';
 import * as motionLayers from '../../js/components/motionLayers.js';
-import { startDrawingPath, stopDrawingPath } from '../../js/components/motionOverlay.js';
 import { spokenWords } from '../../js/components/voiceFollow.js';
 import { voicesOnTimeline, startedEmpty } from '../../js/components/hearVoice.js';
 import { useCaptionGenerationStore, canGenerateCaptions } from '../../store/captionGenerationStore.js';
@@ -74,7 +73,6 @@ export function MotionSpokenCard({ layer }) {
 
   const wordUnder = (e) => { const el = document.elementFromPoint(e.clientX, e.clientY)?.closest?.('[data-said]'); return el && list.current?.contains(el) ? Number(el.dataset.said) : null; };
   const picked = appState.selectedMotionNodeId ? findNode(layer.scene, appState.selectedMotionNodeId) : null;
-  const drawing = !!picked && appState.motionPathDrawing?.nodeId === picked.id;
   const held = run ? [Math.min(...run), Math.max(...run)] : null;
   return (
     <div className={CARD} id="motion-spoken">
@@ -108,13 +106,6 @@ export function MotionSpokenCard({ layer }) {
           )}
         </div>
       ) : <p className={HINT}>Nothing is said from here on. Move the motion to where the talking is.</p>}
-      {picked?.kind === 'text' && (
-        <button type="button" id="motion-spoken-move" aria-pressed={drawing}
-          className={`${SECONDARY_BTN} inline-flex items-center justify-center gap-1.5 ${drawing ? 'border-[var(--accent-color)] text-[var(--accent-color)]' : ''}`}
-          onClick={() => (drawing ? stopDrawingPath() : startDrawingPath(layer.id, picked.id))}>
-          <Icon name="draw-path" size={14} /> {drawing ? 'Drag it on the video (Esc stops)' : 'Move it with your finger'}
-        </button>
-      )}
       {shown.length > 0 && !picked && <p className={HINT}>Press a word, or drag across a few. They land as they are said.</p>}
     </div>
   );

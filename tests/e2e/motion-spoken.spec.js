@@ -49,7 +49,7 @@ test('one word with a press, a phrase with a drag, each as it is said; then move
   expect(Math.abs(phrase.transform.y - one.transform.y), 'on a line of its own').toBeGreaterThan(phrase.text.size);
 
   // Moved by hand: the time it takes is the time the hand took, and it plays.
-  await page.locator('#motion-spoken-move').click();
+  await page.locator('#motion-parts-move').click();
   const f = await page.locator('#motion-part-overlay').boundingBox();
   const began = Date.now();
   await page.mouse.move(f.x + f.width * 0.5, f.y + f.height * 0.55); await page.mouse.down();

@@ -240,11 +240,11 @@ const styledNow = (r) => !!(r.looks && looksAt(r.looks)) || !!(r.shatter && shat
 const PLAYING_PIXELS = 360000;
 
 /** Whether anything in this part paints outside its own outline at this moment (so the whole frame is used). */
-function spills(resolved, id, depth = 0) {
+function spills(resolved, id, depth = 0, unblurred = false) {
   const r = resolved.get(id);
   if (!r || depth > 64) return false;
-  if (r.node.motionBlur || r.node.kind === 'particles' || (depth > 0 && styledNow(r))) return true;
-  return (r.children || []).some((c) => spills(resolved, c, depth + 1));
+  if ((r.node.motionBlur && !unblurred) || r.node.kind === 'particles' || (depth > 0 && styledNow(r))) return true;
+  return (r.children || []).some((c) => spills(resolved, c, depth + 1, unblurred));
 }
 
 /**
@@ -258,10 +258,12 @@ function drawStyled(ctx, resolved, id, base, time, sources, env) {
   const looks = looksAt(r.looks); const shatter = shatterAt(r.shatter);
   if (shatter?.amount >= 1 || looks?.dissolve >= 1) return;
   const W = ctx.canvas.width; const H = ctx.canvas.height;
-  const inner = { ...env, styled: new Set(env.styled).add(id) };
+  // Burst into little ones of itself: it is drawn plain, and each of them leaves its own streak.
+  const little = shatter?.style === 'little';
+  const inner = { ...env, styled: new Set(env.styled).add(id), ...(little ? { blurring: true } : {}) };
   const kb = env.pre ? multiply(base, env.pre) : base;
   const k = Math.hypot(kb[0], kb[1]);
-  const found = spills(resolved, id) ? null : paintBox(ctx, resolved, id, base, inner);
+  const found = spills(resolved, id, 0, little) ? null : paintBox(ctx, resolved, id, base, inner);
   if (found && !(found.x1 > found.x0)) return;
   let { x0, y0, x1, y1 } = found || { x0: 0, y0: 0, x1: W, y1: H };
   const middle = found ? [(x0 + x1) / 2, (y0 + y1) / 2] : [W / 2, H / 2];
@@ -291,7 +293,7 @@ function drawStyled(ctx, resolved, id, base, time, sources, env) {
   ctx.setTransform(1, 0, 0, 1, 0, 0);
   ctx.globalAlpha = 1;
   if (r.node.blend) ctx.globalCompositeOperation = r.node.blend;
-  if (shatter) drawShattered(ctx, own, w, h, { x0, y0, k, q, shatter });
+  if (shatter) drawShattered(ctx, own, w, h, { x0, y0, k, q, shatter, before: little && r.node.motionBlur ? Number(env.at(time - 1 / 60).get(id)?.shatter?.amount) || 0 : null });
   else ctx.drawImage(own, 0, 0, w, h, x0, y0, w / q, h / q);
   ctx.restore();
 }
@@ -526,6 +528,15 @@ function drawsInOnePass(r) {
   return r.node.kind === 'media' || r.node.kind === 'solid';
 }
 
+/** The one colour a part is painted in, or null when it has more than one (a gradient, an outline, a glow, parts inside). */
+function onlyColour(r) {
+  if (!r || r.children?.length || r.glass || r.looks || r.node.repeat || r.node.kind !== 'shape' || (r.fill && r.stroke && Number(r.stroke.width) > 0)) return null;
+  const fx = r.effects ? { ...EFFECT_DEFAULTS, ...r.effects } : null;
+  if (fx && (Number(fx.glow) > 0 || Number(fx.shadowOpacity) > 0)) return null;
+  const paint = r.fill || r.stroke;
+  return paint && !paint.gradient && /^#[0-9a-f]{6}$/i.test(paint.color) ? paint.color : null;
+}
+
 /**
  * Motion blur (./motionBlur.js): the part (and everything inside it) drawn
  * at each moment the shutter is open, each on its own, the drawings added
@@ -585,6 +596,11 @@ function drawBlurred(ctx, id, base, time, sources, env) {
     });
     sc.globalCompositeOperation = 'lighter'; sc.globalAlpha = part.length / n;
     sc.drawImage(group, 0, 0, w, h, 0, 0, w, h);
+  }
+  // Many faint shares, each rounded, leave a plain colour a few levels off: it is given back its own (V2.9.150).
+  const colour = onlyColour(env.at(time).get(id));
+  if (colour && colour === onlyColour(env.at(moments[0]).get(id)) && colour === onlyColour(env.at(moments[n - 1]).get(id))) {
+    sc.globalAlpha = 1; sc.globalCompositeOperation = 'source-in'; sc.fillStyle = colour; sc.fillRect(0, 0, w, h);
   }
   // Laid on the frame as the part itself would be: through what it sits in
   // (a group's blur or shadow, a matte), in its own blend.

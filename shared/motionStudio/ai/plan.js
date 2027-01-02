@@ -32,7 +32,7 @@ import { normalizeScene } from '../scene.js';
 
 export const PLAN_LIMITS = { items: 14, minLength: 1.5, maxLength: 15, words: 120, request: 600, note: 160, looks: 2 };
 
-const ids = (group) => ANIMATION_PRESETS.filter((p) => p.group === group).map((p) => p.id.replace(/^cam-|-(in|out)$/g, ''));
+const ids = (group) => ANIMATION_PRESETS.filter((p) => p.group === group && !p.byHand).map((p) => p.id.replace(/^cam-|-(in|out)$/g, ''));
 const WORD_INS = { words: { style: 'rise', by: 'word', each: 0.55, gap: 0.12 }, letters: { style: 'rise', by: 'letter', each: 0.5, gap: 0.035 }, typewriter: { style: 'type', by: 'letter', each: 0.05, gap: 0.06 } };
 const INS = [...ids('in').filter((x) => x !== 'draw-on'), 'draw-on'];
 const OUTS = ids('out'); const LOOPS = ids('loop'); const CAMERAS = ids('camera');
@@ -328,7 +328,7 @@ function layOut(items, sizes, f) {
 }
 
 const NAMES = { words: 'Words', video: 'Video', picture: 'Picture' };
-const presetId = (name, group) => ANIMATION_PRESETS.find((p) => p.group === group && (p.id === name || p.id === `${name}-in` || p.id === `${name}-out`))?.id;
+const presetId = (name, group) => ANIMATION_PRESETS.find((p) => p.group === group && !p.byHand && (p.id === name || p.id === `${name}-in` || p.id === `${name}-out`))?.id;
 
 /** How it comes in, moves, loops and goes out: the panel's own one-click animations, on its own time. */
 function animate(scene, id, item, f, target = id) {
