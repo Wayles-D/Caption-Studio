@@ -29,6 +29,7 @@ import { getEditStyle } from '../../shared/editStyles.js';
 import { ensureServerHasProjectFiles } from '../js/projectPersistence.js';
 import { rememberedSpellings, spellNew } from '../js/components/spellings.js';
 import { useWorkspaceStore } from './workspaceStore.js';
+import { voicesOnTimeline, hearVoice, onTheVideo, startedEmpty } from '../js/components/hearVoice.js';
 import { applyUserStyle } from '../js/components/userStyles.js';
 
 const API_BASE_URL = import.meta.env.VITE_API_URL || 'http://localhost:5000';
@@ -46,16 +47,26 @@ function friendlyError(err) {
 /**
  * What is said in the video, in the language chosen and spelled the person's
  * way (V2.9.139, ../js/components/spellings.js). `from`: only from that second on.
+ * `audio`: what is said in that recording instead (V2.9.148).
  */
-async function listen(baseName, { held = null, from = 0 } = {}) {
+async function listen(baseName, { held = null, from = 0, audio = null } = {}) {
   const rules = await rememberedSpellings();
   const language = useWorkspaceStore.getState().captionLanguage;
   const data = held || await fetchJson(`${API_BASE_URL}/api/upload/transcribe`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ baseName, styles: getStyleParams(), ...(language ? { language } : {}), ...(rules.length ? { spellings: rules } : {}), ...(from ? { from } : {}) })
+    body: JSON.stringify({ ...(audio ? { audio } : { baseName }), styles: getStyleParams(), ...(language ? { language } : {}), ...(rules.length ? { spellings: rules } : {}), ...(from ? { from } : {}) })
   });
   return { ...data, ...spellNew(data.words || [], data.phrases || [], rules) };
+}
+
+/** The first recording on the timeline that someone talks in, heard: { track, data }, or null. */
+async function hearTimeline() {
+  for (const track of voicesOnTimeline().slice(0, 3)) {
+    const data = await hearVoice(track, (what) => listen(null, what));
+    if (data.words?.length) return { track, data };
+  }
+  return null;
 }
 
 /** Whether this project can have captions made for it (a real upload, no captions yet). */
@@ -112,13 +123,18 @@ export const useCaptionGenerationStore = create((set, get) => ({
       // A reopened project: the server may have cleared its copy of the
       // video meanwhile. Puts it back first (projectPersistence.js).
       if (!held) await ensureServerHasProjectFiles(API_BASE_URL);
-      const data = await listen(baseName, { held });
+      let data = startedEmpty() ? { words: [], phrases: [] } : await listen(baseName, { held });
+      // Nobody talks in the video itself: then the voiceover laid over it (V2.9.148).
+      if (!(data.words || []).length && appState.baseName === baseName) {
+        const voice = await hearTimeline();
+        if (voice) data = { ...data, ...onTheVideo(voice.data, voice.track), contentEvents: [], visualSuggestions: [] };
+      }
       // Another video was opened while this one was being transcribed.
       if (appState.baseName !== baseName) { set({ status: 'idle', lookLabel: null }); return false; }
       const words = data.words || [];
       if (!words.length) {
         set({ status: 'empty', lookLabel: null });
-        toast("No speech was found in this video, so there are no captions to add. You can still add text from Overlay.");
+        toast(startedEmpty() && !voicesOnTimeline().length ? "Nothing is said here yet. Add a voiceover, then make its captions." : "No speech was found in this video, so there are no captions to add. You can still add text from Overlay.");
         return false;
       }
       updateState({
@@ -182,9 +198,33 @@ export const useCaptionGenerationStore = create((set, get) => ({
     }
   },
 
+  /**
+   * Only the words, for Motion Studio (V2.9.148): no captions appear on the
+   * video. A voiceover is heard first; else the video, whose words are captions.
+   */
+  async hear() {
+    if (get().status === 'working') return false;
+    const baseName = appState.baseName;
+    set({ status: 'working', lookLabel: null, error: null });
+    try {
+      const voice = await hearTimeline();
+      if (appState.baseName !== baseName || voice) { set({ status: 'idle' }); return !!voice; }
+      const video = canGenerateCaptions() && !startedEmpty();
+      set({ status: video ? 'idle' : 'empty' });
+      return video ? get().generate() : false;
+    } catch (err) {
+      console.error('Listening to the voice failed:', err);
+      set({ status: 'error', error: friendlyError(err) });
+      toast(friendlyError(err));
+      return false;
+    }
+  },
+
   /** Clears an error or "no speech" note (the person dismissed it). */
   reset() { set({ status: 'idle', lookLabel: null, error: null }); },
 
   /** A new video: nothing chosen, nothing showing. */
   clear() { set({ status: 'idle', lookLabel: null, error: null, chosen: null, held: null }); }
 }));
+
+if (typeof window !== 'undefined') window.__captionGeneration = useCaptionGenerationStore; // for the browser tests

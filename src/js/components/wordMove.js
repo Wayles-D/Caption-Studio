@@ -11,7 +11,6 @@
  */
 import { create } from 'zustand';
 import { appState, updateState, getStyleParams } from '../state.js';
-import { say } from '../../store/noticeStore.js';
 import { useFollowStore } from '../../store/followStore.js';
 import { getSourceTime, getTimelineTime, seekTimeline, timelineTimeAt, timelineSpanAt, pictureSourceAt } from '../timelineClock.js';
 import { wordAtHome } from './canvasTransform.js';
@@ -23,6 +22,8 @@ import { compositionToVideo } from '../../../shared/objects/coordinates.js';
 import { PHONE_FRAME_CSS_WIDTH } from '../../../shared/captionGraphics.js';
 import { getWordTransformKey, resolvePhraseParams } from '../../../shared/captionTransform.js';
 import { buildWordPath, wordPathOf, wordPathWindow, wordPathOffset, wordPathAt, behindSpans, PATH_SPEEDS } from '../../../shared/wordPath.js';
+
+const say = (message) => window.dispatchEvent(new CustomEvent('bhynd:toast', { detail: message }));
 
 /** moving: the word waiting to be dragged, or null; slot: the open phone sheet's place for the buttons, or null. */
 export const useWordMove = create(() => ({ moving: null, slot: null }));

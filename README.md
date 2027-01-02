@@ -83,6 +83,14 @@ sound (`evenOut` in `services/whisperService.js`), so quiet words are heard as
 well as loud ones; the recording itself is not changed.
 `test_faster_captions.js` covers all three.
 
+**Words already said** (V2.9.148, `shared/motionStudio/spoken.js`, `src/components/motionStudio/MotionSpoken.jsx`).
+With a video or a voiceover in the project, Motion Studio lists what is said: press a word, or drag across a
+few, and they are on the picture, each landing as it is heard. A voiceover with no words yet is listened to
+with one press (`src/js/components/hearVoice.js`, `POST /api/upload/transcribe` with `audio`), and captions
+are made from it when nobody talks in the video itself. A part moved by hand now keeps the hand's own speed
+(`rideOf` in `edit.js`) and plays back at once. `test_spoken_words.js` and `tests/e2e/motion-spoken.spec.js`
+cover it. Needs the same version in the browser and on the server.
+
 **Move a word with your finger** (V2.9.147, `shared/wordPath.js`, `src/js/components/wordMove.js`). Pick a
 caption word on the video, press one button and drag it: it makes that journey at that speed as it is
 said, and plays back straight away. Redo, slower, faster, behind, remove; no settings. It passes behind the
