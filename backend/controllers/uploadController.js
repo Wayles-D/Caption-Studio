@@ -42,6 +42,7 @@ import { getVideoInfo, getAudioInfo } from '../utils/graphicsCompositor.js';
 import { normalizeAudioTimeline, hasAnyAudio } from '../../shared/audioTimeline.js';
 import { levelLoudness, cleanLoudness } from '../utils/loudness.js';
 import { voiceSoundFile, voiceVideoFile, withVoiceTracks, VoiceError } from '../utils/voiceJobs.js';
+import { resolveAudioAssetPath } from '../utils/audioMixFilter.js';
 import { normalizeVideoVoice } from '../../shared/voicePolish.js';
 import { isValidProgressId, runWithProgress, currentProgressJob, trackFfmpeg, finishProgress, cancelProgress, ExportCancelled } from '../utils/exportProgress.js';
 
@@ -351,11 +352,17 @@ export async function uploadAndExtractAudio(req, res, next) {
  * has been editing it, and can simply try again.
  */
 export async function transcribeVideo(req, res, next) {
-  const { baseName, styles } = req.body || {};
-  if (!isValidJobId(baseName)) {
+  const { styles, audio } = req.body || {};
+  // A recording on the Audio lane (V2.9.148): its own job, so the video's transcript is not touched.
+  const recording = audio === undefined ? null : resolveAudioAssetPath(audio);
+  if (audio !== undefined && !recording) {
+    return res.status(404).json({ success: false, code: 'audio-missing', message: 'That recording is not on the server right now.' });
+  }
+  const baseName = recording ? `said_${path.parse(recording).name}` : req.body?.baseName;
+  if (!recording && !isValidJobId(baseName)) {
     return res.status(400).json({ success: false, message: 'baseName must be a valid job ID.' });
   }
-  const videoPath = findUploadedVideo(baseName);
+  const videoPath = recording || findUploadedVideo(baseName);
   if (!videoPath) {
     return res.status(404).json({ success: false, code: 'video-missing', message: 'Original video file not found. Please re-upload the video first.' });
   }
@@ -388,6 +395,8 @@ export async function transcribeVideo(req, res, next) {
     next(error);
   } finally {
     activeJobIds.delete(baseName);
+    // Nothing is rendered from a recording's transcript later: its files go at once.
+    if (recording) [path.join(transcriptsDir, `${baseName}.json`), path.join(subtitlesDir, `${baseName}.ass`), path.join(subtitlesDir, `${baseName}.shadow.ass`)].forEach((f) => fs.rmSync(f, { force: true }));
   }
 }
 

@@ -24,12 +24,13 @@
 import { appState, updateState, subscribe, captureDocument, commitAsOneUndo } from '../state.js';
 import { getCanvasContentRect } from '../utils/canvasGeometry.js';
 import { motionLayerScene, isMotionLayerActive, canPlaceMotion, placeOf, placeBox, placePivot, PLACED_ID } from '../../../shared/motionLayer.js';
-import { findNode, nodeFrame, valueAt, setValue, pathFromPoints, followDrawnPath, addDrawnShape } from '../../../shared/motionStudio/edit.js';
+import { findNode, nodeFrame, valueAt, setValue, partSize, pathFromPoints, rideOf, followDrawnPath, addDrawnShape } from '../../../shared/motionStudio/edit.js';
 import { boxOnFrame, boxRound, dragParts, partAt, partsIn, snapBox, topParts } from '../../../shared/motionStudio/arrange.js';
 import { evaluateScene } from '../../../shared/motionStudio/scene.js';
 import { getMotionLayer, getMotionLayers, selectMotionLayer, updateMotionLayer, motionGlyphs, editMotionScene, selectMotionNode, selectMotionNodes, toggleMotionNode, pickedMotionNodes } from './motionLayers.js';
 import { useMotionStudioStore } from '../../store/motionStudioStore.js';
 import { getPlayheadTime } from './textElements.js';
+import { seekTimeline } from '../timelineClock.js';
 
 const SVG_NS = 'http://www.w3.org/2000/svg';
 let root = null;
@@ -141,7 +142,7 @@ export function syncMotionOverlay(time = lastTime) {
   const sources = { glyph: motionGlyphs.glyph, advance: motionGlyphs.advance, duration: p.layer.end - p.layer.start };
 
   if (appState.motionPathDrawing) {
-    hint.textContent = appState.motionPathDrawing.shape ? 'Drag on the video to draw the shape. Press Esc to stop.' : 'Drag on the video to draw the path. Press Esc to stop.';
+    hint.textContent = appState.motionPathDrawing.shape ? 'Drag on the video to draw the shape. Press Esc to stop.' : 'Drag it the way it should move: it copies your speed. Press Esc to stop.';
     hint.hidden = false;
     const catcher = el('rect', { x: 0, y: 0, width: '100%', height: '100%', class: 'cs-motion-draw-area' });
     catcher.addEventListener('pointerdown', (e) => startDraw(e, p, scene, map));
@@ -468,6 +469,28 @@ function endGesture() {
 
 // --- Drawing a path ----------------------------------------------------------------------
 
+let playing = 0;
+/** Shows what was just drawn: plays it once from a moment before, and stops a moment after. */
+function playOnce(from, seconds) {
+  const player = document.getElementById('preview-video'); const mine = ++playing;
+  if (!player) return;
+  const back = getPlayheadTime();
+  seekTimeline(Math.max(0, from - 0.3));
+  player.play().catch(() => {});
+  let was = null;
+  const watch = () => {
+    if (mine !== playing || player.paused) return;
+    const now = getPlayheadTime();
+    // Somebody moved the playhead: it is theirs now, and it stays where they put it.
+    if (was !== null && Math.abs(now - was) > 0.6) { player.pause(); return; }
+    was = now;
+    if (now < from + seconds + 0.4) { requestAnimationFrame(watch); return; }
+    // Back where it was drawn from, so drawing again starts at the same moment.
+    player.pause(); seekTimeline(back);
+  };
+  requestAnimationFrame(watch);
+}
+
 /** Starts "draw a path" for a part: the next drag on the video is its path. */
 export function startDrawingPath(layerId, nodeId) {
   updateState({ motionPathDrawing: { layerId, nodeId } }, { recordHistory: false });
@@ -490,16 +513,25 @@ function startDraw(e, p, scene, map) {
   e.preventDefault();
   e.stopPropagation();
   const local = (cx, cy) => map.toScene(cx - map.rect.left, cy - map.rect.top);
-  drawing = { points: [local(e.clientX, e.clientY)] };
+  drawing = { points: [local(e.clientX, e.clientY)], times: [e.timeStamp / 1000] };
   keepHold(e);
   const move = (ev) => {
     drawing.points.push(local(ev.clientX, ev.clientY));
+    drawing.times.push(ev.timeStamp / 1000);
     syncMotionOverlay();
   };
   const up = () => {
     window.removeEventListener('pointermove', move);
     window.removeEventListener('pointerup', up);
     window.removeEventListener('pointercancel', up);
+    const ride = rideOf(drawing.points.map(([x, y], i) => ({ t: drawing.times[i], x, y })));
+    const from = drawing.points[0];
+    if (!appState.motionPathDrawing?.shape && p.nodeId) {
+      // Taken hold of on the part itself, it is carried from where it is, not from under the finger.
+      const node = findNode(scene, p.nodeId); const at = nodeFrame(scene, p.nodeId, Math.max(0, getPlayheadTime() - p.layer.start), { glyph: motionGlyphs.glyph, advance: motionGlyphs.advance })?.origin;
+      const size = node && partSize(node);
+      if (at && size && Math.abs(from[0] - at[0]) <= Math.max(size.w / 2, 60) && Math.abs(from[1] - at[1]) <= Math.max(size.h / 2, 60)) drawing.points = drawing.points.map(([x, y]) => [x - from[0] + at[0], y - from[1] + at[1]]);
+    }
     const d = pathFromPoints(drawing.points, Math.max(2, 3 / map.s));
     drawing = null;
     if (d && appState.motionPathDrawing?.shape) {
@@ -513,9 +545,12 @@ function startDraw(e, p, scene, map) {
     if (d) {
       const layer = getMotionLayer(p.layer.id);
       const t = Math.max(0, getPlayheadTime() - layer.start);
-      // It rides the path for two seconds from the playhead (or what is left of the clip).
-      const duration = Math.max(0.3, Math.min(2, layer.end - layer.start - t));
-      editMotionScene(p.layer.id, (s) => followDrawnPath(s, p.nodeId, d, t, duration).scene);
+      // It rides the path from the playhead as the finger drew it (V2.9.148), or in what is left of the clip.
+      const duration = Math.max(0.3, Math.min(ride?.duration ?? 2, layer.end - layer.start - t));
+      editMotionScene(p.layer.id, (s) => followDrawnPath(s, p.nodeId, d, t, duration, { ride }).scene);
+      stopDrawingPath();
+      playOnce(layer.start + t, duration);
+      return;
     }
     stopDrawingPath();
   };

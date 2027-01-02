@@ -953,13 +953,33 @@ export function pathFromPoints(points, tolerance = 6) {
 }
 
 /**
+ * How far along its line a drag was at each moment (V2.9.148): the keys that
+ * make a part ride the path as the finger went, pauses and all. `samples` are
+ * [{ t, x, y }]; the waiting before and after is left out. Null for no drag.
+ */
+export function rideOf(samples, tolerance = 0.015) {
+  const list = (samples || []).filter((p, i, all) => i === 0 || p.t > all[i - 1].t);
+  if (list.length < 2) return null;
+  let run = 0;
+  const along = list.map((p, i) => { if (i) run += Math.hypot(p.x - list[i - 1].x, p.y - list[i - 1].y); return [p.t, run]; });
+  if (!(run > 0)) return null;
+  const first = Math.max(0, along.findIndex(([, d]) => d > run * 0.01) - 1);
+  const last = along.findIndex(([, d]) => d >= run * 0.995);
+  const from = along[first][0]; const took = Math.max(0.15, along[last][0] - from);
+  // Few keys, where the speed changes, so that they can still be moved by hand.
+  const pts = simplify(along.slice(first, last + 1).map(([t, d]) => [(t - from) / took, d / run]), tolerance);
+  pts[0] = [0, 0]; pts[pts.length - 1] = [1, 1];
+  return { duration: took, keys: pts.map(([t, v]) => ({ t: t * took, v: Math.round(v * 1000) / 1000 })) };
+}
+
+/**
  * Sends a part along a path drawn on the video (scene pixels): the path
  * becomes a hidden helper part of its own (editable, shown while the part is
  * picked), and the part rides it from time t for `duration` seconds. Its own
  * position becomes an offset from the path, so it is set to zero. Returns
  * { scene, pathId }.
  */
-export function followDrawnPath(scene, id, d, t, duration = 2, { orient = false } = {}) {
+export function followDrawnPath(scene, id, d, t, duration = 2, { orient = false, ride = null } = {}) {
   const node = findNode(scene, id);
   if (!node || !d) return { scene, pathId: null };
   // Re-drawing replaces the part's previous drawn path.
@@ -977,7 +997,11 @@ export function followDrawnPath(scene, id, d, t, duration = 2, { orient = false 
   working = updateNode(working, id, (nd) => ({
     ...nd,
     transform: { ...nd.transform, x: 0, y: 0 },
-    follow: { target: pathId, progress: { k: [{ t, v: 0 }, { t: t + Math.max(0.1, duration), v: 1, e: DEFAULT_KEY_EASING }] }, orient: !!orient }
+    follow: {
+      target: pathId, orient: !!orient,
+      // As the hand went, a flick settling at the end; else evenly there in `duration`.
+      progress: { k: ride ? ride.keys.map((k, i, all) => ({ t: Math.round((t + (k.t * duration) / ride.duration) * 1000) / 1000, v: k.v, ...(i ? { e: i === all.length - 1 && k.t - all[i - 1].t < 0.35 ? 'cubic-out' : 'linear' } : {}) })) : [{ t, v: 0 }, { t: t + Math.max(0.1, duration), v: 1, e: DEFAULT_KEY_EASING }] }
+    }
   }));
   return { scene: working, pathId };
 }

@@ -45,7 +45,7 @@ test('an import brings the video in with no captions, and says where to add them
   await importVideo(page, { uploadSeen });
   expect(uploadSeen[0]).toContain('name="transcribe"');
   expect(Date.now() - started).toBeLessThan(60 * 1000);
-  await expect(page.getByText('Video imported. Watch it and cut it, then add captions from Captions when you are ready.')).toBeVisible();
+  await expect(page.getByText('Your video is in. Cut it first, then add captions.')).toBeVisible();
   expect(await wordCount(page)).toBe(0);
   // Text tool: the card is there, plain or a template.
   await showTool(page, 'Text');

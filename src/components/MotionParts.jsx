@@ -786,12 +786,12 @@ export function PartCard({ layer, playhead }) {
             <button type="button" id="motion-part-draw-path" aria-pressed={drawing}
               className={`${SECONDARY_BTN} inline-flex items-center justify-center gap-1.5 ${drawing ? 'border-[var(--accent-color)] text-[var(--accent-color)]' : ''}`}
               onClick={() => (drawing ? stopDrawingPath() : startDrawingPath(layer.id, id))}>
-              <Icon name="draw-path" size={14} /> {drawing ? 'Drawing: drag on the video (Esc stops)' : 'Draw a path on the video'}
+              <Icon name="draw-path" size={14} /> {drawing ? 'Drag it on the video (Esc stops)' : 'Move it with your finger'}
             </button>
             <SelectRow id="motion-part-follow" label="Or ride along" value=""
               options={[{ value: '', label: 'Pick a shape…' }, ...others.filter((nd) => nd.kind === 'shape' && !inside.has(nd.id)).map((nd) => ({ value: nd.id, label: nd.name || nd.id }))]}
               onChange={(v) => { if (v) edit((s) => setNodeFields(setValue(setValue(s, id, 'transform.x', 0, t), id, 'transform.y', 0, t), id, { follow: { target: v, progress: { k: [{ t, v: 0 }, { t: Math.min(layer.end - layer.start, t + 2), v: 1, e: DEFAULT_KEY_EASING }] }, orient: false } })); }} />
-            <p className={HINT}>It rides the path for two seconds from the playhead. Change that on its keyframes.</p>
+            <p className={HINT}>It moves from the playhead on, at the speed you drag it.</p>
           </>
         )}
         {node.kind !== 'camera' && <Toggle id="motion-part-roll" label="Roll like a wheel as it moves" on={!!node.roll} onChange={(on) => edit((s) => setNodeFields(s, id, { roll: on ? true : undefined }))} />}

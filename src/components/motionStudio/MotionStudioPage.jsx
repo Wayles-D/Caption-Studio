@@ -33,6 +33,7 @@ import { CARD, SECTION_TITLE, HINT, SECONDARY_BTN } from '../LayerInspectorContr
 import { SeveralCard } from './MotionSeveral.jsx';
 import { PiecesCard } from './MotionPieces.jsx';
 import { MotionTimeline } from './MotionTimeline.jsx';
+import { MotionSpokenCard } from './MotionSpoken.jsx';
 import { MotionMoments, DockSwitch, useMomentsShown } from './MotionMoments.jsx';
 import { BetaBadge } from '../ui/BetaBadge.jsx';
 import { useVideoPlaying, togglePlayback, useLoopMotion } from './transport.js';
@@ -158,7 +159,7 @@ export function StudioLeftBody({ layer, tab }) {
   if (!layer.scene) return <ReadyMadeNote layer={layer} />;
   if (tab === 'ai') return <>{layer.plan && <DescribeBox key={`describe-${layer.id}`} layer={layer} />}<AiCard key={`ai-${layer.id}`} layer={layer} /></>;
   if (tab === 'code') return <ScriptCard key={`script-${layer.id}`} layer={layer} />;
-  return <><PartsCard layer={layer} /><PiecesCard layer={layer} /></>;
+  return <><MotionSpokenCard layer={layer} /><PartsCard layer={layer} /><PiecesCard layer={layer} /></>;
 }
 
 export function StudioLeftColumn({ layer }) {
