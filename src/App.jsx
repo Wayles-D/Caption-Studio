@@ -119,6 +119,7 @@ import { useMediaPanelStore, MEDIA_PANEL_WIDTH, MEDIA_RAIL_WIDTH, PANEL_GAP } fr
 import * as objectClipboardApi from './js/components/objectClipboard.js';
 import { useClickOutside } from './hooks/useClickOutside.js';
 import { useMediaQuery } from './hooks/useMediaQuery.js';
+import { setWordMoveSlot } from './js/components/wordMove.js';
 import { seekTimeline, timelineSpanAt } from './js/timelineClock.js';
 import * as timelineClockApi from './js/timelineClock.js';
 import * as videoEditingApi from './js/components/videoEditing.js';
@@ -1181,8 +1182,11 @@ export function App() {
       if (isDesktopRef.current) setDesktopSidePanel('word-style');
       else setMobileActivePanel('word-style');
     };
+    // Moving it by hand (V2.9.147): a phone's sheet steps aside, so the whole video is there to drag across.
+    const aside = () => { if (!isDesktopRef.current) setMobileActivePanel(null); };
     window.addEventListener('bhynd:canvas-word-picked', open);
-    return () => window.removeEventListener('bhynd:canvas-word-picked', open);
+    window.addEventListener('bhynd:word-move', aside);
+    return () => { window.removeEventListener('bhynd:canvas-word-picked', open); window.removeEventListener('bhynd:word-move', aside); };
   }, []);
 
   useEffect(() => useListSelectionStore.subscribe((s, prev) => {
@@ -1898,6 +1902,8 @@ export function App() {
                 </svg>
               </button>
             </div>
+            {/* Moving the selected caption word by hand (WordMoveBar.jsx): first thing in any sheet, as the sheet is over the tool row. */}
+            <div ref={setWordMoveSlot} className="shrink-0 empty:hidden" />
             <div className="overflow-y-auto flex-1 min-h-0 border-t border-[var(--border-subtle)]">
               {renderToolBody(tool)}
             </div>

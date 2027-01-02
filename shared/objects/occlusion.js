@@ -55,6 +55,12 @@ export const OCCLUSION_MODE_LABELS = { behind: 'Behind the subject', front: 'In 
 export const MIN_OCCLUSION_DURATION = 0.1;
 /** Which captions go behind: every one, every other one, or picked ones. */
 export const CAPTIONS_BEHIND = ['all', 'alternate', 'picked'];
+/**
+ * The caption words that are behind someone right now (V2.9.147,
+ * shared/wordPath.js): a stack entry of their own, straight over the video, so
+ * one word can go behind the person while the rest of its caption stays in front.
+ */
+export const CAPTIONS_BEHIND_ID = 'captions-behind';
 /** The synthetic stack entry's type, and the id it carries per subject. */
 export const SUBJECT_ENTRY_TYPE = 'subject';
 export const subjectEntryId = (relationId) => `subject:${relationId}`;
@@ -108,6 +114,9 @@ export function normalizeOcclusion(raw) {
       captionIds: Array.isArray(raw.captionIds) ? [...new Set(raw.captionIds.filter((id) => typeof id === 'string' && id))] : [],
       ...(Array.isArray(raw.spans) ? { spans: raw.spans.filter((s) => Array.isArray(s) && s.length === 2 && s.every(Number.isFinite) && s[1] > s[0]) } : {})
     } : {}),
+    // Moved words' own relationships (shared/wordPath.js) come with their times.
+    ...(layerIds.includes(CAPTIONS_BEHIND_ID) && Array.isArray(raw.spans)
+      ? { spans: raw.spans.filter((s) => Array.isArray(s) && s.length === 2 && s.every(Number.isFinite) && s[1] > s[0]) } : {}),
     // The effect lives exactly as long as its layer(s) — moved and trimmed
     // with them — unless the creator set its own start/end (then false).
     followsLayer: raw.followsLayer !== false,
@@ -156,12 +165,12 @@ export function isOcclusionActive(relation, time) {
     && (!relation.spans || relation.spans.some(([start, end]) => time >= start && time < end));
 }
 
-/** The relationships with the times of the captions they hold, from the captions as they are now. */
-export function withCaptionSpans(relations, phrases) {
+/** The relationships with the times of the captions they hold, from the captions as they are now (`toTimeline`: captions keep the original's time, a relationship the timeline's). */
+export function withCaptionSpans(relations, phrases, toTimeline = (a, b) => [[a, b]]) {
   return (relations || []).map((r) => {
     if (!r.layerIds.includes('captions') || r.which === 'all') { const { spans, ...rest } = r; return rest; }
     const list = (phrases || []).filter((p, i) => (r.which === 'alternate' ? i % 2 === 0 : r.captionIds.includes(p.captionEventId)));
-    return { ...r, spans: list.map((p) => [p.start, p.end]) };
+    return { ...r, spans: list.flatMap((p) => toTimeline(p.start, p.end)) };
   });
 }
 

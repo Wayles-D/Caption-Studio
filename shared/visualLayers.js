@@ -26,6 +26,8 @@
  * their own pipeline. Moving "the captions" above or below a picture is the
  * meaningful choice; ordering individual transcript captions is not.
  */
+import { CAPTIONS_BEHIND_ID } from './objects/occlusion.js';
+
 export const CAPTIONS_LAYER_ID = 'captions';
 
 const textEntry = (item) => ({ type: 'text', id: item.id, item });
@@ -99,6 +101,17 @@ export function resolveLayerStack({ layerOrder, textElements = [], imageLayers =
   return [...unknown.filter(isLayout), ...ordered, ...unknown.filter((entry) => !isLayout(entry))];
 }
 
+/**
+ * The stack with a place for the caption words that are behind someone
+ * (V2.9.147, shared/wordPath.js): right over the video and its layout, under
+ * everything else, so the person in front of them covers nothing but them.
+ */
+export function withCaptionsBehind(stack) {
+  const at = stack.findIndex((entry) => !(entry.type === 'text' && entry.item?.layout));
+  const entry = { type: CAPTIONS_BEHIND_ID, id: CAPTIONS_BEHIND_ID, item: null };
+  return at === -1 ? [...stack, entry] : [...stack.slice(0, at), entry, ...stack.slice(at)];
+}
+
 /** The stored form of a stack: its ids, bottom to top. */
 export function layerOrderOf(stack) {
   return stack.map((entry) => entry.id);
@@ -153,6 +166,8 @@ function compositeClass(entry) {
   // layer it sits between.
   if (entry.type === 'subject') return 'subject';
   if (entry.type === 'captions') return 'captions';
+  // The caption words behind someone: drawn by the captions' own painter, alone.
+  if (entry.type === CAPTIONS_BEHIND_ID) return CAPTIONS_BEHIND_ID;
   if (entry.type === 'text' && entry.item?.kind === 'caption') return 'caption-blend';
   return 'plain';
 }
@@ -164,7 +179,7 @@ function compositeClass(entry) {
  * compositing changes. The preview and the exporter both draw exactly these
  * runs, in this order.
  *
- * @returns {{ index:number, kind:'captions'|'caption-blend'|'plain'|'subject', entries:object[], beneathCaptions:boolean }[]}
+ * @returns {{ index:number, kind:'captions'|'captions-behind'|'caption-blend'|'plain'|'subject', entries:object[], beneathCaptions:boolean }[]}
  */
 export function layerRuns(stack) {
   const runs = [];
@@ -172,7 +187,7 @@ export function layerRuns(stack) {
   stack.forEach((entry) => {
     const kind = compositeClass(entry);
     const last = runs[runs.length - 1];
-    if (kind !== 'captions' && kind !== 'subject' && last && last.kind === kind) {
+    if (kind !== 'captions' && kind !== 'subject' && kind !== CAPTIONS_BEHIND_ID && last && last.kind === kind) {
       last.entries.push(entry);
     } else {
       runs.push({ index: runs.length, kind, entries: [entry], beneathCaptions: !passedCaptions && kind !== 'captions' });

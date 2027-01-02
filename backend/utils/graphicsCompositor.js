@@ -539,7 +539,7 @@ export function compositeGraphicsCaptionTrack(inputVideoPath, segments, outputPa
       // takes the caption's blend mode; every other run is a plain alpha-over.
       layerRuns.forEach((run, i) => pushLayer(
         run.segments,
-        run.kind === 'caption-blend' ? captionBlendMode : 'normal',
+        run.kind === 'caption-blend' || run.kind === 'captions-behind' ? captionBlendMode : 'normal',
         `lr${i}_`,
         `layer${i}`,
         !!run.beneathCaptions,

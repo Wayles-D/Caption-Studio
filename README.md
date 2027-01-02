@@ -83,6 +83,14 @@ sound (`evenOut` in `services/whisperService.js`), so quiet words are heard as
 well as loud ones; the recording itself is not changed.
 `test_faster_captions.js` covers all three.
 
+**Move a word with your finger** (V2.9.147, `shared/wordPath.js`, `src/js/components/wordMove.js`). Pick a
+caption word on the video, press one button and drag it: it makes that journey at that speed as it is
+said, and plays back straight away. Redo, slower, faster, behind, remove; no settings. It passes behind the
+person where the drag crossed them and comes out again; a word is then drawn on a layer of its own under
+them (`captions-behind`, `shared/visualLayers.js`), by the same painter in the preview and the export. On a
+phone the buttons stand in the timeline's tool row or the open sheet, never on the video. `test_word_path.js`
+and `tests/e2e/word-move.spec.js` cover it. Needs the same version in the browser and on the server.
+
 **The everyday things** (V2.9.139). *Several videos in one*: choose them together,
 or add one later (`backend/utils/joinVideos.js`, `POST /api/upload/join`); the first
 sets the shape, at most 1080p, each stays a piece of its own, and a project with

@@ -64,6 +64,7 @@ import { keywordMarkIsBehind, keywordMarkProgress, drawKeywordMark } from './mot
 import { wordMotionParams, wordMark, wordMotionOwn } from './motion/wordMotion.js';
 import { drawWithTransform3d, resolveTransform3d, pivotFor, textProjectionBounds, textOptsAtScale } from './transform3d.js';
 import { wordInLayer, isBaseLayer } from './wordBlend.js';
+import { wordPathAt, lineSpan as saidSpan } from './wordPath.js';
 import { resolveTextCurve, curvePoint } from './textCurve.js';
 import { resolveKeywordIcon, keywordIconProgress, drawKeywordIcon } from './motion/keywordIcons.js';
 
@@ -1116,7 +1117,7 @@ function computeSentenceLines(ctx, { activePhrase, currentTime, cssConfig, param
  * surface this paints onto), matching Rolling Stack's own
  * paintComposite/renderRollingStackResolvedFrame split.
  */
-function paintSentenceComposite(targetCtx, { lines, centerX, centerY, computed, activePhrase, params, currentTime, canvasWidth, canvasHeight, geometry }) {
+function paintSentenceComposite(targetCtx, { lines, centerX, centerY, computed, activePhrase, params, currentTime, canvasWidth, canvasHeight, geometry, createOffscreenCanvas }) {
   const { fontSizePx, outlineWidthPx, outlineColor, hasShadow, shadowBlurPx, shadowOffsetXPx, shadowOffsetYPx, shadowColor, rotationDeg, stretchX = 1, letterSpacingPx = 0 } = geometry;
 
   targetCtx.save();
@@ -1148,9 +1149,14 @@ function paintSentenceComposite(targetCtx, { lines, centerX, centerY, computed, 
 
   lines.forEach((line) => {
     line.words.forEach((word) => {
+      // MOVED BY HAND (V2.9.147, shared/wordPath.js): where its journey has it now.
+      const path = wordPathAt(params, activePhrase.words[word.originalIndex], activePhrase, currentTime);
       // Laid out but not yet revealed (typewriter) — its space is kept, it
-      // isn't drawn. See layoutLines.
-      if (word.visible === false) return;
+      // isn't drawn. See layoutLines. A word flying in is its own reveal.
+      if (word.visible === false && !path?.path.enters) return;
+      if (!wordPathInPass(params, path)) return;
+      const size = Math.max(fontSizePx, word.ownFontSizePx || 0) * (word.scale || 1);
+      paintOnPath(targetCtx, path, path && whereDrawn(params, activePhrase.words[word.originalIndex], { ...word, fontSizePx: size }, currentTime, canvasWidth), canvasWidth, createOffscreenCanvas, (targetCtx) => {
       // Blend layers (V2.9.20, shared/wordBlend.js): this pass paints only the
       // words of its own blend mode (the others are on their own layers).
       // Layout above already placed every word, so the layers line up exactly.
@@ -1200,7 +1206,7 @@ function paintSentenceComposite(targetCtx, { lines, centerX, centerY, computed, 
         // run until the caption ends. The word's place in the layout was
         // fixed above, before any of this: the animation only moves the word
         // relative to where it will land, so no other word ever shifts.
-        if (rawOverride.animationType && rawOverride.animationType !== 'none' && sourceWord) {
+        if (rawOverride.animationType && rawOverride.animationType !== 'none' && sourceWord && !path?.path.enters) {
           const wordMotion = evaluateMotions(motionsFromWordOverride(rawOverride), currentTime, sourceWord, activePhrase);
           applyMotionTransform(targetCtx, wordMotion, pivotX, pivotY, fontSizePx);
           targetCtx.globalAlpha *= wordMotion.opacity;
@@ -1213,7 +1219,8 @@ function paintSentenceComposite(targetCtx, { lines, centerX, centerY, computed, 
       // layout, so no other word ever moves; blur is in font sizes.
       // Its exit and loop (V2.6.2) combine with whatever entrance style it has.
       // A word may have motion of its own (V2.9.18, shared/motion/wordMotion.js): its text motion, exit, loop and mark.
-      const motionParams = wordMotionParams(params, sourceWord);
+      // A word that flies in needs no other entrance: its exit and loop stay.
+      const motionParams = path?.path.enters ? { ...wordMotionParams(params, sourceWord), textMotion: 'none' } : wordMotionParams(params, sourceWord);
       const styled = hasTextMotion(motionParams) && sourceWord && !(rawOverride?.animationType && rawOverride.animationType !== 'none');
       const textMotion = styled
         ? combineMotionDeltas(
@@ -1333,10 +1340,81 @@ function paintSentenceComposite(targetCtx, { lines, centerX, centerY, computed, 
       if (reflowing) targetCtx.restore();
       if (moving) targetCtx.restore();
       if (override) targetCtx.restore();
+      });
     });
   });
 
   targetCtx.restore();
+}
+
+/** Whether a word is drawn on this pass: the words behind someone have one of their own (`params.captionDepth`). */
+function wordPathInPass(params, path) {
+  if (path && !path.shown) return false;
+  return !params.captionDepth || !!path?.behind === (params.captionDepth === 'behind');
+}
+
+/** A laid-out word with its own move and size counted in: where `draw` really puts it. */
+function whereDrawn(params, source, box, currentTime, canvasWidth) {
+  const own = resolveWordOverrideAtTime(params, source?.wordIndex, currentTime);
+  return {
+    ...box,
+    centerX: box.centerX + wordOffsetToCanvasPx(own?.offsetXPx || 0, canvasWidth),
+    centerY: box.centerY + wordOffsetToCanvasPx(own?.offsetYPx || 0, canvasWidth),
+    grow: own?.fontScale || 1
+  };
+}
+
+/**
+ * Draws a word where its journey has it (V2.9.147, shared/wordPath.js):
+ * carried from its own place, leaning a little into the way it is going, and
+ * while it is fast, streaked along its line as a camera would see it. The
+ * streak is the word itself, drawn once and laid down evenly along the way it
+ * came. `draw(ctx)` paints the word at its own place.
+ */
+function paintOnPath(ctx, path, word, canvasWidth, createOffscreenCanvas, draw) {
+  if (!path) { draw(ctx); return; }
+  const dx = wordOffsetToCanvasPx(path.x, canvasWidth);
+  const dy = wordOffsetToCanvasPx(path.y, canvasWidth);
+  const trailX = wordOffsetToCanvasPx(path.trail.x, canvasWidth);
+  const trailY = wordOffsetToCanvasPx(path.trail.y, canvasWidth);
+  const trail = Math.hypot(trailX, trailY);
+  const carried = (c, x, y) => {
+    c.translate(word.centerX + x, word.centerY + y);
+    if (path.lean) c.rotate((path.lean * Math.PI) / 180);
+    c.translate(-word.centerX, -word.centerY);
+  };
+  ctx.save();
+  ctx.globalAlpha *= path.alpha;
+  if (trail < word.fontSizePx * 0.12 || !createOffscreenCanvas) {
+    carried(ctx, dx, dy);
+    draw(ctx);
+    ctx.restore();
+    return;
+  }
+  // The word alone, with room for its outline, shadow, mark and icon.
+  const half = Math.ceil((Math.hypot(word.width, word.height) / 2) * Math.max(1, word.grow) + word.fontSizePx * 1.6);
+  const still = createOffscreenCanvas(half * 2, half * 2);
+  const sc = still.getContext('2d');
+  sc.textBaseline = ctx.textBaseline;
+  if (ctx.letterSpacing !== undefined) sc.letterSpacing = ctx.letterSpacing;
+  sc.translate(half - word.centerX, half - word.centerY);
+  carried(sc, 0, 0);
+  draw(sc);
+  const copies = Math.min(20, Math.max(3, Math.ceil(trail / (word.fontSizePx * 0.06))));
+  const w = half * 2 + Math.ceil(Math.abs(trailX));
+  const h = half * 2 + Math.ceil(Math.abs(trailY));
+  const streak = createOffscreenCanvas(w, h);
+  const st = streak.getContext('2d');
+  st.globalCompositeOperation = 'lighter';
+  st.globalAlpha = 1 / copies;
+  const left = Math.max(0, trailX);
+  const top = Math.max(0, trailY);
+  for (let i = 0; i < copies; i++) {
+    const k = i / (copies - 1);
+    st.drawImage(still, left - trailX * k, top - trailY * k);
+  }
+  ctx.drawImage(streak, word.centerX + dx - half - left, word.centerY + dy - half - top);
+  ctx.restore();
 }
 
 /**
@@ -1503,7 +1581,7 @@ function renderResolvedFrame(ctx, { canvasWidth, canvasHeight, activePhrase, cur
   const totalScale = anim.scale * kfScale;
   const totalAlpha = anim.opacity * (kfOpacity / 100);
 
-  const paintArgs = { lines, centerX, centerY, computed, activePhrase, params, currentTime, canvasWidth, canvasHeight, geometry };
+  const paintArgs = { lines, centerX, centerY, computed, activePhrase, params, currentTime, canvasWidth, canvasHeight, geometry, createOffscreenCanvas };
 
   // Unified shadow: the whole block (boxed background + every word, per-word
   // overrides/animations included) is first painted onto an offscreen canvas
@@ -2198,7 +2276,7 @@ function computeChunkWordRects(ctx, line, textAlign, lineX, lineTop) {
  * caption today), every word is drawn.
  */
 
-function paintRollingStackLines(ctx, positionedLines, params, currentTime, canvasWidth, canvasHeight, { fontSizePx = 0, windowEnd } = {}) {
+function paintRollingStackLines(ctx, positionedLines, params, currentTime, canvasWidth, canvasHeight, { fontSizePx = 0, windowEnd, createOffscreenCanvas = null } = {}) {
   // CURVED (V2.9.20, B1.4): the stack's lines bend along the curve, one line
   // further in each — as a sentence caption's lines do (shared/textCurve.js).
   const starts = positionedLines.flatMap((l) => (l.words || []).map((w) => w.start)).filter((t) => t != null);
@@ -2211,6 +2289,10 @@ function paintRollingStackLines(ctx, positionedLines, params, currentTime, canva
     // words of its own blend mode — a whole line at once when all of them are.
     const inLayer = words.filter((w) => wordInLayer(params, w));
     if (words.length && !inLayer.length) return;
+    // A line with nobody behind anyone is no part of that pass (shared/wordPath.js).
+    const moved = words.length ? saidSpan(words) : null;
+    const paths = words.map((w) => wordPathAt(params, w, moved, currentTime));
+    if (params.captionDepth === 'behind' && !paths.some((p) => p?.behind)) return;
     const wholeLine = inLayer.length === words.length;
     // A word's entrance may run until the window it sits in moves on; words
     // set to enter together share their own line's start.
@@ -2239,6 +2321,10 @@ function paintRollingStackLines(ctx, positionedLines, params, currentTime, canva
 
     words.forEach((word, wordIdx) => {
       if (!wordInLayer(params, word)) return;
+      const path = paths[wordIdx];
+      if (!wordPathInPass(params, path)) return;
+      const ownSize = Math.max(fontSizePx, line.fontSizePx || 0, word.styleUnit?.style?.fontSizePx || 0);
+      paintOnPath(ctx, path, path && whereDrawn(params, word, { ...word, centerX: word.x + word.width / 2, centerY: word.y + word.height / 2, fontSizePx: ownSize }, currentTime, canvasWidth), canvasWidth, createOffscreenCanvas, (ctx) => {
       const rawOverride = resolveWordOverride(params, word.wordIndex);
       // Keyframe-resolved transform fields — see the matching change in
       // sentence mode's paintSentenceComposite for the full rationale.
@@ -2260,7 +2346,7 @@ function paintRollingStackLines(ctx, positionedLines, params, currentTime, canva
         // Per-word entrance animation (keyword editing scope) — see the
         // matching addition in sentence mode's renderResolvedFrame for the
         // full rationale; anchored to this word's own [start,end).
-        if (rawOverride.animationType && rawOverride.animationType !== 'none' && word.start != null) {
+        if (rawOverride.animationType && rawOverride.animationType !== 'none' && word.start != null && !path?.path.enters) {
           const wordMotion = evaluateMotions(motionsFromWordOverride(rawOverride), currentTime, word, container);
           applyMotionTransform(ctx, wordMotion, pivotX, pivotY, fontSizePx);
           ctx.globalAlpha *= wordMotion.opacity;
@@ -2270,7 +2356,7 @@ function paintRollingStackLines(ctx, positionedLines, params, currentTime, canva
       // caption's style does not move Rolling Stack lines, a word's own does.
       const ownMotion = wordMotionOwn(params, word);
       const motionParams = ownMotion.textMotion || ownMotion.textMotionExit || ownMotion.textMotionLoop ? { ...params, ...ownMotion } : null;
-      const textMotion = motionParams && !(rawOverride?.animationType && rawOverride.animationType !== 'none')
+      const textMotion = motionParams && !path?.path.enters && !(rawOverride?.animationType && rawOverride.animationType !== 'none')
         ? combineMotionDeltas(
           evaluateTextMotion(motionParams.textMotion, word, wordIdx, lineSpan, currentTime),
           evaluateTextMotionExtras(motionParams.textMotionExit, motionParams.textMotionLoop, word, wordIdx, lineSpan, currentTime)
@@ -2335,6 +2421,7 @@ function paintRollingStackLines(ctx, positionedLines, params, currentTime, canva
 
       if (moving) ctx.restore();
       if (override) ctx.restore();
+      });
     });
   });
 }
@@ -2425,7 +2512,7 @@ function renderRollingStackResolvedFrame(ctx, { canvasWidth, canvasHeight, windo
   if (shadowMode === 'unified' && createOffscreenCanvas) {
     const offscreen = createOffscreenCanvas(canvasWidth, canvasHeight);
     const offCtx = offscreen.getContext('2d');
-    const layout = paintComposite(offCtx, (c, l) => paintRollingStackLines(c, l.lines, params, currentTime, canvasWidth, canvasHeight, { fontSizePx: geometry.fontSizePx, windowEnd: activeChunk.end }));
+    const layout = paintComposite(offCtx, (c, l) => paintRollingStackLines(c, l.lines, params, currentTime, canvasWidth, canvasHeight, { fontSizePx: geometry.fontSizePx, windowEnd: activeChunk.end, createOffscreenCanvas }));
 
     // The offscreen canvas already contains the rotated composition (rotated
     // while painting, above) — drawImage below is a plain, unrotated pixel
@@ -2455,7 +2542,7 @@ function renderRollingStackResolvedFrame(ctx, { canvasWidth, canvasHeight, windo
     // before this feature existed whenever captionAnimationType is 'none'.
     const offscreen = createOffscreenCanvas(canvasWidth, canvasHeight);
     const offCtx = offscreen.getContext('2d');
-    const layout = paintComposite(offCtx, (c, l) => paintRollingStackLines(c, l.lines, params, currentTime, canvasWidth, canvasHeight, { fontSizePx: geometry.fontSizePx, windowEnd: activeChunk.end }));
+    const layout = paintComposite(offCtx, (c, l) => paintRollingStackLines(c, l.lines, params, currentTime, canvasWidth, canvasHeight, { fontSizePx: geometry.fontSizePx, windowEnd: activeChunk.end, createOffscreenCanvas }));
 
     ctx.save();
     applyMotionTransform(ctx, anim, layout.centerX, layout.centerY, geometry.fontSizePx, kfScale);
@@ -2465,7 +2552,7 @@ function renderRollingStackResolvedFrame(ctx, { canvasWidth, canvasHeight, windo
     return;
   }
 
-  paintComposite(ctx, (c, l) => paintRollingStackLines(c, l.lines, params, currentTime, canvasWidth, canvasHeight, { fontSizePx: geometry.fontSizePx, windowEnd: activeChunk.end }));
+  paintComposite(ctx, (c, l) => paintRollingStackLines(c, l.lines, params, currentTime, canvasWidth, canvasHeight, { fontSizePx: geometry.fontSizePx, windowEnd: activeChunk.end, createOffscreenCanvas }));
 }
 
 /**
