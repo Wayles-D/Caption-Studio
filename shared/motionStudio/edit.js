@@ -1012,7 +1012,7 @@ export function followDrawnPath(scene, id, d, t, duration = 2, { orient = false,
   working = { ...working, nodes: flatten([helper, ...working.nodes]) };
   working = updateNode(working, id, (nd) => ({
     ...nd,
-    transform: { ...nd.transform, ...(before ? {} : { x: 0, y: 0 }) },
+    transform: { ...nd.transform, ...(before ? { x: heldFrom(nd.transform.x, t, before.x), y: heldFrom(nd.transform.y, t, before.y) } : { x: 0, y: 0 }) },
     follow: {
       target: pathId, orient: !!orient,
       // As the hand went, a flick settling at the end; else evenly there in `duration`.
@@ -1021,6 +1021,13 @@ export function followDrawnPath(scene, id, d, t, duration = 2, { orient = false,
   }));
   return { scene: working, pathId };
 }
+
+/** A value's keys up to t, and from there on still at `now`: what it was going to do later gives way to the hand. */
+const heldFrom = (prop, t, now) => {
+  if (!isKeyframed(prop) || !prop.k.some((k) => k.t < t - KEY_TOLERANCE)) return now;
+  const kept = prop.k.filter((k) => k.t <= t + KEY_TOLERANCE);
+  return { k: Math.abs(kept[kept.length - 1].t - t) <= KEY_TOLERANCE || kept.length === prop.k.length ? kept : [...kept, { t, v: now, e: 'linear' }] };
+};
 
 /**
  * What a part has already done by t, for a new path to be joined to: { d, keys,

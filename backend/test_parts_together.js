@@ -106,6 +106,11 @@ const sweep = (scene, ball, t = 0) => followDrawnPath(scene, ball, 'M100,900 L98
   for (let t = 2.9; t < 3.3; t += 1 / 60) { const [a, b] = [where(s, ball, t), where(s, ball, t + 1 / 60)]; ok(Math.hypot(a[0] - b[0], a[1] - b[1]) < 90, 'no leap where they join'); }
   s = jumpTo(s, ball, words, { t: 4.5, duration: 0.5 });
   near(where(s, ball, 5)[0], fullStopOf(s, words, 5).x, 2, 'home again');
+  // Keys it already had for later give way to the hand.
+  const keyed = updateNode(s0, ball, (n) => ({ ...n, transform: { ...n.transform, x: { k: [{ t: 0, v: 100 }, { t: 1, v: 300, e: 'linear' }, { t: 3, v: 50 }] } } }));
+  const over = followDrawnPath(keyed, ball, pathFromPoints([where(keyed, ball, 1), [900, 1500]], 2), 1, 1).scene;
+  near(where(over, ball, 2)[0], 900, 2, 'it goes where the finger went, not where it was going to');
+  near(where(over, ball, 3.5)[0], 900, 2, 'and stays'); near(where(over, ball, 0.5)[0], 200, 2, 'what came before is kept');
   // Back and forth along one line is a real move (it used to be tidied away).
   const back = followDrawnPath(s0, ball, pathFromPoints([[500, 900], [300, 900], [100, 900], [300, 900], [500, 900]], 3), 0, 1).scene;
   near(Math.min(...[0.4, 0.45, 0.5, 0.55, 0.6].map((t) => where(back, ball, t)[0])), 100, 25, 'there and back');
