@@ -27,7 +27,7 @@ import { blurMoments, blurNeeded, blurSteps, BLUR_FRAME } from './motionBlur.js'
 import { planeHomography, affineOf, depthOf } from './space3d.js';
 import { projectPoint, projectCanvasRegion } from '../transform3d.js';
 import { evaluateProp } from './props.js';
-import { boundsOfD, outlinesOf } from './paths.js';
+import { absolutePath, boundsOfD, outlinesOf } from './paths.js';
 import { textUnits, unitStates } from './textAnim.js';
 import { motionCanvasFont } from './textFont.js';
 import { measureWith } from './typeset.js';
@@ -97,8 +97,32 @@ function scalesOf(s, r, base, env, at = [0, 0]) {
   return { world, scene: world / Math.max(1e-9, Math.hypot(r.world[0], r.world[1])) };
 }
 /** Parts in 3D: farther ones first, so nearer ones are drawn over them (the list's order where equal). */
-function inDepthOrder(resolved, ids) {
+function inDepthOrder(resolved, ids, parent = null) {
   if (!resolved.view || ids.length < 2) return ids;
+  return (parent?.world3 && onTilted(resolved, ids, parent.world3)) || byDepth(resolved, ids);
+}
+/** Whether a part, and everything in it, lies flat in the plane it is put on. */
+const liesFlat = (resolved, r) => !r || (!r.lift && !r.leans && (r.children || []).every((c) => liesFlat(resolved, resolved.get(c))));
+/**
+ * What is on a tilted card (V2.9.151). The parts lying flat on it are in one
+ * plane, so the list says which is on top, however far down the card each
+ * sits; what is lifted off it is drawn over them, what is pushed behind it
+ * under them, each by depth. Null when the card is not tilted or has nothing
+ * lying on it: then depth alone decides.
+ */
+function onTilted(resolved, ids, w) {
+  if (Math.abs(w[2]) + Math.abs(w[6]) < 1e-6) return null;
+  const flat = new Set(ids.filter((id) => liesFlat(resolved, resolved.get(id))));
+  if (!flat.size) return null;
+  // Seen from behind, over and under change places.
+  const V = resolved.view.V; const eye = [0, 1, 2].map((c) => -(V[c] * V[3] + V[4 + c] * V[7] + V[8 + c] * V[11]));
+  const side = w[2] * (eye[0] - w[3]) + w[6] * (eye[1] - w[7]) + w[10] * (eye[2] - w[11]) > 0 ? -1 : 1;
+  const lift = (id) => { const z = (resolved.get(id)?.lift || 0) * side; return Math.abs(z) < 1e-3 ? 0 : z; };
+  const on = ids.filter((id) => lift(id) === 0); const standing = byDepth(resolved, on.filter((id) => !flat.has(id)));
+  return [...byDepth(resolved, ids.filter((id) => lift(id) > 0)), ...on.map((id) => (flat.has(id) ? id : standing.shift())), ...byDepth(resolved, ids.filter((id) => lift(id) < 0))];
+}
+function byDepth(resolved, ids) {
+  if (ids.length < 2) return ids;
   const depth = (id) => { const r = resolved.get(id); return r?.world3 ? depthOf(r.world3, r.pivot?.[0], r.pivot?.[1]) : 0; };
   const all = ids.map((id, i) => ({ id, i, z: depth(id) })).sort((a, b) => (b.z - a.z) || (a.i - b.i));
   // Parts at one depth keep the order they are listed in: sums that end a hair apart are the same depth.
@@ -117,12 +141,11 @@ function drawNode(ctx, resolved, id, base, time, sources, env) {
   if (!drawsChildren) return;
   ctx.save();
   // A track matte: this node (and its children) only inside another node's shape.
-  // (A matte tilted toward the camera does not clip: a clip cannot be drawn in perspective.)
   if (r.node.matte) {
     const m = resolved.get(r.node.matte);
     if (!m?.d) { ctx.restore(); return; }
     const ms = screenOf(resolved, m, base, env);
-    if (ms.m) { setM(ctx, ms.m); ctx.clip(new Path2D(m.d)); }
+    clipTo(ctx, m.d, ms);
   }
   const screen = screenOf(resolved, r, base, env);
   if (resolved.view) screen.depth = true;
@@ -144,12 +167,29 @@ function drawNode(ctx, resolved, id, base, time, sources, env) {
   }
   if (styled && r.node.kind !== 'group') clearLook(ctx);
   // A mask: its children are seen only inside its shape.
-  if (r.node.mask && r.d && screen.m) {
-    setM(ctx, screen.m);
-    ctx.clip(new Path2D(r.d));
-  }
-  inDepthOrder(resolved, r.children).forEach((child) => drawNode(ctx, resolved, child, base, time, sources, env));
+  if (r.node.mask && r.d) clipTo(ctx, r.d, screen);
+  inDepthOrder(resolved, r.children, r).forEach((child) => drawNode(ctx, resolved, child, base, time, sources, env));
   ctx.restore();
+}
+
+/**
+ * Only inside an outline from here on. Tilted toward the camera, the outline
+ * is put in perspective point by point first (V2.9.151: a phone's screen that
+ * turns keeps what is on it inside). Left open when part of it is behind the camera.
+ */
+function clipTo(ctx, d, screen) {
+  if (screen.m) { setM(ctx, screen.m); ctx.clip(new Path2D(d)); return; }
+  const out = []; let x = 0; let y = 0; let lost = false;
+  const put = (c, px, py) => { const p = projectPoint(screen.h, px, py); if (p) out.push(`${c}${p.x.toFixed(2)},${p.y.toFixed(2)}`); else lost = true; };
+  for (const [, c, rest] of absolutePath(d).matchAll(/([MLCZ])([^MLCZ]*)/g)) {
+    if (c === 'Z') { out.push('Z'); continue; }
+    const v = (rest.match(/-?[\d.]+(?:e[-+]?\d+)?/gi) || []).map(Number);
+    if (c === 'C') for (let i = 1; i <= 12; i += 1) { const t = i / 12; const q = 1 - t; put('L', q * q * q * x + 3 * q * q * t * v[0] + 3 * q * t * t * v[2] + t * t * t * v[4], q * q * q * y + 3 * q * q * t * v[1] + 3 * q * t * t * v[3] + t * t * t * v[5]); } else put(c, v[0], v[1]);
+    [x, y] = v.slice(-2);
+  }
+  if (lost || !out.length) return;
+  ctx.setTransform(1, 0, 0, 1, 0, 0);
+  ctx.clip(new Path2D(out.join('')));
 }
 
 const PAINTED = new Set(['shape', 'text', 'media', 'particles', 'solid']);
@@ -461,9 +501,12 @@ function drawTurned(ctx, flat, w, h, H) {
     // A strip that only part covers its pixel (the plane's edge) shows that much.
     const wide = next - x; ctx.globalAlpha = alpha * ((to - from) / wide);
     // Mirrored: browsers draw a negative length unmirrored, so the canvas itself is turned over.
-    const over = y1 < y0; const long = Math.abs(y1 - y0); const at = over ? -y0 : y0; if (over) ctx.scale(upright ? 1 : -1, upright ? -1 : 1);
-    if (upright) ctx.drawImage(flat, s0, 0, sw, len, x, at, wide, long); else ctx.drawImage(flat, 0, s0, len, sw, at, x, long, wide);
-    if (over) ctx.scale(upright ? 1 : -1, upright ? -1 : 1);
+    const over = y1 < y0; const long = Math.abs(y1 - y0); const at = over ? -y0 : y0;
+    // Turned right round, the strips run backwards too, and so does what is inside each (V2.9.151).
+    const round = u1 < u0; const along = round ? -1 : 1; const across = over ? -1 : 1; const sx = round ? -next : x;
+    if (over || round) ctx.scale(upright ? along : across, upright ? across : along);
+    if (upright) ctx.drawImage(flat, s0, 0, sw, len, sx, at, wide, long); else ctx.drawImage(flat, 0, s0, len, sw, at, sx, long, wide);
+    if (over || round) ctx.scale(upright ? along : across, upright ? across : along);
   }
   ctx.globalAlpha = alpha;
   return true;

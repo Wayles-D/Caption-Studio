@@ -435,6 +435,9 @@ export function evaluateScene(scene, t, sources = {}) {
       world,
       world3,
       pivot: in3d ? [tr.anchorX, tr.anchorY] : undefined,
+      // How far it is lifted off what it is in, and whether it leans out of it.
+      lift: in3d ? Number(tr.z) || 0 : 0,
+      leans: in3d && !!(tr.rotateX || tr.rotateY),
       tr: nd.kind === 'camera' ? tr : undefined,
       camera: nd.kind === 'camera' ? { ...CAMERA_DEFAULTS, ...groupAt(nd, 'camera') } : undefined,
       travelled,

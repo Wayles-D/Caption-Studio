@@ -184,4 +184,25 @@ const f = perspectiveDistance(50, W);
   ok(!two.ok && /one camera/.test(two.error), 'a second camera gets a plain message');
 }
 
+// On a tilted card (V2.9.151): what lies on it keeps the list's order, lifted parts are over it, and a screen crops what is on it.
+{
+  const rect = (id, w, h, x, y, color, more = {}) => ({ id, kind: 'shape', parent: 'card', shape: { type: 'rect', w, h, r: 0 }, fill: { color }, ...more, transform: { x, y, ...(more.transform || {}) } });
+  const card = (rotateX, rotateY, nodes) => normalizeScene({ width: W, height: H, nodes: [{ id: 'card', kind: 'group', transform: { x: 300, y: 300, rotateX, rotateY } }, ...nodes] });
+  const count = (s, c) => box(render(s), c).n;
+  for (const tilt of [[50, 0], [-50, 0], [0, 50], [0, -50], [35, 30]]) for (const [x, y] of [[0, 120], [0, -120], [120, 0], [-120, 0]]) {
+    ok(count(card(...tilt, [rect('board', 400, 400, 0, 0, '#0000FF'), rect('dot', 60, 60, x, y, '#FF0000')]), 'r') > 700, `a part low or high on a card tilted ${tilt} is not hidden by it (${x}, ${y})`);
+    ok(count(card(...tilt, [rect('dot', 60, 60, x, y, '#FF0000', { transform: { z: -20 } }), rect('board', 400, 400, 0, 0, '#0000FF')]), 'r') > 700, 'lifted off it: over it, wherever it is listed');
+    ok(count(card(...tilt, [rect('board', 400, 400, 0, 0, '#0000FF'), rect('dot', 60, 60, x, y, '#FF0000', { transform: { z: 20 } })]), 'r') === 0, 'pushed behind it: under it');
+  }
+  const screen = (on) => card(20, 35, [{ ...rect('screen', 200, 300, 0, 0, '#0000FF'), mask: on }, { id: 'wide', kind: 'shape', parent: 'screen', shape: { type: 'rect', w: 500, h: 100, r: 0 }, fill: { color: '#FF0000' }, transform: { x: 0, y: 0 } }]);
+  const open = box(render(screen(false)), 'r'); const cut = box(render(screen(true)), 'r'); const edge = box(render(card(20, 35, [rect('screen', 200, 300, 0, 0, '#0000FF')])), 'b');
+  ok(open.w > cut.w * 1.8 && cut.x0 >= edge.x0 - 1 && cut.x1 <= edge.x1 + 1 && cut.n > 2000, 'what is on a turned screen stays inside it');
+  // Turned right round on a tilted table, its edge is as straight as before.
+  const wedge = (rotation) => card(20, 0, [{ id: 'w', kind: 'shape', parent: 'card', shape: { type: 'path', d: 'M-150,-150 L150,-150 L-150,150 Z' }, fill: { color: '#FF0000' }, stroke: { color: '#FF0000', width: 2 }, transform: { x: 0, y: 0, rotation } }]);
+  for (const turn of [0, 90, 180, 258]) {
+    const px = render(wedge(turn)); const wide = []; for (let y = 0; y < H; y += 1) { let n = 0; for (let x = 0; x < W; x += 1) if (px[(y * W + x) * 4 + 3] > 128) n += 1; if (n > 12) wide.push(n); }
+    ok(wide.length > 150 && Math.max(...wide.slice(6, -6).map((n, i) => Math.abs(n - wide[i + 5]))) <= 5, `a slanted edge turned ${turn} has no steps in it`);
+  }
+}
+
 console.log(`All ${checks} 3D checks passed.`);
